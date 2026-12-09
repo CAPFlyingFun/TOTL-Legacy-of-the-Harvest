@@ -45,7 +45,7 @@ describe('placing fixed equipment (Phase 4A)', () => {
     expect(eq.place(TEAM.ORANGE, 'rapidGunTurret', 20, 60)).not.toBeNull();
     expect(m.points[TEAM.ORANGE]).toBe(17);
     m.points[TEAM.ORANGE] = 2;
-    expect(eq.placeError(TEAM.ORANGE, 'shieldWall', 10, 30)).toBe('Needs 3 ϟ');
+    expect(eq.placeError(TEAM.ORANGE, 'shieldWall', 10, 30)).toBe('Not enough energy (needs ϟ3)');
     expect(eq.place(TEAM.ORANGE, 'shieldWall', 10, 30)).toBeNull();
     expect(m.points[TEAM.ORANGE]).toBe(2);
   });
@@ -63,7 +63,7 @@ describe('placing fixed equipment (Phase 4A)', () => {
     for (let r = 4; r < 120 && n < 12; r += 6) if (eq.place(TEAM.ORANGE, 'rapidGunTurret', 4, r)) n++;
     expect(n).toBe(10);
     expect(eq.slotsUsed(TEAM.ORANGE)).toBe(10);
-    expect(eq.placeError(TEAM.ORANGE, 'shieldWall', 20, 20)).toBe('No free equipment slots');
+    expect(eq.placeError(TEAM.ORANGE, 'shieldWall', 20, 20)).toMatch(/^Not enough slots/);
     eq.retire(eq.list[0].uid);
     expect(eq.slotsUsed(TEAM.ORANGE)).toBe(9);
     expect(eq.placeError(TEAM.ORANGE, 'shieldWall', 20, 20)).toBeNull();

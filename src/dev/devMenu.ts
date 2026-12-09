@@ -111,11 +111,16 @@ export class DevMenu {
             <h2>Equipment &amp; competition rules (Phase 4)</h2>
             <label class="setting-row"><span>⚡ Capture Energy (+ϟ per tile converted)</span><input class="switch" type="checkbox" id="dev-capture"></label>
             <label class="setting-row"><span>Capture Energy per tile (ϟ)</span><input type="number" min="0" max="5" step="0.05" id="dev-capture-per"></label>
+            <h3>⚡ Energy balance (defaults: start 5 · max 20 · 1/s · +0.1/tile · +0.1/s per 10 % · 10 slots)</h3>
+            <label class="setting-row"><span>Starting energy (next match)</span><input type="number" min="0" max="200" step="1" id="dev-e-start"></label>
+            <label class="setting-row"><span>Maximum energy</span><input type="number" min="1" max="500" step="1" id="dev-e-cap"></label>
+            <label class="setting-row"><span>Passive energy per second (next match)</span><input type="number" min="0" max="20" step="0.1" id="dev-e-income"></label>
+            <label class="setting-row"><span>Territory bonus per second, per full 10 % above 50 %</span><input type="number" min="0" max="5" step="0.05" id="dev-e-bonus"></label>
             <label class="setting-row"><span>Equipment capacity (slots per team)</span><input type="number" min="0" max="60" step="1" id="dev-capacity"></label>
             <label class="setting-row"><span>Win threshold (% at the end)</span><input type="number" min="50" max="100" step="0.5" id="dev-winpct"></label>
             <label class="setting-row"><span>Overtime (first to the threshold wins)</span><input class="switch" type="checkbox" id="dev-overtime"></label>
             <label class="setting-row"><span>Max overtime (s, then a draw)</span><input type="number" min="0" max="600" step="5" id="dev-maxot"></label>
-            <label class="setting-row"><span>🍊 Your Auto also deploys equipment (AI vs AI tests)</span><input class="switch" type="checkbox" id="dev-autodeploy"></label>
+            <label class="setting-row"><span>🍊 AI manages your equipment (deploy + retire, this match; Settings → Controls has them apart)</span><input class="switch" type="checkbox" id="dev-autodeploy"></label>
             <label class="setting-row"><span>🥬 Bot deploys equipment</span><input class="switch" type="checkbox" id="dev-botdeploy"></label>
             <div class="dev-grid" data-match-only><button id="dev-retire">Retire my newest equipment</button><button id="dev-retire-bot">Retire bot's newest</button></div>
             <p class="muted">Capacity, rules and Capture Energy apply right away (this device only, reset on reload). Turret / Cannon / Shield Wall numbers are in the Weapons tab → Fixed. <span id="dev-energy"></span> <span id="dev-eq-ai"></span></p>
@@ -338,6 +343,12 @@ export class DevMenu {
       this.$<HTMLInputElement>(sel).onchange = e => { const v = Number((e.target as HTMLInputElement).value); if (isFinite(v) && v >= 0) set(v); };
     };
     num('#dev-capacity', v => { CONFIG.equipment.capacity = Math.floor(v); });
+    // v0.3.31 energy balance (this device, reset on reload). Starting energy and
+    // passive income are locked into a match when it starts; the rest apply at once.
+    num('#dev-e-start', v => { CONFIG.points.start = v; });
+    num('#dev-e-cap', v => { if (v < 1) return; CONFIG.points.cap = v; if (g.match) { g.match.pointCap = v; for (const t of [1, 2] as const) g.match.points[t] = Math.min(g.match.points[t], v); } });
+    num('#dev-e-income', v => { CONFIG.points.baseIncome = v; });
+    num('#dev-e-bonus', v => { CONFIG.points.bonusPer10 = v; });
     // v0.3.29 Capture Energy: from now on (the running match too)
     this.$<HTMLInputElement>('#dev-capture').onchange = e => {
       CONFIG.captureEnergy.on = (e.target as HTMLInputElement).checked;
@@ -347,7 +358,7 @@ export class DevMenu {
     num('#dev-winpct', v => { CONFIG.rules.winPct = Math.min(100, Math.max(50, v)); });
     num('#dev-maxot', v => { CONFIG.rules.maxOvertime = v; });
     this.$<HTMLInputElement>('#dev-overtime').onchange = e => { CONFIG.rules.overtime = (e.target as HTMLInputElement).checked; };
-    this.$<HTMLInputElement>('#dev-autodeploy').onchange = e => { if (g.match) g.match.autoDeploy[TEAM.ORANGE] = (e.target as HTMLInputElement).checked; };
+    this.$<HTMLInputElement>('#dev-autodeploy').onchange = e => { if (g.match) { const on = (e.target as HTMLInputElement).checked; g.match.autoDeploy[TEAM.ORANGE] = on; g.match.autoRetire[TEAM.ORANGE] = on; } };
     this.$<HTMLInputElement>('#dev-botdeploy').onchange = e => { if (g.match) g.match.autoDeploy[TEAM.LETTUCE] = (e.target as HTMLInputElement).checked; };
     const retire = (team: TeamId) => {
       const m = g.match; if (!m) return;
@@ -505,6 +516,7 @@ export class DevMenu {
     setIf('#dev-capacity', CONFIG.equipment.capacity); setIf('#dev-winpct', CONFIG.rules.winPct);
     setIf('#dev-overtime', CONFIG.rules.overtime); setIf('#dev-maxot', CONFIG.rules.maxOvertime);
     setIf('#dev-capture', CONFIG.captureEnergy.on); setIf('#dev-capture-per', CONFIG.captureEnergy.perTile);
+    setIf('#dev-e-start', CONFIG.points.start); setIf('#dev-e-cap', CONFIG.points.cap); setIf('#dev-e-income', CONFIG.points.baseIncome); setIf('#dev-e-bonus', CONFIG.points.bonusPer10);
     if (m) {
       const r = m.report, f = (n: number) => n.toFixed(1);
       this.$('#dev-energy').textContent = `Energy earned — 🍊 passive ${f(r.passive[1])} + capture ${f(r.capture[1])} · 🥬 passive ${f(r.passive[2])} + capture ${f(r.capture[2])}.`;

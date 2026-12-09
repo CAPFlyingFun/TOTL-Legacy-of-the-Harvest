@@ -2,7 +2,7 @@
 
 A mobile territory battle game: Team Orange 🍊 vs Team Lettuce 🥬 paint a split arena. Built with TypeScript, Vite and Three.js inside ChatGPT's approved HD Retro Tactical UI. Installs as an offline PWA.
 
-**Version:** v0.3.29 (Phase 4B: drag-from-card deploy, equipment damage and HP, collision, targeting modes, equipment panel, Capture Energy, Cannon, AI equipment strategy v2)
+**Version:** v0.3.31 (Phase 4B.4: SLOTS HUD + energy/slot card costs, cumulative floating combat numbers, readable equipment HP bars, combat feedback settings, optional equipment automation, energy balance dev settings, detailed Battle Report; v0.3.30 human characters kept, experimental)
 
 ## Branches
 
@@ -91,6 +91,17 @@ Defenders: Motherlands): team palettes (Team Orange = Bright Orange, Team Lettuc
 movement clips that follow the commander, and a weapon grip system for all five handheld weapons. Off by default: the
 robot commanders stay until approved. The isolated preview is `characters.html`. Everything is in
 [`docs/CHARACTERS.md`](docs/CHARACTERS.md).
+
+## Phase 4B.4 — feedback, slots and automation (v0.3.31)
+
+- **Slots:** the HUD shows `MAX 20 ▦ SLOTS 8/10 ⚙ 5` (capacity used vs pieces deployed). Every card shows its energy cost (ϟ, cyan) and slot cost (▦, violet); a card you can't use says why (*Need energy* / *Need slots*) and the short badge turns red. Slot costs come from the equipment table (🛠 Weapons → Fixed → slots).
+- **Cumulative floating numbers** (`src/render/combatOverlay.ts`, HTML over the canvas, pooled): red equipment damage per damaged piece (all attackers, actual HP lost), yellow Capture Energy per character / piece (credited only), white tile damage per 4 x 4 patch (off by default), orange DISABLED. Each event updates the same number and restarts a 1 s timer; then it fades in 0.3 s. Visual only.
+- **Equipment HP bars** moved to the overlay: outlined, never smaller than 34 px on screen, green / yellow ≤ 50 % / red ≤ 25 %, amber reload bar, "HP n/max" when selected or just hit; stronger white hit flash; orange shutdown burst. Characters keep their ammo bar and reload ring (no health bar).
+- **Settings → General → Combat feedback** (`src/ui/visualSettings.ts`): damage / energy / tile / opponent numbers, hit flashes, text size, linger and fade time, HP bars always · damaged or selected · selected only · off.
+- **Settings → Controls → equipment automation** (`src/ui/automationSettings.ts`): *AI deploys my equipment* and *AI retires my idle equipment*, both off by default, independent of Manual / Semi-Auto / Auto; a piece you are planning keeps its energy and slots (`match.reserved`).
+- **🛠 Battle → Energy balance:** starting energy, maximum energy, passive per second, territory bonus, Capture Energy per tile, capacity (defaults unchanged).
+- **Battle Report → Detailed statistics** (`src/ui/battleReport.ts`): tiles, territory, passive / Capture Energy credited, energy generated and lost to the cap, equipment deployed / disabled / retired, damage dealt, average and peak slots.
+- **Next:** the 1v1 / 2v2 team structure plan is in `docs/TEAM-STRUCTURE.md` (not built yet).
 
 ## Phase 4B — equipment combat (v0.3.29)
 

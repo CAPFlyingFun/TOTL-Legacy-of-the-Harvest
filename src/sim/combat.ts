@@ -34,6 +34,8 @@ export interface Projectile {
   src: number;
   /** v0.3.29: a lobbed shell (cannon): flies over tiles and paints only where it lands. */
   lob?: boolean;
+  /** v0.3.31: index in match.commanders of the character that fired it (-1 = equipment). */
+  by?: number;
   traveled: number;
   maxRange: number;
   lastCell: number;            // tile index it was last in (-1 = none yet)
@@ -45,7 +47,12 @@ export interface Impact {
   /** v0.3.29: uid of the enemy equipment it hit directly (0 = none). */
   hitEquip: number;
   src: number; splash: number; damage: number;
+  /** v0.3.31: character that fired it (-1 = none) and tile HP knocked off tiles that did NOT change colour. */
+  by: number; cracked: number;
 }
+
+/** v0.3.31: tile HP damage on tiles that kept their colour, counted while a shot is resolved. */
+let crackAcc = 0;
 
 /**
  * v0.3.29: called for every tile a shot enters. Return the uid of OPPOSING
@@ -100,6 +107,7 @@ function hitTile(grid: TileGrid, i: number, team: TeamId, power: number, stats: 
     return { left: power - hp, flipped: true };
   }
   grid.setTile(i, grid.owner[i] as TeamId, hp - power); // cracked, keeps its colour
+  crackAcc += power;
   return { left: 0, flipped: false };
 }
 
@@ -127,6 +135,7 @@ export function advanceProjectile(p: Projectile, dist: number, grid: TileGrid, l
   let stop: { col: number; row: number } | null = null;
   let prev: { col: number; row: number } | null = null;
   let flipped = 0, hit = 0;
+  crackAcc = 0;
 
   walkCells(p.x, p.y, nx, ny, (col, row) => {
     const i = grid.inBounds(col, row) ? grid.index(col, row) : -1;
@@ -161,7 +170,7 @@ export function advanceProjectile(p: Projectile, dist: number, grid: TileGrid, l
     flipped += splash(grid, locked, s.col, s.row, p.team, p.atk, stats, p.splash);
     const c = cellCenter(s.col, s.row);
     p.x = c.x; p.y = c.y;
-    return { x: c.x, y: c.y, col: s.col, row: s.row, team: p.team, flipped, hitEquip: hit, src: p.src, splash: p.splash, damage: p.damage };
+    return { x: c.x, y: c.y, col: s.col, row: s.row, team: p.team, flipped, hitEquip: hit, src: p.src, splash: p.splash, damage: p.damage, by: p.by ?? -1, cracked: crackAcc };
   }
   p.x = nx; p.y = ny;
   return null;

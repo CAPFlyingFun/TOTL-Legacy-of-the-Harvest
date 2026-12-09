@@ -10,6 +10,8 @@ import { DevMenu } from './dev/devMenu';
 import { setupPwa } from './pwa/pwa';
 import { setupViewport } from './viewport';
 import { UpgradesPanel } from './ui/upgradesPanel';
+import { bindVisualPanel } from './ui/visualSettings';
+import { bindAutomationPanel } from './ui/automationSettings';
 
 setupViewport(); // real screen height + safe areas, before anything is laid out
 
@@ -19,6 +21,8 @@ for (const ev of ['gesturestart', 'gesturechange', 'gestureend'])
   document.addEventListener(ev, e => e.preventDefault(), { passive: false });
 
 const game = new Game();
+bindVisualPanel();   // v0.3.31: Settings → General → Combat feedback
+bindAutomationPanel(() => game.applyAutomation());   // v0.3.31: Settings → Controls → equipment automation
 const dev = new DevMenu(game);
 game.setDevOpener(() => dev.open());
 game.loadAssets();

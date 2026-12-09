@@ -528,7 +528,8 @@
     $('#timer').classList.toggle('overtime', !!s.overtime);
     $('#points').textContent = Math.floor(s.points);
     // v0.3.27: equipment slots in use beside the points cap (live engine only)
-    $('#energy-cap').innerHTML = 'MAX ' + s.cap + (s.slotCap ? ` <span class="slots" title="Equipment units deployed (capacity slots)">UNITS ${s.slots}/${s.slotCap}</span>` : '');
+    // v0.3.31: SLOTS (capacity used, ▦ violet) and the pieces deployed are shown apart
+    $('#energy-cap').innerHTML = 'MAX ' + s.cap + (s.slotCap ? ` <span class="slots" title="Equipment slots used / capacity">▦ SLOTS ${s.slots}/${s.slotCap}</span> <span class="deployed" title="Pieces of equipment deployed">⚙ ${s.deployed ?? 0}</span>` : '');
     if (!real()) $('#energy-track').innerHTML = Array.from({ // v0.3.29: the live engine draws its own SVG bar
      length: 10
     }, (_, i) => { // v0.3.13: partly filled segment, e.g. 5/20 = 2.5 segments
@@ -546,10 +547,20 @@
     $('#control-mode').classList.toggle('active-mode', s.mode === 'auto');
     // v0.3.27: rebuild the card row only when what it shows changes (selection /
     // affordability) — rebuilding it every HUD update could swallow a tap
-    const deckKey = cards.map(c => (s.selected === c.id ? 'S' : '') + (s.points < c.cost ? 'u' : 'a')).join('|');
+    // v0.3.31: every card shows its ENERGY (ϟ) and SLOT (▦) cost. A card is
+    // available only with enough of BOTH; which one is short is shown apart:
+    //   no-energy → the ϟ badge goes red · no-slots → the ▦ badge goes red
+    const costOf = c => (s.cards && s.cards[c.id]) || { cost: c.cost, slots: 1 };
+    const free = s.slotCap ? s.slotCap - s.slots : 99;
+    const short = c => { const k = costOf(c); return [s.points < k.cost ? 'no-energy' : '', free < k.slots ? 'no-slots' : ''].filter(Boolean).join(' '); };
+    const deckKey = cards.map(c => (s.selected === c.id ? 'S' : '') + short(c) + JSON.stringify(costOf(c))).join('|');
     if (deckKey !== lastDeckKey || !$('#deck').children.length) {
      lastDeckKey = deckKey;
-     $('#deck').innerHTML = cards.map(c => `<button class="card-unit ${s.selected===c.id?'selected':''} ${s.points<c.cost?'unaffordable':''}" data-card="${c.id}" aria-pressed="${s.selected===c.id}"><img src="${c.img}" alt=""><strong class="${c.name.length > 12 ? 'two-line' : ''}">${c.name}</strong><em>ϟ ${c.cost}</em></button>`).join('') + '<button class="card-unit lock" disabled><span>🔒</span><strong>Locked</strong></button>';
+     $('#deck').innerHTML = cards.map(c => {
+      const k = costOf(c), why = short(c);
+      const tip = why ? (why.includes('no-energy') && why.includes('no-slots') ? 'Not enough energy or slots' : why.includes('no-energy') ? 'Not enough energy' : 'Not enough slots') : '';
+      return `<button class="card-unit ${s.selected===c.id?'selected':''} ${why ? 'unaffordable ' + why : ''}" data-card="${c.id}" aria-pressed="${s.selected===c.id}" ${tip ? `title="${tip}"` : ''}><img src="${c.img}" alt=""><strong class="${c.name.length > 12 ? 'two-line' : ''}">${c.name}</strong><span class="costs"><em class="c-en" aria-label="Energy ${k.cost}">ϟ${k.cost}</em><em class="c-sl" aria-label="Slots ${k.slots}">▦${k.slots}</em></span>${tip ? `<small class="short">${tip.replace('Not enough ', 'Need ')}</small>` : ''}</button>`;
+     }).join('') + '<button class="card-unit lock" disabled><span>🔒</span><strong>Locked</strong></button>';
      $$('[data-card]').forEach(b => b.onclick = () => real() ? engine.onCardSelect(b.dataset.card) : DemoEngine.select(b.dataset.card));
     }
     if (!real()) $('#battle-status').textContent = s.selected ? `Tap owned territory to place ${cards.find(c=>c.id===s.selected).name}.` : 'Mock battle · move, aim, select and place.';
@@ -1021,7 +1032,7 @@
     $('.battle-controls .demo-tag').textContent = live ? `Live engine · v${__APP_VERSION__}` : 'Visual shell · simulated match';
     $('#end-demo').textContent = live ? '⚑ End battle' : '⚑ End demo';
     $('#end-demo').hidden = live; // v0.3.14: live battles end from the Pause menu
-    if (!live) $('#results .head small').textContent = 'Demo results'
+    if (!live) { $('#results .head small').textContent = 'Demo results'; document.getElementById('result-details')?.remove() }
    }
    profile();
    syncSettings();

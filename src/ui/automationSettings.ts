@@ -1,0 +1,34 @@
+/* =====================================================================
+   Equipment automation (v0.3.31, Phase 4B.4) — two switches for YOUR team,
+   both OFF by default, separate from the character control mode (Manual,
+   Semi-Auto, Auto), so any mix works:
+     • you drive, the AI handles equipment       (Manual + both on)
+     • the AI drives, you place equipment         (Auto + both off)
+     • the AI does both · you do everything
+   deploy  the AI buys and places equipment for you (same rules, costs,
+           slots and placement checks as you; never spends the energy or
+           slots of a piece you are planning)
+   retire  the AI retires your equipment that has done nothing for a while
+   Your own deploying and retiring keep working with either switch on.
+   Saved on this device ('tovl-automation').
+   ===================================================================== */
+export interface AutomationSettings { deploy: boolean; retire: boolean }
+
+const KEY = 'tovl-automation';
+export const automation: AutomationSettings = (() => {
+  try {
+    const s = JSON.parse(localStorage.getItem(KEY) || '{}') as Partial<AutomationSettings>;
+    return { deploy: s.deploy === true, retire: s.retire === true };
+  } catch { return { deploy: false, retire: false }; }
+})();
+
+export function saveAutomation(): void { try { localStorage.setItem(KEY, JSON.stringify(automation)); } catch { /* no storage */ } }
+
+/** Wire the Settings → Controls switches; `apply` pushes the change into a running match. */
+export function bindAutomationPanel(apply: () => void, root: ParentNode = document): void {
+  for (const el of Array.from(root.querySelectorAll<HTMLInputElement>('[data-automation]'))) {
+    const k = el.dataset.automation as keyof AutomationSettings;
+    el.checked = automation[k];
+    el.addEventListener('change', () => { automation[k] = el.checked; saveAutomation(); apply(); });
+  }
+}

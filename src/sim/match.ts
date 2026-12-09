@@ -62,7 +62,9 @@ export interface MatchResult {
 /** Things that happened this step, for sounds / effects. Renderer drains them. */
 export type MatchEvent =
   | { type: 'shot'; team: TeamId; x: number; y: number; dx: number; dy: number }
-  | ({ type: 'impact' } & Impact);
+  | ({ type: 'impact' } & Impact)
+  /** v0.3.31: Capture Energy actually CREDITED (after the cap) — src = equipment uid, by = commander index. */
+  | { type: 'energy'; team: TeamId; amount: number; src: number; by: number };
 
 /** v0.3.29: what happened this match, per team (comparison reports, results). */
 export interface MatchReport {
@@ -74,6 +76,12 @@ export interface MatchReport {
   /** Battle points actually gained (after the cap): passive income vs Capture Energy. */
   passive: Record<number, number>;
   capture: Record<number, number>;
+  /** v0.3.31: energy GENERATED before the cap (generated − credited = lost to the cap). */
+  passiveGen: Record<number, number>;
+  captureGen: Record<number, number>;
+  /** v0.3.31: equipment slots occupied: time integral (÷ match time = average) and peak. */
+  slotTime: Record<number, number>;
+  slotPeak: Record<number, number>;
 }
 
 export interface Snapshot {
@@ -81,6 +89,8 @@ export interface Snapshot {
   points: number; cap: number; mode: ControlMode; paused: boolean; phase: 'running' | 'ended';
   /** v0.3.27: equipment slots used / capacity (player's team), overtime flag. */
   slots: number; slotCap: number; overtime: boolean;
+  /** v0.3.31: pieces of equipment deployed (a 2-slot Cannon counts once). */
+  deployed: number;
 }
 
 export class Match {
@@ -98,7 +108,7 @@ export class Match {
 
   readonly grid: TileGrid;
   readonly points: Record<number, number>;
-  readonly pointCap: number;
+  pointCap: number;   // v0.3.31: the dev menu may change it mid-match
   readonly spatial = new SpatialHash<Entity>(112);
   readonly entities: Entity[] = [];
   readonly bases: Entity[];
@@ -142,6 +152,18 @@ export class Match {
    */
   readonly equipAI: Record<number, EquipmentAI> = { [TEAM.ORANGE]: new EquipmentAI(TEAM.ORANGE, 0.7), [TEAM.LETTUCE]: new EquipmentAI(TEAM.LETTUCE) };
   readonly autoDeploy: Record<number, boolean> = { [TEAM.ORANGE]: false, [TEAM.LETTUCE]: true };
+  /**
+   * v0.3.31: AI RETIREMENT of idle equipment, separate from deployment. For
+   * the player's team both are Settings → Controls switches (default OFF) and
+   * work in Manual, Semi-Auto and Auto alike; the bot's team has both on.
+   */
+  readonly autoRetire: Record<number, boolean> = { [TEAM.ORANGE]: false, [TEAM.LETTUCE]: true };
+  /**
+   * v0.3.31: energy and slots the player has set aside for equipment they are
+   * PLANNING (placement toolbar open). The equipment AI leaves them alone, so
+   * automatic deployment never makes the planned piece unaffordable.
+   */
+  readonly reserved: Record<number, { cost: number; slots: number }> = { [TEAM.ORANGE]: { cost: 0, slots: 0 }, [TEAM.LETTUCE]: { cost: 0, slots: 0 } };
   /** v0.3.27: in overtime (nobody had 51% when the clock ran out). */
   overtime = false;
   overtimeElapsed = 0;
@@ -153,7 +175,8 @@ export class Match {
   readonly defs: Record<string, WeaponStats>;
   readonly report: MatchReport = {
     deployed: { 1: {}, 2: {} }, destroyed: { 1: {}, 2: {} }, retired: { 1: {}, 2: {} },
-    damage: { 1: 0, 2: 0 }, passive: { 1: 0, 2: 0 }, capture: { 1: 0, 2: 0 }
+    damage: { 1: 0, 2: 0 }, passive: { 1: 0, 2: 0 }, capture: { 1: 0, 2: 0 },
+    passiveGen: { 1: 0, 2: 0 }, captureGen: { 1: 0, 2: 0 }, slotTime: { 1: 0, 2: 0 }, slotPeak: { 1: 0, 2: 0 }
   };
   /** v0.3.29: Capture Energy on for this match (copied from CONFIG at the start). */
   captureEnergy: boolean;
@@ -473,13 +496,13 @@ export class Match {
    * Fire one shot of any weapon for a team. `src` = uid of the equipment
    * firing (0 = a character). `land` = a lobbed shell's distance to its aim point.
    */
-  spawnShot(team: TeamId, x: number, y: number, dx: number, dy: number, w: WeaponStats = this.defs[STARTING_WEAPON], src = 0, land = 0): void {
+  spawnShot(team: TeamId, x: number, y: number, dx: number, dy: number, w: WeaponStats = this.defs[STARTING_WEAPON], src = 0, land = 0, by = -1): void {
     const atk = this.shotAtk(team, w), len = Math.hypot(dx, dy) || 1;
     dx /= len; dy /= len;
     const lob = !!w.lob;
     this.projectiles.push({
       team, x, y, dx, dy,
-      speed: w.projectileSpeed, power: atk, atk, splash: w.splash, damage: w.damage, src, lob,
+      speed: w.projectileSpeed, power: atk, atk, splash: w.splash, damage: w.damage, src, lob, by,
       traveled: 0, maxRange: lob && land > 0 ? Math.min(land, w.range * CONFIG.grid.tile) : w.range * CONFIG.grid.tile, lastCell: -1, alive: true
     });
     this.events.push({ type: 'shot', team, x, y, dx, dy });
@@ -500,6 +523,7 @@ export class Match {
         if (hit.flipped > 0) {
           const got = this.gainCaptureEnergy(hit.team, hit.flipped);
           if (src) src.st.energy += got;
+          if (got > 0) this.events.push({ type: 'energy', team: hit.team, amount: got, src: hit.src, by: hit.by });
         }
         this.damageAt(hit);
       }
@@ -533,6 +557,7 @@ export class Match {
   gainCaptureEnergy(team: TeamId, tiles: number): number {
     if (!this.captureEnergy || tiles <= 0) return 0;
     const before = this.points[team];
+    this.report.captureGen[team] += tiles * this.captureEnergyPerTile;
     this.points[team] = Math.min(this.pointCap, before + tiles * this.captureEnergyPerTile);
     const got = this.points[team] - before;
     this.report.capture[team] += got;
@@ -580,7 +605,7 @@ export class Match {
     for (const cm of cs) { cm.entity.px = cm.entity.x; cm.entity.py = cm.entity.y; }
     for (let k = 0; k < n; k++) cs[(first + k) % n].step(this, dt);
     for (const t of [TEAM.ORANGE, TEAM.LETTUCE] as TeamId[])
-      if (this.autoDeploy[t] && (t === TEAM.ORANGE || this.bot)) this.equipAI[t].tick(this, dt);
+      if ((this.autoDeploy[t] || this.autoRetire[t]) && (t === TEAM.ORANGE || this.bot)) this.equipAI[t].tick(this, dt, this.autoDeploy[t], this.autoRetire[t]);
     this.equipment.step(dt);
     this.stepProjectiles(dt);
     this.earnPoints(dt);
@@ -627,9 +652,13 @@ export class Match {
   }
   private earnPoints(dt: number): void {
     for (const t of [TEAM.ORANGE, TEAM.LETTUCE] as TeamId[]) {
-      const before = this.points[t];
-      this.points[t] = Math.min(this.pointCap, before + this.pointIncome(t) * dt);
+      const before = this.points[t], inc = this.pointIncome(t) * dt;
+      this.points[t] = Math.min(this.pointCap, before + inc);
       this.report.passive[t] += this.points[t] - before;
+      this.report.passiveGen[t] += inc;
+      const used = this.equipment.slotsUsed(t);
+      this.report.slotTime[t] += used * dt;
+      if (used > this.report.slotPeak[t]) this.report.slotPeak[t] = used;
     }
   }
 
@@ -687,6 +716,7 @@ export class Match {
       orange: p.orange, lettuce: p.lettuce,
       points: this.points[TEAM.ORANGE], cap: this.pointCap,
       slots: this.equipment.slotsUsed(TEAM.ORANGE), slotCap: this.equipment.capacity(), overtime: this.overtime,
+      deployed: this.equipment.list.filter(e => e.team === TEAM.ORANGE).length,
       mode: this.mode, paused: this.paused, phase: this.phase
     };
   }

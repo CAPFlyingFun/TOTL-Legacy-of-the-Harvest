@@ -1191,6 +1191,65 @@
    opacity: .45
   }
 
+  /* v0.3.31: Battle Report → Detailed statistics (src/ui/battleReport.ts) */
+  .result-details { padding: 8px 10px; text-align: left }
+  .result-details summary { cursor: pointer; font-weight: 800; min-height: 32px; display: flex; align-items: center }
+  .rd-scroll { overflow-x: auto; margin-top: 6px }
+  .rd-table { width: 100%; border-collapse: collapse; font-size: 12px }
+  .rd-table th, .rd-table td { padding: 4px 6px; border-bottom: 1px solid #1d3448; vertical-align: top }
+  .rd-table tbody th { font-weight: 600; color: var(--muted); text-align: left }
+  .rd-table td { text-align: right; font-weight: 800; white-space: nowrap }
+  .rd-table small { font-weight: 600; color: var(--muted) }
+  .rd-table thead th.o { color: #ffb15a; text-align: right }
+  .rd-table thead th.l { color: #9be36a; text-align: right }
+
+  /* v0.3.31: combat overlay (src/render/combatOverlay.ts): HP bars + cumulative numbers */
+  .combat-overlay { position: absolute; inset: 0; pointer-events: none; overflow: hidden; contain: layout style }
+  .combat-overlay > div { position: absolute; left: 0; top: 0; will-change: transform, opacity }
+  .combat-overlay > div[hidden] { display: none }
+  .cfx {
+   font: 900 15px/1 system-ui, -apple-system, "Segoe UI", sans-serif;
+   white-space: nowrap; letter-spacing: .02em; transform-origin: 50% 100%;
+   -webkit-text-stroke: 3px #0b0f14; paint-order: stroke fill;
+   text-shadow: 0 1px 2px #000, 0 0 6px #000a
+  }
+  .cfx-damage { color: #ff4d3d; font-size: 16px }
+  .cfx-energy { color: #ffe14a }
+  .cfx-tile { color: #ffffff; font-size: 13px }
+  .cfx-disabled { color: #ff9a2e; font-size: 14px; letter-spacing: .08em }
+  .cfx-repair { color: #6dff7a }
+  .cfx-blocked { color: #b9c2cc }
+  .eqbar { display: grid; gap: 2px; justify-items: center }
+  .eqbar .hpl { font: 800 10px/1 system-ui, sans-serif; color: #fff; -webkit-text-stroke: 2.5px #000; paint-order: stroke fill; margin-bottom: 1px }
+  .eqbar .hpl[hidden] { display: none }
+  .eqbar .hpt { width: 100%; height: 7px; background: #0b1218; border: 1.5px solid #000; border-radius: 3px; box-shadow: 0 0 0 1px #ffffff55, 0 1px 3px #000c; overflow: hidden }
+  .eqbar.enemy .hpt { box-shadow: 0 0 0 1px #ff8a6a77, 0 1px 3px #000c }
+  .eqbar.sel .hpt { box-shadow: 0 0 0 1.5px #6ff0ff, 0 1px 3px #000c }
+  .eqbar .hpf { display: block; height: 100%; background: #5fe04a; transition: width .12s }
+  .eqbar .hpf.mid { background: #ffd23a }
+  .eqbar .hpf.low { background: #ff4436 }
+  .eqbar .rlt { width: 80%; height: 3px; background: #0b1218; border: 1px solid #000; border-radius: 2px; overflow: hidden }
+  .eqbar .rlt[hidden] { display: none }
+  .eqbar .rlt i { display: block; height: 100%; background: #ffb94a }
+
+  /* v0.3.31: energy (ϟ cyan) and slot (▦ violet) costs on every card + the toolbar */
+  .card-unit .costs { display: flex; gap: 3px; justify-content: center }
+  .card-unit .costs em { padding: 2px 4px }
+  .card-unit em.c-en, .cost-en { color: #7fe9ff; border-color: #38d9fa }
+  .card-unit em.c-sl, .cost-sl { color: #d4b8ff; border-color: #a77bff; background: #1b1033 }
+  .card-unit.no-energy em.c-en, .card-unit.no-slots em.c-sl { color: #fff; background: #8a1c14; border-color: #ff6a55 }
+  .card-unit.unaffordable { opacity: .62 }
+  .card-unit .short {
+   position: absolute; left: 2px; right: 2px; top: 30px;
+   font-size: 9px; font-weight: 900; text-align: center; color: #fff;
+   background: #000b; border-radius: 4px; padding: 1px 0; pointer-events: none
+  }
+  .pb-cost { display: inline-flex; gap: 4px }
+  .pb-cost .cost-en, .pb-cost .cost-sl { font-weight: 900; border: 1px solid; border-radius: 4px; padding: 0 4px; font-size: 12px }
+  .pb-cost .cost-en { background: #071a2b }
+  #energy-cap .slots { color: #d4b8ff }
+  #energy-cap .deployed { margin-left: 4px; color: #c9d8e6; white-space: nowrap }
+
   /* v0.3.29: equipment management panel (src/ui/equipPanel.ts) */
   .eq-panel {
    position: absolute;
@@ -2764,7 +2823,7 @@
   <section id="home" class="screen home active">
    <div class="hero" role="img" aria-label="Team Orange versus Team Lettuce, futuristic arena artwork from approved concept"></div>
    <div class="home-menu"><button class="menu orange" data-go="campaign"><span class="mi">⚑</span><span class="mt"><strong>Campaign</strong><small>Battle through story operations</small></span><span class="arrow">›</span></button><button class="menu green" data-go="quick"><span class="mi">⚔</span><span class="mt"><strong>Quick Battle</strong><small>Jump into a territory battle</small></span><span class="arrow">›</span></button><button class="menu purple" data-go="upgrades"><span class="mi">⬡</span><span class="mt"><strong>Upgrades</strong><small>Research and strengthen your team</small></span><span class="arrow">›</span></button><button class="menu blue" data-go="settings"><span class="mi">⚙</span><span class="mt"><strong>Settings</strong><small>Customize your experience</small></span><span class="arrow">›</span></button></div>
-   <div class="foot">HD retro tactical · <span id="build-version">v0.3.30</span> · 3D arena</div>
+   <div class="foot">HD retro tactical · <span id="build-version">v0.3.31</span> · 3D arena</div>
   </section>
   <section id="campaign" class="screen">
    <header class="head"><button class="iconbtn" data-back aria-label="Back">‹</button>
@@ -2848,6 +2907,19 @@
         <div class="seg" data-seg="quality"><button data-value="Low">Low</button><button data-value="Medium">Med</button><button data-value="High">High</button><button data-value="Ultra">Ultra</button></div>
        </div><label class="setting-row"><span>60 FPS target</span><input class="switch" type="checkbox" data-setting="fps"></label><label class="setting-row"><span>VFX / particles</span><input class="switch" type="checkbox" data-setting="vfx"></label>
       </div>
+      <div class="panel" id="visual-panel">
+       <h2>✦ Combat feedback</h2>
+       <label class="setting-row"><span>Equipment damage numbers <small class="muted">red</small></span><input class="switch" type="checkbox" data-visual="damage"></label>
+       <label class="setting-row"><span>Capture Energy numbers <small class="muted">yellow</small></span><input class="switch" type="checkbox" data-visual="energy"></label>
+       <label class="setting-row"><span>Tile damage numbers <small class="muted">white</small></span><input class="switch" type="checkbox" data-visual="tiles"></label>
+       <label class="setting-row"><span>Opponent's numbers <small class="muted">their energy / tile damage</small></span><input class="switch" type="checkbox" data-visual="opponent"></label>
+       <label class="setting-row"><span>Equipment hit flashes</span><input class="switch" type="checkbox" data-visual="flashes"></label>
+       <label class="setting-row"><span>Equipment HP bars</span><select data-visual="hpBars"><option value="always">Always visible</option><option value="damaged">When damaged or selected</option><option value="selected">Selected equipment only</option><option value="off">Off</option></select></label>
+       <label class="setting-row"><span>Floating text size</span><input type="range" min="0.7" max="1.6" step="0.1" data-visual="textSize"><output></output></label>
+       <label class="setting-row"><span>Number stays after the last hit</span><input type="range" min="0.3" max="3" step="0.1" data-visual="linger"><output></output></label>
+       <label class="setting-row"><span>Fade-out time</span><input type="range" min="0.1" max="1.5" step="0.1" data-visual="fade"><output></output></label>
+       <button class="primary cyan full" id="visual-reset">Reset combat feedback</button>
+      </div>
       <div class="notice">Audio, quality and FPS preferences are saved for engine integration; no actual audio or quality-dependent renderer is included.</div>
      </div>
      <div class="setting-page" data-setting-page="controls">
@@ -2855,9 +2927,9 @@
        <h2>⌘ Controls</h2><label class="setting-row"><span>Control scheme</span><select data-setting="scheme">
          <option>Virtual Stick + Aim</option>
          <option>Tap to Move</option>
-        </select></label><label class="setting-row"><span>Movement stick</span><select data-setting="stickMode"><option>Floating</option><option>Fixed</option></select></label><label class="setting-row"><span>3D camera orbit (one finger)</span><input class="switch" type="checkbox" data-setting="orbitCam"></label><div class="setting-row"><span>Control positions</span><button class="primary cyan" id="edit-hud">🎮 Customize Controls</button></div><label class="setting-row"><span>Aim assist</span><input class="switch" type="checkbox" data-setting="assist"></label><label class="setting-row"><span>Haptic feedback</span><input class="switch" type="checkbox" data-setting="haptics"></label><label class="setting-row"><span>Left-handed controls</span><input class="switch" type="checkbox" data-setting="leftHand"></label>
+        </select></label><label class="setting-row"><span>Movement stick</span><select data-setting="stickMode"><option>Floating</option><option>Fixed</option></select></label><label class="setting-row"><span>3D camera orbit (one finger)</span><input class="switch" type="checkbox" data-setting="orbitCam"></label><div class="setting-row"><span>Control positions</span><button class="primary cyan" id="edit-hud">🎮 Customize Controls</button></div><label class="setting-row"><span>AI deploys my equipment</span><input class="switch" type="checkbox" data-automation="deploy"></label><label class="setting-row"><span>AI retires my idle equipment</span><input class="switch" type="checkbox" data-automation="retire"></label><label class="setting-row"><span>Aim assist</span><input class="switch" type="checkbox" data-setting="assist"></label><label class="setting-row"><span>Haptic feedback</span><input class="switch" type="checkbox" data-setting="haptics"></label><label class="setting-row"><span>Left-handed controls</span><input class="switch" type="checkbox" data-setting="leftHand"></label>
       </div>
-      <div class="notice">Left-handed layout is reflected in the demo; other control preferences are reserved for Claude's engine.</div>
+      <div class="notice">Equipment automation works with any control mode (Manual, Semi-Auto or Auto) and you can still deploy and retire yourself. Left-handed layout is reflected in the demo; other control preferences are reserved for Claude's engine.</div>
      </div>
      <div class="setting-page" data-setting-page="access">
       <div class="panel">
@@ -2873,7 +2945,7 @@
      <div class="setting-page" data-setting-page="account">
       <div class="panel">
        <h2>⟳ App updates</h2>
-       <div class="setting-row"><span>Installed version</span><strong id="app-version">v0.3.30</strong></div>
+       <div class="setting-row"><span>Installed version</span><strong id="app-version">v0.3.31</strong></div>
        <p class="muted" id="update-status" role="status">Checks automatically when the app opens, when you come back to it, and every 30 minutes.</p><button class="primary cyan full" id="check-updates">Check for updates</button>
       </div>
       <div class="panel">

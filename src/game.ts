@@ -20,6 +20,9 @@ import { Progression, opponentLoadout } from './progression/progression';
 import { Placement } from './ui/placement';
 import { EnergyBar } from './ui/energyBar';
 import { EquipPanel } from './ui/equipPanel';
+import { CARD_KINDS } from './ui/placement';
+import { automation } from './ui/automationSettings';
+import { showBattleDetails } from './ui/battleReport';
 
 const VIEW_KEY = 'tovl-view';
 const COLLISION_KEY = 'tovl-collision';
@@ -149,6 +152,7 @@ export class Game {
     this.touchAim = this.mouseAim = null; this.fireDrag = null; this.fireUiKey = ''; this.moveState = '';
     this.heldAim = null; this.stick = null; this.stickCenter = null; this.field.rig.setYaw(0);
     this.match.collisionMode = this.collisionMode;
+    this.applyAutomation();
     this.applyControlUi(this.match.mode);
     requestAnimationFrame(() => HudEditor.applySaved());
     this.match.onEnd(r => this.finish(r));
@@ -185,6 +189,7 @@ export class Game {
       : `${outcome === 'draw' ? 'Draw' : 'Participation'}: 10% + 10% of your ${r.orange.toFixed(1)}% territory`;
     shell().showResults({ title, orange: r.orange, lettuce: r.lettuce, reason: r.reason,
       reward: { coins, outcome, prize, note, wallet: this.progress.state.coins } });
+    showBattleDetails(this.match!, r);   // v0.3.31: expandable detailed statistics
     shell().emit('engine-match-end', r);
   }
 
@@ -207,6 +212,7 @@ export class Game {
       this.placement.update();
       this.equipPanel.update(dt);
       this.field.equipmentView.setSelected(this.equipPanel.shownUid);
+      this.field.selectedUid = this.equipPanel.shownUid;
       const et = document.getElementById('energy-track');
       if (et) (this.energyBar ??= new EnergyBar(et)).update(m.points[TEAM.ORANGE], m.pointCap, dt);
       this.field.render(dt);
@@ -219,11 +225,23 @@ export class Game {
   /** Only touch the HUD DOM when a shown value changed. */
   private pushHud(force: boolean): void {
     if (!this.match) return;
-    const s = { ...this.match.snapshot(), selected: this.placement.card };
-    const key = [s.time, s.orange, s.lettuce, Math.floor(s.points), s.mode, s.paused, s.slots, s.slotCap, s.overtime, s.selected].join('|');
+    const m = this.match;
+    // v0.3.31: each card's energy and slot cost from this match's (locked) equipment table
+    const cards: Record<string, { cost: number; slots: number }> = {};
+    for (const [card, kind] of Object.entries(CARD_KINDS)) { const d = m.defs[kind]; if (d) cards[card] = { cost: d.cost, slots: d.slots }; }
+    const s = { ...m.snapshot(), selected: this.placement.card, cards };
+    const key = [s.time, s.orange, s.lettuce, Math.floor(s.points), s.mode, s.paused, s.slots, s.slotCap, s.deployed, s.overtime, s.selected,
+      Object.values(cards).map(c => c.cost + ':' + c.slots).join(',')].join('|');
     if (!force && key === this.hudKey) return;
     this.hudKey = key;
     shell().renderBattle(s);
+  }
+
+  /** v0.3.31: your team's equipment automation switches (Settings → Controls) into the running match. */
+  applyAutomation(): void {
+    if (!this.match) return;
+    this.match.autoDeploy[TEAM.ORANGE] = automation.deploy;
+    this.match.autoRetire[TEAM.ORANGE] = automation.retire;
   }
 
   /* ---------------- called by the shell ---------------- */

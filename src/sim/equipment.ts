@@ -144,8 +144,9 @@ export class EquipmentSystem {
   placeError(team: TeamId, kind: DeployKind, col: number, row: number, rot = 0, ignoreCost = false, quick = false): string | null {
     const m = this.m, s: WeaponStats = this.defs[kind], { w, h } = footprint(kind, rot, this.defs), grid = m.grid;
     if (!ignoreCost) {
-      if (m.points[team] < s.cost) return `Needs ${s.cost} ϟ`;
-      if (this.slotsUsed(team) + s.slots > this.capacity()) return 'No free equipment slots';
+      // v0.3.31: energy and slots are told apart
+      if (m.points[team] < s.cost) return `Not enough energy (needs ϟ${s.cost})`;
+      if (this.slotsUsed(team) + s.slots > this.capacity()) return `Not enough slots (needs ${s.slots}, ${Math.max(0, this.capacity() - this.slotsUsed(team))} free)`;
     }
     if (col < 0 || row < 0 || col + w > grid.cols || row + h > grid.rows) return 'Outside the arena';
     for (let r = row; r < row + h; r++)

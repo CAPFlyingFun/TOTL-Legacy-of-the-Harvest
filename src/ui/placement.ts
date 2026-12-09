@@ -29,6 +29,8 @@ import type { EquipmentView } from '../render/equipmentView';
 
 /** Battle cards → equipment (cards not live yet say when they arrive). */
 const CARD_KIND: Record<string, string> = { soldier: 'rapidGunTurret', tower: 'shieldWall', cannon: 'cannon', drone: 'scout' };
+/** v0.3.31: card id → equipment kind (the HUD shows each card's energy and slot cost from it). */
+export const CARD_KINDS: Readonly<Record<string, string>> = CARD_KIND;
 const LATER: Record<string, string> = { scout: 'The Scout arrives in Phase 4C.' };
 /** v0.3.29: kinds that can be turned 90° (the 3 x 3 cannon and 2 x 2 turret look the same either way). */
 const ROTATES = new Set(['shieldWall']);
@@ -245,8 +247,12 @@ export class Placement {
 
   /** Re-check validity and redraw (also every frame: energy and territory change). */
   update(): void {
-    if (!this.kind) return;
     const m = this.host.match();
+    // v0.3.31: while you plan a piece, its energy and slots are set aside so the
+    // equipment AI (if you switched it on) can't spend them first
+    const r = m?.reserved[TEAM.ORANGE];
+    if (r) { const d = this.kind ? this.def(this.kind) : null; r.cost = d ? d.cost : 0; r.slots = d ? d.slots : 0; }
+    if (!this.kind) return;
     if (!m || m.phase !== 'running') { this.cancel(); return; }
     const s = this.def(this.kind), fp = footprint(this.kind, this.rot), why = this.error();
     const show = this.at ?? this.hoverAt;
@@ -259,7 +265,8 @@ export class Placement {
     b.classList.toggle('bad', !!why && !!this.at);
     b.classList.toggle('dragging', this.stage === 'drag');
     (b.querySelector('.pb-name') as HTMLElement).textContent = s.short;
-    (b.querySelector('.pb-cost') as HTMLElement).textContent = `ϟ ${s.cost} · ${s.slots} slot${s.slots === 1 ? '' : 's'}`;
+    // v0.3.31: energy (cyan ϟ) and slots (violet ▦) as two badges
+    (b.querySelector('.pb-cost') as HTMLElement).innerHTML = `<span class="cost-en" title="Energy">ϟ${s.cost}</span><span class="cost-sl" title="Equipment slots">▦${s.slots}</span>`;
     const state = this.stage === 'drag' ? (this.at ? (why ? `✕ ${why}` : '✓ Let go to plan it here') : 'Drag onto the battlefield')
       : !this.at ? 'Tap the battlefield to put it down'
       : why ? `✕ ${why}` : '✓ Valid — press Deploy';

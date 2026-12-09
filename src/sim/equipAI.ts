@@ -54,13 +54,18 @@ export class EquipmentAI {
 
   constructor(readonly team: TeamId, offset = 0) { this.timer = 2 + offset; }
 
-  tick(m: Match, dt: number): void {
+  /**
+   * v0.3.31: `deploy` and `retire` are separate switches (the player can let
+   * the AI do either, both or neither, in any control mode).
+   */
+  tick(m: Match, dt: number, deploy = true, retire = true): void {
     this.timer -= dt;
     if (this.timer > 0) return;
     this.timer = THINK_EVERY;
-    this.setModes(m);
-    const near = m.points[this.team] >= m.pointCap - 1;   // about to waste income: spend
-    if (this.tryRetire(m)) return;
+    if (deploy) this.setModes(m);
+    const near = this.points(m) >= m.pointCap - 1;   // about to waste income: spend
+    if (retire && this.tryRetire(m, deploy)) return;
+    if (!deploy) return;
     if (this.free(m) <= 0) { this.last = 'no free slots'; return; }
     if (this.tryCounter(m)) return;
     if (this.tryShield(m)) return;
@@ -69,10 +74,12 @@ export class EquipmentAI {
   }
 
   private note(what: string, key: string): true { this.last = what; this.did[key] = (this.did[key] ?? 0) + 1; return true; }
-  private free(m: Match): number { return m.equipment.capacity() - m.equipment.slotsUsed(this.team); }
+  /** Energy / slots it may use: what the player set aside for a PLANNED piece is left alone. */
+  private points(m: Match): number { return m.points[this.team] - m.reserved[this.team].cost; }
+  private free(m: Match): number { return m.equipment.capacity() - m.equipment.slotsUsed(this.team) - m.reserved[this.team].slots; }
   private can(m: Match, kind: DeployKind): boolean {
     const s = m.defs[kind];
-    return m.points[this.team] >= s.cost && this.free(m) >= s.slots;
+    return this.points(m) >= s.cost && this.free(m) >= s.slots;
   }
   private mine(m: Match): Equip[] { return m.equipment.list.filter(e => e.team === this.team); }
   private enemyAttackers(m: Match): Equip[] { return m.equipment.list.filter(e => e.team !== this.team && e.weapon); }
@@ -95,10 +102,12 @@ export class EquipmentAI {
    * that has captured nothing and damaged nothing for IDLE_RETIRE s, or a
    * shield nobody has shot at for SHIELD_IDLE_RETIRE s. One at a time.
    */
-  private tryRetire(m: Match): boolean {
+  private tryRetire(m: Match, deploying: boolean): boolean {
     if (m.elapsed - this.lastRetire < RETIRE_COOLDOWN) return false;
     const cheapest = Math.min(m.defs.rapidGunTurret.cost, m.defs.shieldWall.cost);
-    if (this.free(m) >= 2 || m.points[this.team] < cheapest) return false;   // slots not needed right now
+    // only when its own deploying wants the slots (energy for a new piece, under 2 free);
+    // retire-only (deploy off): an idle piece is retired once it has done nothing for long enough
+    if (deploying && (this.free(m) >= 2 || this.points(m) < cheapest)) return false;
     let worst: Equip | null = null, worstIdle = 0;
     for (const e of this.mine(m)) {
       const limit = e.weapon ? IDLE_RETIRE : SHIELD_IDLE_RETIRE;
@@ -133,7 +142,7 @@ export class EquipmentAI {
     if (!uncovered.length) return false;
     if (!this.can(m, 'cannon')) {
       // save up for it (don't spend on lesser gear) when it's close
-      if (this.free(m) >= m.defs.cannon.slots && m.points[this.team] >= m.defs.cannon.cost - 2) { this.last = 'saving for a cannon'; return true; }
+      if (this.free(m) >= m.defs.cannon.slots && this.points(m) >= m.defs.cannon.cost - 2) { this.last = 'saving for a cannon'; return true; }
       return false;
     }
     const home = m.baseOf(this.team), fp = footprint('cannon', 0, m.defs);
@@ -196,7 +205,7 @@ export class EquipmentAI {
   /** 4. A turret where it covers the most enemy ground nobody covers yet. */
   private tryTurret(m: Match, spendNow: boolean): boolean {
     const s = m.defs.rapidGunTurret;
-    if (!this.can(m, 'rapidGunTurret')) { if (m.points[this.team] < s.cost) this.last = 'saving points'; return false; }
+    if (!this.can(m, 'rapidGunTurret')) { if (this.points(m) < s.cost) this.last = 'saving points'; return false; }
     const T = CONFIG.grid.tile, mine = this.mine(m).filter(e => e.kind === 'rapidGunTurret');
     const home = m.baseOf(this.team);
     const front = m.frontTiles(this.team, home.x, home.y, 400);

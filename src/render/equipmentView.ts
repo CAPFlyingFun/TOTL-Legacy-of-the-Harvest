@@ -10,6 +10,7 @@
 import * as THREE from 'three';
 import { CONFIG, TEAM, type TeamId } from '../sim/config';
 import type { Equip, DeployKind, EquipEvent } from '../sim/equipment';
+import { visual } from '../ui/visualSettings';
 
 const T = () => CONFIG.grid.tile;
 
@@ -28,24 +29,14 @@ const G = {
   hub: new THREE.CylinderGeometry(0.5, 0.5, 1, 14),
   selRing: new THREE.RingGeometry(0.86, 1, 48),
   burst: new THREE.RingGeometry(0.7, 1, 40),
-  hpBack: new THREE.PlaneGeometry(1, 1),
-  // bar fill grows from its left edge
-  barFill: new THREE.PlaneGeometry(1, 1).translate(0.5, 0, 0),
 };
 /**
- * v0.3.29 equipment indicators (equipment CAN take damage, characters can't):
- *   every piece: an overhead HP bar (green → yellow at half → red at a quarter)
- *   attackers (turret, cannon): a thin amber reload bar under it while reloading
- * Small, fixed world size: they shrink with the battlefield when zoomed out.
+ * v0.3.31: the HP and reload bars are drawn by the screen-space combat
+ * overlay (src/render/combatOverlay.ts) so they stay readable at any zoom.
+ * This view keeps the models, the selection ring, the hit flash and the
+ * shutdown effect.
  */
-const BAR_W = 26, BAR_H = 3.2, BAR_Y = 40;
-const BAR = {
-  back: new THREE.MeshBasicMaterial({ color: 0x101c23, depthTest: false, transparent: true, opacity: 0.85 }),
-  hpHigh: new THREE.MeshBasicMaterial({ color: 0x7be25a, depthTest: false }),
-  hpMid: new THREE.MeshBasicMaterial({ color: 0xffd84a, depthTest: false }),
-  hpLow: new THREE.MeshBasicMaterial({ color: 0xff5a4a, depthTest: false }),
-  reload: new THREE.MeshBasicMaterial({ color: 0xffb94a, depthTest: false }),
-};
+const FLASH_TIME = 0.18;
 G.barrel.rotateX(Math.PI / 2);   // points along -z (up the field) after the head turns
 G.cannonBarrel.rotateX(Math.PI / 2); G.cannonMuzzle.rotateX(Math.PI / 2); G.hub.rotateZ(Math.PI / 2);
 const SEL_MAT = new THREE.MeshBasicMaterial({ color: 0x6ff0ff, transparent: true, opacity: 0.9, side: THREE.DoubleSide, depthWrite: false });
@@ -113,7 +104,9 @@ function build(kind: DeployKind, w: number, h: number, team: TeamId, ghost?: THR
 
 export class EquipmentView {
   readonly group = new THREE.Group();
-  private shown = new Map<number, { obj: THREE.Group; head: THREE.Object3D | null; facing: number; bar: THREE.Group; hp: THREE.Mesh; rl: THREE.Mesh | null; rlBack: THREE.Mesh | null; flash: number }>();
+  // v0.3.31: HP / reload bars moved to the screen-space combat overlay (combatOverlay.ts);
+  // each piece has a white hit-flash shell here instead
+  private shown = new Map<number, { obj: THREE.Group; head: THREE.Object3D | null; facing: number; flashMesh: THREE.Mesh; flashMat: THREE.MeshBasicMaterial; flash: number }>();
   /** v0.3.29: shutdown effects (a piece sinking and shrinking + a burst ring). */
   private fx: { obj: THREE.Group; ring: THREE.Mesh; mat: THREE.MeshBasicMaterial; t: number; life: number }[] = [];
   private sel = new THREE.Mesh(G.selRing, SEL_MAT);
@@ -138,12 +131,13 @@ export class EquipmentView {
   events(list: EquipEvent[]): void {
     for (const ev of list) {
       const s = this.shown.get(ev.e.uid);
-      if (ev.type === 'hit' && s) s.flash = 0.12;
+      if (ev.type === 'hit' && s) s.flash = FLASH_TIME;
       else if (ev.type === 'down' && s) {
         // the piece itself becomes the effect: it sinks, shrinks and is gone
-        this.group.remove(s.bar);
+        // (v0.3.31: destroyed = a bright orange burst; retired = a soft blue one)
+        this.group.remove(s.flashMesh); s.flashMat.dispose();
         this.shown.delete(ev.e.uid);
-        const mat = new THREE.MeshBasicMaterial({ color: ev.e.gone?.reason === 'retired' ? 0x9fdcff : 0xffd27a, transparent: true, opacity: 0.9, side: THREE.DoubleSide, depthWrite: false });
+        const mat = new THREE.MeshBasicMaterial({ color: ev.e.gone?.reason === 'retired' ? 0x9fdcff : 0xff8a2a, transparent: true, opacity: 1, side: THREE.DoubleSide, depthWrite: false, blending: THREE.AdditiveBlending });
         const ring = new THREE.Mesh(G.burst, mat);
         ring.rotation.x = -Math.PI / 2; ring.position.set(ev.e.x, 2, ev.e.y); ring.renderOrder = 12;
         ring.scale.setScalar(Math.max(ev.e.w, ev.e.h) * T() * 0.5);
@@ -155,7 +149,7 @@ export class EquipmentView {
   }
 
   /** Mirror the match's equipment list (adds / removes / turns turret heads). */
-  sync(list: readonly Equip[], dt: number, camQ?: THREE.Quaternion): void {
+  sync(list: readonly Equip[], dt: number, _camQ?: THREE.Quaternion): void {
     const alive = new Set<number>();
     for (const e of list) {
       alive.add(e.uid);
@@ -163,43 +157,32 @@ export class EquipmentView {
       if (!s) {
         const obj = build(e.kind, e.w, e.h, e.team);
         obj.position.set(e.x, 0, e.y);
-        // overhead indicators (billboarded below)
-        const bar = new THREE.Group();
-        const back = new THREE.Mesh(G.hpBack, BAR.back); back.scale.set(BAR_W + 1.5, BAR_H + 1.5, 1);
-        const hp = new THREE.Mesh(G.barFill, BAR.hpHigh); hp.scale.set(BAR_W, BAR_H, 1); hp.position.set(-BAR_W / 2, 0, 0.1);
-        back.renderOrder = 20; hp.renderOrder = 21;
-        bar.add(back, hp);
-        let rl: THREE.Mesh | null = null, rlBack: THREE.Mesh | null = null;
-        if (e.weapon) {
-          rlBack = new THREE.Mesh(G.hpBack, BAR.back); rlBack.scale.set(BAR_W + 1.5, 2.2, 1); rlBack.position.y = -BAR_H - 1;
-          rl = new THREE.Mesh(G.barFill, BAR.reload); rl.scale.set(BAR_W, 1.4, 1); rl.position.set(-BAR_W / 2, -BAR_H - 1, 0.1);
-          rlBack.renderOrder = 20; rl.renderOrder = 21;
-          bar.add(rlBack, rl);
-        }
-        bar.position.set(e.x, BAR_Y + (e.kind === 'shieldWall' ? -6 : e.kind === 'cannon' ? 6 : 0), e.y);
-        this.group.add(obj, bar);
-        s = { obj, head: obj.getObjectByName('head') ?? null, facing: e.facing, bar, hp, rl, rlBack, flash: 0 };
+        // v0.3.31 hit flash: a white glowing shell over the piece, shown for a moment per hit
+        const flashMat = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending });
+        const flashMesh = new THREE.Mesh(G.pad, flashMat);
+        const fh = e.kind === 'shieldWall' ? 26 : e.kind === 'cannon' ? 30 : 26;
+        flashMesh.scale.set(e.w * T() * 1.08, fh, e.h * T() * 1.08); flashMesh.position.set(e.x, fh / 2, e.y);
+        flashMesh.visible = false; flashMesh.renderOrder = 15;
+        this.group.add(obj, flashMesh);
+        s = { obj, head: obj.getObjectByName('head') ?? null, facing: e.facing, flashMesh, flashMat, flash: 0 };
         this.shown.set(e.uid, s);
-      }
-      // HP bar
-      const f = Math.max(0, Math.min(1, e.hp / (e.maxHp || 1)));
-      s.hp.scale.x = Math.max(0.001, BAR_W * f);
-      s.hp.material = f <= 0.25 ? BAR.hpLow : f <= 0.5 ? BAR.hpMid : BAR.hpHigh;
-      if (camQ) s.bar.quaternion.copy(camQ);
-      // reload indicator: only while the magazine reloads
-      if (s.rl && s.rlBack && e.weapon) {
-        const on = e.weapon.reloading;
-        s.rl.visible = s.rlBack.visible = on;
-        if (on) s.rl.scale.x = Math.max(0.001, BAR_W * e.weapon.reloadProgress);
       }
       if (s.head) {
         let d = e.facing - s.facing; d = Math.atan2(Math.sin(d), Math.cos(d));
         s.facing += d * (1 - Math.exp(-12 * dt));
         s.head.rotation.y = -s.facing;
       }
-      // hit: a quick squash so you can see it took damage
-      if (s.flash > 0) { s.flash -= dt; const k = 1 + Math.max(0, s.flash) * 0.6; s.obj.scale.set(k, 2 - k, k); }
-      else if (s.obj.scale.x !== 1) s.obj.scale.set(1, 1, 1);
+      // hit: a white flash and a quick squash (Settings → Combat feedback → hit flashes)
+      if (s.flash > 0 && visual.flashes) {
+        s.flash -= dt;
+        const f = Math.max(0, s.flash / FLASH_TIME);
+        const k = 1 + f * 0.1; s.obj.scale.set(k, 2 - k, k);
+        s.flashMesh.visible = true; s.flashMat.opacity = 0.75 * f;
+      } else {
+        if (s.flash > 0) s.flash = 0;
+        if (s.obj.scale.x !== 1) s.obj.scale.set(1, 1, 1);
+        s.flashMesh.visible = false;
+      }
       if (e.uid === this.selUid) {
         this.sel.visible = true;
         this.sel.position.set(e.x, 1.2, e.y);
@@ -207,7 +190,7 @@ export class EquipmentView {
       }
     }
     if (!this.selUid || !alive.has(this.selUid)) this.sel.visible = false;
-    for (const [uid, s] of this.shown) if (!alive.has(uid)) { this.group.remove(s.obj, s.bar); this.shown.delete(uid); }
+    for (const [uid, s] of this.shown) if (!alive.has(uid)) { this.group.remove(s.obj, s.flashMesh); s.flashMat.dispose(); this.shown.delete(uid); }
     // shutdown effects
     for (let i = this.fx.length - 1; i >= 0; i--) {
       const f = this.fx[i]; f.t += dt;
@@ -248,7 +231,7 @@ export class EquipmentView {
   }
 
   clear(): void {
-    for (const s of this.shown.values()) this.group.remove(s.obj, s.bar);
+    for (const s of this.shown.values()) { this.group.remove(s.obj, s.flashMesh); s.flashMat.dispose(); }
     this.shown.clear();
     for (const f of this.fx) { this.group.remove(f.obj, f.ring); f.mat.dispose(); }
     this.fx.length = 0;

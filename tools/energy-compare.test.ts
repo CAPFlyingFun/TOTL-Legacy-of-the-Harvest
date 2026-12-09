@@ -15,7 +15,7 @@ const MOVING = new Set(['advance', 'roam', 'play', 'back', 'avoid', 'retreat']);
 function game(capture: boolean, seed: number) {
   CONFIG.captureEnergy.on = capture;
   const m = new Match({ mode: 'auto', seed });
-  m.autoDeploy[TEAM.ORANGE] = true; m.autoDeploy[TEAM.LETTUCE] = true;
+  m.autoDeploy[TEAM.ORANGE] = true; m.autoDeploy[TEAM.LETTUCE] = true; m.autoRetire[TEAM.ORANGE] = true;
   const stuck = [0, 0], prev = m.commanders.map(c => ({ x: c.entity.x, y: c.entity.y }));
   const dt = 1 / 30, slow = CONFIG.commander.speed * dt * 0.1;
   const t0 = performance.now();

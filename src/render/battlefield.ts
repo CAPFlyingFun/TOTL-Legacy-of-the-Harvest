@@ -21,7 +21,10 @@ import { ModelLibrary, animateUnit, type UnitKind } from './models';
 import { CombatEffects } from './effects';
 import { EquipmentView } from './equipmentView';
 import { HumanUnits } from './humanUnits';
+import { CombatOverlay } from './combatOverlay';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
+
+const SCRATCH = new THREE.Vector3();
 
 /** Rotate angle `from` toward `to` along the short way, easing at `rate` per second. */
 export function turnToward(from: number, to: number, dt: number, rate: number): number {
@@ -70,6 +73,10 @@ export class Battlefield {
   readonly equipmentView = new EquipmentView();
   /** v0.3.30: the commanders as human characters (experimental; off by default) */
   readonly humans = new HumanUnits(import.meta.env.BASE_URL);
+  /** v0.3.31: screen-space HP bars and cumulative floating numbers (HTML over the canvas). */
+  readonly overlay: CombatOverlay;
+  /** The equipment whose panel is open (its bar shows HP numbers). */
+  selectedUid = 0;
   /** Aim to show this frame (set by the game), in room coords. */
   aim: { x: number; y: number } | null = null;
   private match: Match | null = null;
@@ -89,6 +96,7 @@ export class Battlefield {
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.setClearColor(0x081523);
+    this.overlay = new CombatOverlay(canvas.parentElement ?? document.body, canvas);
     this.renderer.info.autoReset = true;
 
     const room = CONFIG.room;
@@ -150,6 +158,7 @@ export class Battlefield {
     this.shownFacing = null;
     this.effects.clear();
     this.equipmentView.clear();
+    this.overlay.setMatch(match);
     if (!match) { this.humans.setMatch(null, this.matchLayer); return; }
 
     for (const b of match.bases) {
@@ -222,7 +231,7 @@ export class Battlefield {
 
   /** World point (room x, height, room y) → pixel on the arena canvas, or null if behind the camera. */
   toScreen(x: number, h: number, y: number): { x: number; y: number } | null {
-    const v = new THREE.Vector3(x, h, y).project(this.rig.camera);
+    const v = SCRATCH.set(x, h, y).project(this.rig.camera);   // v0.3.31: no allocation (called for every bar / number each frame)
     if (v.z > 1) return null;
     return { x: (v.x + 1) / 2 * this.rig.viewW, y: (1 - v.y) / 2 * this.rig.viewH };
   }
@@ -235,6 +244,7 @@ export class Battlefield {
 
     this.territory.sync();
     this.territory.setDetail(CONFIG.grid.tile * this.rig.scale);
+    this.overlay.equipEvents(this.match.equipment.events);   // v0.3.31: damage numbers (before the view drains them)
     this.equipmentView.events(this.match.equipment.events);
     this.equipmentView.sync(this.match.equipment.list, dt, this.rig.camera.quaternion);
 
@@ -253,6 +263,7 @@ export class Battlefield {
 
     // combat effects
     for (const ev of m.events) if (ev.type === 'impact') this.effects.impact(ev.x, ev.y, ev.team);
+    this.overlay.matchEvents(m.events);          // v0.3.31: energy + tile-damage numbers
     m.events.length = 0;
     this.effects.setScreenScale(this.rig.scale);
     this.effects.syncProjectiles(m.projectiles);
@@ -297,6 +308,8 @@ export class Battlefield {
     for (const o of this.others) o.obj.visible = robots;
 
     this.renderer.render(this.scene, this.rig.camera);
+    this.overlay.update(this.match.paused ? 0 : dt, (x, h, y) =>   // frozen while paused
+       this.toScreen(x, h, y), this.canvas.offsetLeft, this.canvas.offsetTop, this.selectedUid);
     this.rig.changed = false;
     this.stats.drawCalls = this.renderer.info.render.calls;
     this.stats.triangles = this.renderer.info.render.triangles;
