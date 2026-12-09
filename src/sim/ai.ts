@@ -33,8 +33,10 @@ import { Perlin } from './noise';
 /** v0.3.23 Perlin: how fast the walking sway and aim wobble change (cycles-ish per second). */
 const SWAY_SPEED = 0.35, WOBBLE_SPEED = 0.6;
 
-/** v0.3.22: a movement choice (advance / hold / back / roam) lasts at least this long. */
-const STATE_MIN_SECONDS = 2;
+/** v0.3.24 brain: what it's doing is only dropped for an option scoring at least this ratio of it, plus this margin. */
+const SWITCH_RATIO = 1.3, SWITCH_MARGIN = 8;
+type MoveChoice = 'hold' | 'advance' | 'back' | 'roam';
+const MOVE_CHOICES: MoveChoice[] = ['hold', 'advance', 'back', 'roam'];
 /** v0.3.22: no progress toward a walking goal for this long = give the goal up. */
 const STUCK_SECONDS = 3;
 
@@ -52,7 +54,9 @@ export class AIController {
   private targetTile = -1;
   private targetUnit: Entity | null = null;
   private timer = 0;
-  private stateSince = -999;
+  /** v0.3.24: the last movement scores (dev readout). */
+  scores: Record<MoveChoice, number> = { hold: 0, advance: 0, back: 0, roam: 0 };
+
   private bestDist = Infinity;
   private stuckSince = 0;
   /** Auto: a reachable enemy tile farther than detection range to walk toward. */
@@ -189,20 +193,31 @@ export class AIController {
     const D = this.kind === 'tile' && this.target ? Math.hypot(this.target.x - c.x, this.target.y - c.y) / T
       : this.far ? Math.hypot(this.far.x - c.x, this.far.y - c.y) / T : this.frontTiles;
     const prevState = this.state;
-    let st: typeof this.state = this.state === 'retreat' || this.state === 'roam' ? 'hold' : this.state;
-    if (!this.kind && frontPt) st = 'advance';   // nothing to shoot here: go find something
-    if (D > TUNING.advanceBeyond) st = 'advance';
-    else if (st === 'advance' && D <= TUNING.preferMax) st = 'hold';
-    // backing off is about the CLOSEST enemy ground, whatever we're shooting at
-    const near = Math.min(D, this.frontTiles);
-    if (near < TUNING.preferMin) st = 'back';
-    else if (st === 'back' && near >= Math.min(TUNING.preferMin + 2, TUNING.preferMax)) st = 'hold';
-    // roaming to a far front-line spot (safety back-off still wins — and ends the roam,
-    // or it ping-pongs between "go there" and "too close, back off")
-    if (st === 'back' && this.roamGoal) { this.roamTile = -1; this.roamGoal = null; }
-    if (this.roamGoal && st !== 'back') st = 'roam';
-    // v0.3.22: walking but not getting anywhere (e.g. a base in the way)? give up that
-    // goal after a few seconds instead of pushing against it all match
+    // v0.3.24 BRAIN (from Galaxy Defenders' mind.ts): every movement option
+    // scores itself 0–100; the best one wins, but what it's already doing is
+    // HELD TO (commitment): it only switches when another option clearly beats
+    // it (SWITCH_RATIO x its score + SWITCH_MARGIN), or in an emergency.
+    const sc: Record<MoveChoice, number> = { hold: 0, advance: 0, back: 0, roam: 0 };
+    const near = Math.min(D, this.frontTiles);   // backing off is about the CLOSEST enemy ground
+    sc.hold = this.kind ? 30 : 5;                                     // something to shoot: stay and shoot it
+    if (!this.kind && (frontPt || this.far)) sc.advance = 50;         // nothing to shoot here: go find something
+    if (D > TUNING.advanceBeyond) sc.advance = Math.max(sc.advance, 40 + (D - TUNING.advanceBeyond) * 3);
+    else if (prevState === 'advance' && D > TUNING.preferMax) sc.advance = Math.max(sc.advance, 35);   // finish the walk in
+    if (near < TUNING.preferMin) sc.back = 60 + (TUNING.preferMin - near) * 10;
+    else if (prevState === 'back' && near < Math.min(TUNING.preferMin + 2, TUNING.preferMax)) sc.back = 40;   // a little extra room
+    if (this.roamGoal) sc.roam = 55;
+    let best: MoveChoice = 'hold';
+    for (const k of MOVE_CHOICES) if (sc[k] > sc[best]) best = k;
+    let st: typeof this.state = best;
+    if (prevState !== 'retreat') {
+      const cur = prevState as MoveChoice, curScore = sc[cur];
+      const emergency = best === 'back' && near < TUNING.preferMin - 2;
+      if (curScore > 0 && !emergency && sc[best] < curScore * SWITCH_RATIO + SWITCH_MARGIN) st = cur;   // held to
+    }
+    if (st === 'back' && this.roamGoal) { this.roamTile = -1; this.roamGoal = null; }   // backing off ends a roam
+    this.scores = sc;
+    // walking but not getting anywhere (e.g. a base in the way)? give up that
+    // goal after a few seconds instead of pushing against it all match (v0.3.22)
     const moving = st === 'roam' || st === 'advance';
     if (moving) {
       const goal = st === 'roam' ? this.roamGoal : (this.far ?? this.target ?? frontPt);
@@ -214,11 +229,6 @@ export class AIController {
         st = 'hold';
       }
     } else { this.bestDist = Infinity; this.stuckSince = m.elapsed; }
-    // v0.3.22: commit to a movement choice for a moment (no tennis back and
-    // forth) — except backing off when enemy ground is really close
-    const urgent = st === 'back' && near < TUNING.preferMin - 2;
-    if (st !== prevState && prevState !== 'retreat' && !urgent && m.elapsed - this.stateSince < STATE_MIN_SECONDS) st = prevState;
-    if (st !== prevState) this.stateSince = m.elapsed;
     this.state = st;
     const tooCloseUnit = threat && td < TUNING.preferMin * T;
 
