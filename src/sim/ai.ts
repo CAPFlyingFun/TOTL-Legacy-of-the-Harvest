@@ -21,12 +21,13 @@
        until within preferMax (12)
      • closer than preferMin (6) → back off to a safer distance
      • otherwise hold position and shoot
-     • v0.3.25 TACTICAL AVOIDANCE: an enemy unit closer than avoidStart (12
-       tiles) → slide away ALONG the front line toward enemy ground it can
-       paint (not just retreat) until avoidUntil (18) apart; keeps aiming and
+     • v0.3.25 TACTICAL AVOIDANCE: an enemy unit closer than avoidUntil (30
+       tiles) → a gentle nudge away that grows as it closes in; closer than
+       avoidStart (20) → slide away ALONG the front line toward enemy ground
+       it can paint (not just retreat); keeps aiming and
        painting meanwhile, and may reposition during a reload. Each unit can
        have its own distances / strength, or ignore avoidance.
-     • v0.3.25 CORRIDORS: with no splash the rifle paints one tile per hit,
+     • v0.3.25 CORRIDORS: with no splash the Rapid Gun paints one tile per hit,
        and the commander is ~2.4 tiles wide, so before walking on it paints
        every enemy tile its body would touch on the way (a 3-tile-wide lane).
    Cheap: one bounded tile scan every 0.2 s, no pathfinding.
@@ -157,6 +158,9 @@ export class AIController {
 
   private evaluate(m: Match, me: Commander, canMove: boolean): void {
     const T = CONFIG.grid.tile, c = me.entity, mv = me.mover;
+    // v0.3.25: only pick tiles the gun can actually reach (detection range or the
+    // weapon's effective range, whichever is shorter)
+    const reach = Math.min(TUNING.detectRange, me.weapon.stats.range);
     const front = m.nearestEnemyTileIndex(me.team, c.x, c.y);
     const frontPt = front >= 0 ? m.tileCenter(front) : null;
     this.frontTiles = frontPt ? Math.hypot(frontPt.x - c.x, frontPt.y - c.y) / T : Infinity;
@@ -196,11 +200,11 @@ export class AIController {
       const call = this.coach.call;
       const keepCur = !newPlay && this.kind === 'tile' && this.targetTile >= 0 && m.grid.owner[this.targetTile] !== me.team &&
         !m.locked[this.targetTile] && m.clearShot(c.x, c.y, this.targetTile) &&
-        Math.hypot(m.tileCenter(this.targetTile).x - c.x, m.tileCenter(this.targetTile).y - c.y) / T <= TUNING.detectRange;
+        Math.hypot(m.tileCenter(this.targetTile).x - c.x, m.tileCenter(this.targetTile).y - c.y) / T <= reach;
       let inRange = keepCur ? this.targetTile : -1;
-      if (inRange < 0 && this.frontTiles <= TUNING.detectRange) {
-        inRange = pickByPattern(m, this.paint, me.team, c.x, c.y, TUNING.detectRange, call.focus);
-        if (inRange < 0) inRange = m.nearestReachableEnemyTile(me.team, c.x, c.y, TUNING.detectRange);
+      if (inRange < 0 && this.frontTiles <= reach) {
+        inRange = pickByPattern(m, this.paint, me.team, c.x, c.y, reach, call.focus);
+        if (inRange < 0) inRange = m.nearestReachableEnemyTile(me.team, c.x, c.y, reach);
       }
       // Full Auto also roams: sometimes it picks a front-line spot ANYWHERE on the
       // map and walks there (shooting only once it's within detection range), so
@@ -213,7 +217,7 @@ export class AIController {
       }
       if (canMove && this.roamTile >= 0 && m.grid.owner[this.roamTile] !== me.team) {
         const rp = m.tileCenter(this.roamTile), rd = Math.hypot(rp.x - c.x, rp.y - c.y) / T;
-        if (rd > TUNING.detectRange || !m.clearShot(c.x, c.y, this.roamTile)) {
+        if (rd > reach || !m.clearShot(c.x, c.y, this.roamTile)) {
           this.roamGoal = rp;          // walk there; keep shooting whatever is in range meanwhile
         } else { inRange = this.roamTile; this.roamTile = -1; this.roamGoal = null; }
       } else { this.roamTile = -1; this.roamGoal = null; }
@@ -258,8 +262,11 @@ export class AIController {
     // (preferMax), then stop and paint — never all the way onto the front edge
     if (goal && goalD > TUNING.preferMax + 3) sc.play = 52;
     else if (goal && prevState === 'play' && goalD > TUNING.preferMax) sc.play = 40;   // finish getting there
-    // v0.3.25 tactical avoidance: an enemy unit is too close → get some distance
-    // (starts inside avoidStart, keeps going until avoidUntil: no flip-flopping)
+    // v0.3.25 tactical avoidance, airplane style (Joshua's airplane/burger system):
+    // the closer an enemy unit gets, the harder it steers away.
+    //   avoidUntil..avoidStart: SOFT zone — a gentle nudge away is blended into
+    //     whatever it's doing (grows as they close in; no state change, no stopping)
+    //   inside avoidStart: the full AVOID move, scored higher the closer they are
     const av = this.avoidSettings();
     let foe: Entity | null = null, fd = Infinity;
     for (const e of m.entities) {
@@ -270,8 +277,8 @@ export class AIController {
     const foeT = fd / T;
     this.foeTiles = foeT;
     if (canMove && av.on && av.strength > 0 && foe) {
-      if (foeT < av.start) sc.avoid = Math.min(98, (70 + (av.start - foeT) * 2) * av.strength);
-      else if (prevState === 'avoid' && foeT < av.until) sc.avoid = 45 * av.strength;
+      if (foeT < av.start) sc.avoid = Math.min(98, (60 + 38 * closeness(foeT, av.start)) * av.strength);
+      else if (prevState === 'avoid' && foeT < av.start + 2) sc.avoid = 45 * av.strength;   // a little hysteresis
     }
     let best: MoveChoice = 'hold';
     for (const k of MOVE_CHOICES) if (sc[k] > sc[best]) best = k;
@@ -310,7 +317,22 @@ export class AIController {
     else if (this.state === 'back' && frontPt) this.setMove(c.x - frontPt.x, c.y - frontPt.y);
     else if (this.state === 'avoid' && foe) { const d = this.avoidHeading(m, me, foe, frontPt); this.setMove(d.x, d.y); }
     else this.move = { x: 0, y: 0 };
-    if (this.state !== 'avoid') this.avoidDir = null;
+    // soft zone: blend a nudge away into the current movement (weight 0 at
+    // avoidUntil, growing to 0.6 x strength at avoidStart); standing still
+    // becomes a slow drift away
+    let nudged = false;
+    if (canMove && foe && av.on && av.strength > 0 && this.state !== 'avoid' && foeT < av.until) {   // (retreat returned earlier)
+      const span = Math.max(1, av.until - av.start);
+      const k = Math.min(1, Math.max(0, (av.until - foeT) / span));
+      const w = Math.min(0.9, 0.6 * av.strength * k * k);
+      if (w > 0.02) {
+        const d = this.avoidHeading(m, me, foe, frontPt);
+        const x = this.move.x * (1 - w) + d.x * w, y = this.move.y * (1 - w) + d.y * w, l = Math.hypot(x, y);
+        this.move = l > 1 ? { x: x / l, y: y / l } : { x, y };
+        nudged = true;
+      }
+    }
+    if (this.state !== 'avoid' && !nudged) this.avoidDir = null;
 
     // v0.3.25 CORRIDORS: walking somewhere (not escaping)? paint the enemy tiles
     // the body would touch on the way first, so the lane is wide enough
@@ -404,6 +426,9 @@ export class AIController {
     this.move = l > 1e-6 ? { x: x / l, y: y / l } : { x: 0, y: 0 };
   }
 }
+
+/** 0 at the edge of avoidance range → 1 when right on top of us. */
+function closeness(d: number, start: number): number { return Math.min(1, Math.max(0, (start - d) / Math.max(1, start))); }
 
 /** Clamp to -1..1 (noise rarely reaches ±1, so callers stretch it a bit first). */
 function clamp1(v: number): number { return v < -1 ? -1 : v > 1 ? 1 : v; }

@@ -3,7 +3,7 @@
    Open: 🛠 on the arena, Settings → Developer, pause menu, or ` key.
    Tabs: Battle · Progress · Unlocks · Weapons · View (3D + performance)
    ===================================================================== */
-import { CONFIG, TEAM, VERSION, WEAPONS, WEAPON_DEFAULTS, saveWeaponOverride, resetWeaponOverrides, type TeamId, type WeaponStats } from '../sim/config';
+import { CONFIG, TEAM, VERSION, WEAPONS, WEAPON_DEFAULTS, STARTING_WEAPON, saveWeaponOverride, resetWeaponOverrides, type TeamId, type WeaponStats } from '../sim/config';
 import { Scenarios } from '../sim/scenarios';
 import type { CollisionMode } from '../sim/movement';
 import type { PaintPattern } from '../sim/patterns';
@@ -13,7 +13,7 @@ import { shell } from '../shell/shellApi';
 import type { Game } from '../game';
 import { simulateSafeAreas, readSafeAreas, measureAppHeight } from '../viewport';
 
-const RIFLE_ROWS: [keyof WeaponStats, string, number][] = [
+const GUN_ROWS: [keyof WeaponStats, string, number][] = [
   ['atk', 'Paint ATK (team upgrades add on top)', 1],
   ['magazine', 'Magazine (rounds)', 1],
   ['fireInterval', 'Fire interval (s)', 0.05],
@@ -21,7 +21,7 @@ const RIFLE_ROWS: [keyof WeaponStats, string, number][] = [
   ['fireJitter', 'Fire interval random spread (0.5 = ±50%)', 0.05],
   ['reloadTime', 'Magazine reload (s)', 0.25],
   ['splash', 'Splash radius (tiles)', 1],
-  ['range', 'Range (tiles)', 1],
+  ['range', 'Effective range (tiles, experiment: 20)', 1],
   ['projectileSpeed', 'Shot speed', 50]
 ];
 
@@ -75,10 +75,10 @@ export class DevMenu {
               <button data-v="mixed" class="on">Mixed</button><button data-v="loose">Loose</button><button data-v="runs">Runs</button><button data-v="stripes">Stripes</button><button data-v="rings">Rings</button><button data-v="drift">Drift</button></div></div>
             <div class="setting-row"><span>Play (both) 🏈🏀</span><div class="seg" id="dev-play">
               <button data-v="coach" class="on">Coach calls</button>${PLAYS.map(p => `<button data-v="${p}">${PLAY_INFO[p].emoji} ${esc(PLAY_INFO[p].name)}</button>`).join('')}</div></div>
-            <p class="muted">Same commander, rifle, magazine, movement rules and AI as yours. Put yourself in Auto to watch AI vs AI. Mixed = each side switches pattern at random about once a minute. Coach calls = each side's coach picks plays from the game situation; pick one play to lock both sides to it.</p>
+            <p class="muted">Same commander, handheld Rapid Gun, magazine, movement rules and AI as yours. Put yourself in Auto to watch AI vs AI. Mixed = each side switches pattern at random about once a minute. Coach calls = each side's coach picks plays from the game situation; pick one play to lock both sides to it.</p>
           </div>
           <div class="panel">
-            <h2>Rapid Paint Rifle (saved on this device)</h2>
+            <h2>Rapid Gun · handheld starting weapon (saved on this device)</h2>
             <div class="dev-tune" id="dev-rifle"></div>
             <p class="muted">Fire interval = wait between shots. Reload = refilling an empty magazine (also R / tap the ammo counter in Manual). Reserve ammo is unlimited. Every weapon has these stats in the Weapons tab.</p>
           </div>
@@ -340,10 +340,10 @@ export class DevMenu {
     });
   }
 
-  /** Rapid Paint Rifle quick panel (Battle tab) — same numbers as the Weapons table. */
+  /** Handheld Rapid Gun quick panel (Battle tab) — same numbers as the Weapons table. */
   private renderRifle(): void {
-    this.$('#dev-rifle').innerHTML = RIFLE_ROWS.map(([k, label, step]) =>
-      `<label class="setting-row"><span>${esc(label)}</span><input type="number" min="0" step="${step}" value="${esc(WEAPONS.rifle[k])}" data-w="rifle" data-k="${k}"></label>`).join('');
+    this.$('#dev-rifle').innerHTML = GUN_ROWS.map(([k, label, step]) =>
+      `<label class="setting-row"><span>${esc(label)}</span><input type="number" min="0" step="${step}" value="${esc(WEAPONS[STARTING_WEAPON][k])}" data-w="${STARTING_WEAPON}" data-k="${k}"></label>`).join('');
     this.bindWeaponInputs();
   }
 

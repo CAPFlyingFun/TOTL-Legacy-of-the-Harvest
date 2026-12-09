@@ -9,7 +9,7 @@ import { WEAPONS, WEAPON_DEFAULTS, TEAM } from '../src/sim/config';
 import { cellCenter } from '../src/sim/combat';
 
 const SEEDS = Number(process.env.SEEDS || 10);
-/** LEGACY=1: the v0.3.24 rifle (3x3 splash, 0.5 s with jitter, 30 balls) to see avoidance when the front moves. */
+/** LEGACY=1: the v0.3.24 weapon (3x3 splash, 0.5 s with jitter, 30 balls) to see avoidance when the front moves. */
 const LEGACY = !!process.env.LEGACY;
 /** CLOSE=1: every 60 s, put both commanders 6 tiles apart on their own side of the front. */
 const CLOSE = !!process.env.CLOSE;
@@ -88,11 +88,11 @@ function suite(on: boolean) {
 
 it.runIf(!!process.env.TOURNAMENT)('avoidance on vs off', () => {
   const saved = TUNING.avoidOn, s0 = TUNING.avoidStart, s1 = TUNING.avoidUntil;
-  if (LEGACY) Object.assign(WEAPONS.rifle, { magazine: 30, fireInterval: 0.5, fireIntervalAtBase: 0.3, fireJitter: 0.5, splash: 1 });
+  if (LEGACY) Object.assign(WEAPONS.rapidGun, { magazine: 30, fireInterval: 0.5, fireIntervalAtBase: 0.3, fireJitter: 0.5, splash: 1 });
   try {
     const off = suite(false), on = suite(true);
-    const out = [`AVOIDANCE (start ${TUNING.avoidStart} / until ${TUNING.avoidUntil} tiles) OFF vs ON (` + SEEDS + ' AI vs AI matches each, same seeds' + (LEGACY ? ', OLD v0.3.24 rifle' : ', new rifle') + (CLOSE ? ', commanders put 7 tiles apart every minute' : '') + ')'];
+    const out = [`AVOIDANCE (start ${TUNING.avoidStart} / until ${TUNING.avoidUntil} tiles) OFF vs ON (` + SEEDS + ' AI vs AI matches each, same seeds' + (LEGACY ? ', OLD v0.3.24 splash weapon' : ', Rapid Gun') + (CLOSE ? ', commanders put 7 tiles apart every minute' : '') + ')'];
     for (const k of Object.keys(on)) out.push(`  ${k.padEnd(46)} ${String((off as Record<string, string>)[k]).padEnd(14)} ${(on as Record<string, string>)[k]}`);
     console.log(out.join('\n'));
-  } finally { TUNING.avoidOn = saved; TUNING.avoidStart = s0; TUNING.avoidUntil = s1; WEAPONS.rifle = { ...WEAPON_DEFAULTS.rifle }; }
+  } finally { TUNING.avoidOn = saved; TUNING.avoidStart = s0; TUNING.avoidUntil = s1; WEAPONS.rapidGun = { ...WEAPON_DEFAULTS.rapidGun }; }
 }, 1800000);

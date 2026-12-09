@@ -19,7 +19,7 @@ const own = (m: Match, c: number, r: number) => m.grid.ownerAt(c, r);
 const hp = (m: Match, c: number, r: number) => m.grid.hp[m.grid.index(c, r)];
 
 describe('sniper shots paint territory (design doc ATK / tile HP)', () => {
-  // v0.3.25: the starting rifle has NO splash — each hit paints single tiles by
+  // v0.3.25: the handheld Rapid Gun has NO splash — each hit paints single tiles by
   // ATK vs tile HP, leftover power carrying into the next enemy tile
   it('ATK 10 vs HP 5: flips 2 tiles in a row and stops (no splash)', () => {
     const m = setup(10, 5);
@@ -102,7 +102,7 @@ describe('sniper reload', () => {
     expect(m.fire(1, 0)).toBe(true); run(m, 0.1);
     expect(m.fire(1, 0)).toBe(false);
     expect(m.reload).toBeGreaterThan(0.1);
-    run(m, WEAPONS.rifle.fireInterval);
+    run(m, WEAPONS.rapidGun.fireInterval);
     expect(m.fire(1, 0)).toBe(true);
   });
 
@@ -114,7 +114,7 @@ describe('sniper reload', () => {
     m.fire(0, -1); run(m, 0.05);
     expect(m.reload).toBeGreaterThan(0.15);
     expect(m.reload).toBeLessThanOrEqual(0.25);
-    run(m, WEAPONS.rifle.fireIntervalAtBase);
+    run(m, WEAPONS.rapidGun.fireIntervalAtBase);
     expect(m.reload).toBe(0);
   });
 });
@@ -169,8 +169,8 @@ describe('commander movement', () => {
 
 describe('control modes + AI controller', () => {
   const HALF = new Match({ bot: false }).grid.counts[TEAM.ORANGE];
-  it('Rapid Paint Rifle defaults (v0.3.25): ATK 1, 60 rounds, 0.25 s everywhere, no jitter, 5 s reload, no splash', () => {
-    const w = WEAPON_DEFAULTS.rifle;
+  it('handheld Rapid Gun defaults (v0.3.25): ATK 1, 60 rounds, 0.25 s everywhere, no jitter, 5 s reload, no splash', () => {
+    const w = WEAPON_DEFAULTS.rapidGun;
     expect([w.atk, w.magazine, w.fireInterval, w.fireIntervalAtBase, w.fireJitter, w.reloadTime, w.splash]).toEqual([1, 60, 0.25, 0.25, 0, 5, 0]);
     expect(CONFIG.teamStart).toEqual({ atk: 1, tileHp: 1 });
   });
@@ -188,7 +188,7 @@ describe('control modes + AI controller', () => {
     expect(m.grid.ownerAt(t.col, t.row)).toBe(TEAM.LETTUCE);
     const a = m.grid.counts[TEAM.ORANGE];
     expect(a).toBeGreaterThan(HALF);
-    run(m, WEAPONS.rifle.fireInterval + 0.3);
+    run(m, WEAPONS.rapidGun.fireInterval + 0.3);
     expect(m.grid.counts[TEAM.ORANGE]).toBeGreaterThan(a);
   });
 
@@ -382,8 +382,8 @@ describe('Color Collision: Strict + Dash', () => {
   });
 });
 
-describe('magazines (Rapid Paint Rifle)', () => {
-  const MAG = WEAPONS.rifle.magazine;
+describe('magazines (handheld Rapid Gun)', () => {
+  const MAG = WEAPONS.rapidGun.magazine;
   const empty = (m: Match) => { for (let i = 0; i < MAG; i++) { m.fire(0, -1); m.update(1 / 30); m.reload = 0; } };
 
   it('each shot uses one round', () => {
@@ -465,13 +465,13 @@ describe('magazines (Rapid Paint Rifle)', () => {
     const bot = new Commander(e); bot.control = 'semi';
     m.commanders.push(bot);
     run(m, 16);
-    expect(bot.weapon.reloading || bot.weapon.ammo < WEAPONS.rifle.magazine).toBe(true);
+    expect(bot.weapon.reloading || bot.weapon.ammo < WEAPONS.rapidGun.magazine).toBe(true);
   });
 
   it('splash radius comes from the weapon (2 = 5x5)', () => {
     const m = setup(1, 1);
-    WEAPONS.rifle.splash = 2;
-    try { m.fire(1, 0); run(m, 1); } finally { WEAPONS.rifle.splash = WEAPON_DEFAULTS.rifle.splash; }
+    WEAPONS.rapidGun.splash = 2;
+    try { m.fire(1, 0); run(m, 1); } finally { WEAPONS.rapidGun.splash = WEAPON_DEFAULTS.rapidGun.splash; }
     expect(own(m, 32, ROW + 2)).toBe(TEAM.ORANGE);
     expect(own(m, 33, ROW)).toBe(TEAM.LETTUCE);
   });
@@ -512,7 +512,7 @@ describe('Auto never stalls (v0.3.14 fix)', () => {
       if (m.weapon.ammo < prev) { gap = Math.max(gap, t - last); last = t; }
       prev = m.weapon.ammo;
     }
-    expect(gap).toBeLessThan(WEAPONS.rifle.reloadTime + 5);   // reload pauses + walking to far tiles, never a stall
+    expect(gap).toBeLessThan(WEAPONS.rapidGun.reloadTime + 5);   // reload pauses + walking to far tiles, never a stall
     // v0.3.25: one tile per hit (no splash) paints slower: ~66% alone in 7 min (was 75%+ with the 3x3 splash)
     expect(m.percents().orange).toBeGreaterThan(60);
   });
@@ -530,7 +530,7 @@ describe('Auto never stalls (v0.3.14 fix)', () => {
 });
 
 describe('AI vs AI (v0.3.18 Lettuce bot)', () => {
-  it('the bot spawns above the Lettuce base with the same commander, rifle and AI', () => {
+  it('the bot spawns above the Lettuce base with the same commander, Rapid Gun and AI', () => {
     const m = new Match({ mode: 'auto' });
     expect(m.bot).not.toBeNull();
     expect(m.bot!.team).toBe(TEAM.LETTUCE);
@@ -552,8 +552,8 @@ describe('AI vs AI (v0.3.18 Lettuce bot)', () => {
       });
     }
     expect(m.result).not.toBeNull();
-    expect(gaps[0]).toBeLessThan(WEAPONS.rifle.reloadTime + 3);
-    expect(gaps[1]).toBeLessThan(WEAPONS.rifle.reloadTime + 3);
+    expect(gaps[0]).toBeLessThan(WEAPONS.rapidGun.reloadTime + 3);
+    expect(gaps[1]).toBeLessThan(WEAPONS.rapidGun.reloadTime + 3);
     const p = m.percents();
     expect(p.orange + p.lettuce + p.neutral).toBe(100);
     expect(Math.min(p.orange, p.lettuce)).toBeGreaterThan(20);   // neither side is wiped out by a bug
@@ -590,14 +590,14 @@ describe('front-line targeting (v0.3.19)', () => {
   });
 });
 
-describe('random wait between shots (v0.3.19, off for the rifle since v0.3.25)', () => {
-  // the starting rifle fires at one steady rate now; the spread still works for
+describe('random wait between shots (v0.3.19, off for the Rapid Gun since v0.3.25)', () => {
+  // the Rapid Gun fires at one steady rate now; the spread still works for
   // weapons that set fireJitter (checked here with the dev override)
-  afterEach(() => { WEAPONS.rifle.fireJitter = WEAPON_DEFAULTS.rifle.fireJitter; WEAPONS.rifle.fireInterval = WEAPON_DEFAULTS.rifle.fireInterval; });
+  afterEach(() => { WEAPONS.rapidGun.fireJitter = WEAPON_DEFAULTS.rapidGun.fireJitter; WEAPONS.rapidGun.fireInterval = WEAPON_DEFAULTS.rapidGun.fireInterval; });
 
-  it('the rifle: always exactly 0.25 s, near the base too', async () => {
+  it('the Rapid Gun: always exactly 0.25 s, near the base too', async () => {
     const { Weapon } = await import('../src/sim/weapon');
-    const w = new Weapon('rifle');
+    const w = new Weapon('rapidGun');
     for (let i = 0; i < 50; i++) {
       w.ammo = 10; w.consume(i % 2 === 0, false);
       expect(w.cooldown).toBe(0.25);
@@ -606,8 +606,8 @@ describe('random wait between shots (v0.3.19, off for the rifle since v0.3.25)',
 
   it('a weapon with spread 0.5 waits 0.25, 0.30 … 0.75 s around 0.5 s', async () => {
     const { Weapon } = await import('../src/sim/weapon');
-    WEAPONS.rifle.fireJitter = 0.5; WEAPONS.rifle.fireInterval = 0.5;
-    const w = new Weapon('rifle'), seen = new Set<number>();
+    WEAPONS.rapidGun.fireJitter = 0.5; WEAPONS.rapidGun.fireInterval = 0.5;
+    const w = new Weapon('rapidGun'), seen = new Set<number>();
     let sum = 0, n = 0;
     for (let i = 0; i < 4000; i++) { w.ammo = 10; w.consume(false, false); seen.add(w.cooldown); sum += w.cooldown; n++; }
     expect([...seen].sort((a, b) => a - b)).toEqual([0.25, 0.3, 0.35, 0.4, 0.45, 0.5, 0.55, 0.6, 0.65, 0.7, 0.75]);
@@ -780,13 +780,13 @@ describe('the playbook (v0.3.24)', () => {
     expect(m.player.ai.coach.play).toBe('cut');
   });
 
-  it('the coach beats "standard only" over a few full matches (old splash rifle)', () => {
-    // v0.3.25: with the new rifle (one tile per hit, same steady rate for both)
+  it('the coach beats "standard only" over a few full matches (old splash weapon)', () => {
+    // v0.3.25: with the Rapid Gun (one tile per hit, same steady rate for both)
     // every shot trades 1-for-1, so NO strategy can change the score and most
-    // matches are draws. The coach is checked with the old 3x3-splash rifle,
+    // matches are draws. The coach is checked with the old 3x3-splash weapon,
     // where where you paint matters.
-    Object.assign(WEAPONS.rifle, { magazine: 30, fireInterval: 0.5, fireIntervalAtBase: 0.3, fireJitter: 0.5, splash: 1 });
-    onTestFinished(() => { WEAPONS.rifle = { ...WEAPON_DEFAULTS.rifle }; });
+    Object.assign(WEAPONS.rapidGun, { magazine: 30, fireInterval: 0.5, fireIntervalAtBase: 0.3, fireJitter: 0.5, splash: 1 });
+    onTestFinished(() => { WEAPONS.rapidGun = { ...WEAPON_DEFAULTS.rapidGun }; });
     let coach = 0, std = 0;
     for (let s = 1; s <= 3; s++) {
       const m = new Match({ mode: 'auto', seed: 500 + s });
@@ -821,7 +821,17 @@ describe('tactical avoidance + corridors (v0.3.25)', () => {
     for (let i = 0; i < 30 * 6; i++) { m.update(1 / 30); if (o.ai.state === 'avoid') sawAvoid = true; }
     expect(sawAvoid).toBe(true);
     expect(apart()).toBeGreaterThanOrEqual(18);
-    expect(o.weapon.ammo + (o.weapon.reloading ? WEAPONS.rifle.magazine : 0)).toBeLessThan(ammo0 + (o.weapon.reloading ? WEAPONS.rifle.magazine : 0));   // kept firing
+    expect(o.weapon.ammo + (o.weapon.reloading ? WEAPONS.rapidGun.magazine : 0)).toBeLessThan(ammo0 + (o.weapon.reloading ? WEAPONS.rapidGun.magazine : 0));   // kept firing
+  });
+
+  it('soft zone (airplane style): a gentle nudge away grows as they close in, without switching to avoid', () => {
+    const near = pair(16), far = pair(24);
+    for (const p of [near, far]) p.o.ai.avoidance = { on: true, start: 12, until: 28, strength: 1 };
+    const d0n = near.apart(), d0f = far.apart();
+    run(near.m, 1.5); run(far.m, 1.5);
+    expect(near.o.ai.state).not.toBe('avoid');
+    expect(near.apart() - d0n).toBeGreaterThan(far.apart() - d0f);   // closer = pushed away harder
+    expect(near.apart()).toBeGreaterThan(d0n);
   });
 
   it('a unit can ignore avoidance completely', () => {
@@ -863,5 +873,18 @@ describe('tactical avoidance + corridors (v0.3.25)', () => {
     // and it walks only once the lane is clear: paint the lane, now nothing blocks
     for (let c = 27; c <= 31; c++) for (let r = ROW - 2; r <= ROW + 2; r++) m.grid.setCell(c, r, TEAM.ORANGE, 1);
     expect(ai.corridorBlocker(m, o)).toBe(-1);
+  });
+
+  it('the AI never fires at targets beyond the Rapid Gun\'s effective range (20 tiles)', () => {
+    const m = new Match({ mode: 'auto', bot: false, seed: 2 });
+    const o = m.commanders[0], T = CONFIG.grid.tile;
+    const before = o.weapon.ammo;
+    o.autoTarget = null;
+    (o.ai as any).think = () => ({ moveX: 0, moveY: 0, target: { x: o.entity.x, y: o.entity.y - 30 * T }, kind: 'tile' });
+    run(m, 1);
+    expect(o.weapon.ammo).toBe(before);           // 30 tiles away: holds fire
+    (o.ai as any).think = () => ({ moveX: 0, moveY: 0, target: { x: o.entity.x, y: o.entity.y - 15 * T }, kind: 'tile' });
+    run(m, 1);
+    expect(o.weapon.ammo).toBeLessThan(before);   // 15 tiles: fires
   });
 });

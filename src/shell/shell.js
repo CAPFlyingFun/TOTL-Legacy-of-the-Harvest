@@ -286,7 +286,7 @@
    });
    const cards = [{
     id: 'soldier',
-    name: 'Rapid Gun',
+    name: 'Rapid Gun Turret',
     cost: 3,
     type: 'turret',
     img: 'assets/ui/card-rapid-gun.webp'
@@ -540,7 +540,7 @@
      auto: '🤖 Auto'
     })[s.mode];
     $('#control-mode').classList.toggle('active-mode', s.mode === 'auto');
-    $('#deck').innerHTML = cards.map(c => `<button class="card-unit ${s.selected===c.id?'selected':''} ${s.points<c.cost?'unaffordable':''}" data-card="${c.id}" aria-pressed="${s.selected===c.id}"><img src="${c.img}" alt=""><strong>${c.name}</strong><em>ϟ ${c.cost}</em></button>`).join('') + '<button class="card-unit lock" disabled><span>🔒</span><strong>Locked</strong></button>';
+    $('#deck').innerHTML = cards.map(c => `<button class="card-unit ${s.selected===c.id?'selected':''} ${s.points<c.cost?'unaffordable':''}" data-card="${c.id}" aria-pressed="${s.selected===c.id}"><img src="${c.img}" alt=""><strong class="${c.name.length > 12 ? 'two-line' : ''}">${c.name}</strong><em>ϟ ${c.cost}</em></button>`).join('') + '<button class="card-unit lock" disabled><span>🔒</span><strong>Locked</strong></button>';
     $$('[data-card]').forEach(b => b.onclick = () => real() ? engine.onCardSelect(b.dataset.card) : DemoEngine.select(b.dataset.card));
     if (!real()) $('#battle-status').textContent = s.selected ? `Tap owned territory to place ${cards.find(c=>c.id===s.selected).name}.` : 'Mock battle · move, aim, select and place.';
     draw()

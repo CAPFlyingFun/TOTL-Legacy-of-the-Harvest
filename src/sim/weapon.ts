@@ -1,6 +1,6 @@
 /* =====================================================================
    Weapon — reusable magazine + firing logic (v0.3.13).
-   One Weapon per shooter: the player's Rapid Paint Rifle now; the bot,
+   One Weapon per shooter: every commander's handheld Rapid Gun now; the bot,
    turrets, cannons and minions later. Stats come from WEAPONS (config.ts)
    and are read live, so dev-menu edits apply immediately.
 

@@ -5,7 +5,7 @@
    Fixed timestep: the game always advances in identical 1/30 s steps,
    however fast the phone draws.
    ===================================================================== */
-import { CONFIG, TEAM, WEAPONS, type TeamId, type WeaponStats } from './config';
+import { CONFIG, TEAM, WEAPONS, STARTING_WEAPON, type TeamId, type WeaponStats } from "./config";
 import { TileGrid } from './grid';
 import { SpatialHash } from './spatial';
 import { rng } from './scenarios';
@@ -159,7 +159,7 @@ export class Match {
       x: home.x,
       y: home.y - (home.h! / 2 + CONFIG.commander.rowsAboveBase) * g.tile,
       r: CONFIG.commander.radius,
-      hp: WEAPONS.rifle.hp, maxHp: WEAPONS.rifle.hp,
+      hp: WEAPONS[STARTING_WEAPON].hp, maxHp: WEAPONS[STARTING_WEAPON].hp,
       facing: 0
     });
 
@@ -176,7 +176,7 @@ export class Match {
         // spawn on the side of the base facing the middle of the map
         y: lh.y + (lh.y < g.originY + g.rows * g.tile / 2 ? 1 : -1) * (lh.h! / 2 + CONFIG.commander.rowsAboveBase) * g.tile,
         r: CONFIG.commander.radius,
-        hp: WEAPONS.rifle.hp, maxHp: WEAPONS.rifle.hp,
+        hp: WEAPONS[STARTING_WEAPON].hp, maxHp: WEAPONS[STARTING_WEAPON].hp,
         facing: 0
       });
       this.bot = new Commander(e);
@@ -365,7 +365,7 @@ export class Match {
   shotAtk(team: TeamId, w: WeaponStats): number { return Math.max(0, w.atk + this.stats[team].atk - 1); }
 
   /** Fire one shot of any weapon for a team. */
-  spawnShot(team: TeamId, x: number, y: number, dx: number, dy: number, w: WeaponStats = WEAPONS.rifle): void {
+  spawnShot(team: TeamId, x: number, y: number, dx: number, dy: number, w: WeaponStats = WEAPONS[STARTING_WEAPON]): void {
     const atk = this.shotAtk(team, w);
     this.projectiles.push({
       team, x, y, dx, dy,

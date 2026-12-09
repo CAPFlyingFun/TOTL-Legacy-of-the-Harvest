@@ -77,7 +77,7 @@ export const CONFIG = {
 
 /**
  * Weapon stats (v0.3.13 reusable weapon system). Every weapon — the player's
- * Rapid Paint Rifle now; turrets, cannons, minions later — uses the same fields:
+ * the handheld Rapid Gun now; turrets, cannons, minions later — uses the same fields:
  *   atk            paint power per shot (team ATK upgrades add on top)
  *   magazine       rounds per magazine (0 = never needs reloading)
  *   fireInterval   seconds between shots
@@ -88,7 +88,7 @@ export const CONFIG = {
  *   splash         splash radius in tiles where a shot stops (1 = 3x3, 0 = none)
  *   range          max shot distance in tiles
  *   projectileSpeed  world units per second
- * Reserve ammo is unlimited. Values for units other than the rifle are
+ * Reserve ammo is unlimited. Values for units other than the handheld Rapid Gun are
  * placeholders until Step 4. cost / hp / damage kept from the design doc.
  */
 export interface WeaponStats {
@@ -96,19 +96,29 @@ export interface WeaponStats {
   atk: number; magazine: number; fireInterval: number; fireIntervalAtBase: number;
   reloadTime: number; splash: number; range: number; projectileSpeed: number;
   fireJitter: number;
+  /** In the weapon database for later, but not built / usable yet. */
+  future?: boolean;
 }
 export const WEAPON_DEFAULTS: Record<string, WeaponStats> = {
-  // v0.3.25 starting rifle: one steady, recognizable rate (0.25 s everywhere, no
-  // jitter); each hit paints ONE tile by ATK vs tile HP (no splash — splash is
-  // for specialized weapons like the cannon); 60-ball magazine, 5 s reload.
-  // ATK and tile HP can be upgraded in battle; the firing rate never changes.
-  rifle:      { name: 'Rapid Paint Rifle (player)', cost: 0, hp: 100, damage: 60, atk: 1, magazine: 60, fireInterval: 0.25, fireIntervalAtBase: 0.25, reloadTime: 5, splash: 0, range: 160, projectileSpeed: 1400, fireJitter: 0 },
-  rapidGun:   { name: 'Rapid Gun',    cost: 3, hp: 80,  damage: 8,  atk: 1, magazine: 20, fireInterval: 0.25, fireIntervalAtBase: 0.25, reloadTime: 3, splash: 0, range: 12, projectileSpeed: 1200, fireJitter: 0 },
+  // v0.3.25 STARTING WEAPON — the handheld Rapid Gun every commander carries.
+  // One steady, recognizable rate (0.25 s everywhere, no jitter); each hit
+  // paints ONE tile by ATK vs tile HP (no splash — splash is for specialized
+  // weapons like the cannon); 60-ball magazine, 5 s reload; effective range
+  // 20 tiles (experiment, adjustable in 🛠). ATK and tile HP can be upgraded
+  // in battle; the firing rate never changes.
+  rapidGun:       { name: 'Rapid Gun (handheld)', cost: 0, hp: 100, damage: 60, atk: 1, magazine: 60, fireInterval: 0.25, fireIntervalAtBase: 0.25, reloadTime: 5, splash: 0, range: 20, projectileSpeed: 1400, fireJitter: 0 },
+  // the deployable card (a turret you place), NOT the handheld gun
+  rapidGunTurret: { name: 'Rapid Gun Turret (deployable)', cost: 3, hp: 80, damage: 8, atk: 1, magazine: 20, fireInterval: 0.25, fireIntervalAtBase: 0.25, reloadTime: 3, splash: 0, range: 12, projectileSpeed: 1200, fireJitter: 0 },
   cannon:     { name: 'Cannon',       cost: 5, hp: 150, damage: 30, atk: 3, magazine: 1,  fireInterval: 3,    fireIntervalAtBase: 3,    reloadTime: 3, splash: 2, range: 18, projectileSpeed: 900, fireJitter: 0 },
   buzzSaw:    { name: 'Buzz Saw',     cost: 4, hp: 60,  damage: 40, atk: 2, magazine: 0,  fireInterval: 0,    fireIntervalAtBase: 0,    reloadTime: 0, splash: 0, range: 1,  projectileSpeed: 0, fireJitter: 0 },
   minions:    { name: 'Minion Squad', cost: 4, hp: 30,  damage: 6,  atk: 1, magazine: 10, fireInterval: 0.5,  fireIntervalAtBase: 0.5,  reloadTime: 4, splash: 0, range: 6,  projectileSpeed: 1000, fireJitter: 0 },
+  // FUTURE weapon database entry — not built / not usable yet (placeholder numbers)
+  rifle:      { name: 'Rifle (future, not built)', cost: 0, hp: 100, damage: 60, atk: 1, magazine: 30, fireInterval: 0.5, fireIntervalAtBase: 0.5, reloadTime: 5, splash: 0, range: 40, projectileSpeed: 1600, fireJitter: 0, future: true },
   shieldWall: { name: 'Shield Wall',  cost: 3, hp: 250, damage: 0,  atk: 0, magazine: 0,  fireInterval: 0,    fireIntervalAtBase: 0,    reloadTime: 0, splash: 0, range: 0,  projectileSpeed: 0, fireJitter: 0 }
 };
+
+/** The weapon every commander carries. */
+export const STARTING_WEAPON = 'rapidGun';
 
 const WEAPON_KEY = 'tovl-weapon-overrides';
 

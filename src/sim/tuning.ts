@@ -36,8 +36,8 @@ export const TUNING_DEFAULTS: Tuning = {
   wanderAngle: 25,
   aimWobble: 0.4,
   avoidOn: 1,
-  avoidStart: 12,
-  avoidUntil: 18,
+  avoidStart: 20,   // v0.3.25: tested 12/18, 18/25, 20/30, 25/35 — 20/30 spread them out best
+  avoidUntil: 30,   // without the stop-and-go (see tools/avoidance-compare.test.ts)
   avoidStrength: 1
 };
 

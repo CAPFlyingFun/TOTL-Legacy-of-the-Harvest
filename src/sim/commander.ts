@@ -11,7 +11,7 @@
      3. weapon timers (fire interval, faster near base; magazine reload)
      4. fire if a shot was asked for and the weapon is ready
    ===================================================================== */
-import { CONFIG, type TeamId } from './config';
+import { CONFIG, STARTING_WEAPON, type TeamId } from './config';
 import { Weapon } from './weapon';
 import { newMover, stepMover, tryDash, type Mover } from './movement';
 import { AIController } from './ai';
@@ -29,8 +29,8 @@ export class Commander {
   moveX = 0; moveY = 0;
   /** Player aim (unit vector) or null. Only used in Manual. */
   aim: Pt | null = null;
-  /** Rapid Paint Rifle: magazine, fire interval and reload (weapon.ts). */
-  readonly weapon = new Weapon('rifle');
+  /** The handheld Rapid Gun: magazine, fire interval and reload (weapon.ts). */
+  readonly weapon = new Weapon(STARTING_WEAPON);
   moving = false;
   /** What the AI is aiming at (Semi-Auto / Auto), for the aim line. */
   autoTarget: Pt | null = null;
@@ -118,8 +118,10 @@ export class Commander {
     const w = this.weapon;
     w.tick(dt, m.instantReload);
 
-    // ---- 4) AI pulls the trigger when ready
-    if (ai && t && w.canFire() && !this.fireQueued) {
+    // ---- 4) AI pulls the trigger when ready — and only when the target is in
+    // the gun's effective range (v0.3.25: no wasted shots that fall short)
+    const inReach = !!t && Math.hypot(t.x - c.x, t.y - c.y) <= (w.stats.range + 0.5) * CONFIG.grid.tile;
+    if (ai && t && inReach && w.canFire() && !this.fireQueued) {
       const dx = t.x - c.x, dy = t.y - c.y;
       this.fire(Math.hypot(dx, dy) > 1 ? dx : undefined, Math.hypot(dx, dy) > 1 ? dy : undefined);
     }
