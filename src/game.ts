@@ -222,7 +222,8 @@ export class Game {
     // Joystick / keys are camera-relative ("up" = the way the camera faces).
     // v0.3.16: only YOU turn the camera now, so this is always steady.
     const rig = this.field.rig;
-    const orbit = this.view === 'tactical' && m.mode === 'manual' && this.orbitEnabled();
+    // v0.3.17: one-finger orbit works in every control mode (3D)
+    const orbit = this.view === 'tactical' && this.orbitEnabled();
     if (orbit) {
       const turn = (this.input.isHeld('e') ? 1 : 0) - (this.input.isHeld('q') ? 1 : 0);
       if (turn) rig.setYaw(rig.yaw + turn * 1.8 * this.frameDt);
@@ -248,13 +249,14 @@ export class Game {
     }
     this.field.aim = this.shownAim;
 
-    // Camera turning (v0.3.16): Manual + 3D = you orbit it (right-half finger,
-    // Q / E on PC) and it stays where you leave it; Semi-Auto / Auto / 2D ease
-    // back to the fixed view.
+    // Camera turning: in 3D you orbit it with one finger (Manual / Semi-Auto:
+    // right half; Auto: anywhere) or Q / E on PC, and it stays where you leave
+    // it. Manual aims where it looks; Semi-Auto / Auto keep aiming by themselves.
+    // 2D (or the setting off) eases back to the fixed view.
     if (!orbit) { rig.yawTarget = 0; rig.updateYaw(this.frameDt); }
   }
 
-  /** Settings → Controls → "3D camera follows aim (Manual)". On unless turned off. */
+  /** Settings → Controls → "3D camera orbit". On unless turned off. */
   private orbitEnabled(): boolean { return shell().getSettings().orbitCam !== false; }
 
   /** The mouse is aiming right now (moved over the arena in the last moment). */
@@ -351,10 +353,10 @@ export class Game {
     }
     if (phase === 'down') { this.tapStart = w; this.tapScreen = sp ?? null; this.lookLast = sp ?? null; }
     const m = this.match;
-    const orbit = !!m && m.mode === 'manual' && this.view === 'tactical' && this.orbitEnabled();
+    const orbit = !!m && this.view === 'tactical' && this.orbitEnabled();
     if (phase === 'down' || phase === 'move') {
       if (orbit) {
-        // one finger on the right half orbits the 3D camera (you aim where it looks)
+        // one finger orbits the 3D camera (Manual: you aim where it looks)
         if (phase === 'move' && sp && this.lookLast) this.field.rig.setYaw(this.field.rig.yaw + (sp.x - this.lookLast.x) * 0.008);
         this.lookLast = sp ?? null;
         return;
