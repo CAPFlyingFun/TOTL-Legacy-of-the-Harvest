@@ -78,9 +78,23 @@ describe('Match', () => {
     for (let i = 0; i < 60; i++) m.update(1 / 60);     // 1 real second
     expect(m.ticks).toBe(30);
     expect(m.snapshot().time).toBe(2);
+    // v0.3.27: nobody has 51% at the buzzer → overtime, then a draw after maxOvertime
     for (let i = 0; i < 200; i++) m.update(1 / 60);
+    expect(m.phase).toBe('running');
+    expect(m.overtime).toBe(true);
+    expect(m.snapshot().overtime).toBe(true);
+    for (let i = 0; i < (CONFIG.rules.maxOvertime + 1) * 60; i++) m.update(1 / 60);
     expect(m.phase).toBe('ended');
-    expect(result).toMatchObject({ reason: 'time', winner: 'draw', orange: 50, lettuce: 50 });
+    expect(result).toMatchObject({ reason: 'overtime', winner: 'draw', orange: 50, lettuce: 50 });
+  });
+
+  it('with overtime off, a 50/50 match ends on time as a draw (old rule)', () => {
+    const saved = CONFIG.rules.overtime; CONFIG.rules.overtime = false;
+    try {
+      const m = new Match({ duration: 2, bot: false });
+      for (let i = 0; i < 200; i++) m.update(1 / 60);
+      expect(m.result).toMatchObject({ reason: 'time', winner: 'draw' });
+    } finally { CONFIG.rules.overtime = saved; }
   });
 
   it('does not advance while paused', () => {

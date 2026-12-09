@@ -107,6 +107,17 @@ export class DevMenu {
             <div class="dev-grid"><button id="dev-coins">+1,000 ⬢</button><button id="dev-prog-reset">Reset progression</button></div>
             <p class="muted">Used from the NEXT competition (the running one keeps what it started with). Your levels are the same ones bought on the Upgrades screen; ⬢ <span id="dev-wallet">0</span>.</p>
           </div>
+          <div class="panel">
+            <h2>Equipment &amp; competition rules (Phase 4A)</h2>
+            <label class="setting-row"><span>Equipment capacity (slots per team)</span><input type="number" min="0" max="60" step="1" id="dev-capacity"></label>
+            <label class="setting-row"><span>Win threshold (% at the end)</span><input type="number" min="50" max="100" step="0.5" id="dev-winpct"></label>
+            <label class="setting-row"><span>Overtime (first to the threshold wins)</span><input class="switch" type="checkbox" id="dev-overtime"></label>
+            <label class="setting-row"><span>Max overtime (s, then a draw)</span><input type="number" min="0" max="600" step="5" id="dev-maxot"></label>
+            <label class="setting-row"><span>🍊 Your Auto also deploys equipment (AI vs AI tests)</span><input class="switch" type="checkbox" id="dev-autodeploy"></label>
+            <label class="setting-row"><span>🥬 Bot deploys equipment</span><input class="switch" type="checkbox" id="dev-botdeploy"></label>
+            <div class="dev-grid" data-match-only><button id="dev-retire">Retire my newest equipment</button><button id="dev-retire-bot">Retire bot's newest</button></div>
+            <p class="muted">Capacity and rules apply right away (this device only, reset on reload). Turret / Shield Wall numbers are in the Weapons tab → Fixed. <span id="dev-eq-ai"></span></p>
+          </div>
           <div class="panel" data-match-only>
             <h2>Mid-match override (testing only — breaks the lock)</h2>
             <div class="setting-row"><span>🍊 ATK</span><div class="seg" id="dev-atk">
@@ -308,6 +319,24 @@ export class DevMenu {
       this.eqId = v; this.renderWeapons();
     };
 
+    // v0.3.27 equipment & rules
+    const num = (sel: string, set: (v: number) => void) => {
+      this.$<HTMLInputElement>(sel).onchange = e => { const v = Number((e.target as HTMLInputElement).value); if (isFinite(v) && v >= 0) set(v); };
+    };
+    num('#dev-capacity', v => { CONFIG.equipment.capacity = Math.floor(v); });
+    num('#dev-winpct', v => { CONFIG.rules.winPct = Math.min(100, Math.max(50, v)); });
+    num('#dev-maxot', v => { CONFIG.rules.maxOvertime = v; });
+    this.$<HTMLInputElement>('#dev-overtime').onchange = e => { CONFIG.rules.overtime = (e.target as HTMLInputElement).checked; };
+    this.$<HTMLInputElement>('#dev-autodeploy').onchange = e => { if (g.match) g.match.autoDeploy[TEAM.ORANGE] = (e.target as HTMLInputElement).checked; };
+    this.$<HTMLInputElement>('#dev-botdeploy').onchange = e => { if (g.match) g.match.autoDeploy[TEAM.LETTUCE] = (e.target as HTMLInputElement).checked; };
+    const retire = (team: TeamId) => {
+      const m = g.match; if (!m) return;
+      const mine = m.equipment.list.filter(e => e.team === team);
+      if (mine.length) { m.equipment.retire(mine[mine.length - 1].uid); shell().toast('Retired: slot freed'); }
+    };
+    this.$('#dev-retire').onclick = () => retire(TEAM.ORANGE);
+    this.$('#dev-retire-bot').onclick = () => retire(TEAM.LETTUCE);
+
     // v0.3.26 starting stats (permanent progression + opponent setup)
     const prog = g.progress;
     const lvSeg = (sel: string, get: () => number, set: (n: number) => void) => {
@@ -408,7 +437,8 @@ export class DevMenu {
       ['fireInterval', 'Fire interval (s, fixed)', 0.05], ['fireIntervalAtBase', 'Fire interval near base (s)', 0.05],
       ['fireJitter', 'Fire interval random spread', 0.05], ['reloadTime', 'Magazine reload (s)', 0.25],
       ['splash', 'Splash radius (tiles)', 1], ['range', 'Effective range (tiles)', 1], ['projectileSpeed', 'Shot speed', 50],
-      ['cost', 'Deploy cost (battle points)', 1], ['damage', 'Equipment damage (later)', 1], ['hp', 'Equipment HP (later)', 1]];
+      ['cost', 'Deploy cost (battle points)', 1], ['slots', 'Equipment slots it takes', 1], ['footW', 'Footprint width (tiles)', 1], ['footH', 'Footprint depth (tiles)', 1],
+      ['damage', 'Equipment damage (Phase 4B)', 1], ['hp', 'Equipment HP', 1]];
     this.$('#dev-eq-editor').innerHTML = `<h3 class="dev-eq-title">${esc(w.name)} <small>${esc(w.category)} · ${STATUS[w.status]}${w.attacks ? '' : ' · support (never attacks)'}</small></h3>` +
       rows.map(([k, label, step]) =>
         `<label class="setting-row"><span>${esc(label)}</span><input type="number" min="0" step="${step}" value="${esc(w[k])}" data-w="${this.eqId}" data-k="${k}"></label>`).join('');
@@ -436,6 +466,20 @@ export class DevMenu {
     this.$$('[data-dev-page]').forEach(p => p.classList.toggle('active', p.dataset.devPage === this.tab));
     this.$$('[data-match-only]').forEach(el => el.classList.toggle('hidden', !live));
     this.$$('[data-needs-match]').forEach(el => el.classList.toggle('hidden', live));
+    // v0.3.27 equipment & rules (don't overwrite a field while it's being typed in)
+    const setIf = (sel: string, v: string | number | boolean) => {
+      const el = this.$<HTMLInputElement>(sel);
+      if (document.activeElement === el) return;
+      if (typeof v === 'boolean') el.checked = v; else el.value = String(v);
+    };
+    setIf('#dev-capacity', CONFIG.equipment.capacity); setIf('#dev-winpct', CONFIG.rules.winPct);
+    setIf('#dev-overtime', CONFIG.rules.overtime); setIf('#dev-maxot', CONFIG.rules.maxOvertime);
+    if (m) {
+      setIf('#dev-autodeploy', m.autoDeploy[TEAM.ORANGE]); setIf('#dev-botdeploy', m.autoDeploy[TEAM.LETTUCE]);
+      const c = (t: number, k: string) => m.equipment.list.filter(e => e.team === t && e.kind === k).length;
+      this.$('#dev-eq-ai').textContent = `Now: 🍊 ${c(1, 'rapidGunTurret')} turrets / ${c(1, 'shieldWall')} walls (▦ ${m.equipment.slotsUsed(1)}) · 🥬 ${c(2, 'rapidGunTurret')} / ${c(2, 'shieldWall')} (▦ ${m.equipment.slotsUsed(2)}) · bot: ${m.equipAI[2].last || '—'}`;
+    }
+
     // v0.3.26 starting stats
     const pg = g.progress.state, op = loadOpponent();
     this.seg(this.$('#dev-p-atk'), String(pg.levels.paintAtk)); this.seg(this.$('#dev-p-hp'), String(pg.levels.tileHp));

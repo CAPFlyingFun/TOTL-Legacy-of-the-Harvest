@@ -2,7 +2,7 @@
 
 A mobile territory battle game: Team Orange 🍊 vs Team Lettuce 🥬 paint a split arena. Built with TypeScript, Vite and Three.js inside ChatGPT's approved HD Retro Tactical UI. Installs as an offline PWA.
 
-**Version:** v0.3.26 (Phase 3: battle-point economy, competition rewards, permanent upgrades bought between matches, three-category equipment database)
+**Version:** v0.3.27 (Phase 4A: Rapid Turret + Shield Wall, card → preview → place, 10 equipment slots, bot equipment strategy, configurable 51% / overtime rule)
 
 ## Branches
 
@@ -81,4 +81,12 @@ Color Collision (experiment): 🛠 Dev menu → Battle → Movement switches Off
 - **Locked loadouts:** a match copies and freezes both sides' levels and equipped weapon when it starts. The AI opponent uses the same rules; its starting levels are set in 🛠 → Battle → Starting stats.
 - **Battle points:** start 5, cap 20, 1/s plus 0.1/s per full 10 points of territory above 50%, reset every match (spent on deploys in Phase 4).
 - **Rewards:** winner 100% of the prize (⬢ 1,000), the other side 10% + 10% of its final territory (a draw pays both that); paid once per completed competition, none for an early end. In `CONFIG.rewards`.
+
+## Phase 4A — fixed equipment (v0.3.27)
+
+- **Deploy:** tap the Rapid Turret or Shield Wall card, press your territory (preview + firing range, green = valid, red = invalid with the reason), drag to adjust, lift to place (mouse: click). ⟳ Rotate / R turns a Shield Wall; ✕ Cancel / Esc cancels. Battle points are taken only when placement succeeds. Must fit entirely on your own territory, inside the arena, off the bases, with no overlaps.
+- **Rapid Turret** (3 ϟ, 80 HP, 2 x 2): automatic, paints the nearest enemy tile it can hit within 12 tiles using the shared projectile system (0.25 s, 20 rounds, 3 s reload, no splash, paint ATK 1 + Global Paint ATK; equipment damage 2 is for Phase 4B). **Shield Wall** (3 ϟ, 250 HP, 3 x 1, rotatable): opposing shots stop in front of it; friendly shots pass; never attacks. Equipment keeps working if the ground under it changes colour.
+- **Capacity:** 10 slots per team (turret 1, wall 1, cannon 2 later); shown beside the points cap (▦ 2/10). Retiring frees slots (🛠 for now; destruction comes in Phase 4B).
+- **Bot:** `src/sim/equipAI.ts` — every 1.5 s: a shield in front of an unshielded turret that faces enemy ground, otherwise a turret 3–8 tiles behind the front where it covers the most enemy tiles no friendly turret covers (at least 35), never overlapping. Identical rules for both teams (🛠 can switch on the same AI for your side for AI vs AI tests).
+- **Win rule** (`CONFIG.rules`, 🛠): 51% at the buzzer wins; otherwise overtime, first to 51% wins; after 60 s of overtime it's a draw. Overtime off = biggest share wins.
 

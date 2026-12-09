@@ -136,7 +136,7 @@ export class Progression {
    * (0 if it ended early or was already paid).
    */
   award(matchId: string, result: { reason: string; winner: 'orange' | 'lettuce' | 'draw'; orange: number }, prize = CONFIG.rewards.prize): number {
-    if (result.reason !== 'time' || this.state.rewarded.includes(matchId)) return 0;
+    if ((result.reason !== 'time' && result.reason !== 'overtime') || this.state.rewarded.includes(matchId)) return 0;
     const coins = rewardFor(result.winner === 'orange' ? 'win' : result.winner === 'draw' ? 'draw' : 'loss', result.orange, prize);
     this.state.coins += coins;
     this.state.rewarded = [...this.state.rewarded, matchId].slice(-50);

@@ -17,6 +17,7 @@ import { HudEditor } from './ui/hudEditor';
 import { shell } from './shell/shellApi';
 import { PerfMonitor } from './perf';
 import { Progression, opponentLoadout } from './progression/progression';
+import { Placement } from './ui/placement';
 
 const VIEW_KEY = 'tovl-view';
 const COLLISION_KEY = 'tovl-collision';
@@ -31,6 +32,8 @@ export class Game {
   match: Match | null = null;
   readonly field: Battlefield;
   readonly perf = new PerfMonitor();
+  /** v0.3.27: equipment placement (cards → preview → place). */
+  readonly placement: Placement;
   /** v0.3.26: permanent progression (⬢ coins, ATK / Tile HP levels, equipped handheld). */
   readonly progress = new Progression();
   view: ViewMode = 'top';
@@ -70,7 +73,7 @@ export class Game {
 
     this.input = new ArenaInput(canvas, this.field.rig, {
       isActive: () => this.isActive() && shell().currentScreen() === 'battle',
-      onBrush: (w, phase) => this.brush(w, phase),
+      onBrush: (w, phase, mouse) => this.placement.pointer(w, phase, !!mouse) || this.brush(w, phase === 'cancel' ? 'up' : phase),
       onHover: w => this.hover(w),
       onCamera: () => {},
       onKey: k => this.key(k),
@@ -89,6 +92,14 @@ export class Game {
       if (saved && COLLISION_MODES.includes(saved)) this.collisionMode = saved;
     } catch { /* no storage */ }
 
+    // v0.3.27 Phase 4A: card → preview → place equipment
+    this.placement = new Placement({
+      match: () => this.match,
+      view: () => this.field.equipmentView,
+      status: t => shell().setStatus(t),
+      toast: t => shell().toast(t),
+      changed: () => this.pushHud(true)
+    });
     shell().registerEngine(this);
     // v0.3.26: the wallet on the home screen shows your real ⬢ coins
     const syncWallet = () => shell().updateProgress(s => { s.coins = this.progress.state.coins; });
@@ -145,12 +156,13 @@ export class Game {
   }
 
   private finish(r: MatchResult): void {
+    this.placement.cancel();
     const title = r.winner === 'orange' ? 'Victory' : r.winner === 'lettuce' ? 'Defeat' : 'Draw';
     this.progress.inCompetition = false;
     // v0.3.26: competition reward, paid once and only for a completed match
     const prize = CONFIG.rewards.prize, coins = this.progress.award(this.match!.id, r, prize);
     const outcome = r.winner === 'orange' ? 'win' : r.winner === 'draw' ? 'draw' : 'loss';
-    const note = r.reason !== 'time' ? 'No reward: the competition ended early'
+    const note = r.reason !== 'time' && r.reason !== 'overtime' ? 'No reward: the competition ended early'
       : outcome === 'win' ? `Winner: 100% of the ⬢ ${prize.toLocaleString()} prize`
       : `${outcome === 'draw' ? 'Draw' : 'Participation'}: 10% + 10% of your ${r.orange.toFixed(1)}% territory`;
     shell().showResults({ title, orange: r.orange, lettuce: r.lettuce, reason: r.reason,
@@ -174,6 +186,7 @@ export class Game {
       this.field.setQuality((s.quality as Quality) || 'High');
       const cp = m.drawPos(m.commander);   // v0.3.23: follow the smoothly drawn spot (no camera judder)
       this.field.rig.follow(cp.x, cp.y, dt);   // (always follows while the 3D camera is turned)
+      this.placement.update();
       this.field.render(dt);
       this.pushHud(false);
       this.perf.frame(now, this.field.stats);
@@ -184,8 +197,8 @@ export class Game {
   /** Only touch the HUD DOM when a shown value changed. */
   private pushHud(force: boolean): void {
     if (!this.match) return;
-    const s = this.match.snapshot();
-    const key = [s.time, s.orange, s.lettuce, s.points, s.mode, s.paused].join('|');
+    const s = { ...this.match.snapshot(), selected: this.placement.card };
+    const key = [s.time, s.orange, s.lettuce, Math.floor(s.points), s.mode, s.paused, s.slots, s.slotCap, s.overtime, s.selected].join('|');
     if (!force && key === this.hudKey) return;
     this.hudKey = key;
     shell().renderBattle(s);
@@ -195,7 +208,7 @@ export class Game {
   render(): void { /* the frame loop draws every frame */ }
   pause(v: boolean): void { if (this.match) { this.match.paused = v; this.last = performance.now(); this.pushHud(true); } }
   end(reason: 'surrender' | 'dev' = 'surrender'): void { this.match?.end(reason); }
-  abandon(): void { this.match = null; this.field.setMatch(null); this.progress.inCompetition = false; }
+  abandon(): void { this.placement.cancel(); this.match = null; this.field.setMatch(null); this.progress.inCompetition = false; }
   zoomIn(): void { this.field.rig.zoomCenter(CONFIG.camera.buttonStep); }
   zoomOut(): void { this.field.rig.zoomCenter(1 / CONFIG.camera.buttonStep); }
   fit(): void { this.field.rig.fit(); }
@@ -225,7 +238,7 @@ export class Game {
     document.getElementById('arena-wrap')?.setAttribute('data-control', mode);
     document.getElementById('fire')?.classList.remove('aiming');
   }
-  onCardSelect(): void { shell().setStatus('Weapon cards go live in Step 4. Try pinch zoom, the 3D button and the 🛠 Dev menu.'); }
+  onCardSelect(card: string): void { if (this.match?.phase === 'running') this.placement.select(card); }
   /** FIRE clicked (keyboard / accessibility path; finger + mouse use pointer events). */
   onFire(): void { if (performance.now() > this.suppressClickUntil) this.shoot(this.aimDir()); }
   onJoystick(): void { /* movement is read every frame from shell().getJoystick() */ }
@@ -307,7 +320,7 @@ export class Game {
   /** Left half of the arena (Manual / Semi-Auto) drives the movement stick. */
   private stickZone(p: { x: number; y: number }): boolean {
     const m = this.match;
-    if (!m || m.mode === 'auto' || this.devBrush.on || this.hudEditor.open || m.paused) return false;
+    if (!m || m.mode === 'auto' || this.devBrush.on || this.hudEditor.open || m.paused || this.placement.active) return false;
     return p.x < this.field.rig.viewW / 2;
   }
 
@@ -560,6 +573,8 @@ export class Game {
   }
 
   private key(k: string): void {
+    if (this.placement.active && k === 'Escape') { this.placement.cancel(); return; }
+    if (this.placement.active && (k === 'r' || k === 'R')) { this.placement.rotate(); return; }
     if (k === '+' || k === '=') this.zoomIn();
     else if (k === '-' || k === '_') this.zoomOut();
     else if (k === 'f' || k === 'F' || k === '0') this.fit();
@@ -585,6 +600,7 @@ export class Game {
   }
 
   private hover(w: { x: number; y: number } | null): void {
+    this.placement.hover(w);
     if (!this.devBrush.on) { this.mouseAim = w; if (w) this.mouseMovedAt = performance.now(); }
     if (!this.devBrush.on || !w) { this.field.setBrush(null); return; }
     this.field.setBrush({ x: w.x, y: w.y, radius: (this.devBrush.size / 2) * CONFIG.grid.tile, team: this.devBrush.team });

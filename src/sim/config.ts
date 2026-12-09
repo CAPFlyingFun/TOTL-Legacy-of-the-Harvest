@@ -42,6 +42,17 @@ export const CONFIG = {
    *   upgrade cost to go from level L to L+1 = costs[L-1]
    */
   rewards: { prize: 1000, loserBase: 0.10, loserPerTerritory: 0.10 },
+
+  /** v0.3.27 Phase 4A: active equipment capacity per team (destroyed / retired gear frees its slots). */
+  equipment: { capacity: 10 },
+
+  /**
+   * v0.3.27 competition rule (to review — configurable for testing):
+   * at least winPct (51%) at the end of regulation wins; if nobody has it and
+   * overtime is on, play on and the FIRST team to reach winPct wins. After
+   * maxOvertime seconds with nobody there, the match is a draw.
+   */
+  rules: { winPct: 51, overtime: true, maxOvertime: 60 },
   upgrades: {
     paintAtk: { name: 'Global Paint ATK', max: 10, costs: [300, 450, 650, 900, 1200, 1550, 1950, 2400, 2900] },
     tileHp:   { name: 'Global Tile HP',   max: 10, costs: [300, 450, 650, 900, 1200, 1550, 1950, 2400, 2900] }
@@ -134,11 +145,15 @@ export interface WeaponStats {
   atk: number; magazine: number; fireInterval: number; fireIntervalAtBase: number;
   reloadTime: number; splash: number; range: number; projectileSpeed: number;
   fireJitter: number;
+  /** v0.3.27: equipment capacity slots it takes while deployed (handheld: 0). */
+  slots: number;
+  /** v0.3.27: footprint in tiles (before rotation). */
+  footW: number; footH: number;
 }
 /** Shorthand for the table below. */
 const eq = (name: string, short: string, category: EquipmentCategory, status: EquipmentStatus, attacks: boolean,
-  n: Pick<WeaponStats, 'cost' | 'hp' | 'damage' | 'atk' | 'magazine' | 'fireInterval' | 'fireIntervalAtBase' | 'reloadTime' | 'splash' | 'range' | 'projectileSpeed' | 'fireJitter'>): WeaponStats =>
-  ({ name, short, category, status, attacks, ...n });
+  n: Pick<WeaponStats, 'cost' | 'hp' | 'damage' | 'atk' | 'magazine' | 'fireInterval' | 'fireIntervalAtBase' | 'reloadTime' | 'splash' | 'range' | 'projectileSpeed' | 'fireJitter'> & Partial<Pick<WeaponStats, 'slots' | 'footW' | 'footH'>>): WeaponStats =>
+  ({ name, short, category, status, attacks, slots: category === 'handheld' ? 0 : 1, footW: 1, footH: 1, ...n });
 const SUPPORT = { atk: 0, magazine: 0, fireInterval: 0, fireIntervalAtBase: 0, reloadTime: 0, splash: 0, range: 0, projectileSpeed: 0, fireJitter: 0 };
 
 export const WEAPON_DEFAULTS: Record<string, WeaponStats> = {
@@ -160,9 +175,12 @@ export const WEAPON_DEFAULTS: Record<string, WeaponStats> = {
   repairRobot:    eq('Repair Robot', 'Repair Bot', 'movable', 'future', false, { cost: 3, hp: 60, damage: 0, ...SUPPORT }),
   /* ---------------- fixed (deployed, stays put) ---------------- */
   // the deployable card (a turret you place), NOT the handheld Rapid Gun
-  rapidGunTurret: eq('Rapid Gun Turret', 'Rapid Turret', 'fixed', 'card', true, { cost: 3, hp: 80, damage: 8, atk: 1, magazine: 20, fireInterval: 0.25, fireIntervalAtBase: 0.25, reloadTime: 3, splash: 0, range: 12, projectileSpeed: 1200, fireJitter: 0 }),
-  cannon:         eq('Cannon', 'Cannon', 'fixed', 'card', true, { cost: 5, hp: 150, damage: 30, atk: 3, magazine: 1, fireInterval: 3, fireIntervalAtBase: 3, reloadTime: 3, splash: 2, range: 18, projectileSpeed: 900, fireJitter: 0 }),
-  shieldWall:     eq('Shield Wall', 'Shield Wall', 'fixed', 'card', false, { cost: 3, hp: 250, damage: 0, ...SUPPORT }),
+  // v0.3.27 Phase 4A — LIVE: automatic turret, paints with ATK 1 (+ Global Paint ATK);
+  // equipment damage 2 is for equipment-vs-equipment combat (Phase 4B)
+  rapidGunTurret: eq('Rapid Gun Turret', 'Rapid Turret', 'fixed', 'live', true, { cost: 3, hp: 80, damage: 2, atk: 1, magazine: 20, fireInterval: 0.25, fireIntervalAtBase: 0.25, reloadTime: 3, splash: 0, range: 12, projectileSpeed: 1200, fireJitter: 0, slots: 1, footW: 2, footH: 2 }),
+  cannon:         eq('Cannon', 'Cannon', 'fixed', 'card', true, { cost: 5, hp: 150, damage: 30, atk: 3, magazine: 1, fireInterval: 3, fireIntervalAtBase: 3, reloadTime: 3, splash: 2, range: 18, projectileSpeed: 900, fireJitter: 0, slots: 2, footW: 2, footH: 2 }),
+  // v0.3.27 Phase 4A — LIVE: 3 x 1 wall (rotatable) that blocks opposing shots; never attacks
+  shieldWall:     eq('Shield Wall', 'Shield Wall', 'fixed', 'live', false, { cost: 3, hp: 250, damage: 0, ...SUPPORT, slots: 1, footW: 3, footH: 1 }),
   paintReversalShield: eq('Paint Reversal Shield', 'Reversal Shield', 'fixed', 'future', false, { cost: 5, hp: 120, damage: 0, ...SUPPORT }),
   supplyStation:  eq('Supply Station', 'Supply Station', 'fixed', 'future', false, { cost: 4, hp: 150, damage: 0, ...SUPPORT })
 };

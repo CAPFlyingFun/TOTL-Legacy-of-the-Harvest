@@ -15,7 +15,7 @@ import type { CameraRig } from '../render/cameraRig';
 export interface InputHooks {
   isActive(): boolean;
   /** Dev brush: return true if it used the pointer. world = room coords. */
-  onBrush(world: { x: number; y: number } | null, phase: 'down' | 'move' | 'up'): boolean;
+  onBrush(world: { x: number; y: number } | null, phase: 'down' | 'move' | 'up' | 'cancel', mouse?: boolean): boolean;
   onHover(world: { x: number; y: number } | null): void;
   onCamera(): void;
   onKey(key: string): void;
@@ -88,12 +88,12 @@ export class ArenaInput {
       return;
     }
     if (this.pointers.size >= 2) {
-      if (this.brushing) { this.brushing = false; this.hooks.onBrush(null, 'up'); }
+      if (this.brushing) { this.brushing = false; this.hooks.onBrush(null, 'cancel'); }   // a 2nd finger = pinch, not a placement
       if (this.aiming !== null) { this.aiming = null; this.hooks.onAim(null, 'cancel', false); }
       this.startGesture();
       return;
     }
-    if (this.hooks.onBrush(this.world(p), 'down')) { this.brushing = true; return; }
+    if (this.hooks.onBrush(this.world(p), 'down', e.pointerType === 'mouse')) { this.brushing = true; return; }
     if (e.pointerType !== 'mouse' || e.button === 0) {
       this.aiming = e.pointerId;
       this.hooks.onAim(this.world(p), 'down', e.pointerType === 'mouse', p);
@@ -122,7 +122,7 @@ export class ArenaInput {
       return;
     }
     if (this.gesture && this.pointers.size >= 2) { this.updateGesture(); return; }
-    if (this.brushing) this.hooks.onBrush(this.world(p), 'move');
+    if (this.brushing) this.hooks.onBrush(this.world(p), 'move', e.pointerType === 'mouse');
     else if (this.aiming === e.pointerId) this.hooks.onAim(this.world(p), 'move', e.pointerType === 'mouse', p);
   }
 

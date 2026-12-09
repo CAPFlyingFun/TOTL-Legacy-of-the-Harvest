@@ -514,6 +514,7 @@
     return battle.mid ? .52 + .055 * Math.sin(y * 19) + .026 * Math.cos(y * 39) : .5
    }
 
+   let lastDeckKey = '';
    function renderBattle() {
     let s = battle;
     $('#orange-score').style.width = s.orange + '%';
@@ -522,9 +523,12 @@
     // v0.3.20: one decimal (50.3% – 49.7%)
     $('#orange-percent').textContent = Number(s.orange).toFixed(1) + '%';
     $('#green-percent').textContent = Number(lettuce).toFixed(1) + '%';
-    $('#timer').textContent = `◷ ${Math.floor(s.time/60)}:${String(s.time%60).padStart(2,'0')}`;
+    // v0.3.27: overtime shows "OT" and the overtime left
+    $('#timer').textContent = `${s.overtime ? 'OT' : '◷'} ${Math.floor(s.time/60)}:${String(s.time%60).padStart(2,'0')}`;
+    $('#timer').classList.toggle('overtime', !!s.overtime);
     $('#points').textContent = Math.floor(s.points);
-    $('#energy-cap').textContent = 'MAX ' + s.cap;
+    // v0.3.27: equipment slots in use beside the points cap (live engine only)
+    $('#energy-cap').innerHTML = 'MAX ' + s.cap + (s.slotCap ? ` <span class="slots" title="Equipment slots in use">▦ ${s.slots}/${s.slotCap}</span>` : '');
     $('#energy-track').innerHTML = Array.from({
      length: 10
     }, (_, i) => { // v0.3.13: partly filled segment, e.g. 5/20 = 2.5 segments
@@ -540,8 +544,14 @@
      auto: '🤖 Auto'
     })[s.mode];
     $('#control-mode').classList.toggle('active-mode', s.mode === 'auto');
-    $('#deck').innerHTML = cards.map(c => `<button class="card-unit ${s.selected===c.id?'selected':''} ${s.points<c.cost?'unaffordable':''}" data-card="${c.id}" aria-pressed="${s.selected===c.id}"><img src="${c.img}" alt=""><strong class="${c.name.length > 12 ? 'two-line' : ''}">${c.name}</strong><em>ϟ ${c.cost}</em></button>`).join('') + '<button class="card-unit lock" disabled><span>🔒</span><strong>Locked</strong></button>';
-    $$('[data-card]').forEach(b => b.onclick = () => real() ? engine.onCardSelect(b.dataset.card) : DemoEngine.select(b.dataset.card));
+    // v0.3.27: rebuild the card row only when what it shows changes (selection /
+    // affordability) — rebuilding it every HUD update could swallow a tap
+    const deckKey = cards.map(c => (s.selected === c.id ? 'S' : '') + (s.points < c.cost ? 'u' : 'a')).join('|');
+    if (deckKey !== lastDeckKey || !$('#deck').children.length) {
+     lastDeckKey = deckKey;
+     $('#deck').innerHTML = cards.map(c => `<button class="card-unit ${s.selected===c.id?'selected':''} ${s.points<c.cost?'unaffordable':''}" data-card="${c.id}" aria-pressed="${s.selected===c.id}"><img src="${c.img}" alt=""><strong class="${c.name.length > 12 ? 'two-line' : ''}">${c.name}</strong><em>ϟ ${c.cost}</em></button>`).join('') + '<button class="card-unit lock" disabled><span>🔒</span><strong>Locked</strong></button>';
+     $$('[data-card]').forEach(b => b.onclick = () => real() ? engine.onCardSelect(b.dataset.card) : DemoEngine.select(b.dataset.card));
+    }
     if (!real()) $('#battle-status').textContent = s.selected ? `Tap owned territory to place ${cards.find(c=>c.id===s.selected).name}.` : 'Mock battle · move, aim, select and place.';
     draw()
    }
@@ -989,7 +999,7 @@
      $('#result-reward').textContent = reward ? `+${fmt(reward.coins)} ⬢` : '—';
      $('#result-reward-note').textContent = reward ? reward.note : '';
      $('#result-wallet').textContent = reward ? `${fmt(reward.wallet)} ⬢` : '—';
-     $('#result-title').textContent = reason === 'time' ? title : title + (reason === 'surrender' ? ' · ended early' : ' · dev end');
+     $('#result-title').textContent = reason === 'time' ? title : title + (reason === 'overtime' ? ' · overtime' : reason === 'surrender' ? ' · ended early' : ' · dev end');
      $('#result-score').textContent = `${Number(orange).toFixed(1)}% – ${Number(lettuce).toFixed(1)}%`;
      $('#results .head small').textContent = 'Live engine · v' + __APP_VERSION__;
      go('results')

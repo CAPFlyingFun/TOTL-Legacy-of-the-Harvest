@@ -199,7 +199,7 @@ export class AIController {
       this.playSeen = this.coach.since;
       const call = this.coach.call;
       const keepCur = !newPlay && this.kind === 'tile' && this.targetTile >= 0 && m.grid.owner[this.targetTile] !== me.team &&
-        !m.locked[this.targetTile] && m.clearShot(c.x, c.y, this.targetTile) &&
+        !m.locked[this.targetTile] && m.clearShot(c.x, c.y, this.targetTile, me.team) &&
         Math.hypot(m.tileCenter(this.targetTile).x - c.x, m.tileCenter(this.targetTile).y - c.y) / T <= reach;
       let inRange = keepCur ? this.targetTile : -1;
       if (inRange < 0 && this.frontTiles <= reach) {
@@ -217,7 +217,7 @@ export class AIController {
       }
       if (canMove && this.roamTile >= 0 && m.grid.owner[this.roamTile] !== me.team) {
         const rp = m.tileCenter(this.roamTile), rd = Math.hypot(rp.x - c.x, rp.y - c.y) / T;
-        if (rd > reach || !m.clearShot(c.x, c.y, this.roamTile)) {
+        if (rd > reach || !m.clearShot(c.x, c.y, this.roamTile, me.team)) {
           this.roamGoal = rp;          // walk there; keep shooting whatever is in range meanwhile
         } else { inRange = this.roamTile; this.roamTile = -1; this.roamGoal = null; }
       } else { this.roamTile = -1; this.roamGoal = null; }
@@ -378,7 +378,7 @@ export class AIController {
       for (const i of blockedUnder(m.grid, m.locked, me.team, x, y, r, this.scratch)) {
         if (m.locked[i]) continue;
         const p = m.tileCenter(i), d = Math.hypot(p.x - c.x, p.y - c.y);
-        if (d < bd && m.clearShot(c.x, c.y, i)) { bd = d; best = i; }
+        if (d < bd && m.clearShot(c.x, c.y, i, me.team)) { bd = d; best = i; }
       }
       if (best >= 0) return best;   // nearest stretch first
     }

@@ -786,11 +786,13 @@ describe('the playbook (v0.3.24)', () => {
     // matches are draws. The coach is checked with the old 3x3-splash weapon,
     // where where you paint matters.
     Object.assign(WEAPONS.rapidGun, { magazine: 30, fireInterval: 0.5, fireIntervalAtBase: 0.3, fireJitter: 0.5, splash: 1 });
-    onTestFinished(() => { WEAPONS.rapidGun = { ...WEAPON_DEFAULTS.rapidGun }; });
+    const ot = CONFIG.rules.overtime; CONFIG.rules.overtime = false;   // biggest share wins (pre-v0.3.27 rule)
+    onTestFinished(() => { WEAPONS.rapidGun = { ...WEAPON_DEFAULTS.rapidGun }; CONFIG.rules.overtime = ot; });
     let coach = 0, std = 0;
     for (let s = 1; s <= 3; s++) {
       const m = new Match({ mode: 'auto', seed: 500 + s });
       m.bot!.ai.coach.lock = 'standard';
+      m.autoDeploy[TEAM.LETTUCE] = false;   // commanders only (equipment is tested separately)
       while (m.phase === 'running') m.update(1 / 30);
       if (m.result!.winner === 'orange') coach++; else std++;
     }

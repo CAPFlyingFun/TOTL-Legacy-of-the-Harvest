@@ -16,6 +16,7 @@ import { TerritoryLayer } from './territory';
 import { buildRoom } from './room';
 import { ModelLibrary, animateUnit, type UnitKind } from './models';
 import { CombatEffects } from './effects';
+import { EquipmentView } from './equipmentView';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 
 /** Rotate angle `from` toward `to` along the short way, easing at `rate` per second. */
@@ -47,6 +48,8 @@ export class Battlefield {
   readonly territory = new TerritoryLayer();
   readonly models = new ModelLibrary();
   readonly effects = new CombatEffects();
+  /** v0.3.27: deployed turrets / shield walls and the placement preview. */
+  readonly equipmentView = new EquipmentView();
   /** Aim to show this frame (set by the game), in room coords. */
   aim: { x: number; y: number } | null = null;
   private match: Match | null = null;
@@ -85,7 +88,7 @@ export class Battlefield {
     this.scene.add(sun, sun.target);
     sun.target.position.set(room.width / 2, 0, room.height / 2);
 
-    this.scene.add(buildRoom(), this.territory.mesh, this.matchLayer, this.effects.group);
+    this.scene.add(buildRoom(), this.territory.mesh, this.matchLayer, this.effects.group, this.equipmentView.group);
 
     // Dev paint-brush outline
     this.brush = new THREE.Mesh(
@@ -126,6 +129,7 @@ export class Battlefield {
     this.others = [];
     this.shownFacing = null;
     this.effects.clear();
+    this.equipmentView.clear();
     if (!match) return;
 
     for (const b of match.bases) {
@@ -210,6 +214,7 @@ export class Battlefield {
 
     this.territory.sync();
     this.territory.setDetail(CONFIG.grid.tile * this.rig.scale);
+    this.equipmentView.sync(this.match.equipment.list, dt);
 
     const m = this.match, c = m.commander;
     // v0.3.23: draw where the commander is between sim steps (smooth at 60+ fps)

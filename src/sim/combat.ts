@@ -103,7 +103,7 @@ export function splash(grid: TileGrid, locked: Uint8Array, col: number, row: num
  * Move a projectile forward by `dist`, painting as it goes.
  * Returns an Impact when it stops this step, otherwise null.
  */
-export function advanceProjectile(p: Projectile, dist: number, grid: TileGrid, locked: Uint8Array, stats: TeamStats): Impact | null {
+export function advanceProjectile(p: Projectile, dist: number, grid: TileGrid, locked: Uint8Array, stats: TeamStats, shields?: Uint8Array): Impact | null {
   const step = Math.min(dist, p.maxRange - p.traveled);
   const nx = p.x + p.dx * step, ny = p.y + p.dy * step;
   let stop: { col: number; row: number } | null = null;
@@ -114,6 +114,8 @@ export function advanceProjectile(p: Projectile, dist: number, grid: TileGrid, l
     const i = grid.inBounds(col, row) ? grid.index(col, row) : -1;
     if (i === p.lastCell) return true;                        // already handled this tile
     if (i < 0 || locked[i]) { stop = prev || cellAt(p.x, p.y); return false; } // wall or base
+    // v0.3.27: an OPPOSING shield wall stops the shot in front of it (friendly shots pass)
+    if (shields && shields[i] && shields[i] !== p.team) { stop = prev || cellAt(p.x, p.y); p.power = 0; return false; }
     p.lastCell = i;
     const res = hitTile(grid, i, p.team, p.power, stats);
     if (res.flipped) flipped++;
@@ -142,12 +144,12 @@ export function advanceProjectile(p: Projectile, dist: number, grid: TileGrid, l
  * Where would a shot from (x,y) in direction (dx,dy) stop right now?
  * Same rules as advanceProjectile but changes nothing (for the aim reticle).
  */
-export function traceShot(x: number, y: number, dx: number, dy: number, team: TeamId, atk: number, grid: TileGrid, locked: Uint8Array, range = 160 * CONFIG.grid.tile): { x: number; y: number } {
+export function traceShot(x: number, y: number, dx: number, dy: number, team: TeamId, atk: number, grid: TileGrid, locked: Uint8Array, range = 160 * CONFIG.grid.tile, shields?: Uint8Array): { x: number; y: number } {
   let power = atk, stop: { col: number; row: number } | null = null, prev: { col: number; row: number } | null = null;
   walkCells(x, y, x + dx * range, y + dy * range, (col, row) => {
     if (!grid.inBounds(col, row)) { stop = prev || cellAt(x, y); return false; }
     const i = grid.index(col, row);
-    if (locked[i]) { stop = prev || cellAt(x, y); return false; }
+    if (locked[i] || (shields && shields[i] && shields[i] !== team)) { stop = prev || cellAt(x, y); return false; }
     prev = { col, row };
     if (grid.owner[i] !== team) {
       const hp = grid.hp[i];

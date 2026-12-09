@@ -15,9 +15,11 @@ import type { Weapon } from './weapon';
 import { advanceProjectile, traceShot, walkCells, type Impact, type Projectile, type TeamStats } from './combat';
 import { TUNING } from './tuning';
 import type { Loadout } from '../progression/progression';
+import { EquipmentSystem } from './equipment';
+import { EquipmentAI } from './equipAI';
 
 export type ControlMode = 'manual' | 'semi' | 'auto';
-export type EndReason = 'time' | 'surrender' | 'dev';
+export type EndReason = 'time' | 'overtime' | 'surrender' | 'dev';
 
 export interface Entity {
   id: string;
@@ -65,6 +67,8 @@ export type MatchEvent =
 export interface Snapshot {
   time: number; orange: number; lettuce: number;
   points: number; cap: number; mode: ControlMode; paused: boolean; phase: 'running' | 'ended';
+  /** v0.3.27: equipment slots used / capacity (player's team), overtime flag. */
+  slots: number; slotCap: number; overtime: boolean;
 }
 
 export class Match {
@@ -117,6 +121,18 @@ export class Match {
   readonly flips: { x: number; y: number; team: TeamId; t: number }[] = [];
   /** v0.3.25: tiles each team has captured with shots this match (painting efficiency). */
   readonly painted: Record<number, number> = { 1: 0, 2: 0 };
+  /** v0.3.27 Phase 4A: deployed fixed equipment (turrets, shield walls). */
+  readonly equipment: EquipmentSystem;
+  /**
+   * v0.3.27: AI equipment buyers. Lettuce (the bot) always has one; the
+   * player's Orange one only runs when `autoDeploy[ORANGE]` is on (dev / tests,
+   * for fair AI vs AI). Same rules as placing by hand.
+   */
+  readonly equipAI: Record<number, EquipmentAI> = { [TEAM.ORANGE]: new EquipmentAI(TEAM.ORANGE, 0.7), [TEAM.LETTUCE]: new EquipmentAI(TEAM.LETTUCE) };
+  readonly autoDeploy: Record<number, boolean> = { [TEAM.ORANGE]: false, [TEAM.LETTUCE]: true };
+  /** v0.3.27: in overtime (nobody had 51% when the clock ran out). */
+  overtime = false;
+  overtimeElapsed = 0;
   /** Match random numbers (AI target picks). Seeded so a match can be replayed. */
   readonly rand: () => number;
 
@@ -224,6 +240,7 @@ export class Match {
           this.lockedList.push(i);
           this.grid.setTile(i, TEAM.NEUTRAL, 0);
         }
+    this.equipment = new EquipmentSystem(this);
   }
 
   // ---------------------------------------------------------------- player
@@ -240,7 +257,7 @@ export class Match {
   /** Where the next shot would land along a direction (aim reticle). */
   predict(dirX: number, dirY: number): { x: number; y: number } {
     const c = this.commander, len = Math.hypot(dirX, dirY) || 1, w = this.player.weapon.stats;
-    return traceShot(c.x, c.y, dirX / len, dirY / len, c.team, this.shotAtk(c.team, w), this.grid, this.locked, w.range * CONFIG.grid.tile);
+    return traceShot(c.x, c.y, dirX / len, dirY / len, c.team, this.shotAtk(c.team, w), this.grid, this.locked, w.range * CONFIG.grid.tile, this.equipment.shieldAt);
   }
 
   /** Is (x,y) within `tiles` tiles of this team's base footprint? */
@@ -298,7 +315,7 @@ export class Match {
       }
     cand.sort((a, b) => a[0] - b[0]);
     for (let k = 0; k < cand.length; k++)
-      if (this.clearShot(x, y, cand[k][1])) return cand[k][1];
+      if (this.clearShot(x, y, cand[k][1], team)) return cand[k][1];
     return -1;
   }
 
@@ -313,7 +330,7 @@ export class Match {
     // random picks until one can be hit (bases block shots)
     for (let tries = 0; tries < 24 && pool.length; tries++) {
       const k = Math.floor(this.rand() * pool.length), i = pool[k];
-      if (this.clearShot(x, y, i)) return i;
+      if (this.clearShot(x, y, i, team)) return i;
       pool[k] = pool[pool.length - 1]; pool.pop();
     }
     return -1;
@@ -339,12 +356,14 @@ export class Match {
   }
 
   /** Can a straight shot from (x,y) reach tile i without hitting a base? */
-  clearShot(x: number, y: number, i: number): boolean {
-    const t = this.tileCenter(i);
+  clearShot(x: number, y: number, i: number, team?: TeamId): boolean {
+    const t = this.tileCenter(i), sh = this.equipment?.shieldAt;
     let ok = true;
     walkCells(x, y, t.x, t.y, (col, row) => {
       if (!this.grid.inBounds(col, row)) { ok = false; return false; }
       const j = this.grid.index(col, row);
+      // v0.3.27: an OPPOSING shield wall stops the shot (the tile under it can't be hit either)
+      if (team && sh && sh[j] && sh[j] !== team) { ok = false; return false; }
       if (j === i) return false;
       if (this.locked[j]) { ok = false; return false; }
       return true;
@@ -407,7 +426,7 @@ export class Match {
 
   private stepProjectiles(dt: number): void {
     for (const p of this.projectiles) {
-      const hit = advanceProjectile(p, p.speed * dt, this.grid, this.locked, this.stats[p.team]);
+      const hit = advanceProjectile(p, p.speed * dt, this.grid, this.locked, this.stats[p.team], this.equipment.shieldAt);
       if (hit) {
         this.events.push({ type: 'impact', ...hit });
         if (hit.flipped > 0) this.flips.push({ x: hit.x, y: hit.y, team: hit.team, t: this.elapsed });
@@ -459,10 +478,40 @@ export class Match {
     const cs = this.commanders, n = cs.length, first = this.ticks % n;
     for (const cm of cs) { cm.entity.px = cm.entity.x; cm.entity.py = cm.entity.y; }
     for (let k = 0; k < n; k++) cs[(first + k) % n].step(this, dt);
+    for (const t of [TEAM.ORANGE, TEAM.LETTUCE] as TeamId[])
+      if (this.autoDeploy[t] && (t === TEAM.ORANGE || this.bot)) this.equipAI[t].tick(this, dt);
+    this.equipment.step(dt);
     this.stepProjectiles(dt);
     this.earnPoints(dt);
+    this.tickClock(dt);
+  }
+
+  /**
+   * v0.3.27 win rule (CONFIG.rules, configurable): when regulation ends, a
+   * team with at least winPct (51%) wins. Otherwise, with overtime on, play
+   * continues and the FIRST team to reach winPct wins; after maxOvertime
+   * seconds it's a draw. With overtime off, the bigger share wins (old rule).
+   */
+  private tickClock(dt: number): void {
+    const R = CONFIG.rules;
+    if (this.overtime) {
+      this.overtimeElapsed += dt;
+      const p = this.exactPercents();
+      if (p.orange >= R.winPct || p.lettuce >= R.winPct) this.end('overtime');
+      else if (this.overtimeElapsed >= R.maxOvertime) this.end('overtime', true);
+      return;
+    }
     this.timeLeft = Math.max(0, this.timeLeft - dt);
-    if (this.timeLeft <= 0) this.end('time');
+    if (this.timeLeft > 0) return;
+    const p = this.exactPercents();
+    if (!R.overtime || p.orange >= R.winPct || p.lettuce >= R.winPct) this.end('time');
+    else { this.overtime = true; this.overtimeElapsed = 0; }
+  }
+
+  /** Unrounded territory shares (the 51% rule must not be decided by rounding). */
+  exactPercents(): { orange: number; lettuce: number } {
+    const s = this.scoreCounts(), n = Math.max(1, s.total);
+    return { orange: s.orange / n * 100, lettuce: s.lettuce / n * 100 };
   }
 
   /**
@@ -509,12 +558,18 @@ export class Match {
     return { orange, lettuce, neutral };
   }
 
-  end(reason: EndReason = 'time'): void {
+  end(reason: EndReason = 'time', forceDraw = false): void {
     if (this.phase === 'ended') return;
     this.phase = 'ended';
     const sc = this.scoreCounts(), o = sc.orange, l = sc.lettuce;
+    // with the 51% rule a completed match needs winPct to win (overtime decides the rest)
+    const R = CONFIG.rules, ex = this.exactPercents();
+    const needPct = R.overtime && (reason === 'time' || reason === 'overtime');
+    const winner = forceDraw ? 'draw'
+      : needPct ? (ex.orange >= R.winPct ? 'orange' : ex.lettuce >= R.winPct ? 'lettuce' : 'draw')
+      : o > l ? 'orange' : l > o ? 'lettuce' : 'draw';
     this.result = {
-      reason, winner: o > l ? 'orange' : l > o ? 'lettuce' : 'draw',
+      reason, winner,
       orangeTiles: o, lettuceTiles: l, ...this.percents(), elapsed: this.elapsed
     };
     for (const fn of this.endListeners) fn(this.result);
@@ -524,8 +579,10 @@ export class Match {
     const p = this.percents();
     return {
       // tiny epsilon: 30 steps of 1/30 s can land at 2.0000000000000004
-      time: Math.ceil(this.timeLeft - 1e-6), orange: p.orange, lettuce: p.lettuce,
+      time: this.overtime ? Math.max(0, Math.ceil(CONFIG.rules.maxOvertime - this.overtimeElapsed - 1e-6)) : Math.ceil(this.timeLeft - 1e-6),
+      orange: p.orange, lettuce: p.lettuce,
       points: this.points[TEAM.ORANGE], cap: this.pointCap,
+      slots: this.equipment.slotsUsed(TEAM.ORANGE), slotCap: this.equipment.capacity(), overtime: this.overtime,
       mode: this.mode, paused: this.paused, phase: this.phase
     };
   }

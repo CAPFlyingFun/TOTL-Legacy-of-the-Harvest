@@ -109,7 +109,7 @@ function pickInner(m: Match, st: PatternState, team: TeamId, x: number, y: numbe
   const me = { c: (x - g.originX) / g.tile - 0.5, r: (y - g.originY) / g.tile - 0.5 };
   // try candidates in the pattern's order until one can actually be hit
   const firstReachable = (order: number[]) => {
-    for (let k = 0; k < order.length && k < 40; k++) if (m.clearShot(x, y, order[k])) return order[k];
+    for (let k = 0; k < order.length && k < 40; k++) if (m.clearShot(x, y, order[k], team)) return order[k];
     return -1;
   };
   const byScore = (score: (i: number) => number) => pool.slice().sort((a, b) => score(a) - score(b));
@@ -121,7 +121,7 @@ function pickInner(m: Match, st: PatternState, team: TeamId, x: number, y: numbe
       const p = pool.slice();
       for (let tries = 0; tries < 24 && p.length; tries++) {
         const k = Math.floor(m.rand() * p.length), i = p[k];
-        if (m.clearShot(x, y, i)) return i;
+        if (m.clearShot(x, y, i, team)) return i;
         p[k] = p[p.length - 1]; p.pop();
       }
       return -1;
