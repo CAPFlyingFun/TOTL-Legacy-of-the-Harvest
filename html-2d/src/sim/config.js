@@ -10,7 +10,7 @@
 window.TOVL = window.TOVL || {};
 
 /* Build version. Bump the last number on every update you test. */
-TOVL.VERSION = '0.2.0';
+TOVL.VERSION = '0.2.1';
 
 /* Team ids stored in the tile grid. 0 = nobody owns the tile. */
 TOVL.TEAM = Object.freeze({ NEUTRAL: 0, ORANGE: 1, LETTUCE: 2 });
@@ -59,7 +59,13 @@ TOVL.CONFIG = {
     buttonStep: 1.5,  // + / - buttons multiply zoom by this
     wheelStep: 1.12,  // mouse wheel notch
     followSpeed: 8,   // how quickly the camera glides to the commander
-    padding: 6        // screen px of breathing room around the fitted room
+    padding: 6,       // screen px of breathing room around the fitted room
+    /* v0.2.1: on a portrait screen the whole room is only ~3 px per tile,
+       so a match STARTS zoomed until the territory grid's width fills the
+       arena box (about 6-7 px per tile), centred on your commander.
+       The Fit button still shows the whole room. Set to false to always
+       start at Fit. */
+    startAtGridWidthInPortrait: true
   }
 };
 

@@ -85,6 +85,18 @@ TOVL.Camera = class Camera {
     this.changed = true;
   }
 
+  /* Zoom so the territory grid (plus its bevel) fills the screen's width,
+     centred on (tx, ty). Used for the portrait starting view. */
+  fitGridWidth(tx, ty) {
+    const g = TOVL.CONFIG.grid, pad = TOVL.CONFIG.camera.padding * 2;
+    const gridW = g.cols * g.tile + 16; // grid + 8 px bevel each side
+    this.zoom = Math.min(this.maxZoom, Math.max(1, (this.viewW - pad) / gridW / this.fitScale));
+    this.cx = tx; this.cy = ty;
+    this.following = true;
+    this.clamp();
+    this.changed = true;
+  }
+
   /* Glide toward a target (the commander) when zoomed in and following. */
   follow(tx, ty, dt) {
     if (!this.following || this.zoom <= 1.001) return;

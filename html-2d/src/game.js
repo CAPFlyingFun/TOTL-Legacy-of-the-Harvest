@@ -65,8 +65,23 @@ TOVL.Game = {
     this._hudKey = '';
     this._last = performance.now();
     this.shell.beginRealBattle({ label: this.match.label, version: TOVL.VERSION });
+    this._startView();
     this._pushHud(true);
     this.shell.emit('engine-match-start', { duration: this.match.duration, difficulty: this.match.difficulty, mode: this.match.mode });
+  },
+
+  /* Starting camera: on a portrait phone, zoom to the grid's width around
+     the commander (see CONFIG.camera.startAtGridWidthInPortrait). The arena
+     box only has its real size once the battle screen is showing, so we
+     measure it first. */
+  _startView() {
+    this.renderer.render(true); // sizes the canvas + camera viewport
+    const portrait = innerHeight > innerWidth;
+    if (TOVL.CONFIG.camera.startAtGridWidthInPortrait && portrait) {
+      const c = this.match.commander;
+      this.camera.fitGridWidth(c.x, c.y);
+      this.renderer.needsRender = true;
+    }
   },
 
   /* ---------------- frame loop ---------------- */

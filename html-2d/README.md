@@ -2,7 +2,7 @@
 
 The playable 2D prototype, built inside ChatGPT's approved HD Retro Tactical UI shell. Kept here as a backup and as a reference while the TypeScript version is built on `main`.
 
-**Version:** v0.2.0 (Build Step 1: arena)
+**Version:** v0.2.1 (Build Step 1: arena + UI fixes)
 
 ## Run it
 
