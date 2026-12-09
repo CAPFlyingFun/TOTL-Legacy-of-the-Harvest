@@ -64,6 +64,12 @@ export class DevMenu {
         <div class="dev-page" data-dev-page="battle">
           <div class="notice" data-needs-match>Start a Quick Battle to use the battlefield tools.</div>
           <div class="panel" data-match-only><h2>Live readout</h2><div class="dev-stats" id="dev-live"></div></div>
+          <div class="panel" data-match-only>
+            <h2>🥬 Lettuce bot</h2>
+            <div class="setting-row"><span>Bot commander</span><div class="seg" id="dev-bot">
+              <button data-v="auto" class="on">Auto</button><button data-v="semi">Semi (stands still)</button><button data-v="manual">Idle</button></div></div>
+            <p class="muted">Same commander, rifle, magazine, movement rules and AI as yours. Put yourself in Auto to watch AI vs AI.</p>
+          </div>
           <div class="panel">
             <h2>Rapid Paint Rifle (saved on this device)</h2>
             <div class="dev-tune" id="dev-rifle"></div>
@@ -198,6 +204,13 @@ export class DevMenu {
       resetTuning();
       this.renderTuning();
       shell().toast('Tuning reset');
+    };
+
+    this.$('#dev-bot').onclick = e => {
+      const v = (e.target as HTMLElement).dataset.v as 'auto' | 'semi' | 'manual' | undefined, m = g.match;
+      if (!v || !m?.bot) return;
+      m.bot.control = v; m.bot.moveX = m.bot.moveY = 0;
+      this.seg(this.$('#dev-bot'), v);
     };
 
     this.$('#dev-atk').onclick = e => {
@@ -339,6 +352,7 @@ export class DevMenu {
 
     if (live && m) {
       this.seg(this.$('#dev-atk'), String(m.stats[TEAM.ORANGE].atk));
+      if (m.bot) this.seg(this.$('#dev-bot'), m.bot.control);
       this.seg(this.$('#dev-hp-1'), String(m.stats[TEAM.ORANGE].tileHp));
       this.seg(this.$('#dev-hp-2'), String(m.stats[TEAM.LETTUCE].tileHp));
       this.$<HTMLInputElement>('#dev-instant').checked = m.instantReload;
@@ -354,6 +368,7 @@ export class DevMenu {
         stat('Ammo', m.weapon.reloading ? `reloading ${m.weapon.reloadLeft.toFixed(1)} s` : `${m.weapon.ammo} / ${m.weapon.magazine}`) +
         stat('Next shot', m.reload > 0 ? m.reload.toFixed(2) + ' s' : 'ready') +
         stat('Shots in flight', m.projectiles.length) +
+        (m.bot ? stat('🥬 Bot', `${m.bot.control} · ${m.bot.ai.state} · ${m.bot.weapon.reloading ? 'reloading' : m.bot.weapon.ammo + '/' + m.bot.weapon.magazine}`) : '') +
         stat('Control', m.mode + (m.mode !== 'manual' ? ` · ${m.player.ai.kind || 'no target'}` : '')) +
         stat('AI state', m.mode === 'auto' ? `${m.player.ai.state} · front ${isFinite(m.player.ai.frontTiles) ? m.player.ai.frontTiles.toFixed(1) : '–'} tiles` : '–') +
         stat('Movement', m.collisionMode + (m.mover.trapped ? ' · TRAPPED' : m.mover.grace.size ? ' · grace' : '')) +

@@ -9,6 +9,7 @@
 import * as THREE from 'three';
 import { CONFIG, TEAM } from '../sim/config';
 import type { Match } from '../sim/match';
+import type { Commander } from '../sim/commander';
 import { CameraRig, type ViewMode } from './cameraRig';
 import { TerritoryLayer } from './territory';
 import { buildRoom } from './room';
@@ -46,6 +47,7 @@ export class Battlefield {
   private brush: THREE.Mesh;
   private clock = 0;
   private shownFacing: number | null = null;
+  private others: { cm: Commander; obj: THREE.Group; bar: THREE.Group; fill: THREE.Mesh; facing: number }[] = [];
   private quality: Quality = 'High';
   stats = { drawCalls: 0, triangles: 0, frameMs: 0 };
 
@@ -110,6 +112,7 @@ export class Battlefield {
     this.territory.setGrid(match ? match.grid : null);
     this.matchLayer.clear();
     this.commander = null;
+    this.others = [];
     this.shownFacing = null;
     this.effects.clear();
     if (!match) return;
@@ -123,22 +126,33 @@ export class Battlefield {
     const c = match.commander;
     this.commander = this.models.createUnit('commander', c.team, { ring: true });
     this.matchLayer.add(this.commander);
-    this.hpBar = this.makeHpBar();
+    const bar = this.makeHpBar();
+    this.hpBar = bar.group; this.hpFill = bar.fill;
     this.matchLayer.add(this.hpBar);
+
+    // v0.3.18: every other commander (the Lettuce bot) gets its own model + HP bar
+    this.others = [];
+    for (const cm of match.commanders) {
+      if (cm === match.player) continue;
+      const obj = this.models.createUnit('commander', cm.team, { ring: true });
+      const hb = this.makeHpBar(0xff7a6a);
+      this.matchLayer.add(obj, hb.group);
+      this.others.push({ cm, obj, bar: hb.group, fill: hb.fill, facing: cm.entity.facing || 0 });
+    }
     if (this.showcase) this.matchLayer.add(this.showcase);
     this.rig.changed = true;
   }
 
-  private makeHpBar(): THREE.Group {
+  private makeHpBar(color = 0xa1ef64): { group: THREE.Group; fill: THREE.Mesh } {
     const g = new THREE.Group();
     const back = new THREE.Mesh(new THREE.PlaneGeometry(40, 5), new THREE.MeshBasicMaterial({ color: 0x101c23, depthTest: false }));
     const fillGeo = new THREE.PlaneGeometry(40, 4);
     fillGeo.translate(20, 0, 0); // grow from the left edge
-    this.hpFill = new THREE.Mesh(fillGeo, new THREE.MeshBasicMaterial({ color: 0xa1ef64, depthTest: false }));
-    this.hpFill.position.set(-20, 0, 0.1);
-    back.renderOrder = 20; this.hpFill.renderOrder = 21;
-    g.add(back, this.hpFill);
-    return g;
+    const fill = new THREE.Mesh(fillGeo, new THREE.MeshBasicMaterial({ color, depthTest: false }));
+    fill.position.set(-20, 0, 0.1);
+    back.renderOrder = 20; fill.renderOrder = 21;
+    g.add(back, fill);
+    return { group: g, fill };
   }
 
   /** Dev: line up every model so they can be inspected in both views. */
@@ -219,6 +233,18 @@ export class Battlefield {
       this.hpBar.position.set(c.x, 78, c.y);
       this.hpBar.quaternion.copy(this.rig.camera.quaternion); // always face the camera
       this.hpFill.scale.x = Math.max(0.001, (c.hp || 0) / (c.maxHp || 1));
+    }
+    // other commanders (the bot): same smoothing, model and HP bar
+    for (const o of this.others) {
+      const e = o.cm.entity;
+      o.facing = turnToward(o.facing, e.facing || 0, dt, 12);
+      o.obj.position.set(e.x, 0, e.y);
+      o.obj.rotation.y = Math.PI - o.facing;
+      o.obj.userData.walk = o.cm.moving;
+      animateUnit(o.obj, this.clock);
+      o.bar.position.set(e.x, 78, e.y);
+      o.bar.quaternion.copy(this.rig.camera.quaternion);
+      o.fill.scale.x = Math.max(0.001, (e.hp || 0) / (e.maxHp || 1));
     }
     this.showcase?.children.forEach(u => animateUnit(u, this.clock));
 

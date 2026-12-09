@@ -28,7 +28,11 @@ export interface Entity {
   facing?: number;
 }
 
-export interface MatchOptions { duration?: number; difficulty?: string; mode?: ControlMode; label?: string }
+export interface MatchOptions {
+  duration?: number; difficulty?: string; mode?: ControlMode; label?: string;
+  /** v0.3.18: spawn the Lettuce bot commander (default true; tests can turn it off). */
+  bot?: boolean;
+}
 
 export interface MatchResult {
   reason: EndReason;
@@ -86,6 +90,8 @@ export class Match {
   /** Every mobile shooter. [0] = the player's commander; the bot joins later. */
   readonly commanders: Commander[] = [];
   readonly player: Commander;
+  /** The Lettuce bot commander (same Commander + AI + rules as the player), or null. */
+  readonly bot: Commander | null;
 
   // ---- the player's commander, exposed for the controls / UI / tests
   get mode(): ControlMode { return this.player.control; }
@@ -144,6 +150,22 @@ export class Match {
     this.player = new Commander(this.commander);
     this.player.control = opts.mode || 'manual';
     this.commanders.push(this.player);
+
+    // v0.3.18: Lettuce bot — a mirror of the player's commander, always in Auto
+    if (opts.bot !== false) {
+      const lh = this.bases.find(b => b.team === TEAM.LETTUCE)!;
+      const e = this.add({
+        id: 'bot', kind: 'commander', team: TEAM.LETTUCE,
+        x: lh.x,
+        y: lh.y - (lh.h! / 2 + CONFIG.commander.rowsAboveBase) * g.tile,
+        r: CONFIG.commander.radius,
+        hp: WEAPONS.rifle.hp, maxHp: WEAPONS.rifle.hp,
+        facing: 0
+      });
+      this.bot = new Commander(e);
+      this.bot.control = 'auto';
+      this.commanders.push(this.bot);
+    } else this.bot = null;
 
     // Base footprints: protected, never owned, never painted, never scored.
     this.locked = new Uint8Array(this.grid.size);
@@ -332,7 +354,9 @@ export class Match {
   private fixedStep(dt: number): void {
     this.ticks++;
     this.elapsed += dt;
-    for (const c of this.commanders) c.step(this, dt);
+    // alternate who goes first each step so neither team gets an edge
+    const cs = this.commanders, n = cs.length, first = this.ticks % n;
+    for (let k = 0; k < n; k++) cs[(first + k) % n].step(this, dt);
     this.stepProjectiles(dt);
     this.timeLeft = Math.max(0, this.timeLeft - dt);
     if (this.timeLeft <= 0) this.end('time');

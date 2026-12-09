@@ -57,12 +57,12 @@ describe('Scenarios', () => {
 
 describe('Match', () => {
   it('starts at 7:00, 50% – 50%, 5 points of 20', () => {
-    const m = new Match();
+    const m = new Match({ bot: false });
     expect(m.snapshot()).toMatchObject({ time: 420, orange: 50, lettuce: 50, points: 5, cap: 20, phase: 'running' });
   });
 
   it('has two 6 x 6 bases near the bottom of each half', () => {
-    const m = new Match();
+    const m = new Match({ bot: false });
     const [o, l] = m.bases;
     expect([o.team, o.w, o.h, o.col]).toEqual([TEAM.ORANGE, 6, 6, 12]);
     expect([l.team, l.w, l.h, l.col]).toEqual([TEAM.LETTUCE, 6, 6, 42]);
@@ -72,7 +72,7 @@ describe('Match', () => {
   });
 
   it('counts down on a fixed timestep and ends on time', () => {
-    const m = new Match({ duration: 3 });
+    const m = new Match({ duration: 3, bot: false });
     let result: unknown = null;
     m.onEnd(r => (result = r));
     for (let i = 0; i < 60; i++) m.update(1 / 60);     // 1 real second
@@ -84,14 +84,14 @@ describe('Match', () => {
   });
 
   it('does not advance while paused', () => {
-    const m = new Match();
+    const m = new Match({ bot: false });
     m.paused = true;
     m.update(0.2);
     expect(m.timeLeft).toBe(420);
   });
 
   it('declares the bigger team the winner', () => {
-    const m = new Match();
+    const m = new Match({ bot: false });
     Scenarios.frontLine(m.grid, 0.65, 0.6, 11);
     m.end('surrender');
     expect(m.result).toMatchObject({ winner: 'orange', orange: 65, lettuce: 35, reason: 'surrender' });

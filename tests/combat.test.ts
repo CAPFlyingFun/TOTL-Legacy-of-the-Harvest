@@ -7,7 +7,7 @@ import { Commander } from '../src/sim/commander';
 
 const ROW = 50;
 function setup(atk: number, lettuceHp: number) {
-  const m = new Match();
+  const m = new Match({ bot: false });
   m.stats[TEAM.ORANGE].atk = atk;
   m.setTileHp(TEAM.LETTUCE, lettuceHp, true);
   const p = cellCenter(25, ROW);
@@ -74,12 +74,12 @@ describe('sniper shots paint territory (design doc ATK / tile HP)', () => {
   it('diagonal shots paint without skipping tiles', () => {
     const m = setup(1, 1);
     m.fire(1, 1); run(m, 1);
-    expect(m.grid.counts[TEAM.ORANGE]).toBeGreaterThan(new Match().grid.counts[TEAM.ORANGE]);
+    expect(m.grid.counts[TEAM.ORANGE]).toBeGreaterThan(new Match({ bot: false }).grid.counts[TEAM.ORANGE]);
     expect(m.grid.verifyCounts()).toBe(true);
   });
 
   it('base tiles cannot be painted and stop shots', () => {
-    const m = new Match();
+    const m = new Match({ bot: false });
     m.stats[TEAM.ORANGE].atk = 50;
     const lb = CONFIG.bases[1];
     const p = cellCenter(lb.col - 4, lb.row + 2);
@@ -104,7 +104,7 @@ describe('sniper reload', () => {
   });
 
   it('fire interval: 0.3 s next to your own base', () => {
-    const m = new Match();
+    const m = new Match({ bot: false });
     const b = CONFIG.bases[0];
     const p = cellCenter(b.col + 2, b.row - 2);
     m.commander.x = p.x; m.commander.y = p.y;
@@ -135,7 +135,7 @@ describe('commander movement', () => {
     expect(m2.commander.x - q.x).toBeCloseTo(CONFIG.commander.speed * 0.5 * CONFIG.collision.softSpeedMult, 0);
   });
   it('cannot walk through a base', () => {
-    const m = new Match();
+    const m = new Match({ bot: false });
     const b = m.bases[0];
     m.commander.x = b.x; m.commander.y = b.y - 120;
     m.moveY = 1; run(m, 3);
@@ -144,21 +144,21 @@ describe('commander movement', () => {
   });
 
   it('stays inside the grid', () => {
-    const m = new Match();
+    const m = new Match({ bot: false });
     m.moveX = -1; m.moveY = -1; run(m, 20);
     expect(m.commander.x).toBeGreaterThanOrEqual(CONFIG.grid.originX);
     expect(m.commander.y).toBeGreaterThanOrEqual(CONFIG.grid.originY);
   });
 
   it('faces where you aim', () => {
-    const m = new Match();
+    const m = new Match({ bot: false });
     m.aim = { x: 1, y: 0 }; run(m, 0.1);
     expect(m.commander.facing).toBeCloseTo(Math.PI / 2, 5);
   });
 });
 
 describe('control modes + AI controller', () => {
-  const HALF = new Match().grid.counts[TEAM.ORANGE];
+  const HALF = new Match({ bot: false }).grid.counts[TEAM.ORANGE];
   it('Rapid Paint Rifle defaults: ATK 1, 30 rounds, 0.5 s / 0.3 s, 5 s reload', () => {
     const w = WEAPONS.rifle;
     expect([w.atk, w.magazine, w.fireInterval, w.fireIntervalAtBase, w.reloadTime, w.splash]).toEqual([1, 30, 0.5, 0.3, 5, 1]);
@@ -279,7 +279,7 @@ describe('control modes + AI controller', () => {
 
 describe('Color Collision: Strict (default)', () => {
   const edgeX = CONFIG.grid.originX + 30 * CONFIG.grid.tile; // first Lettuce column
-  it('is the default mode', () => { expect(new Match().collisionMode).toBe('strict'); });
+  it('is the default mode', () => { expect(new Match({ bot: false }).collisionMode).toBe('strict'); });
 
   it('enemy tiles are walls: the body stops at the front line', () => {
     const m = setup(1, 1);
@@ -424,7 +424,7 @@ describe('magazines (Rapid Paint Rifle)', () => {
   });
 
   it('standing at your base does not refill the magazine', () => {
-    const m = new Match();
+    const m = new Match({ bot: false });
     const b = CONFIG.bases[0];
     const p = cellCenter(b.col + 2, b.row - 2);
     m.commander.x = p.x; m.commander.y = p.y;
@@ -455,7 +455,7 @@ describe('magazines (Rapid Paint Rifle)', () => {
 
 describe('scoring: bases are excluded', () => {
   it('each 6x6 base footprint is unowned and not counted', () => {
-    const m = new Match();
+    const m = new Match({ bot: false });
     const s = m.scoreCounts();
     expect(s.total).toBe(CONFIG.grid.cols * CONFIG.grid.rows - 72);
     expect(s.orange + s.lettuce + s.neutral).toBe(s.total);
@@ -463,7 +463,7 @@ describe('scoring: bases are excluded', () => {
   });
 
   it('a team can reach 100% of the paintable tiles', () => {
-    const m = new Match();
+    const m = new Match({ bot: false });
     for (let i = 0; i < m.grid.size; i++) if (!m.locked[i]) m.grid.setTile(i, TEAM.ORANGE, 1);
     expect(m.percents()).toEqual({ orange: 100, lettuce: 0, neutral: 0 });
     m.end('dev');
@@ -471,7 +471,7 @@ describe('scoring: bases are excluded', () => {
   });
 
   it('even if a dev tool paints a base, it still does not count', () => {
-    const m = new Match();
+    const m = new Match({ bot: false });
     for (let i = 0; i < m.grid.size; i++) m.grid.setTile(i, TEAM.LETTUCE, 1);
     expect(m.scoreCounts().lettuce).toBe(m.scoreCounts().total);
   });
@@ -479,7 +479,7 @@ describe('scoring: bases are excluded', () => {
 
 describe('Auto never stalls (v0.3.14 fix)', () => {
   it('keeps shooting for a whole 7-minute match, even after nearby tiles hide behind the base', () => {
-    const m = new Match({ mode: 'auto' });
+    const m = new Match({ mode: 'auto', bot: false });
     let t = 0, last = 0, gap = 0, prev = m.weapon.ammo;
     for (let i = 0; i < 420 * 30 && m.phase === 'running'; i++) {
       m.update(1 / 30); t += 1 / 30;
@@ -499,5 +499,38 @@ describe('Auto never stalls (v0.3.14 fix)', () => {
     const p = cellCenter(lb.col - 3, lb.row + 3); m.commander.x = p.x; m.commander.y = p.y;
     run(m, 20);
     expect(m.grid.ownerAt(41, 41)).toBe(TEAM.ORANGE);
+  });
+});
+
+describe('AI vs AI (v0.3.18 Lettuce bot)', () => {
+  it('the bot spawns above the Lettuce base with the same commander, rifle and AI', () => {
+    const m = new Match({ mode: 'auto' });
+    expect(m.bot).not.toBeNull();
+    expect(m.bot!.team).toBe(TEAM.LETTUCE);
+    expect(m.bot!.control).toBe('auto');
+    expect(m.bot!.weapon.magazine).toBe(m.player.weapon.magazine);
+    expect(m.commanders.length).toBe(2);
+    expect(cellAt(m.bot!.entity.x, m.bot!.entity.y).col).toBe(CONFIG.bases[1].col + 3);
+  });
+
+  it('a full 7-minute Auto vs Auto match: both keep painting, nobody stalls, a fair fight', () => {
+    const m = new Match({ mode: 'auto' });
+    const gaps = [0, 0], last = [0, 0], prev = [30, 30];
+    let t = 0;
+    while (m.phase === 'running') {
+      m.update(1 / 30); t += 1 / 30;
+      m.commanders.forEach((c, k) => {
+        if (c.weapon.ammo < prev[k]) { gaps[k] = Math.max(gaps[k], t - last[k]); last[k] = t; }
+        prev[k] = c.weapon.ammo;
+      });
+    }
+    expect(m.result).not.toBeNull();
+    expect(gaps[0]).toBeLessThan(WEAPONS.rifle.reloadTime + 3);
+    expect(gaps[1]).toBeLessThan(WEAPONS.rifle.reloadTime + 3);
+    const p = m.percents();
+    expect(p.orange + p.lettuce + p.neutral).toBe(100);
+    expect(Math.min(p.orange, p.lettuce)).toBeGreaterThan(20);   // neither side is wiped out by a bug
+    expect(m.grid.verifyCounts()).toBe(true);
+    console.log('AI vs AI result:', p, m.result!.winner);
   });
 });
