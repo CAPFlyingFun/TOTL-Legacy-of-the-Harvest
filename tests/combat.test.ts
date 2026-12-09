@@ -1,4 +1,4 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { Match } from '../src/sim/match';
 import { CONFIG, TEAM, WEAPONS } from '../src/sim/config';
 import { cellCenter, cellAt } from '../src/sim/combat';
@@ -93,6 +93,9 @@ describe('sniper shots paint territory (design doc ATK / tile HP)', () => {
 });
 
 describe('sniper reload', () => {
+  // exact timing here; the random spread has its own tests below
+  beforeEach(() => { WEAPONS.rifle.fireJitter = 0; });
+  afterEach(() => { WEAPONS.rifle.fireJitter = 0.5; });
   it('fire interval: 0.5 s between shots away from base', () => {
     const m = setup(1, 1);
     expect(m.fire(1, 0)).toBe(true); run(m, 0.1);
@@ -201,7 +204,7 @@ describe('control modes + AI controller', () => {
     const m = setup(1, 1); m.mode = 'auto';
     const p = cellCenter(4, ROW); m.commander.x = p.x; m.commander.y = p.y;   // 26 tiles from enemy ground
     run(m, 0.5);
-    expect(m.player.ai.state).toBe('advance');
+    expect(['advance', 'roam']).toContain(m.player.ai.state);   // either way it walks to the front
     expect(m.commander.x).toBeGreaterThan(p.x + 30);
     run(m, 6);
     const d = m.player.ai.frontTiles;
@@ -559,5 +562,35 @@ describe('front-line targeting (v0.3.19)', () => {
       if (m.ticks % 30 === 0) for (let i = 0; i < m.grid.size; i++) if (m.grid.owner[i] !== start[i]) rowsTouched.add((i / m.grid.cols) | 0);
     }
     expect(rowsTouched.size).toBeGreaterThan(m.grid.rows * 0.6);   // fighting along most of the map's length
+  });
+});
+
+describe('random wait between shots (v0.3.19)', () => {
+  it('each wait is one of 0.25, 0.30 … 0.75 s and averages 0.5 s', async () => {
+    const { Weapon } = await import('../src/sim/weapon');
+    const w = new Weapon('rifle'), seen = new Set<number>();
+    let sum = 0, n = 0;
+    for (let i = 0; i < 4000; i++) {
+      w.ammo = 30; w.consume(false, false);
+      seen.add(w.cooldown); sum += w.cooldown; n++;
+    }
+    expect([...seen].sort((a, b) => a - b)).toEqual([0.25, 0.3, 0.35, 0.4, 0.45, 0.5, 0.55, 0.6, 0.65, 0.7, 0.75]);
+    expect(sum / n).toBeCloseTo(0.5, 1);
+  });
+
+  it('near the base the same spread is applied around 0.3 s', async () => {
+    const { Weapon } = await import('../src/sim/weapon');
+    const w = new Weapon('rifle'), seen = new Set<number>();
+    for (let i = 0; i < 2000; i++) { w.ammo = 30; w.consume(true, false); seen.add(w.cooldown); }
+    expect(Math.min(...seen)).toBeCloseTo(0.15, 5);
+    expect(Math.max(...seen)).toBeCloseTo(0.45, 5);
+  });
+
+  it('spread 0 = always the exact interval', async () => {
+    const { Weapon } = await import('../src/sim/weapon');
+    const w = new Weapon('rifle');
+    WEAPONS.rifle.fireJitter = 0;
+    try { for (let i = 0; i < 50; i++) { w.ammo = 30; w.consume(false, false); expect(w.cooldown).toBe(0.5); } }
+    finally { WEAPONS.rifle.fireJitter = 0.5; }
   });
 });

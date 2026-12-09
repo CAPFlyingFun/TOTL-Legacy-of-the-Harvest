@@ -81,6 +81,8 @@ export const CONFIG = {
  *   magazine       rounds per magazine (0 = never needs reloading)
  *   fireInterval   seconds between shots
  *   fireIntervalAtBase  seconds between shots within 2 tiles of your base
+ *   fireJitter     random spread of each wait between shots (0.5 = ±50% in 11 even steps,
+ *                  so 0.5 s becomes one of 0.25, 0.30 … 0.75 s; 0 = always exact)
  *   reloadTime     seconds to reload an empty (or manually reloaded) magazine
  *   splash         splash radius in tiles where a shot stops (1 = 3x3, 0 = none)
  *   range          max shot distance in tiles
@@ -92,14 +94,15 @@ export interface WeaponStats {
   name: string; cost: number; hp: number; damage: number;
   atk: number; magazine: number; fireInterval: number; fireIntervalAtBase: number;
   reloadTime: number; splash: number; range: number; projectileSpeed: number;
+  fireJitter: number;
 }
 export const WEAPON_DEFAULTS: Record<string, WeaponStats> = {
-  rifle:      { name: 'Rapid Paint Rifle (player)', cost: 0, hp: 100, damage: 60, atk: 1, magazine: 30, fireInterval: 0.5,  fireIntervalAtBase: 0.3,  reloadTime: 5, splash: 1, range: 160, projectileSpeed: 1400 },
-  rapidGun:   { name: 'Rapid Gun',    cost: 3, hp: 80,  damage: 8,  atk: 1, magazine: 20, fireInterval: 0.25, fireIntervalAtBase: 0.25, reloadTime: 3, splash: 0, range: 12, projectileSpeed: 1200 },
-  cannon:     { name: 'Cannon',       cost: 5, hp: 150, damage: 30, atk: 3, magazine: 1,  fireInterval: 3,    fireIntervalAtBase: 3,    reloadTime: 3, splash: 2, range: 18, projectileSpeed: 900 },
-  buzzSaw:    { name: 'Buzz Saw',     cost: 4, hp: 60,  damage: 40, atk: 2, magazine: 0,  fireInterval: 0,    fireIntervalAtBase: 0,    reloadTime: 0, splash: 0, range: 1,  projectileSpeed: 0 },
-  minions:    { name: 'Minion Squad', cost: 4, hp: 30,  damage: 6,  atk: 1, magazine: 10, fireInterval: 0.5,  fireIntervalAtBase: 0.5,  reloadTime: 4, splash: 0, range: 6,  projectileSpeed: 1000 },
-  shieldWall: { name: 'Shield Wall',  cost: 3, hp: 250, damage: 0,  atk: 0, magazine: 0,  fireInterval: 0,    fireIntervalAtBase: 0,    reloadTime: 0, splash: 0, range: 0,  projectileSpeed: 0 }
+  rifle:      { name: 'Rapid Paint Rifle (player)', cost: 0, hp: 100, damage: 60, atk: 1, magazine: 30, fireInterval: 0.5,  fireIntervalAtBase: 0.3,  reloadTime: 5, splash: 1, range: 160, projectileSpeed: 1400, fireJitter: 0.5 },
+  rapidGun:   { name: 'Rapid Gun',    cost: 3, hp: 80,  damage: 8,  atk: 1, magazine: 20, fireInterval: 0.25, fireIntervalAtBase: 0.25, reloadTime: 3, splash: 0, range: 12, projectileSpeed: 1200, fireJitter: 0 },
+  cannon:     { name: 'Cannon',       cost: 5, hp: 150, damage: 30, atk: 3, magazine: 1,  fireInterval: 3,    fireIntervalAtBase: 3,    reloadTime: 3, splash: 2, range: 18, projectileSpeed: 900, fireJitter: 0 },
+  buzzSaw:    { name: 'Buzz Saw',     cost: 4, hp: 60,  damage: 40, atk: 2, magazine: 0,  fireInterval: 0,    fireIntervalAtBase: 0,    reloadTime: 0, splash: 0, range: 1,  projectileSpeed: 0, fireJitter: 0 },
+  minions:    { name: 'Minion Squad', cost: 4, hp: 30,  damage: 6,  atk: 1, magazine: 10, fireInterval: 0.5,  fireIntervalAtBase: 0.5,  reloadTime: 4, splash: 0, range: 6,  projectileSpeed: 1000, fireJitter: 0 },
+  shieldWall: { name: 'Shield Wall',  cost: 3, hp: 250, damage: 0,  atk: 0, magazine: 0,  fireInterval: 0,    fireIntervalAtBase: 0,    reloadTime: 0, splash: 0, range: 0,  projectileSpeed: 0, fireJitter: 0 }
 };
 
 const WEAPON_KEY = 'tovl-weapon-overrides';

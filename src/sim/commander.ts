@@ -108,7 +108,7 @@ export class Commander {
       const d = this.fireQueued;
       c.facing = Math.atan2(d.x, -d.y);
       m.spawnShot(c.team, c.x, c.y, d.x, d.y, w.stats);
-      w.consume(m.nearBase(c.team, c.x, c.y, cc.baseReloadRangeTiles), m.instantReload);
+      w.consume(m.nearBase(c.team, c.x, c.y, cc.baseReloadRangeTiles), m.instantReload, m.rand);
     }
     this.fireQueued = null;
   }

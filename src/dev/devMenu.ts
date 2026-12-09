@@ -16,6 +16,7 @@ const RIFLE_ROWS: [keyof WeaponStats, string, number][] = [
   ['magazine', 'Magazine (rounds)', 1],
   ['fireInterval', 'Fire interval (s)', 0.05],
   ['fireIntervalAtBase', 'Fire interval near base (s)', 0.05],
+  ['fireJitter', 'Fire interval random spread (0.5 = ±50%)', 0.05],
   ['reloadTime', 'Magazine reload (s)', 0.25],
   ['splash', 'Splash radius (tiles)', 1],
   ['range', 'Range (tiles)', 1],
@@ -319,10 +320,10 @@ export class DevMenu {
 
   private renderWeapons(): void {
     const cols: [keyof WeaponStats, string][] = [
-      ['atk', 'ATK'], ['magazine', 'Mag'], ['fireInterval', 'Fire (s)'], ['fireIntervalAtBase', 'Base fire (s)'],
+      ['atk', 'ATK'], ['magazine', 'Mag'], ['fireInterval', 'Fire (s)'], ['fireIntervalAtBase', 'Base fire (s)'], ['fireJitter', 'Spread'],
       ['reloadTime', 'Reload (s)'], ['splash', 'Splash'], ['range', 'Range'], ['projectileSpeed', 'Shot speed'],
       ['cost', 'Cost'], ['hp', 'HP'], ['damage', 'Dmg']];
-    const step = (k: string) => /fire|reload/i.test(k) ? 0.05 : 1;
+    const step = (k: string) => /fire|reload|jitter/i.test(k) ? 0.05 : 1;
     this.$('#dev-weapons').innerHTML = `<tr><th>Weapon</th>${cols.map(c => `<th>${c[1]}</th>`).join('')}</tr>` +
       Object.keys(WEAPONS).map(id => `<tr><td>${esc(WEAPONS[id].name)}</td>${cols.map(([k]) =>
         `<td><input type="number" min="0" step="${step(k)}" value="${esc(WEAPONS[id][k])}" data-w="${id}" data-k="${k}"></td>`).join('')}</tr>`).join('');
@@ -368,6 +369,7 @@ export class DevMenu {
         stat('🥬 tile HP', m.stats[2].tileHp) +
         stat('Ammo', m.weapon.reloading ? `reloading ${m.weapon.reloadLeft.toFixed(1)} s` : `${m.weapon.ammo} / ${m.weapon.magazine}`) +
         stat('Next shot', m.reload > 0 ? m.reload.toFixed(2) + ' s' : 'ready') +
+        stat('Last wait', m.weapon.lastInterval.toFixed(2) + ' s') +
         stat('Shots in flight', m.projectiles.length) +
         (m.bot ? stat('🥬 Bot', `${m.bot.control} · ${m.bot.ai.state} · ${m.bot.weapon.reloading ? 'reloading' : m.bot.weapon.ammo + '/' + m.bot.weapon.magazine}`) : '') +
         stat('Control', m.mode + (m.mode !== 'manual' ? ` · ${m.player.ai.kind || 'no target'}` : '')) +

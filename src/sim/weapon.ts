@@ -21,6 +21,8 @@ export class Weapon {
   ammo: number;
   /** Seconds until the next shot is allowed (fire interval). */
   cooldown = 0;
+  /** The wait picked after the last shot (for the dev readout). */
+  lastInterval = 0;
   /** Seconds of magazine reload left (0 = not reloading). */
   reloadLeft = 0;
 
@@ -52,11 +54,19 @@ export class Weapon {
     if (!this.unlimited && this.ammo > this.magazine) this.ammo = this.magazine; // magazine shrunk in dev menu
   }
 
-  /** Use one round. Call only after canFire(). */
-  consume(nearBase: boolean, instant = false): void {
+  /**
+   * Use one round. Call only after canFire(). `rand` (0..1) picks this shot's
+   * wait: the fire interval spread by fireJitter in 11 even steps
+   * (0.5 s, jitter 0.5 → one of 0.25, 0.30 … 0.75 s; averages 0.5 s).
+   */
+  consume(nearBase: boolean, instant = false, rand: () => number = Math.random): void {
     const s = this.stats;
     if (!this.unlimited) this.ammo--;
-    this.cooldown = instant ? 0 : (nearBase ? Math.min(s.fireInterval, s.fireIntervalAtBase) : s.fireInterval);
+    const base = nearBase ? Math.min(s.fireInterval, s.fireIntervalAtBase) : s.fireInterval;
+    const steps = 10, k = Math.min(steps, Math.floor(rand() * (steps + 1)));   // 0..10
+    const mult = s.fireJitter > 0 ? 1 - s.fireJitter + (2 * s.fireJitter * k) / steps : 1;
+    this.cooldown = instant ? 0 : Math.round(base * mult * 1000) / 1000;
+    this.lastInterval = this.cooldown;
     if (!this.unlimited && this.ammo <= 0) { if (instant) this.finishReload(); else this.startReload(); }
   }
 
