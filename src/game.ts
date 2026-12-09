@@ -144,6 +144,11 @@ export class Game {
     const modes = ['manual', 'assisted', 'auto'] as const;
     this.match.mode = modes[(modes.indexOf(this.match.mode) + 1) % 3];
     this.pushHud(true);
+    shell().setStatus({
+      manual: 'Manual: you aim and fire.',
+      assisted: 'Assisted: you aim and fire (aim help comes later).',
+      auto: 'Auto: aims at the nearest Lettuce tile and fires every reload. Aim yourself any time to take over.'
+    }[this.match.mode]);
   }
   onCardSelect(): void { shell().setStatus('Weapon cards go live in Step 4. Try pinch zoom, the 3D button and the 🛠 Dev menu.'); }
   /** FIRE clicked (keyboard / accessibility path; finger + mouse use pointer events). */
@@ -159,7 +164,13 @@ export class Game {
     m.moveY = (j?.y || 0) + k.y;
     const dir = this.aimDir();
     m.aim = dir;
-    this.field.aim = dir;
+    // Auto mode shows its own aim line toward the tile it's about to shoot
+    let shown = dir;
+    if (!dir && m.mode === 'auto' && m.autoTarget) {
+      const c = m.commander, dx = m.autoTarget.x - c.x, dy = m.autoTarget.y - c.y, len = Math.hypot(dx, dy);
+      if (len > 1e-3) shown = { x: dx / len, y: dy / len };
+    }
+    this.field.aim = shown;
   }
 
   /** Unit aim direction in room coords, or null when not aiming. */

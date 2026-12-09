@@ -2,7 +2,7 @@
 
 A mobile territory battle game: Team Orange 🍊 vs Team Lettuce 🥬 paint a split arena. Built with TypeScript, Vite and Three.js inside ChatGPT's approved HD Retro Tactical UI. Installs as an offline PWA.
 
-**Version:** v0.3.8 (full-screen landscape battle)
+**Version:** v0.3.9 (Auto mode: aim, shoot, reload, repeat)
 
 ## Branches
 

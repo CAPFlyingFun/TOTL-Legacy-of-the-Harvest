@@ -86,6 +86,8 @@ export class Match {
   /** Dev: no reload wait. */
   instantReload = false;
   moving = false;
+  /** Auto mode's current target tile centre (room coords), or null. */
+  autoTarget: { x: number; y: number } | null = null;
   private fireQueued: { x: number; y: number } | null = null;
 
   private readonly step = 1 / CONFIG.match.stepHz;
@@ -167,6 +169,43 @@ export class Match {
     for (let i = 0; i < this.grid.size; i++) if (this.grid.owner[i] === team) this.grid.setTile(i, team, hp);
   }
 
+  /** Centre of the nearest tile this team can paint (enemy or neutral, not a base), or null. */
+  nearestEnemyTile(team: TeamId, x: number, y: number): { x: number; y: number } | null {
+    const g = CONFIG.grid, grid = this.grid;
+    const cx = (x - g.originX) / g.tile - 0.5, cy = (y - g.originY) / g.tile - 0.5;
+    let best = -1, bestD = Infinity;
+    for (let r = 0; r < grid.rows; r++) {
+      const dy = r - cy, dy2 = dy * dy;
+      if (dy2 >= bestD) continue;
+      const row = r * grid.cols;
+      for (let c = 0; c < grid.cols; c++) {
+        const i = row + c;
+        if (grid.owner[i] === team || this.locked[i]) continue;
+        const dx = c - cx, d = dx * dx + dy2;
+        if (d < bestD) { bestD = d; best = i; }
+      }
+    }
+    if (best < 0) return null;
+    const col = best % grid.cols, row = (best / grid.cols) | 0;
+    return { x: g.originX + (col + 0.5) * g.tile, y: g.originY + (row + 0.5) * g.tile };
+  }
+
+  /**
+   * Auto mode: aim at the nearest enemy tile and fire every time the sniper
+   * is ready (aim → shoot → reload → repeat). Your own aim always wins.
+   */
+  private stepAuto(): void {
+    const c = this.commander;
+    if (this.mode !== 'auto' || this.aim) { this.autoTarget = null; return; }
+    if (this.ticks % 3 === 0 || !this.autoTarget) this.autoTarget = this.nearestEnemyTile(c.team, c.x, c.y);
+    const t = this.autoTarget;
+    if (!t) return;
+    const dx = t.x - c.x, dy = t.y - c.y;
+    if (Math.hypot(dx, dy) < 1e-3) return;
+    if (!this.moving) c.facing = Math.atan2(dx, -dy);
+    if (this.reload <= 0 && !this.fireQueued) this.fire(dx, dy);
+  }
+
   private stepCommander(dt: number): void {
     const c = this.commander, g = CONFIG.grid, cc = CONFIG.commander;
     let mx = this.moveX, my = this.moveY;
@@ -214,6 +253,8 @@ export class Match {
     this.reloadTotal = atBase ? CONFIG.sniper.reloadAtBase : WEAPONS.sniper.fireEvery;
     if (this.instantReload) this.reload = 0;
     else if (this.reload > 0) this.reload = Math.max(0, this.reload - dt * (WEAPONS.sniper.fireEvery / this.reloadTotal));
+
+    this.stepAuto();
 
     if (this.fireQueued && this.reload <= 0) {
       const d = this.fireQueued, s = this.stats[c.team];

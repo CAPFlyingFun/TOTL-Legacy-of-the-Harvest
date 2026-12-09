@@ -148,3 +148,35 @@ describe('commander movement', () => {
     expect(m.commander.facing).toBeCloseTo(Math.PI / 2, 5);
   });
 });
+
+describe('Auto mode (aim → shoot → reload → repeat)', () => {
+  it('fires at the nearest enemy tile on its own, every reload', () => {
+    const m = setup(1, 1);
+    m.mode = 'auto';
+    run(m, 0.2);
+    expect(m.autoTarget).not.toBeNull();
+    const t = cellAt(m.autoTarget!.x, m.autoTarget!.y);
+    expect(m.grid.ownerAt(t.col, t.row)).toBe(TEAM.LETTUCE);   // always an enemy tile
+    expect(Math.abs(t.row - ROW)).toBeLessThanOrEqual(2);        // right beside the commander
+    expect(t.col).toBeLessThanOrEqual(32);
+    const after1 = m.grid.counts[TEAM.ORANGE];
+    expect(after1).toBeGreaterThan(CONFIG.grid.cols * CONFIG.grid.rows / 2);
+    run(m, WEAPONS.sniper.fireEvery + 0.3);
+    expect(m.grid.counts[TEAM.ORANGE]).toBeGreaterThan(after1);
+  });
+
+  it('does nothing in manual mode', () => {
+    const m = setup(1, 1);
+    m.mode = 'manual';
+    run(m, 3);
+    expect(m.grid.counts[TEAM.ORANGE]).toBe(CONFIG.grid.cols * CONFIG.grid.rows / 2);
+  });
+
+  it('your own aim overrides auto', () => {
+    const m = setup(1, 1);
+    m.mode = 'auto';
+    m.aim = { x: 0, y: -1 };
+    run(m, 1);
+    expect(m.grid.counts[TEAM.ORANGE]).toBe(CONFIG.grid.cols * CONFIG.grid.rows / 2);
+  });
+});
