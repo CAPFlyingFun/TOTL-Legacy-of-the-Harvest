@@ -10,7 +10,16 @@ const pkg = JSON.parse(readFileSync('./package.json', 'utf8'));
 export default defineConfig({
   base: './',
   define: { __APP_VERSION__: JSON.stringify(pkg.version) },
-  build: { target: 'es2020', chunkSizeWarningLimit: 900 },
+  build: {
+    target: 'es2020', chunkSizeWarningLimit: 900,
+    // v0.3.30: two pages: the game, and the human characters' isolated preview
+    rollupOptions: {
+      input: { main: 'index.html', characters: 'characters.html' },
+      // three.js in its own file, shared by both pages (with two pages Rollup would otherwise name the shared chunk
+      // after whichever of our modules it met first)
+      output: { manualChunks: (id: string) => (id.includes('node_modules/three') ? 'three' : undefined) }
+    }
+  },
   plugins: [
     // Writes dist/version.json so an installed app can ask "is there a newer build?"
     {
@@ -42,7 +51,10 @@ export default defineConfig({
       workbox: {
         // Everything the game needs is cached for offline play.
         globPatterns: ['**/*.{js,css,html,webp,png,svg,glb,json}'],
-        globIgnores: ['version.json'],  // always ask the network for this one
+        // version.json: always ask the network for this one. v0.3.30: the human
+        // characters' files (about 3.5 MB) are NOT stored for offline play while
+        // they are experimental: only a device that turns them on downloads them.
+        globIgnores: ['version.json', 'assets/characters/**'],
         // v0.3.29 FIX: by default every file under assets/ was treated as if its
         // name already changed with its content (true only for Vite's own hashed
         // .js/.css). Our hand-made art in public/assets/ (card images, models,

@@ -1,0 +1,138 @@
+/* =====================================================================
+   HumanUnits — the commanders drawn as Mary and John (EXPERIMENTAL).
+   ---------------------------------------------------------------------
+   The connection between the match and the human characters. Reads the
+   match every frame and never changes it: where each commander is
+   (`drawPos`), its aim (`facing`), its weapon (id, shots, reload). The
+   characters' look comes from the dev setting (humanSettings.ts); the
+   palette from the TEAM; the weapon from the LOADOUT.
+
+   While the setting is off, or the files are still loading, or they
+   failed, nothing is drawn here and the robot commanders show as before
+   (`active` says which). The robot models and their renderer are kept.
+   ===================================================================== */
+import * as THREE from 'three';
+import type { Match } from '../sim/match';
+import type { Commander } from '../sim/commander';
+import type { HumanLibrary } from '../characters/library';
+import type { HumanCharacter } from '../characters/humanCharacter';
+import { teamPalette, UNITS_PER_METRE } from '../characters/humanMath';
+import { loadHumanSettings, saveHumanSettings, type HumanSettings } from '../characters/humanSettings';
+
+/**
+ * The human characters' code (their loader, skeleton copies, poses) is fetched only when the setting is first turned
+ * on: with it off (the default) the game's own code is what it was.
+ */
+type HumanCode = { HumanLibrary: typeof import('../characters/library').HumanLibrary; HumanCharacter: typeof import('../characters/humanCharacter').HumanCharacter };
+let humanCode: Promise<HumanCode> | null = null;
+function loadHumanCode(): Promise<HumanCode> {
+  return (humanCode ??= Promise.all([import('../characters/library'), import('../characters/humanCharacter')])
+    .then(([a, b]) => ({ HumanLibrary: a.HumanLibrary, HumanCharacter: b.HumanCharacter })));
+}
+
+interface Entry { cm: Commander; ch: HumanCharacter; cooldown: number; ammo: number }
+
+export class HumanUnits {
+  /** the characters' files, loaded once (made when the setting is first turned on) */
+  library: HumanLibrary | null = null;
+  settings: HumanSettings = loadHumanSettings();
+  private entries: Entry[] = [];
+  private match: Match | null = null;
+  private layer: THREE.Object3D | null = null;
+  private building = 0;
+  private readonly shadow: { geometry: THREE.BufferGeometry; material: THREE.Material };
+  /** true while the humans are drawn (the robots then hide) */
+  active = false;
+
+  constructor(private readonly baseUrl: string) {
+    this.shadow = { geometry: new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), material: blobMaterial() };
+  }
+
+  /** MB of character files downloaded, and why loading failed (for the dev menu) */
+  get loadedMb(): number { return (this.library?.loadedBytes ?? 0) / 1048576; }
+  get failed(): readonly string[] { return this.library?.failed ?? []; }
+
+  /** Change the setting (saved); the characters are made again for the match in play. */
+  setSettings(s: Partial<HumanSettings>): void {
+    const was = this.settings;
+    this.settings = { ...was, ...s };
+    saveHumanSettings(this.settings);
+    const rebuild = this.settings.on !== was.on || this.settings.player !== was.player || this.settings.opponent !== was.opponent;
+    if (rebuild) this.build();
+    else for (const e of this.entries) e.ch.setLook({ pregnant: this.settings.pregnant, belly: this.settings.belly });
+  }
+
+  /** A new match (or none): the old characters go, the new ones are made (once their files are in). */
+  setMatch(match: Match | null, layer: THREE.Object3D): void {
+    this.match = match;
+    this.layer = layer;
+    this.build();
+  }
+
+  private clear(): void {
+    for (const e of this.entries) e.ch.dispose();
+    this.entries = [];
+    this.active = false;
+  }
+
+  private build(): void {
+    this.clear();
+    const m = this.match, s = this.settings;
+    if (!m || !s.on || !this.layer) return;
+    const want = new Set(m.commanders.map((cm) => (cm === m.player ? s.player : s.opponent)));
+    const job = ++this.building;
+    loadHumanCode().then(async (code) => {
+      const lib = (this.library ??= new code.HumanLibrary(this.baseUrl));
+      await Promise.all([...want].map((id) => lib.load(id)));
+      if (job !== this.building || this.match !== m || !this.layer) return;   // (the match or the setting changed meanwhile)
+      for (const cm of m.commanders) {
+        const asset = lib.get(cm === m.player ? s.player : s.opponent)!;
+        const ch = new code.HumanCharacter(asset, { palette: teamPalette(cm.team), pregnant: s.pregnant, belly: s.belly, weapon: cm.weapon.id }, this.shadow);
+        this.layer.add(ch.root);
+        this.entries.push({ cm, ch, cooldown: cm.weapon.cooldown, ammo: cm.weapon.ammo });
+      }
+      this.active = this.entries.length > 0;
+    }).catch(() => { /* the robots stay: library.failed says why */ });
+  }
+
+  /** Each frame: every human to where its commander is drawn, aiming where it aims. */
+  sync(dt: number, camera: THREE.Camera, viewW: number, viewH: number): void {
+    const m = this.match;
+    if (!this.active || !m) return;
+    for (const e of this.entries) {
+      const cm = e.cm, w = cm.weapon, p = m.drawPos(cm.entity);
+      // a shot since last frame: the magazine went down, or the fire interval started again
+      const shot = w.ammo < e.ammo || w.cooldown > e.cooldown + 1e-6;
+      e.ammo = w.ammo; e.cooldown = w.cooldown;
+      if (e.ch.currentLook.weapon !== w.id) e.ch.setLook({ weapon: w.id });
+      e.ch.update({
+        dt, x: p.x, y: p.y, aim: cm.entity.facing || 0, shot,
+        reload: w.reloading ? w.reloadProgress : null,
+        pixelsPerMetre: pixelsPerMetre(p.x, p.y, camera, viewW, viewH),
+      });
+    }
+  }
+}
+
+/** How many screen pixels one metre across is, at a character's chest (works for the top and the tactical camera). */
+const _a = new THREE.Vector3(), _b = new THREE.Vector3(), _r = new THREE.Vector3();
+export function pixelsPerMetre(x: number, y: number, camera: THREE.Camera, viewW: number, viewH: number): number {
+  _r.setFromMatrixColumn(camera.matrixWorld, 0).normalize();
+  _a.set(x, 1.2 * UNITS_PER_METRE, y);
+  _b.copy(_a).addScaledVector(_r, UNITS_PER_METRE);
+  _a.project(camera); _b.project(camera);
+  return Math.hypot((_b.x - _a.x) * viewW / 2, (_b.y - _a.y) * viewH / 2);
+}
+
+/** A soft round shadow (one picture for every human). */
+function blobMaterial(): THREE.MeshBasicMaterial {
+  const c = document.createElement('canvas');
+  c.width = c.height = 64;
+  const x = c.getContext('2d')!;
+  const g = x.createRadialGradient(32, 32, 2, 32, 32, 31);
+  g.addColorStop(0, 'rgba(0,0,0,0.5)');
+  g.addColorStop(1, 'rgba(0,0,0,0)');
+  x.fillStyle = g;
+  x.fillRect(0, 0, 64, 64);
+  return new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(c), transparent: true, depthWrite: false });
+}

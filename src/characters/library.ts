@@ -1,0 +1,331 @@
+/* =====================================================================
+   Human character library — Mary and John, loaded once and shared.
+   ---------------------------------------------------------------------
+   What every copy on the field SHARES (loaded once, kept for the session):
+     • the GLB scenes (geometry, morph targets, skeleton layout, clips),
+       near and far versions
+     • the pictures (colour, normal, roughness/metal, hair, emblem) and
+       the palette masks
+     • one set of materials PER PALETTE (two teams = two sets), made the
+       first time a palette is asked for
+     • the measured rest facts the hands need (finger curl axes, the palm's
+       frame) — measured once from the skeleton at rest
+
+   What each copy OWNS (humanCharacter.ts): its own skeleton copy, clip
+   player, belly / pregnancy shape weights, weapon and pose.
+
+   Files (public/assets/characters/, from Galaxy Defenders' TOTL export:
+   exports/totl-legacy/README.md there):
+     mary.glb  mary-far.glb  mary-palette-mask.png
+     john.glb  john-far.glb  john-palette-mask.png
+   ===================================================================== */
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
+import { HUMAN_PALETTES, type HumanPalette } from './humanMath';
+
+export type HumanId = 'mary' | 'john';
+export const HUMAN_IDS: readonly HumanId[] = ['mary', 'john'];
+
+/** John's soles: a dark shade of the accent (each sRGB channel times this: the export's `soleShade`). */
+const SOLE_SHADE = 0.3;
+
+/** The rest facts of one hand, in its WRIST bone's own frame (so they hold in any pose). */
+export interface HandRest {
+  /** the wrist bone (hand_L / hand_R) */
+  readonly wrist: string;
+  /** the straight fingers' direction and the palm's facing, in the wrist's frame (unit) */
+  readonly d: THREE.Vector3;
+  readonly n: THREE.Vector3;
+  /** where the palm closes on a grip, in the wrist's frame (metres from the wrist) */
+  readonly contact: THREE.Vector3;
+  /** each finger bone: its rest turn and the axis it curls about (its own frame) */
+  readonly fingers: readonly { readonly bone: string; readonly finger: 'thumb' | 'index' | 'other'; readonly joint: 0 | 1 | 2; readonly rest: THREE.Quaternion; readonly axis: THREE.Vector3 }[];
+}
+
+export interface HumanAsset {
+  readonly id: HumanId;
+  readonly near: THREE.Group;
+  readonly far: THREE.Group | null;
+  readonly clips: Record<string, THREE.AnimationClip>;
+  /** the bellies the clip sets were taken at (Mary 0, 100, 200; John 0) */
+  readonly clipBellies: readonly number[];
+  /** belly keys (Mary 0..200 by 25; John none) and the keys with a pregnancy target */
+  readonly bellies: readonly number[];
+  readonly pregnantBellies: readonly number[];
+  /** the suit's own accent (what the palette mask marks) */
+  readonly ownAccent: string;
+  readonly hands: { readonly L: HandRest; readonly R: HandRest };
+  /** every bone's rest turn and place (its glTF node), by name */
+  readonly restLocal: ReadonlyMap<string, THREE.Quaternion>;
+  readonly restPosition: ReadonlyMap<string, THREE.Vector3>;
+  /** the file sizes loaded (bytes), for the readout */
+  readonly bytes: number;
+  /** the palette's materials (one set per palette, shared by every copy wearing it) */
+  materials(palette: HumanPalette | string): Map<string, THREE.Material>;
+  /**
+   * THE BOOTS AS ONE SKINNED MESH (near or far model) in a palette's accent: the GLB's boots are 8 rigid pieces (each
+   * boot's foot and shaft, in its gear and its accent), 8 draw calls a character; merged here into one, each piece's
+   * points bound wholly to the bone it rode, coloured on its points. Shared by every copy wearing the palette.
+   */
+  boots(model: 'near' | 'far', palette: HumanPalette | string): { geometry: THREE.BufferGeometry; material: THREE.Material } | null;
+}
+
+export class HumanLibrary {
+  private assets = new Map<HumanId, HumanAsset>();
+  private loading = new Map<HumanId, Promise<HumanAsset>>();
+  loadedBytes = 0;
+  readonly failed: string[] = [];
+
+  constructor(private readonly baseUrl: string) {}
+
+  /** The character, if it has finished loading. */
+  get(id: HumanId): HumanAsset | null { return this.assets.get(id) ?? null; }
+
+  /** Load a character (once; later calls get the same promise). */
+  load(id: HumanId): Promise<HumanAsset> {
+    let p = this.loading.get(id);
+    if (!p) {
+      p = this.read(id).then((a) => { this.assets.set(id, a); this.loadedBytes += a.bytes; return a; });
+      p.catch((e) => this.failed.push(`${id}: ${String(e)}`));
+      this.loading.set(id, p);
+    }
+    return p;
+  }
+
+  private async read(id: HumanId): Promise<HumanAsset> {
+    const dir = `${this.baseUrl}assets/characters/`;
+    let bytes = 0;
+    const loader = new GLTFLoader();
+    loader.setMeshoptDecoder(MeshoptDecoder);
+    const counted = async (url: string) => {
+      const res = await fetch(url);
+      if (!res.ok) throw new Error(`${url}: ${res.status}`);
+      const buf = await res.arrayBuffer();
+      bytes += buf.byteLength;
+      return buf;
+    };
+    const [nearBuf, farBuf, maskBuf] = await Promise.all([
+      counted(`${dir}${id}.glb`),
+      counted(`${dir}${id}-far.glb`).catch(() => null),
+      counted(`${dir}${id}-palette-mask.png`),
+    ]);
+    const near = await loader.parseAsync(nearBuf, dir);
+    const far = farBuf ? await loader.parseAsync(farBuf, dir) : null;
+    const mask = await pictureOf(maskBuf);
+
+    const clips: Record<string, THREE.AnimationClip> = {};
+    for (const c of near.animations) clips[c.name] = c;
+    const clipBellies = [0, ...new Set(Object.keys(clips).filter((n) => n.includes('@')).map((n) => Number(n.split('@')[1])))].sort((a, b) => a - b);
+
+    const bellyKeys = new Set<number>([0]), pregKeys = new Set<number>();
+    let ownAccent = '#ffffff';
+    const baseMaterials = new Map<string, THREE.Material>();
+    near.scene.traverse((o) => {
+      const mesh = o as THREE.Mesh;
+      if (!mesh.isMesh) return;
+      const mat = mesh.material as THREE.MeshStandardMaterial;
+      if (!baseMaterials.has(mat.name)) baseMaterials.set(mat.name, mat);
+      if (mat.name === 'body' && mat.userData.accent) ownAccent = mat.userData.accent as string;
+      for (const name of Object.keys(mesh.morphTargetDictionary ?? {})) {
+        if (name.startsWith('belly_')) bellyKeys.add(Number(name.slice(6)));
+        if (name.startsWith('pregnant_')) pregKeys.add(Number(name.slice(9)));
+      }
+    });
+    const bellies = bellyKeys.size > 1 ? [...bellyKeys].sort((a, b) => a - b) : [];
+
+    // the rest facts, from the skeleton at rest (the scene as loaded: no clip applied)
+    near.scene.updateMatrixWorld(true);
+    const restLocal = new Map<string, THREE.Quaternion>(), restPosition = new Map<string, THREE.Vector3>();
+    near.scene.traverse((o) => { if ((o as THREE.Bone).isBone) { restLocal.set(o.name, o.quaternion.clone()); restPosition.set(o.name, o.position.clone()); } });
+    const hands = { L: measureHand(near.scene, clips.idle, 'L', restLocal), R: measureHand(near.scene, clips.idle, 'R', restLocal) };
+
+    // the materials of each palette, made the first time it is asked for
+    const perPalette = new Map<string, Map<string, THREE.Material>>();
+    const materials = (palette: HumanPalette | string): Map<string, THREE.Material> => {
+      const accent = palette in HUMAN_PALETTES ? HUMAN_PALETTES[palette as HumanPalette].accent : palette;
+      let set = perPalette.get(accent);
+      if (set) return set;
+      set = new Map();
+      for (const [name, base] of baseMaterials) {
+        const m = (base as THREE.MeshStandardMaterial).clone();
+        if (name === 'body') withPaletteSwap(m, mask, ownAccent, accent);
+        if (name === 'accent' || name === 'emblem-mark') m.color.set(accent);
+        if (name === 'accent-sole') m.color.set(shadeOf(accent, SOLE_SHADE));
+        set.set(name, m);
+      }
+      perPalette.set(accent, set);
+      return set;
+    };
+
+    const bootParts = { near: bootPieces(near.scene), far: far ? bootPieces(far.scene) : null };
+    const bootMaterial = new THREE.MeshStandardMaterial({ vertexColors: true, metalness: 0.25, roughness: 0.42, name: 'boots' });
+    const bootCache = new Map<string, THREE.BufferGeometry>();
+    const boots = (model: 'near' | 'far', palette: HumanPalette | string) => {
+      const parts = bootParts[model];
+      if (!parts) return null;
+      const accent = palette in HUMAN_PALETTES ? HUMAN_PALETTES[palette as HumanPalette].accent : palette;
+      const key = `${model}|${accent}`;
+      let g = bootCache.get(key);
+      if (!g) { g = paintBoots(parts, new THREE.Color(accent), new THREE.Color(shadeOf(accent, SOLE_SHADE))); bootCache.set(key, g); }
+      return { geometry: g, material: bootMaterial };
+    };
+
+    return { id, near: near.scene, far: far ? far.scene : null, clips, clipBellies, bellies, pregnantBellies: [...pregKeys].sort((a, b) => a - b), ownAccent, hands, restLocal, restPosition, bytes, materials, boots };
+  }
+}
+
+/** A PNG's bytes as a texture (the palette mask: plain numbers, laid as the colour picture is, not turned). */
+async function pictureOf(buf: ArrayBuffer): Promise<THREE.Texture> {
+  const bitmap = await createImageBitmap(new Blob([buf], { type: 'image/png' }), { imageOrientation: 'none', colorSpaceConversion: 'none' } as ImageBitmapOptions);
+  const t = new THREE.Texture(bitmap as unknown as HTMLImageElement);
+  t.flipY = false;
+  t.colorSpace = THREE.NoColorSpace;
+  // (one channel on the graphics chip: the shader reads only .r; a quarter of the memory of a colour picture)
+  t.format = THREE.RedFormat;
+  t.needsUpdate = true;
+  return t;
+}
+
+function shadeOf(hex: string, share: number): string {
+  const c = new THREE.Color(hex);
+  const s = c.getHexString();
+  const v = parseInt(s, 16);
+  return '#' + [16, 8, 0].map((b) => Math.round(((v >> b) & 255) * share).toString(16).padStart(2, '0')).join('');
+}
+
+/**
+ * THE PALETTE SWAP (the same as GDM's and the export's totlCharacters.ts): right after the colour picture is read, the
+ * mask's share of each texel is moved from the suit's own accent to the new colour, in linear light. One texture read
+ * and one line of shader; every palette uses the same compiled program.
+ */
+function withPaletteSwap(material: THREE.MeshStandardMaterial, mask: THREE.Texture, own: string, want: string): void {
+  const a = new THREE.Color(own), b = new THREE.Color(want);
+  const shift = new THREE.Vector3(b.r - a.r, b.g - a.g, b.b - a.b);
+  material.onBeforeCompile = (shader) => {
+    shader.uniforms.paletteMask = { value: mask };
+    shader.uniforms.paletteShift = { value: shift };
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', '#include <common>\nuniform sampler2D paletteMask;\nuniform vec3 paletteShift;')
+      .replace('#include <map_fragment>', '#include <map_fragment>\ndiffuseColor.rgb = max(diffuseColor.rgb + texture2D(paletteMask, vMapUv).r * paletteShift, vec3(0.0));');
+  };
+  material.customProgramCacheKey = () => 'totl-human-palette';
+}
+
+/**
+ * ONE HAND'S REST FACTS, measured on the skeleton at rest:
+ *   • the straight fingers' direction (wrist to the middle knuckle) and the palm's facing (the side the fingertips go to
+ *     as the idle clip curls them), both in the wrist bone's own frame;
+ *   • the point the palm closes on (between the palm bone and the middle knuckle, 2.5 cm out on the palm side);
+ *   • each finger bone's curl axis: the axis the idle clip turns it about from rest (its loose hand is a curl), in the
+ *     bone's own frame.
+ */
+function measureHand(root: THREE.Object3D, idle: THREE.AnimationClip | undefined, side: 'L' | 'R', restLocal: Map<string, THREE.Quaternion>): HandRest {
+  const bone = (n: string) => root.getObjectByName(`${n}_${side}`) as THREE.Bone;
+  const wp = (n: string) => bone(n).getWorldPosition(new THREE.Vector3());
+  const wrist = bone('hand');
+  const wristQ = wrist.getWorldQuaternion(new THREE.Quaternion()), inv = wristQ.clone().invert();
+  const palm = wp('palm'), mid = wp('middle1'), index = wp('index1'), little = wp('little1');
+  const d = mid.clone().sub(wp('hand')).normalize();
+  const across = little.clone().sub(index);
+  let n = new THREE.Vector3().crossVectors(d, across).normalize();
+  // the palm side: where the idle clip's curl takes the middle fingertip
+  const curls = idle ? clipFirstFrame(idle) : new Map<string, THREE.Quaternion>();
+  const m1 = bone('middle1'), rest = restLocal.get(m1.name)!, curled = curls.get(m1.name);
+  if (curled) {
+    const tip = bone('middleTip') ?? bone('middle3');
+    const before = tip.getWorldPosition(new THREE.Vector3());
+    m1.quaternion.copy(curled); m1.updateMatrixWorld(true);
+    const after = tip.getWorldPosition(new THREE.Vector3());
+    m1.quaternion.copy(rest); m1.updateMatrixWorld(true);
+    if (after.sub(before).dot(n) < 0) n.negate();
+  }
+  // remove any part of n along d (a clean frame)
+  n = n.sub(d.clone().multiplyScalar(n.dot(d))).normalize();
+  const contactWorld = palm.clone().add(mid).multiplyScalar(0.5).add(n.clone().multiplyScalar(0.025));
+  const contact = wrist.worldToLocal(contactWorld.clone());
+
+  const fingers: HandRest['fingers'][number][] = [];
+  for (const finger of ['thumb', 'index', 'middle', 'ring', 'little']) {
+    for (const j of [1, 2, 3] as const) {
+      const b = root.getObjectByName(`${finger}${j}_${side}`);
+      if (!b) continue;
+      const r = restLocal.get(b.name)!, c = curls.get(b.name);
+      let axis = new THREE.Vector3(1, 0, 0);
+      if (c) {
+        const delta = r.clone().invert().multiply(c);
+        const s = Math.sqrt(Math.max(0, 1 - delta.w * delta.w));
+        if (s > 1e-3) axis = new THREE.Vector3(delta.x, delta.y, delta.z).divideScalar(s * Math.sign(delta.w || 1)).normalize();
+      }
+      fingers.push({ bone: b.name, finger: finger === 'thumb' ? 'thumb' : finger === 'index' ? 'index' : 'other', joint: (j - 1) as 0 | 1 | 2, rest: r.clone(), axis });
+    }
+  }
+  return { wrist: wrist.name, d: d.applyQuaternion(inv).normalize(), n: n.applyQuaternion(inv).normalize(), contact, fingers };
+}
+
+/** A clip's first key of every bone's turn (its name to the turn). */
+function clipFirstFrame(clip: THREE.AnimationClip): Map<string, THREE.Quaternion> {
+  const out = new Map<string, THREE.Quaternion>();
+  for (const track of clip.tracks) {
+    if (!track.name.endsWith('.quaternion')) continue;
+    const name = track.name.slice(0, -'.quaternion'.length);
+    const v = track.values;
+    out.set(name, new THREE.Quaternion(v[0], v[1], v[2], v[3]).normalize());
+  }
+  return out;
+}
+
+/** The boots' rigid pieces of a model, in its skin's bind space, each with the bone it rides and what it is (gear, accent, sole). */
+interface BootPieces { readonly position: Float32Array; readonly normal: Float32Array; readonly gearColour: Float32Array; readonly kind: Uint8Array; readonly bone: Uint16Array }
+const KIND = { gear: 0, accent: 1, 'accent-sole': 2 } as const;
+function bootPieces(root: THREE.Object3D): BootPieces | null {
+  root.updateMatrixWorld(true);
+  let body: THREE.SkinnedMesh | null = null;
+  root.traverse((o) => { const m = o as THREE.SkinnedMesh; if (m.isSkinnedMesh && (m.material as THREE.Material).name === 'body') body = m; });
+  if (!body) return null;
+  const skin = body as THREE.SkinnedMesh;
+  const pos: number[] = [], nrm: number[] = [], col: number[] = [], kind: number[] = [], bone: number[] = [];
+  const v = new THREE.Vector3(), n = new THREE.Vector3(), c = new THREE.Color(), m = new THREE.Matrix4(), nm = new THREE.Matrix3();
+  root.traverse((o) => {
+    const mesh = o as THREE.Mesh;
+    const name = mesh.isMesh && !(mesh as THREE.SkinnedMesh).isSkinnedMesh ? (mesh.material as THREE.Material).name : '';
+    if (!(name in KIND)) return;
+    let b: THREE.Object3D | null = mesh.parent;
+    while (b && !(b as THREE.Bone).isBone) b = b.parent;
+    const at = b ? skin.skeleton.bones.indexOf(b as THREE.Bone) : -1;
+    if (at < 0) return;
+    // a piece's point in the skin's BIND space: where it sits on its bone at rest, put where that bone was at bind (the
+    // bind space is the GLB's own units, not metres: the skin's inverse bind matrices say so)
+    m.copy(skin.skeleton.boneInverses[at]).invert().multiply(new THREE.Matrix4().copy(b!.matrixWorld).invert()).multiply(mesh.matrixWorld);
+    nm.getNormalMatrix(m);
+    const g = mesh.geometry.index ? mesh.geometry.toNonIndexed() : mesh.geometry;
+    const P = g.attributes.position, N = g.attributes.normal, C = g.attributes.color;
+    for (let i = 0; i < P.count; i++) {
+      v.fromBufferAttribute(P, i).applyMatrix4(m); pos.push(v.x, v.y, v.z);
+      n.fromBufferAttribute(N, i).applyMatrix3(nm).normalize(); nrm.push(n.x, n.y, n.z);
+      if (C) c.fromBufferAttribute(C, i); else c.set(0x222222);
+      col.push(c.r, c.g, c.b);
+      kind.push(KIND[name as keyof typeof KIND]); bone.push(at);
+    }
+    if (g !== mesh.geometry) g.dispose();
+  });
+  if (!pos.length) return null;
+  return { position: new Float32Array(pos), normal: new Float32Array(nrm), gearColour: new Float32Array(col), kind: new Uint8Array(kind), bone: new Uint16Array(bone) };
+}
+/** The boots' one geometry in a palette: gear in its own colours, accent and sole in the palette's (linear). */
+function paintBoots(p: BootPieces, accent: THREE.Color, sole: THREE.Color): THREE.BufferGeometry {
+  const count = p.kind.length, colour = new Float32Array(count * 3), si = new Uint16Array(count * 4), sw = new Float32Array(count * 4);
+  for (let i = 0; i < count; i++) {
+    const k = p.kind[i], c = k === 1 ? accent : k === 2 ? sole : null;
+    if (c) colour.set([c.r, c.g, c.b], i * 3); else colour.set(p.gearColour.subarray(i * 3, i * 3 + 3), i * 3);
+    si[i * 4] = p.bone[i]; sw[i * 4] = 1;
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.BufferAttribute(p.position, 3));
+  g.setAttribute('normal', new THREE.BufferAttribute(p.normal, 3));
+  g.setAttribute('color', new THREE.BufferAttribute(colour, 3));
+  g.setAttribute('skinIndex', new THREE.BufferAttribute(si, 4));
+  g.setAttribute('skinWeight', new THREE.BufferAttribute(sw, 4));
+  g.computeBoundingSphere();
+  return g;
+}

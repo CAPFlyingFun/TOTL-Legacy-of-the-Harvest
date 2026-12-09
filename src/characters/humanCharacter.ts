@@ -1,0 +1,609 @@
+/* =====================================================================
+   HumanCharacter — one human on the field (Mary or John).
+   ---------------------------------------------------------------------
+   A VIEW of a character, never its rules: the game says where it is, which
+   way it aims, its weapon and its reload; this only draws it. It never
+   changes a speed, a collision radius or a weapon stat.
+
+   Each copy owns: its skeleton copy (near model, and the far model's,
+   which copies the near one's pose), its clip player, its belly and
+   pregnancy shape weights, its palette's materials (shared with every copy
+   wearing the same palette), its weapon model and its pose.
+
+   Each frame (`update`), in this order:
+     1. its speed and the way it moves, from where it was last frame
+     2. legs and upper body: the legs go the way it moves (or backpedal),
+        the upper body twists the rest of the way to the aim (humanMath.ts)
+     3. the movement clip for that speed (idle, walk, jog, run, sprint),
+        played fast enough that the feet keep their place, from the clip set
+        nearest her belly (Mary's at 0, 100, 200 %)
+     4. the spine twisted to the aim
+     5. the weapon placed by its hold (shoulder, hip, over the shoulder),
+        with recoil, a low carry when sprinting, the reload's tilt
+     6. both arms bent to the weapon's grips (two-bone IK), the hands turned
+        to hold them, the fingers curled round them
+     7. the far model given the same pose, if it is the one shown
+
+   Units: the root is scaled so its inside is METRES (the GLB's); outside it
+   is the battlefield's room units (UNITS_PER_METRE).
+   ===================================================================== */
+import * as THREE from 'three';
+import * as SkeletonUtils from 'three/examples/jsm/utils/SkeletonUtils.js';
+import type { HandRest, HumanAsset, HumanId } from './library';
+import { bellyWeights, bodyYaw, ease, LodChooser, nearestClipBelly, paceFor, reloadStage, UNITS_PER_METRE, wrapAngle, type HumanPalette, type PaceName } from './humanMath';
+import { weaponDef, type HandHold, type WeaponDef, type WeaponMaterials } from './weapons';
+
+/** What the game tells a character each frame (room units; TOTL's facing angles: 0 = up the field). */
+export interface HumanFrame {
+  /** seconds since the last frame */
+  readonly dt: number;
+  /** where it is (room x, room y) */
+  readonly x: number;
+  readonly y: number;
+  /** the way it aims (where its shots go): TOTL's `facing` */
+  readonly aim: number;
+  /** a shot was fired since the last frame */
+  readonly shot: boolean;
+  /** 0..1 while its weapon reloads (TOTL `weapon.reloadProgress`), null otherwise */
+  readonly reload: number | null;
+  /** how many screen pixels a metre of the character is (chooses near or far model); null: keep the near model */
+  readonly pixelsPerMetre: number | null;
+}
+
+/** The character's look and body, each its own setting (Joshua, 2026-12-09: pregnancy is NOT the belly slider). */
+export interface HumanLook {
+  readonly palette: HumanPalette | string;
+  /** pregnancy on or off (Mary): her navel pressed out by her womb, measured from the builder */
+  readonly pregnant: boolean;
+  /** her belly, 0-200 % (Mary; John has none) */
+  readonly belly: number;
+  /** TOTL weapon id (sim/config.ts): rapidGun, rifle, scatterGun, miniGun, paintLauncher */
+  readonly weapon: string;
+}
+
+const UP = new THREE.Vector3(0, 1, 0);
+/** how quickly the shown speed and leg direction follow the real ones (per second) */
+const SPEED_EASE = 10, LEGS_EASE = 9, AIM_EASE = 14;
+/** the twist's share by spine bone (they add up to 1) */
+const TWIST_SHARE: readonly [string, number][] = [['spine', 0.25], ['spine2', 0.25], ['chest', 0.5]];
+/** a clip change fades over this long (seconds) */
+const CLIP_FADE = 0.25;
+/** sprinting with no shot for this long, the weapon is carried low (seconds) */
+const LOW_CARRY_AFTER = 0.8;
+/**
+ * THE BLADED STANCE: a shooter's chest is turned a little to the right of the aim (left shoulder forward), so the
+ * support hand reaches the foregrip (square on, a rifle's foregrip is out of a woman's reach: MEASURED 37 cm short on
+ * Mary). Radians, TOTL facing (positive = clockwise from above = to the right). Standing, her feet turn most of it.
+ */
+const BLADE = (28 * Math.PI) / 180, BLADE_FEET = 0.7;
+
+// ---- shared weapon models and materials (one per weapon id and palette colour) ----
+const weaponMaterials = new Map<string, WeaponMaterials>();
+function weaponMaterialsFor(accent: string): WeaponMaterials {
+  let m = weaponMaterials.get(accent);
+  if (!m) {
+    m = {
+      painted: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.5, metalness: 0.45 }),
+      body: new THREE.MeshStandardMaterial({ color: 0x23272e, roughness: 0.55, metalness: 0.35 }),
+      colours: { body: new THREE.Color(0x23272e), metal: new THREE.Color(0x6a717b), accent: new THREE.Color(accent) },
+    };
+    weaponMaterials.set(accent, m);
+  }
+  return m;
+}
+const weaponTemplates = new Map<string, THREE.Group>();
+function weaponModel(def: WeaponDef, accent: string): THREE.Group {
+  const key = `${def.id}|${accent}`;
+  let t = weaponTemplates.get(key);
+  if (!t) { t = def.build(weaponMaterialsFor(accent)); weaponTemplates.set(key, t); }
+  return t.clone(true);   // (the clone's meshes share the template's geometry and materials)
+}
+
+// ---- small helpers (reused objects: nothing is made per frame) ----
+const _v1 = new THREE.Vector3(), _v2 = new THREE.Vector3(), _v3 = new THREE.Vector3(), _v4 = new THREE.Vector3();
+const _q1 = new THREE.Quaternion(), _q2 = new THREE.Quaternion(), _q3 = new THREE.Quaternion();
+const _m1 = new THREE.Matrix4(), _m2 = new THREE.Matrix4();
+const _s = new THREE.Vector3();
+function worldPos(o: THREE.Object3D, out: THREE.Vector3): THREE.Vector3 { return out.setFromMatrixPosition(o.matrixWorld); }
+function worldQuat(o: THREE.Object3D, out: THREE.Quaternion): THREE.Quaternion { o.matrixWorld.decompose(_v4, out, _s); return out; }
+/** give a bone this world turn (its parent's world matrix already current), and bring its children along */
+function setWorldQuat(bone: THREE.Object3D, q: THREE.Quaternion): void {
+  worldQuat(bone.parent!, _q3).invert();
+  bone.quaternion.copy(_q3).multiply(q);
+  bone.updateMatrixWorld(true);
+}
+/** a rotation matrix whose columns are d, (n x d), n (d and n made square to each other first) */
+function frameOf(d: THREE.Vector3, n: THREE.Vector3, out: THREE.Matrix4): THREE.Matrix4 {
+  const e1 = _v1.copy(d).normalize();
+  const e3 = _v2.copy(n).addScaledVector(e1, -n.dot(e1)).normalize();
+  const e2 = _v3.crossVectors(e3, e1);
+  return out.makeBasis(e1, e2, e3);
+}
+
+export class HumanCharacter {
+  /** add this to the scene; it is placed in room units */
+  readonly root = new THREE.Group();
+  readonly id: HumanId;
+  private readonly near: THREE.Object3D;
+  private readonly far: THREE.Object3D | null;
+  private readonly bones = new Map<string, THREE.Bone>();
+  /** every bone with its rest turn and place: put back each frame before the clip, as the clips leave out bones that do
+   * not move (the packer drops a track that stays at rest), and the twist is ADDED to what is there */
+  private readonly rests: [THREE.Bone, THREE.Quaternion, THREE.Vector3][] = [];
+  private readonly farPairs: [THREE.Bone, THREE.Bone][] = [];
+  private readonly nearMeshes: THREE.Mesh[] = [];
+  private readonly farMeshes: THREE.Mesh[] = [];
+  private readonly morphMeshes: THREE.Mesh[] = [];
+  private readonly mixer: THREE.AnimationMixer;
+  private readonly actions = new Map<string, THREE.AnimationAction>();
+  private playing: THREE.AnimationAction | null = null;
+  private weapon: THREE.Group | null = null;
+  private def: WeaponDef = weaponDef('rapidGun');
+  private magazine: THREE.Object3D | null = null;
+  private readonly magazineHome = new THREE.Vector3();
+  private readonly shadow: THREE.Mesh;
+  private readonly lod = new LodChooser();
+  private look: HumanLook;
+
+  // what was shown last frame
+  private last: { x: number; y: number } | null = null;
+  private velocity = new THREE.Vector2();
+  private speed = 0;
+  private aimShown: number | null = null;
+  private legsShown: number | null = null;
+  private recoil = 0;
+  private sinceShot = 99;
+  private lowCarry = 0;
+  private reloadTilt = 0;
+  /** what the pose did this frame, for tests and the preview's readout */
+  readonly shown = { pace: 'idle' as PaceName, timeScale: 1, backwards: false, twistDeg: 0, near: true, clip: 'idle', reloadStage: '', missCm: { L: 0, R: 0 } };
+
+  constructor(private readonly asset: HumanAsset, look: HumanLook, shadow: { geometry: THREE.BufferGeometry; material: THREE.Material }) {
+    this.id = asset.id;
+    this.look = look;
+    this.root.name = `human-${asset.id}`;
+    this.root.scale.setScalar(UNITS_PER_METRE);
+
+    this.near = SkeletonUtils.clone(asset.near);
+    this.near.traverse((o) => {
+      if ((o as THREE.Bone).isBone) this.bones.set(o.name, o as THREE.Bone);
+      const mesh = o as THREE.Mesh;
+      if (mesh.isMesh) { this.nearMeshes.push(mesh); if (mesh.morphTargetDictionary) this.morphMeshes.push(mesh); this.cullable(mesh); }
+    });
+    this.root.add(this.near);
+    shareSkeleton(this.near);
+    this.nearBoots = this.mergeBoots(this.near, this.nearMeshes, 'near');
+    for (const [name, b] of this.bones) {
+      const q = asset.restLocal.get(name), p = asset.restPosition.get(name);
+      if (q && p) this.rests.push([b, q, p]);
+    }
+    if (asset.far) {
+      this.far = SkeletonUtils.clone(asset.far);
+      this.far.traverse((o) => {
+        if ((o as THREE.Bone).isBone) { const twin = this.bones.get(o.name); if (twin) this.farPairs.push([twin, o as THREE.Bone]); }
+        const mesh = o as THREE.Mesh;
+        if (mesh.isMesh) { this.farMeshes.push(mesh); if (mesh.morphTargetDictionary) this.morphMeshes.push(mesh); mesh.visible = false; this.cullable(mesh); }
+      });
+      this.root.add(this.far);
+      shareSkeleton(this.far);
+      this.farBoots = this.mergeBoots(this.far, this.farMeshes, 'far');
+      if (this.farBoots) this.farBoots.visible = false;
+    } else this.far = null;
+
+    // a soft blob shadow under the feet (no shadow maps: TOTL's way)
+    this.shadow = new THREE.Mesh(shadow.geometry, shadow.material);
+    this.shadow.scale.set(0.95, 1, 0.95);
+    this.shadow.position.y = 0.012;
+    this.shadow.renderOrder = 1;
+    this.root.add(this.shadow);
+
+    this.mixer = new THREE.AnimationMixer(this.near);
+    for (const [name, clip] of Object.entries(asset.clips)) this.actions.set(name, this.mixer.clipAction(clip));
+    this.applyLook(look, true);
+    this.play('idle', 0, 1);
+  }
+
+  /** The boots, one skinned mesh in place of their 8 rigid pieces (library.ts `boots`), bound to the model's skeleton. */
+  private nearBoots: THREE.SkinnedMesh | null = null;
+  private farBoots: THREE.SkinnedMesh | null = null;
+  private mergeBoots(model: THREE.Object3D, meshes: THREE.Mesh[], which: 'near' | 'far'): THREE.SkinnedMesh | null {
+    const made = this.asset.boots(which, this.look.palette);
+    let body: THREE.SkinnedMesh | null = null;
+    model.traverse((o) => { const m = o as THREE.SkinnedMesh; if (m.isSkinnedMesh && (m.material as THREE.Material).name === 'body') body = m; });
+    if (!made || !body) return null;
+    const skin = body as THREE.SkinnedMesh;
+    for (const m of [...meshes]) {
+      if ((m as THREE.SkinnedMesh).isSkinnedMesh) continue;
+      const name = (m.material as THREE.Material).name;
+      if (name === 'gear' || name === 'accent' || name === 'accent-sole') { m.removeFromParent(); meshes.splice(meshes.indexOf(m), 1); }
+    }
+    const boots = new THREE.SkinnedMesh(made.geometry, made.material);
+    boots.name = 'boots';
+    boots.bind(skin.skeleton, skin.bindMatrix);
+    skin.parent!.add(boots);
+    boots.position.copy(skin.position); boots.quaternion.copy(skin.quaternion); boots.scale.copy(skin.scale);
+    boots.frustumCulled = false;
+    meshes.push(boots);
+    return boots;
+  }
+
+  /** A skinned mesh's box is where it was bound: give it a generous sphere round its bind shape so it can be culled. */
+  private cullable(mesh: THREE.Mesh): void {
+    if (!(mesh as THREE.SkinnedMesh).isSkinnedMesh) return;
+    const g = mesh.geometry;
+    if (!g.boundingSphere) g.computeBoundingSphere();
+    const s = g.boundingSphere!.clone();
+    s.radius *= 1.7;
+    (mesh as THREE.SkinnedMesh).boundingSphere = s;
+  }
+
+  /** Change its look (palette, pregnancy, belly, weapon); only what changed is redone. */
+  setLook(look: Partial<HumanLook>): void { this.applyLook({ ...this.look, ...look }, false); }
+  get currentLook(): HumanLook { return this.look; }
+
+  private applyLook(look: HumanLook, first: boolean): void {
+    const was = this.look;
+    this.look = look;
+    if (first || look.palette !== was.palette) {
+      for (const [boots, which] of [[this.nearBoots, 'near'], [this.farBoots, 'far']] as const) {
+        const made = boots ? this.asset.boots(which, look.palette) : null;
+        if (boots && made) boots.geometry = made.geometry;
+      }
+      const set = this.asset.materials(look.palette);
+      for (const mesh of [...this.nearMeshes, ...this.farMeshes]) {
+        const name = (mesh.userData.materialName as string | undefined) ?? (mesh.material as THREE.Material).name;
+        mesh.userData.materialName = name;
+        const m = set.get(name);
+        if (m) mesh.material = m;
+      }
+    }
+    if (first || look.belly !== was.belly || look.pregnant !== was.pregnant) this.layShape();
+    if (first || look.weapon !== was.weapon || look.palette !== was.palette) this.fitWeapon();
+    if (!first && look.belly !== was.belly) this.play(this.shown.pace, CLIP_FADE, this.shown.timeScale);
+  }
+
+  /** HER SHAPE: the belly keys either side of her belly, and (pregnant) the same keys' pregnancy targets. */
+  private layShape(): void {
+    const w = bellyWeights(this.asset.bellies, this.look.belly);
+    for (const mesh of this.morphMeshes) {
+      const inf = mesh.morphTargetInfluences!, dict = mesh.morphTargetDictionary!;
+      inf.fill(0);
+      for (const { key, weight } of w) {
+        const b = dict[`belly_${key}`]; if (b !== undefined) inf[b] = weight;
+        if (this.look.pregnant) { const p = dict[`pregnant_${key}`]; if (p !== undefined) inf[p] = weight; }
+      }
+    }
+  }
+
+  private fitWeapon(): void {
+    if (this.weapon) { this.root.remove(this.weapon); this.weapon = null; }
+    this.def = weaponDef(this.look.weapon);
+    const accent = this.accentHex();
+    this.weapon = weaponModel(this.def, accent);
+    this.weapon.name = 'weapon';
+    this.weapon.matrixAutoUpdate = false;
+    this.magazine = this.weapon.getObjectByName('magazine') ?? null;
+    if (this.magazine) this.magazineHome.copy(this.magazine.position);
+    this.root.add(this.weapon);
+  }
+  private accentHex(): string {
+    const p = this.look.palette;
+    const list: Record<string, string> = { electricBlue: '#1a6dff', brightOrange: '#ff7a00', red: '#e0141c', neonGreen: '#39ff14', hunterGreen: '#3a6b42', purple: '#8b3dff', gold: '#e0a92a', whiteSilver: '#dde2ea', blackStealth: '#3b3e46' };
+    return list[p] ?? p;
+  }
+
+  /** Play a movement clip for her belly (faded in if it is not the one playing). */
+  private play(pace: PaceName, fade: number, timeScale: number): void {
+    const cb = nearestClipBelly(this.asset.clipBellies, this.look.belly);
+    const name = cb === (this.asset.clipBellies[0] ?? 0) ? pace : `${pace}@${cb}`;
+    const action = this.actions.get(name) ?? this.actions.get(pace);
+    if (!action) return;
+    action.timeScale = timeScale;
+    this.shown.clip = name;
+    if (action === this.playing) return;
+    action.reset().play();
+    if (this.playing && fade > 0) action.crossFadeFrom(this.playing, fade, true);
+    else if (this.playing) this.playing.stop();
+    this.playing = action;
+  }
+
+  /** The muzzle's place in the world (for a muzzle flash or a shot's start), room units, height as y. */
+  muzzleWorld(out: THREE.Vector3): THREE.Vector3 {
+    if (!this.weapon) return worldPos(this.root, out);
+    const m = this.def.points.muzzle;
+    return out.set(m[0], m[1], m[2]).applyMatrix4(this.weapon.matrixWorld);
+  }
+
+  /** Draw this frame (see the top of this file for the order). */
+  update(f: HumanFrame): void {
+    const dt = Math.max(1e-4, f.dt);
+    // ---- 1) speed and the way it moves
+    if (this.last) {
+      const vx = (f.x - this.last.x) / dt, vy = (f.y - this.last.y) / dt;
+      const k = 1 - Math.exp(-SPEED_EASE * dt);
+      this.velocity.x += (vx - this.velocity.x) * k;
+      this.velocity.y += (vy - this.velocity.y) * k;
+    }
+    this.last = { x: f.x, y: f.y };
+    this.speed = this.velocity.length() / UNITS_PER_METRE;
+    const move = this.speed > 0.25 ? Math.atan2(this.velocity.x, -this.velocity.y) : null;
+
+    // ---- 2) legs and twist
+    this.aimShown = this.aimShown === null ? f.aim : turn(this.aimShown, f.aim, dt, AIM_EASE);
+    const want = bodyYaw(this.aimShown, move);
+    const legsWanted = move === null ? want.legs + BLADE * BLADE_FEET : want.legs;
+    this.legsShown = this.legsShown === null ? legsWanted : turn(this.legsShown, legsWanted, dt, LEGS_EASE);
+    const twist = Math.max(-1.22, Math.min(1.22, wrapAngle(this.aimShown + BLADE - this.legsShown)));
+    this.shown.backwards = want.backwards;
+    this.shown.twistDeg = Math.round((twist * 180) / Math.PI);
+
+    // ---- 3) the clip for this speed
+    const pace = paceFor(this.speed);
+    const ts = pace.timeScale * (want.backwards ? -1 : 1);
+    if (pace.name !== this.shown.pace || nearestClipBelly(this.asset.clipBellies, this.look.belly) !== this.clipBellyNow()) this.play(pace.name, CLIP_FADE, ts);
+    else if (this.playing) this.playing.timeScale = ts;
+    this.shown.pace = pace.name; this.shown.timeScale = ts;
+    for (const [b, q, p] of this.rests) { b.quaternion.copy(q); b.position.copy(p); }
+    this.mixer.update(dt);
+
+    // ---- place the root and pose from the clip
+    this.root.position.set(f.x, 0, f.y);
+    this.root.rotation.y = Math.PI - this.legsShown;
+    this.root.updateMatrixWorld(true);
+
+    // ---- 4) the spine twisted to the aim (TOTL's facing turns clockwise seen from above: the world turn is -twist)
+    this.twistSpine(-twist);
+
+    // ---- 5) the weapon placed
+    this.sinceShot = f.shot ? 0 : this.sinceShot + dt;
+    if (f.shot) this.recoil = 1;
+    this.recoil *= Math.exp(-16 * dt);
+    const lowWanted = pace.name === 'sprint' && this.sinceShot > LOW_CARRY_AFTER && f.reload === null ? 1 : 0;
+    this.lowCarry += (lowWanted - this.lowCarry) * (1 - Math.exp(-8 * dt));
+    const reloadW = f.reload === null ? 0 : Math.sin(Math.PI * Math.min(1, f.reload));
+    this.reloadTilt += (reloadW - this.reloadTilt) * (1 - Math.exp(-12 * dt));
+    this.placeWeapon(this.aimShown);
+
+    // ---- 6) arms, hands, fingers
+    this.holdWeapon(f.reload);
+
+    // ---- 7) near or far, and the far model's pose
+    const near = f.pixelsPerMetre === null ? true : this.lod.choose(f.pixelsPerMetre);
+    if (near !== this.shown.near) {
+      for (const m of this.nearMeshes) m.visible = near;
+      for (const m of this.farMeshes) m.visible = !near;
+      this.shown.near = near;
+    }
+    if (!near) for (const [a, b] of this.farPairs) { b.position.copy(a.position); b.quaternion.copy(a.quaternion); b.scale.copy(a.scale); }
+  }
+
+  private clipBellyNow(): number {
+    const name = this.shown.clip, at = name.indexOf('@');
+    return at < 0 ? this.asset.clipBellies[0] ?? 0 : Number(name.slice(at + 1));
+  }
+
+  /** Turn the spine bones about the world's up by `angle` (radians), shared out (spine 25 %, spine2 25 %, chest 50 %). */
+  private twistSpine(angle: number): void {
+    if (Math.abs(angle) < 1e-4) return;
+    // (each bone's parent's world turn BEFORE any change: the turns all go about the same world axis, so they add)
+    const parents: [THREE.Bone, THREE.Quaternion, number][] = [];
+    for (const [name, share] of TWIST_SHARE) {
+      const b = this.bones.get(name); if (!b) continue;
+      parents.push([b, worldQuat(b.parent!, new THREE.Quaternion()), share]);
+    }
+    for (const [b, pq, share] of parents) {
+      // local' = P^-1 * r * P * local   (r about the world's up, P the parent's world turn)
+      _q1.setFromAxisAngle(UP, angle * share);
+      _q2.copy(pq).invert().multiply(_q1).multiply(pq);
+      b.quaternion.premultiply(_q2);
+    }
+    const first = parents[0]?.[0];
+    if (first) first.updateMatrixWorld(true);
+  }
+
+  /** Where the weapon goes: its anchor on the body by its hold, aimed along the aim, with recoil, low carry and reload tilt. */
+  private placeWeapon(aim: number): void {
+    if (!this.weapon) return;
+    const S = this.bones.get('upperArm_R');
+    if (!S) return;
+    const unit = UNITS_PER_METRE;
+    const fwd = _v1.set(Math.sin(aim), 0, -Math.cos(aim));
+    const left = _v2.crossVectors(UP, fwd).normalize();
+    const shoulder = worldPos(S, new THREE.Vector3());
+    const belly = this.look.belly / 200;
+    const anchor = shoulder.clone();
+    const h = this.def.hold;
+    // the hold's anchor, metres from the right shoulder joint (forward, up, toward her middle)
+    // shoulder: the butt in the pocket ABOVE her breast, on her skin (the joint is 5-6 cm inside her); with a big belly a
+    //   little higher still, so the magazine and foregrip clear its top
+    // hip: the Mini Gun at her right hip; with a big belly it goes out to her side, beside it
+    // overShoulder: the tube on top of her shoulder, out from her head
+    const [af, au, al] = h === 'shoulder' ? [0.1, 0.03 + 0.05 * belly, 0.02] : h === 'hip' ? [0.16 + 0.06 * belly, -0.4 + 0.08 * belly, -0.05 - 0.2 * belly] : [0.0, 0.06, -0.06];
+    anchor.addScaledVector(fwd, af * unit).addScaledVector(UP, au * unit).addScaledVector(left, al * unit);
+    anchor.addScaledVector(fwd, -this.def.kick * this.recoil * unit);
+    // the weapon's turn: its +Z along the aim, +Y up, +X her left; then pitch (low carry, recoil, reload) and roll (reload)
+    const basis = _m1.makeBasis(left, UP, fwd);
+    const q = new THREE.Quaternion().setFromRotationMatrix(basis);
+    // (about +X, her left: a positive turn tips the muzzle DOWN) low carry down; recoil and the reload's tilt up
+    const pitch = 0.6 * this.lowCarry - 0.07 * this.recoil - 0.12 * this.reloadTilt;
+    const yawIn = 0.35 * this.lowCarry;
+    const roll = 0.4 * this.reloadTilt;
+    const local = new THREE.Quaternion().setFromEuler(new THREE.Euler(pitch, yawIn, roll, 'YXZ'));
+    q.multiply(local);
+    // its anchor point lands on the anchor
+    const a = this.def.points.anchor;
+    const offset = new THREE.Vector3(a[0], a[1], a[2]).multiplyScalar(unit).applyQuaternion(q);
+    const pos = anchor.sub(offset);
+    // as the root's child: its local matrix is root^-1 * world
+    _m2.compose(pos, q, _s.set(unit, unit, unit));
+    this.weapon.matrix.copy(_m1.copy(this.root.matrixWorld).invert().multiply(_m2));
+    this.weapon.updateMatrixWorld(true);
+  }
+
+  /** A weapon point in the world (room units). */
+  private weaponPoint(p: readonly number[], out: THREE.Vector3): THREE.Vector3 {
+    return out.set(p[0], p[1], p[2]).applyMatrix4(this.weapon!.matrixWorld);
+  }
+  /** A weapon direction in the world (unit). */
+  private weaponDir(p: readonly number[], out: THREE.Vector3): THREE.Vector3 {
+    worldQuat(this.weapon!, _q1);
+    return out.set(p[0], p[1], p[2]).normalize().applyQuaternion(_q1);
+  }
+
+  /** Both arms to the weapon (the support hand through the reload's stops), hands turned, fingers curled. */
+  private holdWeapon(reload: number | null): void {
+    if (!this.weapon) return;
+    const unit = UNITS_PER_METRE;
+    const fwd = this.weaponDir([0, 0, 1], new THREE.Vector3());
+    const left = this.weaponDir([1, 0, 0], new THREE.Vector3());
+    const belly = this.look.belly / 200;
+
+    // RIGHT: on the grip
+    const rGrip = this.weaponPoint(this.def.points.grip, new THREE.Vector3());
+    const rPole = new THREE.Vector3().addScaledVector(left, -0.7).addScaledVector(UP, -1).addScaledVector(fwd, -0.25);
+    this.reachHand('R', rGrip, this.handTurn(this.def.right, 'R'), rPole);
+    this.curl('R', this.def.right);
+
+    // LEFT: on the support, or through the reload
+    let lPoint = this.weaponPoint(this.def.points.support, new THREE.Vector3());
+    let lTurn = this.handTurn(this.def.left, 'L');
+    this.shown.reloadStage = '';
+    let carrying = false;
+    if (reload !== null) {
+      const { stage, t } = reloadStage(reload);
+      this.shown.reloadStage = stage;
+      const mag = this.weaponPoint(this.def.points.mag, new THREE.Vector3()).addScaledVector(UP, -0.03 * unit);
+      const hips = worldPos(this.bones.get('hips')!, new THREE.Vector3());
+      const belt = hips.addScaledVector(left, (0.17 + 0.05 * belly) * unit).addScaledVector(fwd, (0.05 + 0.06 * belly) * unit).addScaledVector(UP, 0.02 * unit);
+      const magTurn = this.handTurn(MAG_HOLD, 'L');
+      const support = lPoint.clone();
+      const e = ease(t);
+      if (stage === 'toMag') { lPoint = support.lerp(mag, e); lTurn = lTurn.slerp(magTurn, e); }
+      else if (stage === 'toBelt') { lPoint = mag.clone().lerp(belt, e); lTurn = magTurn; carrying = true; }
+      else if (stage === 'atBelt') { lPoint = belt; lTurn = magTurn; carrying = true; }
+      else if (stage === 'toWell') { lPoint = belt.clone().lerp(mag, e); lTurn = magTurn; carrying = true; }
+      else if (stage === 'seat') { lPoint = mag.addScaledVector(UP, 0.02 * unit * Math.sin(Math.PI * t)); lTurn = magTurn; }
+      else { lPoint = mag.lerp(support, e); lTurn = magTurn.slerp(this.handTurn(this.def.left, 'L'), e); }
+    }
+    // (the support elbow down and out, out further round a big belly; under a launcher forward too, so her upper arm passes
+    //  under her breast rather than across it)
+    const over = this.def.hold === 'overShoulder';
+    const lPole = new THREE.Vector3().addScaledVector(left, (over ? 0.25 : 0.6) + 0.5 * belly).addScaledVector(UP, -1).addScaledVector(fwd, over ? 0.5 : -0.15);
+    this.reachHand('L', lPoint, lTurn, lPole);
+    this.curl('L', reload !== null ? MAG_HOLD : this.def.left);
+
+    // the magazine: in her hand while she carries it, else in its well
+    if (this.magazine) {
+      if (carrying) {
+        const hand = this.bones.get('hand_L')!;
+        const p = this.asset.hands.L.contact.clone().applyMatrix4(hand.matrixWorld);
+        this.magazine.position.copy(p.applyMatrix4(_m1.copy(this.weapon.matrixWorld).invert()));
+      } else this.magazine.position.copy(this.magazineHome);
+      this.magazine.updateMatrixWorld(true);
+    }
+  }
+
+  /** The world turn a hand's wrist needs so its palm faces `hold.n` and its fingers lie along `hold.d` (weapon frame). */
+  private handTurn(hold: HandHold, side: 'L' | 'R'): THREE.Quaternion {
+    const rest: HandRest = this.asset.hands[side];
+    const d = this.weaponDir(hold.d, new THREE.Vector3()), n = this.weaponDir(hold.n, new THREE.Vector3());
+    const target = frameOf(d, n, new THREE.Matrix4());
+    const restFrame = frameOf(rest.d, rest.n, new THREE.Matrix4());
+    // wristWorld * restFrame = target  →  wristWorld = target * restFrame^T
+    const m = target.multiply(restFrame.transpose());
+    return new THREE.Quaternion().setFromRotationMatrix(m);
+  }
+
+  /**
+   * TWO-BONE IK: bend the arm so the palm's contact lands on `point` with the wrist turned `turn` (world), the elbow
+   * toward `pole`. Half the wrist's twist about the forearm is given to the forearm (no twisted wrist).
+   */
+  private reachHand(side: 'L' | 'R', point: THREE.Vector3, turn: THREE.Quaternion, pole: THREE.Vector3): void {
+    const upper = this.bones.get(`upperArm_${side}`), lower = this.bones.get(`lowerArm_${side}`), hand = this.bones.get(`hand_${side}`);
+    if (!upper || !lower || !hand) return;
+    const rest = this.asset.hands[side];
+    // where the wrist must be: the contact point less the contact's offset, turned
+    const scale = UNITS_PER_METRE;
+    const wristTarget = point.clone().sub(rest.contact.clone().multiplyScalar(scale).applyQuaternion(turn));
+    const S = worldPos(upper, new THREE.Vector3()), E = worldPos(lower, new THREE.Vector3()), W = worldPos(hand, new THREE.Vector3());
+    const a = E.distanceTo(S), b = W.distanceTo(E);
+    const toT = wristTarget.clone().sub(S);
+    const d = Math.min(a + b - 1e-4 * scale, Math.max(Math.abs(a - b) + 1e-3 * scale, toT.length()));
+    const dir = toT.normalize();
+    const cosA = Math.max(-1, Math.min(1, (a * a + d * d - b * b) / (2 * a * d)));
+    const sinA = Math.sqrt(1 - cosA * cosA);
+    const p = pole.clone().addScaledVector(dir, -pole.dot(dir));
+    if (p.lengthSq() < 1e-8) p.set(0, -1, 0).addScaledVector(dir, -dir.y);
+    p.normalize();
+    const elbow = S.clone().addScaledVector(dir, a * cosA).addScaledVector(p, a * sinA);
+    // the upper arm: its bone toward the new elbow
+    _q1.setFromUnitVectors(_v1.copy(E).sub(S).normalize(), _v2.copy(elbow).sub(S).normalize());
+    worldQuat(upper, _q2);
+    setWorldQuat(upper, _q2.premultiply(_q1));
+    // the forearm: toward the wrist's target
+    const E2 = worldPos(lower, new THREE.Vector3()), W2 = worldPos(hand, new THREE.Vector3());
+    const reach = S.clone().addScaledVector(dir, d);
+    _q1.setFromUnitVectors(_v1.copy(W2).sub(E2).normalize(), _v2.copy(reach).sub(E2).normalize());
+    worldQuat(lower, _q2);
+    setWorldQuat(lower, _q2.premultiply(_q1));
+    // half the wrist's twist about the forearm goes to the forearm (its own +Y is along it)
+    worldQuat(lower, _q2);
+    const wristLocal = _q3.copy(_q2).invert().multiply(turn);
+    const tw = new THREE.Quaternion(0, wristLocal.y, 0, wristLocal.w).normalize();
+    const half = new THREE.Quaternion().slerp(tw, 0.5);
+    lower.quaternion.multiply(half);
+    lower.updateMatrixWorld(true);
+    setWorldQuat(hand, turn);
+    // the palm bone at its rest under the wrist (the clips move it a little)
+    const palm = this.bones.get(`palm_${side}`), pr = this.asset.restLocal.get(`palm_${side}`);
+    if (palm && pr) { palm.quaternion.copy(pr); palm.updateMatrixWorld(true); }
+    // (how far the palm's contact is from where it was sent, cm: 0 when the arm reaches)
+    this.shown.missCm[side] = Math.round((rest.contact.clone().applyMatrix4(hand.matrixWorld).distanceTo(point) / scale) * 1000) / 10;
+  }
+
+  /** Curl a hand's fingers round what it holds (each bone from its rest about its own curl axis). */
+  private curl(side: 'L' | 'R', hold: HandHold): void {
+    for (const f of this.asset.hands[side].fingers) {
+      const b = this.bones.get(f.bone); if (!b) continue;
+      const deg = (f.finger === 'thumb' ? hold.curl.thumb : f.finger === 'index' ? hold.curl.index : hold.curl.fingers)[f.joint];
+      b.quaternion.copy(f.rest).multiply(_q1.setFromAxisAngle(f.axis, (deg * Math.PI) / 180));
+    }
+    const wrist = this.bones.get(`hand_${side}`);
+    if (wrist) wrist.updateMatrixWorld(true);
+  }
+
+  /** Let go of what is its own (skeleton textures, clip caches, weapon); the library's shared parts are kept. */
+  dispose(): void {
+    this.root.removeFromParent();
+    this.mixer.stopAllAction();
+    this.mixer.uncacheRoot(this.near);
+    const skeletons = new Set<THREE.Skeleton>();
+    for (const m of [...this.nearMeshes, ...this.farMeshes]) { const s = (m as THREE.SkinnedMesh).skeleton; if (s) skeletons.add(s); }
+    for (const s of skeletons) s.dispose();
+  }
+}
+
+/**
+ * ONE SKELETON A MODEL: a clone gives each skinned mesh (body, hair, the emblem's two pieces) its own copy of the same
+ * skeleton, each worked out and sent to the graphics chip every frame. They are bound to the same bones in the same order
+ * (one glTF skin), so all are given the body's.
+ */
+function shareSkeleton(model: THREE.Object3D): void {
+  let shared: THREE.Skeleton | null = null;
+  model.traverse((o) => {
+    const m = o as THREE.SkinnedMesh;
+    if (!m.isSkinnedMesh) return;
+    if (!shared) { shared = m.skeleton; return; }
+    const same = m.skeleton.bones.length === shared.bones.length && m.skeleton.bones.every((b, i) => b === shared!.bones[i]);
+    if (same && m.skeleton !== shared) { m.skeleton.dispose(); m.skeleton = shared; }
+  });
+}
+
+/** The support hand on a magazine: palm up under it, fingers forward. */
+const MAG_HOLD: HandHold = { n: [0, 1, 0], d: [0, 0, 1], curl: { index: [40, 50, 30], fingers: [45, 55, 35], thumb: [10, 20, 15] } };
+
+/** Rotate angle `from` toward `to` the short way, easing at `rate` a second. */
+function turn(from: number, to: number, dt: number, rate: number): number {
+  const d = wrapAngle(to - from);
+  return from + d * (1 - Math.exp(-rate * dt));
+}

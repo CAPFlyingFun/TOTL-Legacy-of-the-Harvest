@@ -59,6 +59,7 @@ Color Collision (experiment): 🛠 Dev menu → Battle → Movement switches Off
 | `src/shell/shell.js` | ChatGPT's UI behaviour (menus, HUD, settings, research), kept as plain JavaScript |
 | `src/sim/` | Game rules and data. No page or Three.js code, so tests run them directly. `combat.ts` = shots painting tiles (ATK vs tile HP, splash); `movement.ts` = walking + Color Collision; `weapon.ts` = magazines, fire interval, reload (any weapon) |
 | `src/render/` | Three.js battlefield: territory (one shader plane), room, models, camera rig, combat effects |
+| `src/characters/` | v0.3.30 human characters (Mary and John, experimental, off by default): see `docs/CHARACTERS.md` |
 | `src/input/` | Aiming, pinch zoom, panning, mouse wheel, keys |
 | `src/dev/` | Developer menu |
 | `src/pwa/` | Offline cache, version checks, update prompt |
@@ -81,6 +82,15 @@ Color Collision (experiment): 🛠 Dev menu → Battle → Movement switches Off
 - **Locked loadouts:** a match copies and freezes both sides' levels and equipped weapon when it starts. The AI opponent uses the same rules; its starting levels are set in 🛠 → Battle → Starting stats.
 - **Battle points:** start 5, cap 20, 1/s plus 0.1/s per full 10 points of territory above 50%, reset every match (spent on deploys in Phase 4).
 - **Rewards:** winner 100% of the prize (⬢ 1,000), the other side 10% + 10% of its final territory (a draw pays both that); paid once per completed competition, none for an early end. In `CONFIG.rewards`.
+
+## Human characters — experimental (v0.3.30)
+
+Dev menu → View → *Human characters (experimental)* draws the commanders as Mary and John (made from Galaxy
+Defenders: Motherlands): team palettes (Team Orange = Bright Orange, Team Lettuce = Neon Green), the A.R.C.H. emblem
+(*Agricultural Research and Competitive Harvesting*), Mary's belly 0-200 % and pregnancy on/off as separate settings,
+movement clips that follow the commander, and a weapon grip system for all five handheld weapons. Off by default: the
+robot commanders stay until approved. The isolated preview is `characters.html`. Everything is in
+[`docs/CHARACTERS.md`](docs/CHARACTERS.md).
 
 ## Phase 4B — equipment combat (v0.3.29)
 

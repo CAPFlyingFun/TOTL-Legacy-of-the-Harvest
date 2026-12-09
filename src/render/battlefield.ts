@@ -5,6 +5,9 @@
 
    Draw-call budget (v0.3.0): room ~9, territory 1, each base ~10,
    commander ~11. Showcase models add ~9 per model.
+   v0.3.30 (EXPERIMENTAL, dev menu → View → Human characters): the
+   commanders can be drawn as Mary and John (humanUnits.ts); the robot
+   models stay, shown whenever the humans are off or not loaded.
    ===================================================================== */
 import * as THREE from 'three';
 import { CONFIG, TEAM } from '../sim/config';
@@ -17,6 +20,7 @@ import { buildRoom } from './room';
 import { ModelLibrary, animateUnit, type UnitKind } from './models';
 import { CombatEffects } from './effects';
 import { EquipmentView } from './equipmentView';
+import { HumanUnits } from './humanUnits';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 
 /** Rotate angle `from` toward `to` along the short way, easing at `rate` per second. */
@@ -64,6 +68,8 @@ export class Battlefield {
   readonly effects = new CombatEffects();
   /** v0.3.27: deployed turrets / shield walls and the placement preview. */
   readonly equipmentView = new EquipmentView();
+  /** v0.3.30: the commanders as human characters (experimental; off by default) */
+  readonly humans = new HumanUnits(import.meta.env.BASE_URL);
   /** Aim to show this frame (set by the game), in room coords. */
   aim: { x: number; y: number } | null = null;
   private match: Match | null = null;
@@ -144,7 +150,7 @@ export class Battlefield {
     this.shownFacing = null;
     this.effects.clear();
     this.equipmentView.clear();
-    if (!match) return;
+    if (!match) { this.humans.setMatch(null, this.matchLayer); return; }
 
     for (const b of match.bases) {
       const base = this.models.createBase(b.team, b.w!, b.h!);
@@ -169,6 +175,7 @@ export class Battlefield {
       this.others.push({ cm, obj, bar: hb.group, fill: hb.fill, facing: cm.entity.facing || 0 });
     }
     if (this.showcase) this.matchLayer.add(this.showcase);
+    this.humans.setMatch(match, this.matchLayer);
     this.rig.changed = true;
   }
 
@@ -282,6 +289,12 @@ export class Battlefield {
       (o.fill.material as THREE.MeshBasicMaterial).color.setHex(a.color);
     }
     this.showcase?.children.forEach(u => animateUnit(u, this.clock));
+
+    // v0.3.30: the human characters (when on and loaded) take the robots' place
+    this.humans.sync(dt, this.rig.camera, this.rig.viewW, this.rig.viewH);
+    const robots = !this.humans.active;
+    if (this.commander) this.commander.visible = robots;
+    for (const o of this.others) o.obj.visible = robots;
 
     this.renderer.render(this.scene, this.rig.camera);
     this.rig.changed = false;
