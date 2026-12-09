@@ -212,11 +212,13 @@ export class Battlefield {
     this.territory.setDetail(CONFIG.grid.tile * this.rig.scale);
 
     const m = this.match, c = m.commander;
+    // v0.3.23: draw where the commander is between sim steps (smooth at 60+ fps)
+    const cp = m.drawPos(c);
     if (this.commander) {
       // v0.3.14: turn smoothly instead of snapping (quick left/right target
       // switches were dizzying). Visual only; shots still go exactly where aimed.
       this.shownFacing = turnToward(this.shownFacing ?? (c.facing || 0), c.facing || 0, dt, 12);
-      this.commander.position.set(c.x, 0, c.y);
+      this.commander.position.set(cp.x, 0, cp.y);
       this.commander.rotation.y = Math.PI - this.shownFacing;
       this.commander.userData.walk = m.moving;
       animateUnit(this.commander, this.clock);
@@ -228,29 +230,30 @@ export class Battlefield {
     this.effects.setScreenScale(this.rig.scale);
     this.effects.syncProjectiles(m.projectiles);
     const ready = m.reload <= 0;
-    this.effects.setAim(this.aim ? c : null, this.aim ? m.predict(this.aim.x, this.aim.y) : null, c.team, ready);
+    this.effects.setAim(this.aim ? cp : null, this.aim ? m.predict(this.aim.x, this.aim.y) : null, c.team, ready);
     // ammo rings: rounds left (cyan / yellow at a third / red at a sixth), amber while reloading
     const mine = ammoRing(m.weapon);
-    this.effects.setAmmoRing(c.x, c.y, mine.arc, mine.color, m.phase === 'running');
+    this.effects.setAmmoRing(cp.x, cp.y, mine.arc, mine.color, m.phase === 'running');
     this.effects.setExtraAmmoRings(m.phase !== 'running' ? [] : this.others.map(o => {
       const r = ammoRing(o.cm.weapon);
-      return { x: o.cm.entity.x, y: o.cm.entity.y, progress: r.arc, color: r.color };
+      const op = m.drawPos(o.cm.entity);
+      return { x: op.x, y: op.y, progress: r.arc, color: r.color };
     }));
     this.effects.update(dt);
     if (this.hpBar && this.hpFill) {
-      this.hpBar.position.set(c.x, 78, c.y);
+      this.hpBar.position.set(cp.x, 78, cp.y);
       this.hpBar.quaternion.copy(this.rig.camera.quaternion); // always face the camera
       this.hpFill.scale.x = Math.max(0.001, (c.hp || 0) / (c.maxHp || 1));
     }
     // other commanders (the bot): same smoothing, model and HP bar
     for (const o of this.others) {
-      const e = o.cm.entity;
+      const e = o.cm.entity, ep = m.drawPos(e);
       o.facing = turnToward(o.facing, e.facing || 0, dt, 12);
-      o.obj.position.set(e.x, 0, e.y);
+      o.obj.position.set(ep.x, 0, ep.y);
       o.obj.rotation.y = Math.PI - o.facing;
       o.obj.userData.walk = o.cm.moving;
       animateUnit(o.obj, this.clock);
-      o.bar.position.set(e.x, 78, e.y);
+      o.bar.position.set(ep.x, 78, ep.y);
       o.bar.quaternion.copy(this.rig.camera.quaternion);
       o.fill.scale.x = Math.max(0.001, (e.hp || 0) / (e.maxHp || 1));
     }

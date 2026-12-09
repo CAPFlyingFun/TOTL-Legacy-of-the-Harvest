@@ -28,6 +28,10 @@ import { TUNING } from './tuning';
 import type { Entity, Match } from './match';
 import type { Commander } from './commander';
 import { PatternState, pickByPattern } from './patterns';
+import { Perlin } from './noise';
+
+/** v0.3.23 Perlin: how fast the walking sway and aim wobble change (cycles-ish per second). */
+const SWAY_SPEED = 0.35, WOBBLE_SPEED = 0.6;
 
 /** v0.3.22: a movement choice (advance / hold / back / roam) lasts at least this long. */
 const STATE_MIN_SECONDS = 2;
@@ -61,8 +65,11 @@ export class AIController {
   private rand(m: Match): number { return m.rand(); }
   private farTimer = 0;
   private move: Pt = { x: 0, y: 0 };
+  /** v0.3.23: this brain's own smooth-random source (seeded from the match). */
+  private noise: Perlin | null = null;
 
-  reset(): void { this.roamTile = -1; this.roamGoal = null; this.far = null; this.farTimer = 0; this.target = null; this.kind = null; this.targetTile = -1; this.targetUnit = null; this.timer = 0; this.state = 'hold'; this.move = { x: 0, y: 0 }; }
+  reset(): void { this.noise = null; this.resetRest(); }
+  private resetRest(): void { this.roamTile = -1; this.roamGoal = null; this.far = null; this.farTimer = 0; this.target = null; this.kind = null; this.targetTile = -1; this.targetUnit = null; this.timer = 0; this.state = 'hold'; this.move = { x: 0, y: 0 }; }
 
   think(m: Match, me: Commander, dt: number, canMove: boolean): AIOutput {
     this.paint.tick(m, dt);
@@ -76,7 +83,24 @@ export class AIController {
     // underfoot still moves you)
     const still = me.weapon.reloading && this.state !== 'retreat';
     const go = canMove && !still;
-    return { moveX: go ? this.move.x : 0, moveY: go ? this.move.y : 0, target: this.target, kind: this.kind };
+    let mx = go ? this.move.x : 0, my = go ? this.move.y : 0;
+    const nz = this.noise ??= new Perlin(Math.floor(m.rand() * 4294967296));
+    const t = m.elapsed;
+    // v0.3.23 Perlin walking sway: turn the walking direction a little left or
+    // right, smoothly over time, so it walks in gentle curves (not when escaping)
+    if ((mx || my) && this.state !== 'retreat' && TUNING.wanderAngle > 0) {
+      const a = clamp1(nz.noise1(t * SWAY_SPEED, 1) * 1.6) * TUNING.wanderAngle * Math.PI / 180;
+      const cs = Math.cos(a), sn = Math.sin(a);
+      [mx, my] = [mx * cs - my * sn, mx * sn + my * cs];
+    }
+    // v0.3.23 Perlin aim wobble: aim a little off the exact target (never when
+    // rescuing the tile under its own feet)
+    let target = this.target;
+    if (target && this.kind !== 'rescue' && TUNING.aimWobble > 0) {
+      const w = TUNING.aimWobble * CONFIG.grid.tile;
+      target = { x: target.x + clamp1(nz.noise1(t * WOBBLE_SPEED, 2) * 1.6) * w, y: target.y + clamp1(nz.noise1(t * WOBBLE_SPEED, 3) * 1.6) * w };
+    }
+    return { moveX: mx, moveY: my, target, kind: this.kind };
   }
 
   /** Current target still worth shooting? (checked every step, cheap) */
@@ -218,3 +242,6 @@ export class AIController {
     this.move = l > 1e-6 ? { x: x / l, y: y / l } : { x: 0, y: 0 };
   }
 }
+
+/** Clamp to -1..1 (noise rarely reaches ±1, so callers stretch it a bit first). */
+function clamp1(v: number): number { return v < -1 ? -1 : v > 1 ? 1 : v; }

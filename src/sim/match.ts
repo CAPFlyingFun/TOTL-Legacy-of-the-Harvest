@@ -13,6 +13,7 @@ import type { CollisionMode, Mover } from './movement';
 import { Commander } from './commander';
 import type { Weapon } from './weapon';
 import { advanceProjectile, traceShot, walkCells, type Impact, type Projectile, type TeamStats } from './combat';
+import { TUNING } from './tuning';
 
 export type ControlMode = 'manual' | 'semi' | 'auto';
 export type EndReason = 'time' | 'surrender' | 'dev';
@@ -27,6 +28,8 @@ export interface Entity {
   hp?: number; maxHp?: number;
   /** Facing angle in radians (0 = up the field). */
   facing?: number;
+  /** v0.3.23: position at the start of the last sim step (for smooth drawing). */
+  px?: number; py?: number;
 }
 
 export interface MatchOptions {
@@ -378,6 +381,19 @@ export class Match {
 
   onEnd(fn: (r: MatchResult) => void): void { this.endListeners.push(fn); }
 
+  /**
+   * v0.3.23 smooth drawing: where to DRAW an entity this frame. The sim moves
+   * in 30 steps a second, the screen draws 60+, so we blend between the last
+   * two steps (shown about 1/30 s behind — not noticeable). Gameplay always
+   * uses the real position. Big jumps (dev teleport, respawn) aren't blended.
+   */
+  drawPos(e: Entity): { x: number; y: number } {
+    if (!TUNING.smoothDraw || e.px === undefined || e.py === undefined || this.phase !== 'running' || this.paused) return { x: e.x, y: e.y };
+    const a = Math.min(1, Math.max(0, this.acc / this.step));
+    if (Math.hypot(e.x - e.px, e.y - e.py) > CONFIG.grid.tile * 3) return { x: e.x, y: e.y };
+    return { x: e.px + (e.x - e.px) * a, y: e.py + (e.y - e.py) * a };
+  }
+
   /** Called once per drawn frame with real elapsed seconds. */
   update(realDt: number): void {
     if (this.phase !== 'running' || this.paused) return;
@@ -399,6 +415,7 @@ export class Match {
     this.elapsed += dt;
     // alternate who goes first each step so neither team gets an edge
     const cs = this.commanders, n = cs.length, first = this.ticks % n;
+    for (const cm of cs) { cm.entity.px = cm.entity.x; cm.entity.py = cm.entity.y; }
     for (let k = 0; k < n; k++) cs[(first + k) % n].step(this, dt);
     this.stepProjectiles(dt);
     this.timeLeft = Math.max(0, this.timeLeft - dt);

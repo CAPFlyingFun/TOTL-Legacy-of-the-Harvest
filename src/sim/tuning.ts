@@ -11,6 +11,11 @@ export interface Tuning {
   advanceBeyond: number;  // AI (full Auto): walk to the front if farther than this
   retargetEvery: number;  // AI: re-check targets this often (s)
   roamChance: number;     // AI (full Auto): chance per new target to head for a random front spot anywhere
+  accelTime: number;      // v0.3.23 lerp: seconds from standing to full speed (0 = instant)
+  stopTime: number;       // v0.3.23 lerp: seconds from full speed to a stop (0 = instant)
+  smoothDraw: number;     // v0.3.23 lerp: 1 = draw commanders blended between sim steps, 0 = off
+  wanderAngle: number;    // v0.3.23 Perlin: AI walking sway, max degrees either side (0 = straight lines)
+  aimWobble: number;      // v0.3.23 Perlin: AI aim wobble, max tiles off the target (0 = exact)
 }
 
 export const TUNING_DEFAULTS: Tuning = {
@@ -20,7 +25,12 @@ export const TUNING_DEFAULTS: Tuning = {
   preferMax: 12,
   advanceBeyond: 16,
   retargetEvery: 0.2,
-  roamChance: 0.03
+  roamChance: 0.03,
+  accelTime: 0.15,
+  stopTime: 0.15,
+  smoothDraw: 1,
+  wanderAngle: 25,
+  aimWobble: 0.4
 };
 
 const KEY = 'tovl-tuning';

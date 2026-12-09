@@ -15,6 +15,7 @@ import { CONFIG, type TeamId } from './config';
 import { Weapon } from './weapon';
 import { newMover, stepMover, tryDash, type Mover } from './movement';
 import { AIController } from './ai';
+import { TUNING } from './tuning';
 import type { ControlMode, Entity, Match } from './match';
 
 type Pt = { x: number; y: number };
@@ -34,6 +35,11 @@ export class Commander {
   /** What the AI is aiming at (Semi-Auto / Auto), for the aim line. */
   autoTarget: Pt | null = null;
 
+  /**
+   * v0.3.23 lerp: the walking input actually used, easing toward the stick /
+   * AI's wish (speed-up and slow-down instead of instant start and dead stop).
+   */
+  private vel: Pt = { x: 0, y: 0 };
   private fireQueued: Pt | null = null;
   private dashQueued = false;
 
@@ -69,8 +75,22 @@ export class Commander {
       if (this.control === 'auto') { mx = out.moveX; my = out.moveY; }
       this.autoTarget = out.target;
     } else { this.autoTarget = null; this.ai.reset(); }
-    const ml = Math.hypot(mx, my);
-    if (ml > 1) { mx /= ml; my /= ml; }
+    let ml = Math.hypot(mx, my);
+    if (ml > 1) { mx /= ml; my /= ml; ml = 1; }
+
+    // ---- 1b) v0.3.23 lerp: ease toward the wanted movement. Speeding up uses
+    // accelTime, slowing down / stopping uses stopTime (seconds to ~95%;
+    // 0 = instant). Exponential easing, so it's frame-rate independent.
+    {
+      const v = this.vel;
+      if (c.x !== mv.x || c.y !== mv.y) { v.x = 0; v.y = 0; }   // dev tools moved us: start from standing
+      const speeding = ml > Math.hypot(v.x, v.y) - 1e-6;
+      const time = speeding ? TUNING.accelTime : TUNING.stopTime;
+      const k = time > 0 ? 1 - Math.exp(-3 * dt / time) : 1;
+      v.x += (mx - v.x) * k; v.y += (my - v.y) * k;
+      if (ml < 0.05 && Math.hypot(v.x, v.y) < 0.05) { v.x = 0; v.y = 0; }
+      mx = v.x; my = v.y; ml = Math.hypot(mx, my);
+    }
 
     // ---- 2) walk
     if (this.dashQueued) {

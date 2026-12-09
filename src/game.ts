@@ -156,7 +156,8 @@ export class Game {
       const s = shell().getSettings();
       this.field.setColorblind(!!s.colorblind);
       this.field.setQuality((s.quality as Quality) || 'High');
-      this.field.rig.follow(m.commander.x, m.commander.y, dt);   // (always follows while the 3D camera is turned)
+      const cp = m.drawPos(m.commander);   // v0.3.23: follow the smoothly drawn spot (no camera judder)
+      this.field.rig.follow(cp.x, cp.y, dt);   // (always follows while the 3D camera is turned)
       this.field.render(dt);
       this.pushHud(false);
       this.perf.frame(now, this.field.stats);
@@ -382,7 +383,8 @@ export class Game {
   private onCommander(sp: { x: number; y: number } | null | undefined): boolean {
     const c = this.match?.commander;
     if (!sp || !c) return false;
-    const feet = this.field.toScreen(c.x, 0, c.y), head = this.field.toScreen(c.x, 60, c.y);
+    const dp = this.match!.drawPos(c);   // where it's drawn (v0.3.23)
+    const feet = this.field.toScreen(dp.x, 0, dp.y), head = this.field.toScreen(dp.x, 60, dp.y);
     if (!feet || !head) return false;
     const vx = head.x - feet.x, vy = head.y - feet.y, len2 = vx * vx + vy * vy || 1;
     const t = Math.max(0, Math.min(1, ((sp.x - feet.x) * vx + (sp.y - feet.y) * vy) / len2));

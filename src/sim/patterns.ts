@@ -9,6 +9,9 @@
               mowing rows; every other sweep goes on the DIAGONAL ("neat")
      rings    paint outward in a circle around where the commander stands,
               going round and round (Joshua's circular idea)
+     drift    (v0.3.23) Perlin noise: a slowly moving map of "hot spots"
+              over the arena; it works the hottest stretch of the nearby
+              front, and as the hot spots drift, so does its painting
 
    Each commander picks its own pattern and switches to a different random
    one about once a minute (45–75 s), so the two teams don't mirror each
@@ -17,9 +20,13 @@
    ===================================================================== */
 import { CONFIG, type TeamId } from './config';
 import type { Match } from './match';
+import { Perlin } from './noise';
 
-export type PaintPattern = 'loose' | 'runs' | 'stripes' | 'rings';
-export const PAINT_PATTERNS: PaintPattern[] = ['loose', 'runs', 'stripes', 'rings'];
+export type PaintPattern = 'loose' | 'runs' | 'stripes' | 'rings' | 'drift';
+export const PAINT_PATTERNS: PaintPattern[] = ['loose', 'runs', 'stripes', 'rings', 'drift'];
+
+/** Drift: size of the hot spots (smaller = bigger spots) and how fast they move. */
+const DRIFT_SCALE = 0.35, DRIFT_SPEED = 0.2;
 
 /** Per-commander pattern memory. */
 export class PatternState {
@@ -37,13 +44,15 @@ export class PatternState {
   last: { c: number; r: number } | null = null;
   // rings
   ringCenter: { c: number; r: number } | null = null; ringAngle = 0;
+  // drift (seeded from the match the first time it's used)
+  noise: Perlin | null = null;
 
   /** Advance the switch timer; pick a new pattern when it runs out. */
   tick(m: Match, dt: number): void {
     if (this.lock) { if (this.pattern !== this.lock) this.set(this.lock); return; }
     this.timer -= dt;
     if (this.timer > 0) return;
-    // first pick: any of the four; later: always a different one
+    // first pick: any of them; later: always a different one
     const choices = this.started ? PAINT_PATTERNS.filter(p => p !== this.pattern) : PAINT_PATTERNS;
     this.started = true;
     this.set(choices[Math.floor(m.rand() * choices.length)] ?? 'loose');
@@ -156,6 +165,14 @@ function pickInner(m: Match, st: PatternState, team: TeamId, x: number, y: numbe
       const i = firstReachable(band.sort((a, b) => turn(a) - turn(b)));
       if (i >= 0) st.ringAngle = ang(i) + 0.5;   // next shot a bit further round
       return i >= 0 ? i : firstReachable(pool);
+    }
+
+    case 'drift': {
+      // hottest spot of the nearby front right now (noise in space + time)
+      const nz = st.noise ??= new Perlin(Math.floor(m.rand() * 4294967296));
+      const t = m.elapsed * DRIFT_SPEED;
+      const heat = (j: number) => { const p = cellOf(m, j); return nz.noise3(p.c * DRIFT_SCALE, p.r * DRIFT_SCALE, t); };
+      return firstReachable(byScore(j => -heat(j)));
     }
   }
 }

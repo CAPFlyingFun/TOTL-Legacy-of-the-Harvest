@@ -2,7 +2,7 @@
 
 A mobile territory battle game: Team Orange 🍊 vs Team Lettuce 🥬 paint a split arena. Built with TypeScript, Vite and Three.js inside ChatGPT's approved HD Retro Tactical UI. Installs as an offline PWA.
 
-**Version:** v0.3.22 (calmer AI that stands still while reloading; Lettuce base moved to the opposite corner; Lettuce ammo ring)
+**Version:** v0.3.23 (lerp: speed-up / slow-down and smooth drawing; Perlin noise: drift painting pattern, walking sway, aim wobble)
 
 ## Branches
 
@@ -35,7 +35,7 @@ npm run preview  # serve the production build (with offline support)
 
 Split screen (v0.3.16, Manual / Semi-Auto): left half of the arena = movement stick (Floating or Fixed, Settings → Controls); right half one finger = orbit the 3D camera (all modes; in Auto anywhere — Manual aims where it looks) or aim at your finger in 2D (Manual); two fingers = pan + zoom; FIRE only fires (aiming stays separate). PC: mouse aims, Q / E turn the 3D camera. 2D keeps the fixed camera.
 
-AI painting patterns (v0.3.21, `src/sim/patterns.ts`, from Mow & Grow's mowing styles): loose (random front tile), runs (along the front), stripes (sweep rows, alternate diagonal), rings (circle outward). Each AI side switches at random every 45–75 s; lock one in 🛠 → Battle → Lettuce bot. v0.3.22: the AI stands still while reloading, holds a movement choice for at least 2 s, rarely roams, gives up goals it can't reach after 3 s, and favors the nearest third of the front line. Tournament: `TOURNAMENT=1 npx vitest run tools/pattern-tournament.test.ts`.
+AI painting patterns (v0.3.21, `src/sim/patterns.ts`, from Mow & Grow's mowing styles): loose (random front tile), runs (along the front), stripes (sweep rows, alternate diagonal), rings (circle outward). Each AI side switches at random every 45–75 s; lock one in 🛠 → Battle → Lettuce bot. v0.3.22: the AI stands still while reloading, holds a movement choice for at least 2 s, rarely roams, gives up goals it can't reach after 3 s, and favors the nearest third of the front line. v0.3.23: a fifth pattern, drift (Perlin noise hot spots that slowly move, `src/sim/noise.ts`), plus Perlin walking sway and aim wobble; commanders ease up to speed and to a stop, and are drawn blended between sim steps (all adjustable in 🛠 → Battle → Tuning). Tournament: `TOURNAMENT=1 npx vitest run tools/pattern-tournament.test.ts`.
 
 Shot timing: each wait between shots is random (fireJitter 0.5 → 0.25, 0.30 … 0.75 s, averaging 0.5 s; near base 0.15–0.45 s), for both teams.
 

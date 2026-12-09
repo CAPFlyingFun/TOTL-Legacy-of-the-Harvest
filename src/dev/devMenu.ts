@@ -71,7 +71,7 @@ export class DevMenu {
             <div class="setting-row"><span>Bot commander</span><div class="seg" id="dev-bot">
               <button data-v="auto" class="on">Auto</button><button data-v="semi">Semi (stands still)</button><button data-v="manual">Idle</button></div></div>
             <div class="setting-row"><span>Painting pattern (both)</span><div class="seg" id="dev-pattern">
-              <button data-v="mixed" class="on">Mixed</button><button data-v="loose">Loose</button><button data-v="runs">Runs</button><button data-v="stripes">Stripes</button><button data-v="rings">Rings</button></div></div>
+              <button data-v="mixed" class="on">Mixed</button><button data-v="loose">Loose</button><button data-v="runs">Runs</button><button data-v="stripes">Stripes</button><button data-v="rings">Rings</button><button data-v="drift">Drift</button></div></div>
             <p class="muted">Same commander, rifle, magazine, movement rules and AI as yours. Put yourself in Auto to watch AI vs AI. Mixed = each side switches pattern at random about once a minute.</p>
           </div>
           <div class="panel">
@@ -306,7 +306,12 @@ export class DevMenu {
       ['preferMax', 'Preferred distance max', 1, 60, 1],
       ['advanceBeyond', 'Auto advances if farther than', 1, 60, 1],
       ['retargetEvery', 'Re-check targets every (s)', 0.05, 2, 0.05],
-      ['roamChance', 'Auto roam chance (0–1)', 0, 1, 0.05]
+      ['roamChance', 'Auto roam chance (0–1)', 0, 1, 0.05],
+      ['accelTime', 'Speed-up time, all commanders (s)', 0, 2, 0.05],
+      ['stopTime', 'Slow-down time, all commanders (s)', 0, 2, 0.05],
+      ['smoothDraw', 'Smooth drawing between steps (1 on / 0 off)', 0, 1, 1],
+      ['wanderAngle', 'AI walking sway (degrees)', 0, 90, 5],
+      ['aimWobble', 'AI aim wobble (tiles)', 0, 2, 0.1]
     ];
     const val = (k: string) => TUNING[k as keyof Tuning];
     this.$('#dev-tune').innerHTML = rows.map(([k, label, min, max, step]) =>

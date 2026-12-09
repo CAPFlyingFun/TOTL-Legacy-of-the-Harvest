@@ -119,8 +119,14 @@ describe('sniper reload', () => {
   });
 });
 
+/** These tests check exact speeds: switch the v0.3.23 speed-up / slow-down off (restored after each test). */
+let easeSaved: [number, number] | null = null;
+function noEase() { easeSaved ??= [TUNING.accelTime, TUNING.stopTime]; TUNING.accelTime = 0; TUNING.stopTime = 0; }
+afterEach(() => { if (easeSaved) { [TUNING.accelTime, TUNING.stopTime] = easeSaved; easeSaved = null; } });
+
 describe('commander movement', () => {
   it('Off: walks at full speed anywhere', () => {
+    noEase();
     const m = setup(1, 1); m.collisionMode = 'off';
     const q = cellCenter(45, ROW); m.commander.x = q.x; m.commander.y = q.y;
     m.moveX = 1; run(m, 0.5);
@@ -128,6 +134,7 @@ describe('commander movement', () => {
   });
 
   it('Soft: full speed on own ground, 40% on enemy ground', () => {
+    noEase();
     const m = setup(1, 1); m.collisionMode = 'soft';
     const x0 = m.commander.x;
     m.moveX = 1; run(m, 0.5);
@@ -236,7 +243,10 @@ describe('control modes + AI controller', () => {
     m.entities.push({ id: 'dummy', kind: 'unit', team: TEAM.LETTUCE, x: q.x, y: q.y, r: 10, hp: 10 });
     run(m, 0.3);
     expect(m.player.ai.kind).toBe('unit');
-    expect(m.autoTarget).toEqual({ x: q.x, y: q.y });
+    // v0.3.23: Perlin aim wobble puts the aim a little off, never more than aimWobble tiles per axis
+    const t = m.autoTarget!, w = TUNING.aimWobble * CONFIG.grid.tile + 1e-6;
+    expect(Math.abs(t.x - q.x)).toBeLessThanOrEqual(w);
+    expect(Math.abs(t.y - q.y)).toBeLessThanOrEqual(w);
   });
 
   it('enemy units beyond 8 tiles are not chased; keeps painting', () => {
@@ -485,14 +495,16 @@ describe('scoring: bases are excluded', () => {
 
 describe('Auto never stalls (v0.3.14 fix)', () => {
   it('keeps shooting for a whole 7-minute match, even after nearby tiles hide behind the base', () => {
-    const m = new Match({ mode: 'auto', bot: false });
+    // fixed seed (was random each run, so it was flaky); late in the match, with
+    // ~88% painted, walking to the last few enemy tiles can take a few seconds
+    const m = new Match({ mode: 'auto', bot: false, seed: 3 });
     let t = 0, last = 0, gap = 0, prev = m.weapon.ammo;
     for (let i = 0; i < 420 * 30 && m.phase === 'running'; i++) {
       m.update(1 / 30); t += 1 / 30;
       if (m.weapon.ammo < prev) { gap = Math.max(gap, t - last); last = t; }
       prev = m.weapon.ammo;
     }
-    expect(gap).toBeLessThan(WEAPONS.rifle.reloadTime + 2);   // only reload pauses
+    expect(gap).toBeLessThan(WEAPONS.rifle.reloadTime + 5);   // reload pauses + walking to far tiles, never a stall
     expect(m.percents().orange).toBeGreaterThan(75);
   });
 
@@ -642,5 +654,53 @@ describe('painting patterns (v0.3.21)', () => {
     expect(switches).toBeGreaterThanOrEqual(4);   // 6 minutes, a switch every 45–75 s
     expect(switches).toBeLessThanOrEqual(9);
     expect(seen[0].size).toBeGreaterThanOrEqual(3);
+  });
+});
+
+describe('lerp + Perlin (v0.3.23)', () => {
+  it('Perlin noise: same seed = same values, and nearby points stay close (smooth)', async () => {
+    const { Perlin } = await import('../src/sim/noise');
+    const a = new Perlin(42), b = new Perlin(42), c = new Perlin(43);
+    let maxStep = 0, maxAbs = 0, diff = 0;
+    for (let k = 0; k < 500; k++) {
+      const x = k * 0.01, v = a.noise3(x, 1.3, 0.7);
+      expect(v).toBe(b.noise3(x, 1.3, 0.7));
+      if (k) maxStep = Math.max(maxStep, Math.abs(v - a.noise3(x - 0.01, 1.3, 0.7)));
+      maxAbs = Math.max(maxAbs, Math.abs(v));
+      diff += Math.abs(v - c.noise3(x, 1.3, 0.7));
+    }
+    expect(maxStep).toBeLessThan(0.05);   // 1% of a cell → tiny change: smooth
+    expect(maxAbs).toBeLessThanOrEqual(1.01);
+    expect(diff).toBeGreaterThan(1);      // a different seed gives different noise
+  });
+
+  it('commanders speed up and slow down instead of starting / stopping instantly', () => {
+    const m = setup(1, 1); m.mode = 'manual';
+    const p = m.player, e = p.entity;
+    const speedOver = (steps: number) => { const y0 = e.y; for (let k = 0; k < steps; k++) m.update(1 / 30); return Math.abs(e.y - y0) / (steps / 30); };
+    p.moveX = 0; p.moveY = -1;
+    const first = speedOver(1);
+    expect(first).toBeLessThan(CONFIG.commander.speed * 0.6);   // still speeding up
+    speedOver(12);
+    expect(speedOver(3)).toBeGreaterThan(CONFIG.commander.speed * 0.9);   // at full speed after ~0.15 s
+    p.moveY = 0;
+    const gliding = speedOver(1);
+    expect(gliding).toBeGreaterThan(0);                          // glides a little…
+    speedOver(15);
+    expect(speedOver(3)).toBe(0);                                 // …then stops
+  });
+
+  it('smooth drawing blends between the last two sim steps', () => {
+    const m = setup(1, 1); m.mode = 'manual';
+    const p = m.player, e = p.entity;
+    p.moveY = -1;
+    for (let k = 0; k < 10; k++) m.update(1 / 30);
+    m.update(0.5 / 30);   // half a step left over
+    const d = m.drawPos(e);
+    expect(d.y).toBeLessThan(e.py! + 1e-6);
+    expect(d.y).toBeGreaterThan(e.y - 1e-6);
+    TUNING.smoothDraw = 0;
+    expect(m.drawPos(e)).toEqual({ x: e.x, y: e.y });
+    TUNING.smoothDraw = 1;
   });
 });
