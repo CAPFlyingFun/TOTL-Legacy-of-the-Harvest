@@ -2,7 +2,7 @@
 
 A mobile territory battle game: Team Orange 🍊 vs Team Lettuce 🥬 paint a split arena. Built with TypeScript, Vite and Three.js inside ChatGPT's approved HD Retro Tactical UI. Installs as an offline PWA.
 
-**Version:** v0.3.27 (Phase 4A: Rapid Turret + Shield Wall, card → preview → place, 10 equipment slots, bot equipment strategy, configurable 51% / overtime rule)
+**Version:** v0.3.28 (Phase 4A + no placing on a character: Rapid Turret + Shield Wall, card → preview → place, 10 equipment slots, bot equipment strategy, configurable 51% / overtime rule)
 
 ## Branches
 
@@ -84,7 +84,7 @@ Color Collision (experiment): 🛠 Dev menu → Battle → Movement switches Off
 
 ## Phase 4A — fixed equipment (v0.3.27)
 
-- **Deploy:** tap the Rapid Turret or Shield Wall card, press your territory (preview + firing range, green = valid, red = invalid with the reason), drag to adjust, lift to place (mouse: click). ⟳ Rotate / R turns a Shield Wall; ✕ Cancel / Esc cancels. Battle points are taken only when placement succeeds. Must fit entirely on your own territory, inside the arena, off the bases, with no overlaps.
+- **Deploy:** tap the Rapid Turret or Shield Wall card, press your territory (preview + firing range, green = valid, red = invalid with the reason), drag to adjust, lift to place (mouse: click). ⟳ Rotate / R turns a Shield Wall; ✕ Cancel / Esc cancels. Battle points are taken only when placement succeeds. Must fit entirely on your own territory, inside the arena, off the bases, with no overlaps and never on top of a character (v0.3.28).
 - **Rapid Turret** (3 ϟ, 80 HP, 2 x 2): automatic, paints the nearest enemy tile it can hit within 12 tiles using the shared projectile system (0.25 s, 20 rounds, 3 s reload, no splash, paint ATK 1 + Global Paint ATK; equipment damage 2 is for Phase 4B). **Shield Wall** (3 ϟ, 250 HP, 3 x 1, rotatable): opposing shots stop in front of it; friendly shots pass; never attacks. Equipment keeps working if the ground under it changes colour.
 - **Capacity:** 10 slots per team (turret 1, wall 1, cannon 2 later); shown beside the points cap (▦ 2/10). Retiring frees slots (🛠 for now; destruction comes in Phase 4B).
 - **Bot:** `src/sim/equipAI.ts` — every 1.5 s: a shield in front of an unshielded turret that faces enemy ground, otherwise a turret 3–8 tiles behind the front where it covers the most enemy tiles no friendly turret covers (at least 35), never overlapping. Identical rules for both teams (🛠 can switch on the same AI for your side for AI vs AI tests).

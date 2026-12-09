@@ -3,6 +3,7 @@
    points: the Rapid Turret and the Shield Wall.
 
    PLACEMENT (the same rules for both teams):
+     • never on top of a character (v0.3.28)
      • costs the item's battle points, taken only when placement succeeds
      • takes its capacity slots (team capacity: CONFIG.equipment.capacity = 10)
      • the whole footprint must be on the team's OWN territory, inside the
@@ -93,6 +94,12 @@ export class EquipmentSystem {
         if (this.occupied[i]) return 'Overlaps other equipment';
         if (grid.owner[i] !== team) return 'Must be on your own territory';
       }
+    // v0.3.28: never on top of a character (either team) — any overlap with a body
+    const g = CONFIG.grid, l = g.originX + col * g.tile, t = g.originY + row * g.tile, r = l + w * g.tile, b = t + h * g.tile;
+    for (const c of m.commanders) {
+      const e = c.entity, nx = Math.max(l, Math.min(e.x, r)), ny = Math.max(t, Math.min(e.y, b));
+      if ((e.x - nx) ** 2 + (e.y - ny) ** 2 < e.r * e.r) return 'A character is standing there';
+    }
     return null;
   }
 

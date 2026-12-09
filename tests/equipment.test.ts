@@ -27,6 +27,17 @@ describe('placing fixed equipment (Phase 4A)', () => {
     expect(eq.placeError(TEAM.ORANGE, 'shieldWall', 19, 61)).toBe('Overlaps other equipment');
   });
 
+  it('cannot be placed on top of a character (either team)', () => {
+    const m = new Match({ mode: 'auto', seed: 1 }); m.points[TEAM.ORANGE] = 20; m.points[TEAM.LETTUCE] = 20;
+    const T = CONFIG.grid.tile, g = CONFIG.grid, me = m.commander;
+    const col = Math.floor((me.x - g.originX) / T), row = Math.floor((me.y - g.originY) / T);
+    expect(m.equipment.placeError(TEAM.ORANGE, 'rapidGunTurret', col - 1, row - 1)).toBe('A character is standing there');
+    expect(m.equipment.placeError(TEAM.ORANGE, 'shieldWall', col - 1, row)).toBe('A character is standing there');
+    expect(m.equipment.placeError(TEAM.ORANGE, 'rapidGunTurret', col - 1, row - 6)).toBeNull();   // a few tiles away is fine
+    const bot = m.bot!.entity, bc = Math.floor((bot.x - g.originX) / T), br = Math.floor((bot.y - g.originY) / T);
+    expect(m.equipment.placeError(TEAM.LETTUCE, 'rapidGunTurret', bc - 1, br - 1)).toBe('A character is standing there');
+  });
+
   it('battle points are taken only when placement succeeds', () => {
     const m = fresh(), eq = m.equipment;
     expect(eq.place(TEAM.ORANGE, 'rapidGunTurret', 40, 60)).toBeNull();       // enemy ground
