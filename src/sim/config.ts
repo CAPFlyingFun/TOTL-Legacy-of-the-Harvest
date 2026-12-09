@@ -41,7 +41,6 @@ export const CONFIG = {
     rowsAboveBase: 4,
     radius: 17,
     speed: 120,               // world units per second (~8.6 tiles/s). Undecided value.
-    enemyTileSpeedMult: 0.5,  // enemy ground slows you to half speed (design doc)
     baseReloadRangeTiles: 2   // within 2 tiles of your base = faster reload
   },
 
@@ -50,6 +49,16 @@ export const CONFIG = {
     reloadAtBase: 1.8,        // seconds; away from base uses WEAPONS.sniper.fireEvery (2.5)
     projectileSpeed: 1400,    // world units per second
     maxRange: 2200            // longer than the arena: effectively full range
+  },
+
+  /** Color Collision (experimental, v0.3.10). Switch modes in the dev menu. */
+  collision: {
+    defaultMode: 'strict' as 'off' | 'soft' | 'strict' | 'dash',
+    softSpeedMult: 0.4,   // Soft: 40% speed on enemy ground
+    graceSeconds: 2,      // enemy paint lands under you: 2 s to walk off it
+    dashSeconds: 0.3,     // Strict + Dash: dash length…
+    dashSpeedMult: 3.2,   // …at 3.2x speed (~8 tiles)
+    dashCooldown: 5       // seconds between dashes
   },
 
   /** In-battle team stats. Start values; ATK / tile HP upgrades arrive in Step 3. */

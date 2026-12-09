@@ -12,10 +12,12 @@ import { Match, type MatchOptions, type MatchResult } from './sim/match';
 import { Battlefield, type Quality } from './render/battlefield';
 import type { ViewMode } from './render/cameraRig';
 import { ArenaInput } from './input/arenaInput';
+import { COLLISION_MODES, type CollisionMode } from './sim/movement';
 import { shell } from './shell/shellApi';
 import { PerfMonitor } from './perf';
 
 const VIEW_KEY = 'tovl-view';
+const COLLISION_KEY = 'tovl-collision';
 
 export class Game {
   match: Match | null = null;
@@ -33,6 +35,10 @@ export class Game {
   private mouseAim: { x: number; y: number } | null = null;
   private suppressClickUntil = 0;
   private fireUiKey = '';
+  /** Color Collision mode chosen in the dev menu (kept between matches). */
+  collisionMode: CollisionMode = CONFIG.collision.defaultMode;
+  private moveState = '';
+  private lastJoyTap = 0;
 
   constructor() {
     const canvas = document.getElementById('arena3d') as HTMLCanvasElement;
@@ -49,6 +55,16 @@ export class Game {
       onAim: (w, phase, mouse) => this.arenaAim(w, phase, mouse)
     });
     this.bindFireButton();
+    try {
+      const saved = localStorage.getItem(COLLISION_KEY) as CollisionMode | null;
+      if (saved && COLLISION_MODES.includes(saved)) this.collisionMode = saved;
+    } catch { /* no storage */ }
+    // Strict + Dash: double-tap the joystick to dash (Shift on PC)
+    document.getElementById('joystick')?.addEventListener('pointerdown', () => {
+      const now = performance.now();
+      if (now - this.lastJoyTap < 320) this.match?.dash();
+      this.lastJoyTap = now;
+    });
 
     shell().registerEngine(this);
     const v = document.getElementById('build-version');
@@ -73,7 +89,8 @@ export class Game {
 
   start(opts: MatchOptions): void {
     this.match = new Match(opts);
-    this.touchAim = this.mouseAim = null; this.fireDrag = null; this.fireUiKey = '';
+    this.touchAim = this.mouseAim = null; this.fireDrag = null; this.fireUiKey = ''; this.moveState = '';
+    this.match.collisionMode = this.collisionMode;
     this.match.onEnd(r => this.finish(r));
     this.field.setMatch(this.match);
     this.field.rig.fit();
@@ -110,6 +127,7 @@ export class Game {
       this.applyControls(m);
       m.update(dt);
       this.updateFireButton(m);
+      this.updateMoveStatus(m);
       const s = shell().getSettings();
       this.field.setColorblind(!!s.colorblind);
       this.field.setQuality((s.quality as Quality) || 'High');
@@ -236,6 +254,31 @@ export class Game {
     for (const ev of ['pointerup', 'pointercancel']) btn.addEventListener(ev, e => release(e as PointerEvent));
   }
 
+  /** Dev menu: switch Color Collision mode (applies now and to later matches). */
+  setCollisionMode(mode: CollisionMode): void {
+    this.collisionMode = mode;
+    if (this.match) this.match.collisionMode = mode;
+    try { localStorage.setItem(COLLISION_KEY, mode); } catch { /* ignore */ }
+    shell().setStatus({
+      off: 'Movement: Off — walk anywhere.',
+      soft: 'Movement: Soft — enemy ground slows you to 40%.',
+      strict: 'Movement: Strict — enemy tiles are walls. Paint a path to advance.',
+      dash: 'Movement: Strict + Dash — double-tap the joystick (Shift on PC) to dash across.'
+    }[mode]);
+  }
+
+  /** Tell the player when enemy paint lands under them (only on change). */
+  private updateMoveStatus(m: Match): void {
+    const mv = m.mover;
+    const state = mv.trapped ? 'trapped' : mv.grace.size ? 'grace' : 'free';
+    if (state === this.moveState) return;
+    const was = this.moveState;
+    this.moveState = state;
+    if (state === 'grace') shell().setStatus('⚠️ Enemy paint under you — walk off it within 2 s!');
+    else if (state === 'trapped') shell().setStatus('🧱 Trapped! Shoot to repaint the ground under you.');
+    else if (was) shell().setStatus('Free to move.');
+  }
+
   /** Reload ring on the FIRE button (only touches the DOM when it changes). */
   private updateFireButton(m: Match): void {
     const btn = document.getElementById('fire');
@@ -270,6 +313,7 @@ export class Game {
     else if (k === 'v' || k === 'V') this.toggleView();
     else if (k === '`') this.openDev();
     else if (k === ' ') this.shoot(this.aimDir());
+    else if (k === 'Shift') this.match?.dash();
   }
 
   /* ---------------- developer paint brush ---------------- */

@@ -113,19 +113,23 @@ describe('sniper reload', () => {
 });
 
 describe('commander movement', () => {
-  it('walks at full speed on own ground, half on enemy ground', () => {
-    const m = setup(1, 1);
-    const x0 = m.commander.x;
+  it('Off: walks at full speed anywhere', () => {
+    const m = setup(1, 1); m.collisionMode = 'off';
+    const q = cellCenter(45, ROW); m.commander.x = q.x; m.commander.y = q.y;
     m.moveX = 1; run(m, 0.5);
-    const ownDist = m.commander.x - x0;
-    expect(ownDist).toBeCloseTo(CONFIG.commander.speed * 0.5, 0);
-
-    const m2 = setup(1, 1);
-    const q = cellCenter(45, ROW); m2.commander.x = q.x; m2.commander.y = q.y;
-    m2.moveX = 1; run(m2, 0.5);
-    expect(m2.commander.x - q.x).toBeCloseTo(CONFIG.commander.speed * 0.5 * CONFIG.commander.enemyTileSpeedMult, 0);
+    expect(m.commander.x - q.x).toBeCloseTo(CONFIG.commander.speed * 0.5, 0);
   });
 
+  it('Soft: full speed on own ground, 40% on enemy ground', () => {
+    const m = setup(1, 1); m.collisionMode = 'soft';
+    const x0 = m.commander.x;
+    m.moveX = 1; run(m, 0.5);
+    expect(m.commander.x - x0).toBeCloseTo(CONFIG.commander.speed * 0.5, 0);
+    const m2 = setup(1, 1); m2.collisionMode = 'soft';
+    const q = cellCenter(45, ROW); m2.commander.x = q.x; m2.commander.y = q.y;
+    m2.moveX = 1; run(m2, 0.5);
+    expect(m2.commander.x - q.x).toBeCloseTo(CONFIG.commander.speed * 0.5 * CONFIG.collision.softSpeedMult, 0);
+  });
   it('cannot walk through a base', () => {
     const m = new Match();
     const b = m.bases[0];
@@ -178,5 +182,88 @@ describe('Auto mode (aim → shoot → reload → repeat)', () => {
     m.aim = { x: 0, y: -1 };
     run(m, 1);
     expect(m.grid.counts[TEAM.ORANGE]).toBe(CONFIG.grid.cols * CONFIG.grid.rows / 2);
+  });
+});
+
+describe('Color Collision: Strict (default)', () => {
+  const edgeX = CONFIG.grid.originX + 30 * CONFIG.grid.tile; // first Lettuce column
+  it('is the default mode', () => { expect(new Match().collisionMode).toBe('strict'); });
+
+  it('enemy tiles are walls: the body stops at the front line', () => {
+    const m = setup(1, 1);
+    m.moveX = 1; run(m, 3);
+    expect(m.commander.x).toBeLessThanOrEqual(edgeX - m.commander.r + 0.01);
+    expect(m.commander.x).toBeGreaterThan(edgeX - m.commander.r - 1);
+  });
+
+  it('slides along the wall when walking diagonally into it', () => {
+    const m = setup(1, 1);
+    m.moveX = 1; run(m, 2);
+    const y0 = m.commander.y;
+    m.moveY = -1; run(m, 0.5);
+    expect(y0 - m.commander.y).toBeGreaterThan(30);
+    expect(m.commander.x).toBeLessThanOrEqual(edgeX - m.commander.r + 0.01);
+  });
+
+  it('needs a painted path wide enough for its body (2 tiles no, 3 tiles yes)', () => {
+    const paint = (m: Match, w: number) => { for (let c = 30; c < 40; c++) for (let r = 0; r < w; r++) m.grid.setCell(c, ROW - Math.floor((w - 1) / 2) + r, TEAM.ORANGE, 1); };
+    const a = setup(1, 1); paint(a, 2);
+    a.commander.y = CONFIG.grid.originY + ROW * CONFIG.grid.tile; // centred on the 2-wide corridor
+    a.moveX = 1; run(a, 2);
+    expect(a.commander.x).toBeLessThan(edgeX);
+    const b = setup(1, 1); paint(b, 3);
+    b.moveX = 1; run(b, 2);
+    expect(b.commander.x).toBeGreaterThan(edgeX + 60);
+  });
+
+  it('neutral tiles are walkable', () => {
+    const m = setup(1, 1);
+    for (let c = 30; c < 40; c++) for (let r = ROW - 2; r <= ROW + 2; r++) m.grid.setCell(c, r, TEAM.NEUTRAL, 1);
+    m.moveX = 1; run(m, 2);
+    expect(m.commander.x).toBeGreaterThan(edgeX + 60);
+  });
+
+  it('enemy paint under you: 2 s to walk off it (no teleport)', () => {
+    const m = setup(1, 1);
+    const x0 = m.commander.x, y0 = m.commander.y;
+    for (let c = 24; c <= 26; c++) for (let r = ROW - 1; r <= ROW + 1; r++) m.grid.setCell(c, r, TEAM.LETTUCE, 1);
+    run(m, 0.1);
+    expect([m.commander.x, m.commander.y]).toEqual([x0, y0]);
+    expect(m.mover.trapped).toBe(false);
+    m.moveX = -1; run(m, 1);
+    expect(m.commander.x).toBeLessThan(x0 - 50);
+    expect(m.mover.trapped).toBe(false);
+  });
+
+  it('after the grace period you are trapped until you repaint your tile', () => {
+    const m = setup(1, 1);
+    for (let c = 24; c <= 26; c++) for (let r = ROW - 1; r <= ROW + 1; r++) m.grid.setCell(c, r, TEAM.LETTUCE, 1);
+    run(m, CONFIG.collision.graceSeconds + 0.2);
+    expect(m.mover.trapped).toBe(true);
+    const x0 = m.commander.x;
+    m.moveX = -1; run(m, 0.5);
+    expect(m.commander.x).toBe(x0);
+    m.fire(0, -1); run(m, 0.2);   // the shot repaints the tile you stand on + splash
+    expect(m.mover.trapped).toBe(false);
+    run(m, 0.5);
+    expect(m.commander.x).toBeLessThan(x0 - 20);
+  });
+});
+
+describe('Color Collision: Strict + Dash', () => {
+  it('a dash crosses enemy tiles, then cools down', () => {
+    const m = setup(1, 1); m.collisionMode = 'dash';
+    m.moveX = 1; run(m, 2);
+    const x0 = m.commander.x;
+    m.dash(); run(m, 0.4);
+    expect(m.commander.x).toBeGreaterThan(x0 + 80);
+    expect(m.mover.dashCooldown).toBeGreaterThan(0);
+  });
+  it('dash does nothing in plain Strict', () => {
+    const m = setup(1, 1);
+    m.moveX = 1; run(m, 2);
+    const x0 = m.commander.x;
+    m.dash(); run(m, 0.4);
+    expect(m.commander.x).toBeCloseTo(x0, 1);
   });
 });

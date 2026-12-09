@@ -8,7 +8,8 @@
 import { CONFIG, TEAM, WEAPONS, type TeamId } from './config';
 import { TileGrid } from './grid';
 import { SpatialHash } from './spatial';
-import { advanceProjectile, cellAt, traceShot, type Impact, type Projectile, type TeamStats } from './combat';
+import { newMover, stepMover, tryDash, type CollisionMode, type Mover } from './movement';
+import { advanceProjectile, traceShot, type Impact, type Projectile, type TeamStats } from './combat';
 
 export type ControlMode = 'manual' | 'assisted' | 'auto';
 export type EndReason = 'time' | 'surrender' | 'dev';
@@ -86,6 +87,11 @@ export class Match {
   /** Dev: no reload wait. */
   instantReload = false;
   moving = false;
+  /** Color Collision mode (dev menu). Same rules for player and bot. */
+  collisionMode: CollisionMode = CONFIG.collision.defaultMode;
+  /** Movement state for the player's commander (bot gets its own later). */
+  readonly mover: Mover;
+  private dashQueued = false;
   /** Auto mode's current target tile centre (room coords), or null. */
   autoTarget: { x: number; y: number } | null = null;
   private fireQueued: { x: number; y: number } | null = null;
@@ -125,6 +131,8 @@ export class Match {
       hp: WEAPONS.sniper.hp, maxHp: WEAPONS.sniper.hp,
       facing: 0
     });
+
+    this.mover = newMover(this.commander.x, this.commander.y, this.commander.r, this.commander.team);
 
     this.locked = new Uint8Array(this.grid.size);
     for (const b of CONFIG.bases)
@@ -206,18 +214,25 @@ export class Match {
     if (this.reload <= 0 && !this.fireQueued) this.fire(dx, dy);
   }
 
+  /** Strict + Dash mode: dash the way you're walking (or facing). */
+  dash(): void { this.dashQueued = true; }
+
   private stepCommander(dt: number): void {
-    const c = this.commander, g = CONFIG.grid, cc = CONFIG.commander;
+    const c = this.commander, g = CONFIG.grid, cc = CONFIG.commander, mv = this.mover;
     let mx = this.moveX, my = this.moveY;
     const m = Math.hypot(mx, my);
     if (m > 1) { mx /= m; my /= m; }
-    this.moving = m > 0.05;
-    if (this.moving) {
-      const { col, row } = cellAt(c.x, c.y);
-      const own = this.grid.ownerAt(col, row);
-      const slow = own >= 0 && own !== c.team && !this.locked[this.grid.index(col, row)] ? cc.enemyTileSpeedMult : 1;
-      c.x += mx * cc.speed * slow * dt;
-      c.y += my * cc.speed * slow * dt;
+    if (this.dashQueued) {
+      this.dashQueued = false;
+      const f = c.facing || 0;
+      tryDash(mv, this.collisionMode, m > 0.05 ? mx : Math.sin(f), m > 0.05 ? my : -Math.cos(f));
+    }
+    // dev tools may move the commander directly; keep the mover in sync
+    mv.x = c.x; mv.y = c.y;
+    const res = stepMover(mv, this.collisionMode, this.grid, this.locked, mx, my, cc.speed, dt);
+    this.moving = res.moved;
+    if (res.moved) {
+      c.x = mv.x; c.y = mv.y;
       // stay on the grid
       const minX = g.originX + c.r, maxX = g.originX + g.cols * g.tile - c.r;
       const minY = g.originY + c.r, maxY = g.originY + g.rows * g.tile - c.r;
@@ -242,6 +257,7 @@ export class Match {
           }
         }
       }
+      mv.x = c.x; mv.y = c.y;
       this.spatial.update(c);
     }
     // face the aim, otherwise the way you're walking

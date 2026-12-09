@@ -5,6 +5,7 @@
    ===================================================================== */
 import { CONFIG, TEAM, VERSION, WEAPONS, WEAPON_DEFAULTS, saveWeaponOverride, resetWeaponOverrides, type TeamId, type WeaponStats } from '../sim/config';
 import { Scenarios } from '../sim/scenarios';
+import type { CollisionMode } from '../sim/movement';
 import { shell } from '../shell/shellApi';
 import type { Game } from '../game';
 import { simulateSafeAreas, readSafeAreas, measureAppHeight } from '../viewport';
@@ -51,6 +52,12 @@ export class DevMenu {
         <div class="dev-page" data-dev-page="battle">
           <div class="notice" data-needs-match>Start a Quick Battle to use the battlefield tools.</div>
           <div class="panel" data-match-only><h2>Live readout</h2><div class="dev-stats" id="dev-live"></div></div>
+          <div class="panel">
+            <h2>Movement · Color Collision (experiment)</h2>
+            <div class="seg" id="dev-collision">
+              <button data-v="off">Off</button><button data-v="soft">Soft 40%</button><button data-v="strict">Strict</button><button data-v="dash">Strict + Dash</button></div>
+            <p class="muted">Off: walk anywhere. Soft: enemy ground = 40% speed. Strict: enemy tiles are walls; paint a path wide enough for your body. If enemy paint lands under you, you get 2 s to walk off, then you're stuck until you shoot the ground under you. Dash: double-tap the joystick (Shift on PC), 5 s cooldown. Same rules for the bot later.</p>
+          </div>
           <div class="panel" data-match-only>
             <h2>Combat (ATK vs tile HP)</h2>
             <div class="setting-row"><span>🍊 ATK</span><div class="seg" id="dev-atk">
@@ -157,6 +164,11 @@ export class DevMenu {
     share.oninput = () => { this.$('#dev-share-out').textContent = share.value + '%'; };
     this.$('#dev-share-apply').onclick = () => { if (g.match) { Scenarios.frontLine(g.match.grid, Number(share.value) / 100, 0.6, 11); this.refresh(); } };
 
+    this.$('#dev-collision').onclick = e => {
+      const v = (e.target as HTMLElement).dataset.v as CollisionMode | undefined; if (!v) return;
+      g.setCollisionMode(v);
+      this.seg(this.$('#dev-collision'), v);
+    };
     this.$('#dev-atk').onclick = e => {
       const v = (e.target as HTMLElement).dataset.v, m = g.match; if (v === undefined || !m) return;
       m.stats[TEAM.ORANGE].atk = Number(v);
@@ -251,6 +263,7 @@ export class DevMenu {
   private refresh(): void {
     const g = this.game, m = g.match, live = !!m && g.isActive();
     this.$$('[data-dev-tab]').forEach(b => b.classList.toggle('on', b.dataset.devTab === this.tab));
+    this.seg(this.$('#dev-collision'), g.collisionMode);
     this.$$('[data-dev-page]').forEach(p => p.classList.toggle('active', p.dataset.devPage === this.tab));
     this.$$('[data-match-only]').forEach(el => el.classList.toggle('hidden', !live));
     this.$$('[data-needs-match]').forEach(el => el.classList.toggle('hidden', live));
@@ -270,6 +283,7 @@ export class DevMenu {
         stat('🥬 tile HP', m.stats[2].tileHp) +
         stat('Reload', m.reload > 0 ? m.reload.toFixed(1) + ' s' : 'ready') +
         stat('Shots in flight', m.projectiles.length) +
+        stat('Movement', m.collisionMode + (m.mover.trapped ? ' · TRAPPED' : m.mover.grace.size ? ' · grace' : '')) +
         stat('Sim ticks', m.ticks.toLocaleString()) + stat('FPS', g.perf.fps) + stat('Draw calls', g.perf.drawCalls);
     }
     const pr = shell().getProgress();
