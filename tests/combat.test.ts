@@ -252,13 +252,14 @@ describe('control modes + AI controller', () => {
     const lb = CONFIG.bases[1]; // Lettuce base, cols 42-47, rows 118-123
     for (let r = 0; r < CONFIG.grid.rows; r++) for (let c = 0; c < CONFIG.grid.cols; c++) m.grid.setCell(c, r, TEAM.ORANGE, 1);
     for (let r = lb.row; r < lb.row + lb.h; r++) m.grid.setCell(lb.col + lb.w, r, TEAM.LETTUCE, 1); // hidden behind the base
-    m.grid.setCell(30, 104, TEAM.LETTUCE, 1);                                                 // reachable, farther away
+    const far = { col: 30, row: lb.row + 15 };
+    m.grid.setCell(far.col, far.row, TEAM.LETTUCE, 1);                                      // reachable, farther away
     const p = cellCenter(lb.col - 3, lb.row + 3); m.commander.x = p.x; m.commander.y = p.y;
     run(m, 0.1);
     const t = cellAt(m.autoTarget!.x, m.autoTarget!.y);
-    expect(t).toEqual({ col: 30, row: 104 });
+    expect(t).toEqual(far);
     run(m, 1);
-    expect(m.grid.ownerAt(30, 104)).toBe(TEAM.ORANGE);
+    expect(m.grid.ownerAt(far.col, far.row)).toBe(TEAM.ORANGE);
   });
 
   it('nothing within 20 tiles → holds fire', () => {
@@ -622,7 +623,11 @@ describe('painting patterns (v0.3.21)', () => {
     const st = new PatternState(); st.lock = 'stripes'; st.tick(m, 0); st.sweepDir = 1; st.diagonal = false;
     const rows: number[] = [];
     for (let k = 0; k < 5; k++) rows.push((pickByPattern(m, st, TEAM.ORANGE, m.commander.x, m.commander.y, 20) / m.grid.cols) | 0);
-    for (let k = 1; k < rows.length; k++) expect(rows[k]).toBeGreaterThan(rows[k - 1]);
+    // works the nearest stretch: goes down it in order, then turns round (at most once here)
+    expect(rows[1]).toBeGreaterThan(rows[0]);
+    let turns = 0;
+    for (let k = 2; k < rows.length; k++) if (Math.sign(rows[k] - rows[k - 1]) !== Math.sign(rows[k - 1] - rows[k - 2])) turns++;
+    expect(turns).toBeLessThanOrEqual(1);
   });
 
   it('mixed: each side switches to a different pattern about once a minute', () => {

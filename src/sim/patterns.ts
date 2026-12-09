@@ -57,6 +57,9 @@ export class PatternState {
   }
 }
 
+/** Share of the front tiles in range that count as "nearest" (v0.3.22). */
+const NEAREST_SHARE = 0.33;
+
 const cellOf = (m: Match, i: number) => ({ c: i % m.grid.cols, r: (i / m.grid.cols) | 0 });
 
 /**
@@ -72,6 +75,15 @@ export function pickByPattern(m: Match, st: PatternState, team: TeamId, x: numbe
 function pickInner(m: Match, st: PatternState, team: TeamId, x: number, y: number, range: number): number {
   let pool = m.frontTiles(team, x, y, range);
   if (!pool.length) return -1;
+  // v0.3.22: work the NEAREST stretch of the front (the closest third of the
+  // front tiles in range, at least 8) instead of anywhere within range — less
+  // running back and forth across the map.
+  {
+    const g0 = CONFIG.grid, cx = (x - g0.originX) / g0.tile - 0.5, cy = (y - g0.originY) / g0.tile - 0.5;
+    const dd = (j: number) => { const p = cellOf(m, j); return (p.c - cx) ** 2 + (p.r - cy) ** 2; };
+    pool.sort((a, b) => dd(a) - dd(b));
+    pool = pool.slice(0, Math.max(8, Math.ceil(pool.length * NEAREST_SHARE)));
+  }
   // Ordered patterns step 3 tiles at a time: a shot's 3x3 splash would mostly
   // repaint the last one's if the next target were right beside it (tested:
   // touching targets wasted paint and lost to random picks).
@@ -91,8 +103,16 @@ function pickInner(m: Match, st: PatternState, team: TeamId, x: number, y: numbe
   const d2 = (a: { c: number; r: number }, b: { c: number; r: number }) => (a.c - b.c) ** 2 + (a.r - b.r) ** 2;
 
   switch (st.pattern) {
-    case 'loose':
-      return m.randomFrontTile(team, x, y, range);
+    case 'loose': {
+      // random among the nearest stretch (bases block shots: try a few)
+      const p = pool.slice();
+      for (let tries = 0; tries < 24 && p.length; tries++) {
+        const k = Math.floor(m.rand() * p.length), i = p[k];
+        if (m.clearShot(x, y, i)) return i;
+        p[k] = p[p.length - 1]; p.pop();
+      }
+      return -1;
+    }
 
     case 'runs': {
       // continue the run: the front tile nearest the next spot along it
@@ -135,7 +155,7 @@ function pickInner(m: Match, st: PatternState, team: TeamId, x: number, y: numbe
       const turn = (j: number) => { let a = ang(j) - st.ringAngle; while (a < 0) a += Math.PI * 2; return a; };
       const i = firstReachable(band.sort((a, b) => turn(a) - turn(b)));
       if (i >= 0) st.ringAngle = ang(i) + 0.5;   // next shot a bit further round
-      return i >= 0 ? i : m.randomFrontTile(team, x, y, range);
+      return i >= 0 ? i : firstReachable(pool);
     }
   }
 }

@@ -20,7 +20,7 @@ export const TUNING_DEFAULTS: Tuning = {
   preferMax: 12,
   advanceBeyond: 16,
   retargetEvery: 0.2,
-  roamChance: 0.15
+  roamChance: 0.03
 };
 
 const KEY = 'tovl-tuning';

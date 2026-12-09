@@ -34,7 +34,8 @@ export const CONFIG = {
       col/row = top-left tile of the footprint. */
   bases: [
     { team: TEAM.ORANGE as TeamId, col: 12, row: 118, w: 6, h: 6 },
-    { team: TEAM.LETTUCE as TeamId, col: 42, row: 118, w: 6, h: 6 }
+    // v0.3.22: Lettuce at the top right — an exact 180° mirror of Orange's spot
+    { team: TEAM.LETTUCE as TeamId, col: 42, row: 4, w: 6, h: 6 }
   ],
 
   commander: {

@@ -10,6 +10,7 @@ import * as THREE from 'three';
 import { CONFIG, TEAM } from '../sim/config';
 import type { Match } from '../sim/match';
 import type { Commander } from '../sim/commander';
+import type { Weapon } from '../sim/weapon';
 import { CameraRig, type ViewMode } from './cameraRig';
 import { TerritoryLayer } from './territory';
 import { buildRoom } from './room';
@@ -22,6 +23,16 @@ export function turnToward(from: number, to: number, dt: number, rate: number): 
   let d = to - from;
   d = Math.atan2(Math.sin(d), Math.cos(d));
   return from + d * (1 - Math.exp(-rate * dt));
+}
+
+/** Ammo ring look for any weapon: arc 0..1 and colour. */
+function ammoRing(w: Weapon): { arc: number; color: number } {
+  if (w.reloading) return { arc: w.reloadProgress, color: 0xffb94a };
+  if (w.unlimited) return { arc: 1, color: 0x8ee9ff };
+  const arc = w.ammo / w.magazine;
+  if (w.ammo <= Math.max(1, Math.round(w.magazine / 6))) return { arc, color: 0xff5a4a };
+  if (w.ammo <= Math.max(2, Math.round(w.magazine / 3))) return { arc, color: 0xffe14a };
+  return { arc, color: 0x8ee9ff };
 }
 
 /** Room coordinates (x, y) → Three.js world (x, 0, z). */
@@ -218,16 +229,13 @@ export class Battlefield {
     this.effects.syncProjectiles(m.projectiles);
     const ready = m.reload <= 0;
     this.effects.setAim(this.aim ? c : null, this.aim ? m.predict(this.aim.x, this.aim.y) : null, c.team, ready);
-    // ammo ring: rounds left (cyan / yellow at a third / red at a sixth), amber while reloading
-    const w = m.weapon;
-    let arc = 1, col = 0x8ee9ff;
-    if (w.reloading) { arc = w.reloadProgress; col = 0xffb94a; }
-    else if (!w.unlimited) {
-      arc = w.ammo / w.magazine;
-      if (w.ammo <= Math.max(1, Math.round(w.magazine / 6))) col = 0xff5a4a;
-      else if (w.ammo <= Math.max(2, Math.round(w.magazine / 3))) col = 0xffe14a;
-    }
-    this.effects.setAmmoRing(c.x, c.y, arc, col, m.phase === 'running');
+    // ammo rings: rounds left (cyan / yellow at a third / red at a sixth), amber while reloading
+    const mine = ammoRing(m.weapon);
+    this.effects.setAmmoRing(c.x, c.y, mine.arc, mine.color, m.phase === 'running');
+    this.effects.setExtraAmmoRings(m.phase !== 'running' ? [] : this.others.map(o => {
+      const r = ammoRing(o.cm.weapon);
+      return { x: o.cm.entity.x, y: o.cm.entity.y, progress: r.arc, color: r.color };
+    }));
     this.effects.update(dt);
     if (this.hpBar && this.hpFill) {
       this.hpBar.position.set(c.x, 78, c.y);

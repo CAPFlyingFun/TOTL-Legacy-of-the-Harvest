@@ -29,6 +29,11 @@ import type { Entity, Match } from './match';
 import type { Commander } from './commander';
 import { PatternState, pickByPattern } from './patterns';
 
+/** v0.3.22: a movement choice (advance / hold / back / roam) lasts at least this long. */
+const STATE_MIN_SECONDS = 2;
+/** v0.3.22: no progress toward a walking goal for this long = give the goal up. */
+const STUCK_SECONDS = 3;
+
 export type TargetKind = 'rescue' | 'unit' | 'tile' | null;
 type Pt = { x: number; y: number };
 
@@ -43,6 +48,9 @@ export class AIController {
   private targetTile = -1;
   private targetUnit: Entity | null = null;
   private timer = 0;
+  private stateSince = -999;
+  private bestDist = Infinity;
+  private stuckSince = 0;
   /** Auto: a reachable enemy tile farther than detection range to walk toward. */
   private far: { x: number; y: number } | null = null;
   /** Painting pattern (loose / runs / stripes / rings), switched about once a minute. */
@@ -64,7 +72,11 @@ export class AIController {
       this.evaluate(m, me, canMove);
     }
     if (this.kind === 'unit' && this.targetUnit) this.target = { x: this.targetUnit.x, y: this.targetUnit.y };
-    return { moveX: canMove ? this.move.x : 0, moveY: canMove ? this.move.y : 0, target: this.target, kind: this.kind };
+    // v0.3.22: stand still while the magazine reloads (only escaping enemy paint
+    // underfoot still moves you)
+    const still = me.weapon.reloading && this.state !== 'retreat';
+    const go = canMove && !still;
+    return { moveX: go ? this.move.x : 0, moveY: go ? this.move.y : 0, target: this.target, kind: this.kind };
   }
 
   /** Current target still worth shooting? (checked every step, cheap) */
@@ -152,16 +164,38 @@ export class AIController {
     // distance to the ground we can actually shoot (falls back to the nearest enemy tile)
     const D = this.kind === 'tile' && this.target ? Math.hypot(this.target.x - c.x, this.target.y - c.y) / T
       : this.far ? Math.hypot(this.far.x - c.x, this.far.y - c.y) / T : this.frontTiles;
-    if (this.state === 'retreat' || this.state === 'roam') this.state = 'hold';
-    if (!this.kind && frontPt) this.state = 'advance';   // nothing to shoot here: go find something
-    if (D > TUNING.advanceBeyond) this.state = 'advance';
-    else if (this.state === 'advance' && D <= TUNING.preferMax) this.state = 'hold';
+    const prevState = this.state;
+    let st: typeof this.state = this.state === 'retreat' || this.state === 'roam' ? 'hold' : this.state;
+    if (!this.kind && frontPt) st = 'advance';   // nothing to shoot here: go find something
+    if (D > TUNING.advanceBeyond) st = 'advance';
+    else if (st === 'advance' && D <= TUNING.preferMax) st = 'hold';
     // backing off is about the CLOSEST enemy ground, whatever we're shooting at
     const near = Math.min(D, this.frontTiles);
-    if (near < TUNING.preferMin) this.state = 'back';
-    else if (this.state === 'back' && near >= Math.min(TUNING.preferMin + 2, TUNING.preferMax)) this.state = 'hold';
-    // roaming to a far front-line spot (safety back-off still wins)
-    if (this.roamGoal && this.state !== 'back') this.state = 'roam';
+    if (near < TUNING.preferMin) st = 'back';
+    else if (st === 'back' && near >= Math.min(TUNING.preferMin + 2, TUNING.preferMax)) st = 'hold';
+    // roaming to a far front-line spot (safety back-off still wins — and ends the roam,
+    // or it ping-pongs between "go there" and "too close, back off")
+    if (st === 'back' && this.roamGoal) { this.roamTile = -1; this.roamGoal = null; }
+    if (this.roamGoal && st !== 'back') st = 'roam';
+    // v0.3.22: walking but not getting anywhere (e.g. a base in the way)? give up that
+    // goal after a few seconds instead of pushing against it all match
+    const moving = st === 'roam' || st === 'advance';
+    if (moving) {
+      const goal = st === 'roam' ? this.roamGoal : (this.far ?? this.target ?? frontPt);
+      const dist = goal ? Math.hypot(goal.x - c.x, goal.y - c.y) : 0;
+      if (dist < this.bestDist - T) { this.bestDist = dist; this.stuckSince = m.elapsed; }
+      else if (m.elapsed - this.stuckSince > STUCK_SECONDS) {
+        this.roamTile = -1; this.roamGoal = null; this.far = null; this.farTimer = 0;
+        this.bestDist = Infinity; this.stuckSince = m.elapsed;
+        st = 'hold';
+      }
+    } else { this.bestDist = Infinity; this.stuckSince = m.elapsed; }
+    // v0.3.22: commit to a movement choice for a moment (no tennis back and
+    // forth) — except backing off when enemy ground is really close
+    const urgent = st === 'back' && near < TUNING.preferMin - 2;
+    if (st !== prevState && prevState !== 'retreat' && !urgent && m.elapsed - this.stateSince < STATE_MIN_SECONDS) st = prevState;
+    if (st !== prevState) this.stateSince = m.elapsed;
+    this.state = st;
     const tooCloseUnit = threat && td < TUNING.preferMin * T;
 
     if (tooCloseUnit) this.setMove(c.x - threat!.x, c.y - threat!.y);

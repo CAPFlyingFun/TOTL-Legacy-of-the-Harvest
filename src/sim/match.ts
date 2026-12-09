@@ -163,7 +163,8 @@ export class Match {
       const e = this.add({
         id: 'bot', kind: 'commander', team: TEAM.LETTUCE,
         x: lh.x,
-        y: lh.y - (lh.h! / 2 + CONFIG.commander.rowsAboveBase) * g.tile,
+        // spawn on the side of the base facing the middle of the map
+        y: lh.y + (lh.y < g.originY + g.rows * g.tile / 2 ? 1 : -1) * (lh.h! / 2 + CONFIG.commander.rowsAboveBase) * g.tile,
         r: CONFIG.commander.radius,
         hp: WEAPONS.rifle.hp, maxHp: WEAPONS.rifle.hp,
         facing: 0

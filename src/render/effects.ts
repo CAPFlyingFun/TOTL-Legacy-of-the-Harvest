@@ -133,6 +133,28 @@ export class CombatEffects {
     slot.mesh.visible = true;
   }
 
+  /** v0.3.22: ammo rings for the other commanders (the Lettuce bot), same look. */
+  private extraRings: THREE.Mesh[] = [];
+  setExtraAmmoRings(items: { x: number; y: number; progress: number; color: number }[]): void {
+    while (this.extraRings.length < items.length) {
+      const mat = this.reloadMat.clone();
+      mat.uniforms = { progress: { value: 1 }, color: { value: new THREE.Color(0x8ee9ff) } };
+      const mesh = new THREE.Mesh(this.reloadRing.geometry, mat);
+      mesh.renderOrder = 5;
+      this.extraRings.push(mesh);
+      this.group.add(mesh);
+    }
+    this.extraRings.forEach((mesh, k) => {
+      const it = items[k];
+      mesh.visible = !!it;
+      if (!it) return;
+      const mat = mesh.material as THREE.ShaderMaterial;
+      mesh.position.set(it.x, 1.5, it.y);
+      mat.uniforms.progress.value = Math.max(0, Math.min(1, it.progress));
+      mat.uniforms.color.value.setHex(it.color);
+    });
+  }
+
   /** Ammo ring around the commander: arc 0..1 in the given colour (always shown during a match). */
   setAmmoRing(x: number, y: number, progress: number, color: number, show: boolean): void {
     this.reloadRing.visible = show;
@@ -158,6 +180,7 @@ export class CombatEffects {
   }
 
   clear(): void {
+    for (const r of this.extraRings) r.visible = false;
     this.dots.count = 0; this.shots.count = 0;
     this.reticle.visible = this.splashBox.visible = false;
     for (const s of this.impacts) { s.age = IMPACT_TIME; s.mesh.visible = false; }
