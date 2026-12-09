@@ -2168,13 +2168,62 @@
    transition: width .12s linear
   }
 
-  .ammo-hud.low b { color: #ffb94a }
-  .ammo-hud.reloading { color: #ffd59a; font-size: 11px }
+  /* colours: cyan normal · yellow at a third of the magazine (6-10 of 30)
+     · red at a sixth (1-5 of 30) · amber while reloading */
+  .ammo-hud.warn { border-color: #ffe14a }
+  .ammo-hud.warn b { color: #ffe14a }
+  .ammo-hud.warn .ammo-bar s { background: #ffe14a }
+  .ammo-hud.crit { border-color: #ff5a4a }
+  .ammo-hud.crit b { color: #ff7a6a }
+  .ammo-hud.crit .ammo-bar s { background: #ff5a4a }
+  .ammo-hud.reloading { color: #ffd59a; font-size: 11px; border-color: #ffb94a }
   .ammo-hud.reloading .ammo-bar s { background: #ffb94a }
 
+  /* FIRE crosshair (replaces the old + glyph) */
+  .aim .crosshair {
+   width: .9em;
+   height: .9em;
+   display: block
+  }
+
+  /* energy bar: partly filled segment (5/20 = 2.5 of 10 segments) */
+  .energy-track i.partial {
+   background: linear-gradient(90deg, #17b7e7 0 calc(var(--fill) * 100%), #213b50 calc(var(--fill) * 100%));
+   border-color: #7dfaff
+  }
+
+  /* ---- v0.3.13 landscape refinements (ChatGPT's layout) ----
+     left: energy + cards in 2 columns, joystick below
+     right: mode / upgrades / settings / end under the map tools,
+            ammo counter directly above FIRE */
   @media (orientation:landscape) and (min-width:650px) {
+   .deck {
+    grid-template-columns: repeat(2, minmax(0, 1fr))
+   }
+
+   .battle-buttons {
+    top: 92px;
+    bottom: auto
+   }
+
    .ammo-hud {
-    bottom: 40px
+    left: auto;
+    right: 6px;
+    transform: none;
+    bottom: calc(var(--ctl) + 22px);
+    width: clamp(118px, 12vw, 170px)
+   }
+  }
+
+  @media (orientation:landscape) and (min-width:650px) and (max-height:500px) {
+   .battle-buttons {
+    top: 80px
+   }
+  }
+
+  @media (orientation:landscape) and (min-width:650px) and (min-height:700px) {
+   .battle-buttons {
+    top: 100px
    }
   }
 </style>
@@ -2357,7 +2406,7 @@
      <div class="controls" id="controls">
       <div class="joy" id="joystick" role="group" aria-label="Demo movement joystick">
        <div class="stick" id="stick"></div>
-      </div><button class="aim" id="fire" aria-label="Preview fire">⊕<small>FIRE</small></button>
+      </div><button class="aim" id="fire" aria-label="Fire"><svg class="crosshair" viewBox="0 0 64 64" aria-hidden="true"><circle cx="32" cy="32" r="23" fill="none" stroke="currentColor" stroke-width="3" opacity=".75"/><path d="M32 5v15m0 24v15M5 32h15m24 0h15" stroke="currentColor" stroke-width="4" stroke-linecap="round"/><circle cx="32" cy="32" r="3" fill="currentColor"/></svg><small>FIRE</small></button>
      </div>
     </div>
     <aside class="battle-controls">

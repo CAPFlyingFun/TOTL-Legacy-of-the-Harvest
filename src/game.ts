@@ -18,6 +18,12 @@ import { PerfMonitor } from './perf';
 
 const VIEW_KEY = 'tovl-view';
 const COLLISION_KEY = 'tovl-collision';
+/** Control mode descriptions (status line always matches the active mode). */
+const MODE_TEXT: Record<'manual' | 'semi' | 'auto', string> = {
+  manual: 'Manual: you move, aim and fire.',
+  semi: 'Semi-Auto: you move; your commander picks targets, aims and fires.',
+  auto: 'Auto: your commander moves, aims, fires and retreats by itself. You handle cards and upgrades.'
+};
 
 export class Game {
   match: Match | null = null;
@@ -101,6 +107,7 @@ export class Game {
     this.updateViewButton();
     this.startView();
     this.pushHud(true);
+    shell().setStatus(MODE_TEXT[this.match.mode]);
     shell().emit('engine-match-start', { duration: this.match.duration, difficulty: this.match.difficulty, mode: this.match.mode });
   }
 
@@ -171,17 +178,13 @@ export class Game {
    *   auto  : it moves, aims, fires, retreats → no joystick / FIRE, more battlefield
    * Cards and upgrades stay yours in every mode. The reload ring under the commander shows in every mode.
    */
-  setControlMode(mode: ControlMode, quiet = false): void {
+  setControlMode(mode: ControlMode): void {
     if (!this.match) return;
     this.match.mode = mode;
     this.touchAim = this.mouseAim = null; this.fireDrag = null;
     this.applyControlUi(mode);
     this.pushHud(true);
-    if (!quiet) shell().setStatus({
-      manual: 'Manual: you move, aim and fire.',
-      semi: 'Semi-Auto: you move; your commander picks targets, aims and fires.',
-      auto: 'Auto: your commander moves, aims, fires and retreats by itself. You handle cards and upgrades.'
-    }[mode]);
+    shell().setStatus(MODE_TEXT[mode]);
   }
 
   private applyControlUi(mode: ControlMode): void {
@@ -305,7 +308,7 @@ export class Game {
   private updateFireButton(m: Match): void {
     const w = m.weapon;
     const p = w.reloadProgress;
-    const key = [p.toFixed(2), w.ammo, w.magazine, m.mode].join('|');
+    const key = [p.toFixed(2), w.reloadLeft.toFixed(1), w.ammo, w.magazine, m.mode].join('|');
     if (key === this.fireUiKey) return;
     this.fireUiKey = key;
     const btn = document.getElementById('fire');
@@ -325,10 +328,15 @@ export class Game {
     }
     const text = hud.querySelector('.ammo-text') as HTMLElement, bar = hud.querySelector('.ammo-bar s') as HTMLElement;
     if (w.unlimited) { text.textContent = '∞'; bar.style.width = '100%'; }
-    else if (w.reloading) { text.textContent = `RELOADING ${Math.round(p * 100)}%`; bar.style.width = (p * 100).toFixed(0) + '%'; }
+    else if (w.reloading) { text.textContent = `RELOADING ${w.reloadLeft.toFixed(1)}s`; bar.style.width = (p * 100).toFixed(0) + '%'; }
     else { text.innerHTML = `<b>${w.ammo}</b> / ${w.magazine}`; bar.style.width = (w.ammo / w.magazine * 100).toFixed(0) + '%'; }
+    // colours scale with magazine size: yellow at 1/3 (6-10 of 30), red at 1/6 (1-5 of 30)
+    const counting = !w.reloading && !w.unlimited;
+    const crit = counting && w.ammo <= Math.max(1, Math.round(w.magazine / 6));
+    const warn = counting && !crit && w.ammo <= Math.max(2, Math.round(w.magazine / 3));
     hud.classList.toggle('reloading', w.reloading);
-    hud.classList.toggle('low', !w.reloading && !w.unlimited && w.ammo <= Math.ceil(w.magazine * 0.2));
+    hud.classList.toggle('crit', crit);
+    hud.classList.toggle('warn', warn);
     hud.setAttribute('aria-label', w.reloading ? 'Reloading' : `Ammo ${w.ammo} of ${w.magazine}. Tap to reload.`);
     (hud as HTMLButtonElement).disabled = m.mode !== 'manual';
   }

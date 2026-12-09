@@ -524,7 +524,10 @@
     $('#energy-cap').textContent = 'MAX ' + s.cap;
     $('#energy-track').innerHTML = Array.from({
      length: 10
-    }, (_, i) => `<i class="${i<s.points/s.cap*10?'filled':''}"></i>`).join('');
+    }, (_, i) => { // v0.3.13: partly filled segment, e.g. 5/20 = 2.5 segments
+     let f = Math.max(0, Math.min(1, s.points / s.cap * 10 - i));
+     return f >= 1 ? '<i class="filled"></i>' : f > 0 ? `<i class="partial" style="--fill:${f.toFixed(2)}"></i>` : '<i></i>';
+    }).join('');
     $('#battle-mission').textContent = s.mission ? 'MISSION 0' + s.mission : (s.label || 'DEMO / 1v1');
     $('#battle-mode').textContent = s.mode.toUpperCase();
     $('#control-mode').textContent = ({
