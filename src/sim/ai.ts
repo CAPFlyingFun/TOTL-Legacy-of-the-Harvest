@@ -9,9 +9,9 @@
    Priorities, re-checked every TUNING.retargetEvery (0.2 s):
      1. Rescue: enemy paint under me → shoot that tile (and, in Auto,
         walk away from it).
-     2. Threat: an enemy unit within threatRange (8 tiles) → shoot it.
-        If enemy ground is in the way the shot paints through it, which
-        captures the blocking tiles first.
+     2. Equipment (v0.3.29): by the TARGETING MODE (paint / equipment /
+        balanced) — enemy gear a shot can actually reach. Characters are
+        NEVER targets: they can't be damaged.
      3. Paint: a front-line tile (touching our colour) within detectRange,
         chosen by the current painting PATTERN (patterns.ts, v0.3.21:
         loose / runs / stripes / rings, switched about once a minute).
@@ -56,7 +56,7 @@ const AVOID_HEADINGS = 16;
 /** v0.3.22: no progress toward a walking goal for this long = give the goal up. */
 const STUCK_SECONDS = 3;
 
-export type TargetKind = 'rescue' | 'unit' | 'tile' | null;
+export type TargetKind = 'rescue' | 'equip' | 'tile' | null;
 type Pt = { x: number; y: number };
 
 export interface AIOutput { moveX: number; moveY: number; target: Pt | null; kind: TargetKind }
@@ -81,7 +81,10 @@ export class AIController {
   private stuckAt = -999;
   private playSeen = -1;
   private targetTile = -1;
-  private targetUnit: Entity | null = null;
+  /** v0.3.29: uid of the enemy equipment being shot at (kind 'equip'). */
+  targetUid = 0;
+  /** Seconds before the paint/equipment choice may change again (no flip-flopping). */
+  private modeHold = 0;
   private timer = 0;
   /** v0.3.24: the last movement scores (dev readout). */
   scores: Record<MoveChoice, number> = { hold: 0, advance: 0, back: 0, roam: 0, play: 0, avoid: 0 };
@@ -112,17 +115,17 @@ export class AIController {
       strength: o.strength ?? TUNING.avoidStrength
     };
   }
-  private resetRest(): void { this.avoidDir = null; this.roamTile = -1; this.roamGoal = null; this.far = null; this.farTimer = 0; this.target = null; this.kind = null; this.targetTile = -1; this.targetUnit = null; this.timer = 0; this.state = 'hold'; this.move = { x: 0, y: 0 }; }
+  private resetRest(): void { this.avoidDir = null; this.roamTile = -1; this.roamGoal = null; this.far = null; this.farTimer = 0; this.target = null; this.kind = null; this.targetTile = -1; this.targetUid = 0; this.modeHold = 0; this.timer = 0; this.state = 'hold'; this.move = { x: 0, y: 0 }; }
 
   think(m: Match, me: Commander, dt: number, canMove: boolean): AIOutput {
     this.paint.tick(m, dt);
     this.coach.tick(m, me, dt, m.elapsed - this.stuckAt < 4);
-    this.timer -= dt;
+    if (me.control === 'auto' && !me.modeLocked) me.targetMode = this.coach.mode;
+    this.timer -= dt; this.modeHold -= dt;
     if (this.timer <= 0 || !this.valid(m, me)) {
       this.timer = TUNING.retargetEvery;
       this.evaluate(m, me, canMove);
     }
-    if (this.kind === 'unit' && this.targetUnit) this.target = { x: this.targetUnit.x, y: this.targetUnit.y };
     // v0.3.22: stand still while the magazine reloads (only escaping enemy paint
     // underfoot still moves you — and, v0.3.25, getting away from an enemy unit:
     // a reload is a good moment to reposition)
@@ -141,7 +144,7 @@ export class AIController {
     // v0.3.23 Perlin aim wobble: aim a little off the exact target (never when
     // rescuing the tile under its own feet)
     let target = this.target;
-    if (target && this.kind !== 'rescue' && TUNING.aimWobble > 0) {
+    if (target && this.kind !== 'rescue' && this.kind !== 'equip' && TUNING.aimWobble > 0) {
       const w = TUNING.aimWobble * CONFIG.grid.tile;
       target = { x: target.x + clamp1(nz.noise1(t * WOBBLE_SPEED, 2) * 1.6) * w, y: target.y + clamp1(nz.noise1(t * WOBBLE_SPEED, 3) * 1.6) * w };
     }
@@ -152,7 +155,7 @@ export class AIController {
   private valid(m: Match, me: Commander): boolean {
     if (me.mover.grace.size && this.kind !== 'rescue') return false; // paint under me: react now
     if (!this.kind) return true;
-    if (this.kind === 'unit') return !!this.targetUnit && (this.targetUnit.hp ?? 1) > 0;
+    if (this.kind === 'equip') { const e = m.equipment.get(this.targetUid); return !!e && !e.gone && me.targetMode !== 'paint'; }
     return this.targetTile >= 0 && m.grid.owner[this.targetTile] !== me.team;
   }
 
@@ -181,15 +184,17 @@ export class AIController {
       return;
     }
 
-    // 2) threats: enemy units within threat range
-    let threat: Entity | null = null, td = TUNING.threatRange * T;
-    for (const e of m.entities) {
-      if (e.team === me.team || (e.kind !== 'commander' && e.kind !== 'unit') || (e.hp ?? 1) <= 0) continue;
-      const d = Math.hypot(e.x - c.x, e.y - c.y);
-      if (d <= td) { td = d; threat = e; }
+    // 2) v0.3.29 enemy EQUIPMENT by targeting mode (characters are never targets).
+    //    The paint ↔ equipment choice is held for a moment so it doesn't flip-flop.
+    const ws = me.weapon.stats;
+    const mayPick = this.kind === 'equip' || this.modeHold <= 0;
+    const eqT = mayPick ? m.equipment.pickEquipTarget(me.team, c.x, c.y, ws, m.shotAtk(me.team, ws), me.targetMode) : null;
+    if (eqT) {
+      if (this.kind !== 'equip') this.modeHold = CONFIG.targeting.holdSeconds;
+      this.kind = 'equip'; this.targetUid = eqT.e.uid; this.targetTile = eqT.tile; this.target = m.tileCenter(eqT.tile);
     }
-    if (threat) { this.kind = 'unit'; this.targetUnit = threat; this.targetTile = -1; this.target = { x: threat.x, y: threat.y }; }
     else {
+      if (this.kind === 'equip') { this.modeHold = CONFIG.targeting.holdSeconds; this.kind = null; this.targetUid = 0; }
       // 3) paint the front line (v0.3.19): keep shooting the current target
       //    until it's painted; then pick a RANDOM enemy tile in range that
       //    touches our colour and can be hit. Falls back to the nearest
@@ -305,10 +310,7 @@ export class AIController {
       }
     } else { this.bestDist = Infinity; this.stuckSince = m.elapsed; }
     this.state = st;
-    const tooCloseUnit = threat && td < TUNING.preferMin * T;
-
-    if (tooCloseUnit) this.setMove(c.x - threat!.x, c.y - threat!.y);
-    else if (this.state === 'advance' && (this.target || this.far || frontPt)) {
+    if (this.state === 'advance' && (this.target || this.far || frontPt)) {
       const goal = this.kind === 'tile' && this.target ? this.target : this.far ?? frontPt!;
       this.setMove(goal.x - c.x, goal.y - c.y);
     }
@@ -336,7 +338,7 @@ export class AIController {
 
     // v0.3.25 CORRIDORS: walking somewhere (not escaping)? paint the enemy tiles
     // the body would touch on the way first, so the lane is wide enough
-    if (canMove && this.kind !== 'rescue' && this.kind !== 'unit' && (this.move.x || this.move.y) &&
+    if (canMove && this.kind !== 'rescue' && this.kind !== 'equip' && (this.move.x || this.move.y) &&
         (m.collisionMode === 'strict' || m.collisionMode === 'dash')) {
       const blocker = this.corridorBlocker(m, me);
       if (blocker >= 0) {
@@ -417,7 +419,7 @@ export class AIController {
   }
 
   private setTile(m: Match, i: number, kind: TargetKind): void {
-    this.kind = kind; this.targetTile = i; this.targetUnit = null;
+    this.kind = kind; this.targetTile = i; this.targetUid = 0;
     this.target = i >= 0 ? m.tileCenter(i) : null;
   }
 

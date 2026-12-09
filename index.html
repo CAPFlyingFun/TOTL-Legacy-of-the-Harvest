@@ -1191,6 +1191,53 @@
    opacity: .45
   }
 
+  /* v0.3.29: equipment management panel (src/ui/equipPanel.ts) */
+  .eq-panel {
+   position: absolute;
+   right: max(8px, var(--sar, 0px));
+   top: 56px;
+   width: min(300px, calc(100% - 16px));
+   max-height: calc(100% - 72px);
+   overflow-y: auto;
+   z-index: 7;
+   padding: 10px;
+   border-radius: 14px;
+   background: #071524f2;
+   border: 1px solid #38d9fa;
+   box-shadow: 0 0 16px #38d9fa44;
+   display: grid;
+   gap: 8px;
+   touch-action: manipulation
+  }
+  .eq-panel[hidden] { display: none }
+  .eq-panel.enemy { border-color: #ff7a5a; box-shadow: 0 0 16px #ff7a5a44 }
+  .eqp-head { display: flex; align-items: center; gap: 10px; min-width: 0 }
+  .eqp-img { width: 54px; height: 43px; object-fit: cover; border-radius: 8px; border: 1px solid #456985; flex: 0 0 auto }
+  .eq-panel.gone .eqp-img { filter: grayscale(1) brightness(.6) }
+  .eqp-title { flex: 1; min-width: 0; display: grid; gap: 2px }
+  .eqp-name { font-size: 15px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis }
+  .eqp-cat { font-size: 11px; color: var(--muted); font-weight: 700 }
+  .eqp-x { flex: 0 0 auto; min-width: 38px; min-height: 38px; padding: 4px; font-size: 15px }
+  .eqp-hp { position: relative; height: 18px; border-radius: 6px; background: #101c23; border: 1px solid #2c4559; overflow: hidden }
+  .eqp-hp i { position: absolute; inset: 0 auto 0 0; background: #7be25a; transition: width .2s }
+  .eqp-hp i.mid { background: #ffd84a }
+  .eqp-hp i.low { background: #ff5a4a }
+  .eqp-hp span { position: relative; display: block; text-align: center; font-size: 11px; font-weight: 800; line-height: 18px; color: #fff; text-shadow: 0 1px 2px #000 }
+  .eqp-stats { margin: 0; display: grid; grid-template-columns: 1fr 1fr; gap: 4px 10px }
+  .eqp-stats div { display: flex; justify-content: space-between; gap: 6px; min-width: 0; font-size: 12px; border-bottom: 1px solid #1d3448; padding-bottom: 2px }
+  .eqp-stats dt { color: var(--muted) }
+  .eqp-stats dd { margin: 0; font-weight: 800; white-space: nowrap }
+  .eqp-modes { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px }
+  .eqp-modes[hidden] { display: none }
+  .eqp-modes button { min-height: 38px; padding: 4px; font-size: 12px }
+  .eqp-modes button.on { border-color: #38d9fa; background: #0f3b55; color: #bff3ff; box-shadow: inset 0 0 0 1px #38d9fa }
+  .eqp-foot { display: flex; gap: 6px }
+  .eqp-foot button { flex: 1; min-height: 40px; font-size: 13px }
+  .eqp-foot button[hidden] { display: none }
+  .eqp-foot button.danger { border-color: #ff7a5a; color: #ffb4a4 }
+  .eqp-foot button.danger.asking { background: #5a1b14; color: #fff }
+  .eq-panel button:disabled { opacity: .45 }
+
   /* v0.3.29: cards can be dragged straight onto the battlefield */
   #deck .card-unit {
    touch-action: none;

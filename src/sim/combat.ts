@@ -28,13 +28,31 @@ export interface Projectile {
   power: number;               // remaining ATK
   atk: number;                 // ATK it was fired with (for the splash)
   splash: number;              // splash radius in tiles where it stops (1 = 3x3)
+  /** v0.3.29: equipment damage on a hit (separate from paint ATK; humans never take damage). */
+  damage: number;
+  /** v0.3.29: equipment uid that fired it (0 = a character's handheld weapon) — for its stats. */
+  src: number;
+  /** v0.3.29: a lobbed shell (cannon): flies over tiles and paints only where it lands. */
+  lob?: boolean;
   traveled: number;
   maxRange: number;
   lastCell: number;            // tile index it was last in (-1 = none yet)
   alive: boolean;
 }
 
-export interface Impact { x: number; y: number; col: number; row: number; team: TeamId; flipped: number }
+export interface Impact {
+  x: number; y: number; col: number; row: number; team: TeamId; flipped: number;
+  /** v0.3.29: uid of the enemy equipment it hit directly (0 = none). */
+  hitEquip: number;
+  src: number; splash: number; damage: number;
+}
+
+/**
+ * v0.3.29: called for every tile a shot enters. Return the uid of OPPOSING
+ * equipment standing there (the shot stops on it), or 0. Characters are never
+ * reported: they don't stop or absorb shots.
+ */
+export type EquipmentHit = (tile: number, p: Projectile) => number;
 
 const G = () => CONFIG.grid;
 
@@ -103,20 +121,24 @@ export function splash(grid: TileGrid, locked: Uint8Array, col: number, row: num
  * Move a projectile forward by `dist`, painting as it goes.
  * Returns an Impact when it stops this step, otherwise null.
  */
-export function advanceProjectile(p: Projectile, dist: number, grid: TileGrid, locked: Uint8Array, stats: TeamStats, shields?: Uint8Array): Impact | null {
+export function advanceProjectile(p: Projectile, dist: number, grid: TileGrid, locked: Uint8Array, stats: TeamStats, hitEquip?: EquipmentHit): Impact | null {
   const step = Math.min(dist, p.maxRange - p.traveled);
   const nx = p.x + p.dx * step, ny = p.y + p.dy * step;
   let stop: { col: number; row: number } | null = null;
   let prev: { col: number; row: number } | null = null;
-  let flipped = 0;
+  let flipped = 0, hit = 0;
 
   walkCells(p.x, p.y, nx, ny, (col, row) => {
     const i = grid.inBounds(col, row) ? grid.index(col, row) : -1;
     if (i === p.lastCell) return true;                        // already handled this tile
     if (i < 0 || locked[i]) { stop = prev || cellAt(p.x, p.y); return false; } // wall or base
-    // v0.3.27: an OPPOSING shield wall stops the shot in front of it (friendly shots pass)
-    if (shields && shields[i] && shields[i] !== p.team) { stop = prev || cellAt(p.x, p.y); p.power = 0; return false; }
+    // v0.3.29: OPPOSING equipment (shield walls, turrets, cannons) stops the shot
+    // and takes its equipment damage; the shot is used up (one hit, never twice).
+    // Friendly equipment lets friendly shots through.
+    const e = hitEquip ? hitEquip(i, p) : 0;
+    if (e) { hit = e; stop = { col, row }; p.lastCell = i; p.power = 0; return false; }
     p.lastCell = i;
+    if (p.lob) { prev = { col, row }; return true; }          // shell in the air: passes over tiles
     const res = hitTile(grid, i, p.team, p.power, stats);
     if (res.flipped) flipped++;
     p.power = res.left;
@@ -131,10 +153,15 @@ export function advanceProjectile(p: Projectile, dist: number, grid: TileGrid, l
   if (stop) {
     const s = stop as { col: number; row: number };
     p.alive = false;
+    // a shell that lands (didn't hit gear or a wall) hits its own tile with full ATK too
+    if (p.lob && !hit && grid.inBounds(s.col, s.row)) {
+      const i = grid.index(s.col, s.row);
+      if (!locked[i] && hitTile(grid, i, p.team, p.atk, stats).flipped) flipped++;
+    }
     flipped += splash(grid, locked, s.col, s.row, p.team, p.atk, stats, p.splash);
     const c = cellCenter(s.col, s.row);
     p.x = c.x; p.y = c.y;
-    return { x: c.x, y: c.y, col: s.col, row: s.row, team: p.team, flipped };
+    return { x: c.x, y: c.y, col: s.col, row: s.row, team: p.team, flipped, hitEquip: hit, src: p.src, splash: p.splash, damage: p.damage };
   }
   p.x = nx; p.y = ny;
   return null;
@@ -144,12 +171,13 @@ export function advanceProjectile(p: Projectile, dist: number, grid: TileGrid, l
  * Where would a shot from (x,y) in direction (dx,dy) stop right now?
  * Same rules as advanceProjectile but changes nothing (for the aim reticle).
  */
-export function traceShot(x: number, y: number, dx: number, dy: number, team: TeamId, atk: number, grid: TileGrid, locked: Uint8Array, range = 160 * CONFIG.grid.tile, shields?: Uint8Array): { x: number; y: number } {
+export function traceShot(x: number, y: number, dx: number, dy: number, team: TeamId, atk: number, grid: TileGrid, locked: Uint8Array, range = 160 * CONFIG.grid.tile, equipTeam?: Uint8Array): { x: number; y: number } {
   let power = atk, stop: { col: number; row: number } | null = null, prev: { col: number; row: number } | null = null;
   walkCells(x, y, x + dx * range, y + dy * range, (col, row) => {
     if (!grid.inBounds(col, row)) { stop = prev || cellAt(x, y); return false; }
     const i = grid.index(col, row);
-    if (locked[i] || (shields && shields[i] && shields[i] !== team)) { stop = prev || cellAt(x, y); return false; }
+    if (locked[i]) { stop = prev || cellAt(x, y); return false; }
+    if (equipTeam && equipTeam[i] && equipTeam[i] !== team) { stop = { col, row }; return false; }   // enemy equipment
     prev = { col, row };
     if (grid.owner[i] !== team) {
       const hp = grid.hp[i];

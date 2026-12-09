@@ -238,21 +238,9 @@ describe('control modes + AI controller', () => {
     expect(m.mover.grace.size).toBe(0);
   });
 
-  it('threats: an enemy unit within 8 tiles is targeted before tiles', () => {
+  it('v0.3.29: characters are never targets — a nearby enemy unit is ignored, it keeps painting', () => {
     const m = setup(1, 1); m.mode = 'semi';
     const q = cellCenter(31, ROW - 2);
-    m.entities.push({ id: 'dummy', kind: 'unit', team: TEAM.LETTUCE, x: q.x, y: q.y, r: 10, hp: 10 });
-    run(m, 0.3);
-    expect(m.player.ai.kind).toBe('unit');
-    // v0.3.23: Perlin aim wobble puts the aim a little off, never more than aimWobble tiles per axis
-    const t = m.autoTarget!, w = TUNING.aimWobble * CONFIG.grid.tile + 1e-6;
-    expect(Math.abs(t.x - q.x)).toBeLessThanOrEqual(w);
-    expect(Math.abs(t.y - q.y)).toBeLessThanOrEqual(w);
-  });
-
-  it('enemy units beyond 8 tiles are not chased; keeps painting', () => {
-    const m = setup(1, 1); m.mode = 'semi';
-    const q = cellCenter(45, ROW);
     m.entities.push({ id: 'dummy', kind: 'unit', team: TEAM.LETTUCE, x: q.x, y: q.y, r: 10, hp: 10 });
     run(m, 0.3);
     expect(m.player.ai.kind).toBe('tile');
@@ -470,10 +458,18 @@ describe('magazines (handheld Rapid Gun)', () => {
 
   it('splash radius comes from the weapon (2 = 5x5)', () => {
     const m = setup(1, 1);
-    WEAPONS.rapidGun.splash = 2;
-    try { m.fire(1, 0); run(m, 1); } finally { WEAPONS.rapidGun.splash = WEAPON_DEFAULTS.rapidGun.splash; }
+    m.defs.rapidGun.splash = 2;          // v0.3.29: the match's own (locked) table
+    m.fire(1, 0); run(m, 1);
     expect(own(m, 32, ROW + 2)).toBe(TEAM.ORANGE);
     expect(own(m, 33, ROW)).toBe(TEAM.LETTUCE);
+  });
+
+  it('v0.3.29: equipment definitions are locked when the match starts', () => {
+    const m = setup(1, 1);
+    WEAPONS.rapidGun.splash = 2;
+    try { m.fire(1, 0); run(m, 1); } finally { WEAPONS.rapidGun.splash = WEAPON_DEFAULTS.rapidGun.splash; }
+    expect(m.defs.rapidGun.splash).toBe(0);
+    expect(own(m, 32, ROW + 2)).toBe(TEAM.LETTUCE);   // no splash: the edit after the start didn't apply
   });
 });
 
@@ -542,6 +538,7 @@ describe('AI vs AI (v0.3.18 Lettuce bot)', () => {
 
   it('a full 7-minute Auto vs Auto match: both keep painting, nobody stalls, a fair fight', () => {
     const m = new Match({ mode: 'auto' });
+    m.autoDeploy[TEAM.ORANGE] = true;   // v0.3.29: fair = both sides deploy equipment (the player's side does by hand)
     const gaps = [0, 0], last = [0, 0], prev = [30, 30];
     let t = 0;
     while (m.phase === 'running') {
@@ -804,6 +801,7 @@ describe('tactical avoidance + corridors (v0.3.25)', () => {
   /** Orange in Auto at its own side; a Lettuce commander `tiles` away up the field, both on their own colour. */
   function pair(tiles: number, mode: 'auto' | 'semi' = 'auto') {
     const m = new Match({ mode, seed: 21 });
+    m.autoDeploy[TEAM.LETTUCE] = false;   // just the two characters
     const T = CONFIG.grid.tile, o = m.commanders[0], l = m.commanders[1];
     // orange half is cols 0–29: stand both well inside orange's colour column-wise, but the
     // bot needs its own colour: repaint a pad for it
@@ -819,10 +817,12 @@ describe('tactical avoidance + corridors (v0.3.25)', () => {
     const { m, o, apart } = pair(10);
     o.ai.avoidance = { on: true, start: 14, until: 20, strength: 1 };
     const ammo0 = o.weapon.ammo;
-    let sawAvoid = false;
-    for (let i = 0; i < 30 * 6; i++) { m.update(1 / 30); if (o.ai.state === 'avoid') sawAvoid = true; }
+    let sawAvoid = false, most = 0;
+    // v0.3.29: characters are no longer shot at, so after getting clear it may
+    // walk back in to paint the enemy's ground — check how far it got away
+    for (let i = 0; i < 30 * 6; i++) { m.update(1 / 30); if (o.ai.state === 'avoid') sawAvoid = true; most = Math.max(most, apart()); }
     expect(sawAvoid).toBe(true);
-    expect(apart()).toBeGreaterThanOrEqual(18);
+    expect(most).toBeGreaterThanOrEqual(17.5);
     expect(o.weapon.ammo + (o.weapon.reloading ? WEAPONS.rapidGun.magazine : 0)).toBeLessThan(ammo0 + (o.weapon.reloading ? WEAPONS.rapidGun.magazine : 0));   // kept firing
   });
 

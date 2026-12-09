@@ -228,6 +228,7 @@ export class Battlefield {
 
     this.territory.sync();
     this.territory.setDetail(CONFIG.grid.tile * this.rig.scale);
+    this.equipmentView.events(this.match.equipment.events);
     this.equipmentView.sync(this.match.equipment.list, dt, this.rig.camera.quaternion);
 
     const m = this.match, c = m.commander;

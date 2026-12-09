@@ -22,7 +22,7 @@
    Tap a card (no drag) → the same planning mode: tap the battlefield to
    put it down, then adjust and Deploy.
    ===================================================================== */
-import { CONFIG, TEAM, WEAPONS } from '../sim/config';
+import { CONFIG, TEAM, WEAPONS, type WeaponStats } from '../sim/config';
 import { footprint, snapFootprint, isDeployable, type DeployKind } from '../sim/equipment';
 import type { Match } from '../sim/match';
 import type { EquipmentView } from '../render/equipmentView';
@@ -30,6 +30,8 @@ import type { EquipmentView } from '../render/equipmentView';
 /** Battle cards → equipment (cards not live yet say when they arrive). */
 const CARD_KIND: Record<string, string> = { soldier: 'rapidGunTurret', tower: 'shieldWall', cannon: 'cannon', drone: 'scout' };
 const LATER: Record<string, string> = { scout: 'The Scout arrives in Phase 4C.' };
+/** v0.3.29: kinds that can be turned 90° (the 3 x 3 cannon and 2 x 2 turret look the same either way). */
+const ROTATES = new Set(['shieldWall']);
 
 /** Finger placement: show the preview this many SCREEN pixels above the fingertip. */
 const FINGER_LIFT_PX = 70;
@@ -100,13 +102,16 @@ export class Placement {
 
   get active(): boolean { return !!this.kind; }
 
+  /** v0.3.29: the running match's locked definitions (the live table outside a match). */
+  private def(kind: string): WeaponStats { return (this.host.match()?.defs ?? WEAPONS)[kind]; }
+
   /** A card was TAPPED (click from the shell). A drag that just ended swallows its click. */
   select(card: string): void {
     if (performance.now() < this.suppressClickUntil) return;
     if (this.card === card && this.stage === 'plan') { this.cancel(); return; }
     if (!this.begin(card)) return;
     this.stage = 'plan';
-    this.host.status(`Tap the battlefield to put the ${WEAPONS[this.kind!].short} down, then adjust and Deploy.`);
+    this.host.status(`Tap the battlefield to put the ${this.def(this.kind!).short} down, then adjust and Deploy.`);
     this.update();
   }
 
@@ -125,7 +130,7 @@ export class Placement {
     if (p && p.id === e.pointerId && this.stage !== 'drag' && Math.hypot(e.clientX - p.x, e.clientY - p.y) > DRAG_START_PX) {
       if (!this.begin(p.card)) { this.cardPress = null; return; }
       this.stage = 'drag';
-      this.host.status(`Drag the ${WEAPONS[this.kind!].short} onto your territory and let go to plan it.`);
+      this.host.status(`Drag the ${this.def(this.kind!).short} onto your territory and let go to plan it.`);
     }
     if (this.stage === 'drag' && p?.id === e.pointerId) {
       if (this.host.overArena(e.clientX, e.clientY)) {
@@ -194,7 +199,7 @@ export class Placement {
   }
 
   rotate(): void {
-    if (this.kind !== 'shieldWall') return;
+    if (!this.kind || !ROTATES.has(this.kind)) return;
     this.rot = (this.rot + 1) % 2;
     if (this.at) {   // keep it centred where it was
       const a = footprint(this.kind, 1 - this.rot), b = footprint(this.kind, this.rot);
@@ -233,7 +238,7 @@ export class Placement {
     this.card = null; this.kind = null; this.at = null; this.stage = null; this.grabbing = false;
     this.host.view().setGhost(null);
     if (this.bar) this.bar.hidden = true;
-    this.host.status(`${WEAPONS[kind].short} deployed · −${WEAPONS[kind].cost} ϟ`);
+    this.host.status(`${this.def(kind).short} deployed · −${this.def(kind).cost} ϟ`);
     this.host.changed();
     return true;
   }
@@ -243,7 +248,7 @@ export class Placement {
     if (!this.kind) return;
     const m = this.host.match();
     if (!m || m.phase !== 'running') { this.cancel(); return; }
-    const s = WEAPONS[this.kind], fp = footprint(this.kind, this.rot), why = this.error();
+    const s = this.def(this.kind), fp = footprint(this.kind, this.rot), why = this.error();
     const show = this.at ?? this.hoverAt;
     const showWhy = this.at ? why : show ? m.equipment.placeError(TEAM.ORANGE, this.kind, show.col, show.row, this.rot) : null;
     if (show) this.host.view().setGhost({ kind: this.kind, col: show.col, row: show.row, w: fp.w, h: fp.h, team: TEAM.ORANGE, valid: !showWhy, range: s.attacks ? s.range : 0 });
@@ -261,7 +266,7 @@ export class Placement {
     (b.querySelector('.pb-state') as HTMLElement).textContent = state;
     // the full reason also goes in the status line under the cards (only when it changes)
     if (state !== this.lastState) { this.lastState = state; if (this.stage === 'plan' && this.at) this.host.status(`${s.short}: ${state}`); }
-    (b.querySelector('[data-pl="rotate"]') as HTMLElement).hidden = this.kind !== 'shieldWall';
+    (b.querySelector('[data-pl="rotate"]') as HTMLElement).hidden = !ROTATES.has(this.kind);
     const dep = b.querySelector('[data-pl="deploy"]') as HTMLButtonElement;
     dep.disabled = this.stage !== 'plan' || !!why;
   }

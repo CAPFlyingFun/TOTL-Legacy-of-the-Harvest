@@ -29,7 +29,10 @@
    ai.ts (paint under you, enemy right next to you) still come first.
    Pure functions over the match: no page or Three.js code.
    ===================================================================== */
-import { CONFIG } from './config';
+import { CONFIG, TEAM } from './config';
+import type { TargetMode } from './equipment';
+/** v0.3.29: a targeting-mode call is kept at least this long (s). */
+const MODE_MIN_SECONDS = 10;
 import { TUNING } from './tuning';
 import type { Match } from './match';
 import type { Commander } from './commander';
@@ -85,14 +88,36 @@ export class Coach {
   /** When the current play was called (match seconds). */
   since = 0;
   private timer = 0;
+  /**
+   * v0.3.29: the targeting mode the coach wants (paint / equipment / balanced).
+   * Re-read with the plays, but only changed after MODE_MIN_SECONDS.
+   */
+  mode: TargetMode = CONFIG.targeting.defaultMode;
+  modeSince = -999;
 
-  reset(): void { this.play = 'standard'; this.call = NONE; this.timer = 0; this.since = 0; this.scores = blankScores(); }
+  reset(): void { this.play = 'standard'; this.call = NONE; this.timer = 0; this.since = 0; this.scores = blankScores(); this.mode = CONFIG.targeting.defaultMode; this.modeSince = -999; }
+
+  /**
+   * v0.3.29 targeting call:
+   *   lots of enemy attacking gear (3+)        → equipment (break their setup)
+   *   behind on territory with little enemy gear → paint (catch up)
+   *   otherwise                                  → balanced
+   * Held for at least MODE_MIN_SECONDS so it never flip-flops.
+   */
+  private pickMode(m: Match, me: Commander): void {
+    if (m.elapsed - this.modeSince < MODE_MIN_SECONDS) return;
+    const foes = m.equipment.list.filter(e => e.team !== me.team && e.weapon).length;
+    const p = m.exactPercents(), mine = me.team === TEAM.ORANGE ? p.orange : p.lettuce;
+    const want: TargetMode = foes >= 3 ? 'equipment' : (mine < 45 && foes < 2) ? 'paint' : 'balanced';
+    if (want !== this.mode) { this.mode = want; this.modeSince = m.elapsed; }
+  }
 
   /** Called by the AI every step; re-reads the game every COACH_EVERY seconds. */
   tick(m: Match, me: Commander, dt: number, stuck: boolean): void {
     this.timer -= dt;
     if (this.timer > 0) return;
     this.timer = COACH_EVERY;
+    this.pickMode(m, me);
     const ctx = read(m, me, stuck);
     const sc = blankScores();
     for (const p of PLAYS) sc[p] = scorePlay(p, ctx);

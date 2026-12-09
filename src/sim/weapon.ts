@@ -1,8 +1,9 @@
 /* =====================================================================
    Weapon — reusable magazine + firing logic (v0.3.13).
    One Weapon per shooter: every commander's handheld Rapid Gun now; the bot,
-   turrets, cannons and minions later. Stats come from WEAPONS (config.ts)
-   and are read live, so dev-menu edits apply immediately.
+   turrets, cannons and minions later. Stats come from the MATCH'S locked
+   copy of the equipment table (v0.3.29: definitions can't change during a
+   competition; the dev menu edits that copy too so tuning stays live).
 
    Two separate timers:
      • fire interval — short wait between shots (shorter near your base)
@@ -26,12 +27,12 @@ export class Weapon {
   /** Seconds of magazine reload left (0 = not reloading). */
   reloadLeft = 0;
 
-  constructor(readonly id: string) {
+  constructor(readonly id: string, private readonly table: Record<string, WeaponStats> = WEAPONS) {
     this.ammo = this.stats.magazine;
   }
 
   /** Live stats (dev menu can change them mid-match). */
-  get stats(): WeaponStats { return WEAPONS[this.id]; }
+  get stats(): WeaponStats { return this.table[this.id]; }
   get magazine(): number { return this.stats.magazine; }
   get unlimited(): boolean { return this.stats.magazine <= 0; }
   get reloading(): boolean { return this.reloadLeft > 0; }

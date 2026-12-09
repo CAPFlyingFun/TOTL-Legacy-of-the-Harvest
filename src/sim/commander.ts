@@ -11,7 +11,8 @@
      3. weapon timers (fire interval, faster near base; magazine reload)
      4. fire if a shot was asked for and the weapon is ready
    ===================================================================== */
-import { CONFIG, STARTING_WEAPON, type TeamId } from './config';
+import { CONFIG, STARTING_WEAPON, type TeamId, type WeaponStats } from './config';
+import type { TargetMode } from './equipment';
 import { Weapon } from './weapon';
 import { newMover, stepMover, tryDash, type Mover } from './movement';
 import { AIController } from './ai';
@@ -45,10 +46,16 @@ export class Commander {
    */
   private vel: Pt = { x: 0, y: 0 };
   private fireQueued: Pt | null = null;
+  /**
+   * v0.3.29: what the AI shoots at when it drives this commander (Semi / Auto).
+   * In Auto the coach picks it unless `modeLocked` (the player chose one).
+   */
+  targetMode: TargetMode = CONFIG.targeting.defaultMode;
+  modeLocked = false;
   private dashQueued = false;
 
-  constructor(readonly entity: Entity, handheld: string = STARTING_WEAPON) {
-    this.weapon = new Weapon(handheld);
+  constructor(readonly entity: Entity, handheld: string = STARTING_WEAPON, defs?: Record<string, WeaponStats>) {
+    this.weapon = new Weapon(handheld, defs);
     this.mover = newMover(entity.x, entity.y, entity.r, entity.team);
   }
 
@@ -69,6 +76,39 @@ export class Commander {
 
   dash(): void { this.dashQueued = true; }
 
+  /** v0.3.29: which way Auto last went round a piece of equipment (+1 / -1), and for how long more. */
+  private steerSide = 1;
+  private steerHold = 0;
+  /**
+   * v0.3.29 Auto navigation around fixed equipment: if the way ahead is
+   * blocked by gear, turn (in 22.5° steps) to the nearest free heading — the
+   * same side as last time for a moment, so it walks round instead of dithering.
+   */
+  private steerAround(m: Match, mx: number, my: number, dt: number): [number, number] {
+    this.steerHold -= dt;
+    const l = Math.hypot(mx, my), list = m.equipment.list;
+    if (l < 0.05 || !list.length) return [mx, my];
+    const c = this.entity, T = CONFIG.grid.tile, look = c.r + T * 1.2;
+    const free = (a: number) => {
+      const dx = Math.cos(a), dy = Math.sin(a);
+      return !m.equipment.blockedAt(c.x + dx * look, c.y + dy * look, c.r * 0.7) && !m.equipment.blockedAt(c.x + dx * look * 0.5, c.y + dy * look * 0.5, c.r * 0.7);
+    };
+    const a0 = Math.atan2(my, mx);
+    if (free(a0)) return [mx, my];
+    const step = Math.PI / 8;
+    for (let k = 1; k <= 6; k++)
+      for (const side of [this.steerSide, -this.steerSide]) {
+        if (side !== this.steerSide && this.steerHold > 0) continue;   // keep going round the same way
+        const a = a0 + side * k * step;
+        if (free(a)) {
+          if (side !== this.steerSide) this.steerSide = side;
+          this.steerHold = 1;
+          return [Math.cos(a) * l, Math.sin(a) * l];
+        }
+      }
+    return [mx, my];
+  }
+
   step(m: Match, dt: number): void {
     const c = this.entity, cc = CONFIG.commander, mv = this.mover;
 
@@ -77,7 +117,7 @@ export class Commander {
     let mx = this.moveX, my = this.moveY;
     if (ai) {
       const out = this.ai.think(m, this, dt, this.control === 'auto');
-      if (this.control === 'auto') { mx = out.moveX; my = out.moveY; }
+      if (this.control === 'auto') { mx = out.moveX; my = out.moveY; [mx, my] = this.steerAround(m, mx, my, dt); }
       this.autoTarget = out.target;
     } else { this.autoTarget = null; this.ai.reset(); }
     let ml = Math.hypot(mx, my);

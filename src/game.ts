@@ -19,6 +19,7 @@ import { PerfMonitor } from './perf';
 import { Progression, opponentLoadout } from './progression/progression';
 import { Placement } from './ui/placement';
 import { EnergyBar } from './ui/energyBar';
+import { EquipPanel } from './ui/equipPanel';
 
 const VIEW_KEY = 'tovl-view';
 const COLLISION_KEY = 'tovl-collision';
@@ -37,6 +38,9 @@ export class Game {
   private energyBar: EnergyBar | null = null;
   /** v0.3.27: equipment placement (cards → preview → place). */
   readonly placement: Placement;
+  /** v0.3.29: tap a deployed piece → its management panel. */
+  readonly equipPanel: EquipPanel;
+  private equipPress: { uid: number; x: number; y: number; moved: boolean } | null = null;
   /** v0.3.26: permanent progression (⬢ coins, ATK / Tile HP levels, equipped handheld). */
   readonly progress = new Progression();
   view: ViewMode = 'top';
@@ -77,6 +81,7 @@ export class Game {
     this.input = new ArenaInput(canvas, this.field.rig, {
       isActive: () => this.isActive() && shell().currentScreen() === 'battle',
       onBrush: (w, phase, mouse, sp) => this.placement.pointer(w, phase, !!mouse, sp ? this.input.worldAt({ x: sp.x, y: sp.y - 70 }) : null)
+        || this.equipTap(w, phase, sp)
         || this.brush(w, phase === 'cancel' ? 'up' : phase),
       onHover: w => this.hover(w),
       onCamera: () => {},
@@ -106,6 +111,12 @@ export class Game {
       clientToWorld: (x, y) => { const r = this.field.canvas.getBoundingClientRect(); return this.input.worldAt({ x: x - r.left, y: y - r.top }); },
       overArena: (x, y) => { const r = this.field.canvas.getBoundingClientRect(); return x >= r.left && x <= r.right && y >= r.top && y <= r.bottom; }
     });
+    this.equipPanel = new EquipPanel({
+      match: () => this.match,
+      status: t => shell().setStatus(t),
+      toast: t => shell().toast(t),
+      changed: () => this.pushHud(true)
+    });
     shell().registerEngine(this);
     // v0.3.26: the wallet on the home screen shows your real ⬢ coins
     const syncWallet = () => shell().updateProgress(s => { s.coins = this.progress.state.coins; });
@@ -131,6 +142,7 @@ export class Game {
   }
 
   start(opts: MatchOptions): void {
+    this.equipPanel?.close();
     // v0.3.26: lock both sides' loadouts now — what you start with is what you finish with
     this.match = new Match({ ...opts, loadouts: { [TEAM.ORANGE]: this.progress.lockLoadout(), [TEAM.LETTUCE]: opponentLoadout() } });
     this.progress.inCompetition = true;
@@ -162,7 +174,7 @@ export class Game {
   }
 
   private finish(r: MatchResult): void {
-    this.placement.cancel();
+    this.placement.cancel(); this.equipPanel.close();
     const title = r.winner === 'orange' ? 'Victory' : r.winner === 'lettuce' ? 'Defeat' : 'Draw';
     this.progress.inCompetition = false;
     // v0.3.26: competition reward, paid once and only for a completed match
@@ -193,6 +205,8 @@ export class Game {
       const cp = m.drawPos(m.commander);   // v0.3.23: follow the smoothly drawn spot (no camera judder)
       this.field.rig.follow(cp.x, cp.y, dt);   // (always follows while the 3D camera is turned)
       this.placement.update();
+      this.equipPanel.update(dt);
+      this.field.equipmentView.setSelected(this.equipPanel.shownUid);
       const et = document.getElementById('energy-track');
       if (et) (this.energyBar ??= new EnergyBar(et)).update(m.points[TEAM.ORANGE], m.pointCap, dt);
       this.field.render(dt);
@@ -216,7 +230,7 @@ export class Game {
   render(): void { /* the frame loop draws every frame */ }
   pause(v: boolean): void { if (this.match) { this.match.paused = v; this.last = performance.now(); this.pushHud(true); } }
   end(reason: 'surrender' | 'dev' = 'surrender'): void { this.match?.end(reason); }
-  abandon(): void { this.placement.cancel(); this.match = null; this.field.setMatch(null); this.progress.inCompetition = false; }
+  abandon(): void { this.placement.cancel(); this.equipPanel.close(); this.match = null; this.field.setMatch(null); this.progress.inCompetition = false; }
   zoomIn(): void { this.field.rig.zoomCenter(CONFIG.camera.buttonStep); }
   zoomOut(): void { this.field.rig.zoomCenter(1 / CONFIG.camera.buttonStep); }
   fit(): void { this.field.rig.fit(); }
@@ -331,6 +345,7 @@ export class Game {
     const m = this.match;
     if (!m || m.mode === 'auto' || this.devBrush.on || this.hudEditor.open || m.paused) return false;
     if (this.placement.claims(this.input.worldAt(p))) return false;   // a press on the planned equipment moves it
+    if (this.equipUnder(this.input.worldAt(p))) return false;          // a tap on deployed gear opens its panel
     return p.x < this.field.rig.viewW / 2;
   }
 
@@ -584,6 +599,7 @@ export class Game {
 
   private key(k: string): void {
     if (this.placement.active && k === 'Escape') { this.placement.cancel(); return; }
+    if (this.equipPanel.open && k === 'Escape') { this.equipPanel.close(); return; }
     if (this.placement.active && (k === 'r' || k === 'R')) { this.placement.rotate(); return; }
     if (this.placement.active && k === 'Enter') { this.placement.deploy(); return; }
     if (k === '+' || k === '=') this.zoomIn();
@@ -597,6 +613,38 @@ export class Game {
   }
 
   /* ---------------- developer paint brush ---------------- */
+  /** v0.3.29: deployed equipment under a ground point (a little slack for fingers), or 0. */
+  private equipUnder(w: { x: number; y: number } | null): number {
+    const m = this.match;
+    if (!m || !w || this.devBrush.on || this.placement.active) return 0;
+    const g = CONFIG.grid, pad = 0.6 * g.tile;
+    let best = 0, bd = Infinity;
+    for (const e of m.equipment.list) {
+      const l = g.originX + e.col * g.tile - pad, t = g.originY + e.row * g.tile - pad;
+      if (w.x < l || w.y < t || w.x > l + e.w * g.tile + 2 * pad || w.y > t + e.h * g.tile + 2 * pad) continue;
+      const d = Math.hypot(w.x - e.x, w.y - e.y);
+      if (d < bd) { bd = d; best = e.uid; }
+    }
+    return best;
+  }
+
+  /** A tap (not a drag) on deployed equipment opens its panel; the press never aims or walks. */
+  private equipTap(w: { x: number; y: number } | null, phase: 'down' | 'move' | 'up' | 'cancel', sp?: { x: number; y: number }): boolean {
+    if (phase === 'down') {
+      const uid = this.equipUnder(w);
+      if (!uid) return false;
+      this.equipPress = { uid, x: sp?.x ?? 0, y: sp?.y ?? 0, moved: false };
+      return true;
+    }
+    const p = this.equipPress;
+    if (!p) return false;
+    if (phase === 'move') { if (sp && Math.hypot(sp.x - p.x, sp.y - p.y) > 12) p.moved = true; return true; }
+    this.equipPress = null;
+    const e = this.match?.equipment.get(p.uid);
+    if (phase === 'up' && !p.moved && e && !e.gone) this.equipPanel.show(e);
+    return true;
+  }
+
   private brush(w: { x: number; y: number } | null, phase: 'down' | 'move' | 'up'): boolean {
     if (!this.devBrush.on || !this.match) return false;
     if (phase === 'up' || !w) return true;

@@ -64,6 +64,18 @@ export type MatchEvent =
   | { type: 'shot'; team: TeamId; x: number; y: number; dx: number; dy: number }
   | ({ type: 'impact' } & Impact);
 
+/** v0.3.29: what happened this match, per team (comparison reports, results). */
+export interface MatchReport {
+  deployed: Record<number, Record<string, number>>;
+  destroyed: Record<number, Record<string, number>>;
+  retired: Record<number, Record<string, number>>;
+  /** Equipment damage DEALT by each team. */
+  damage: Record<number, number>;
+  /** Battle points actually gained (after the cap): passive income vs Capture Energy. */
+  passive: Record<number, number>;
+  capture: Record<number, number>;
+}
+
 export interface Snapshot {
   time: number; orange: number; lettuce: number;
   points: number; cap: number; mode: ControlMode; paused: boolean; phase: 'running' | 'ended';
@@ -133,6 +145,19 @@ export class Match {
   /** v0.3.27: in overtime (nobody had 51% when the clock ran out). */
   overtime = false;
   overtimeElapsed = 0;
+  /**
+   * v0.3.29: this competition's LOCKED equipment definitions (a copy of the
+   * table when the match was created). Every weapon, turret and cannon reads
+   * these. Only the dev menu may still tune them mid-match.
+   */
+  readonly defs: Record<string, WeaponStats>;
+  readonly report: MatchReport = {
+    deployed: { 1: {}, 2: {} }, destroyed: { 1: {}, 2: {} }, retired: { 1: {}, 2: {} },
+    damage: { 1: 0, 2: 0 }, passive: { 1: 0, 2: 0 }, capture: { 1: 0, 2: 0 }
+  };
+  /** v0.3.29: Capture Energy on for this match (copied from CONFIG at the start). */
+  captureEnergy: boolean;
+  captureEnergyPerTile: number;
   /** Match random numbers (AI target picks). Seeded so a match can be replayed. */
   readonly rand: () => number;
 
@@ -166,6 +191,11 @@ export class Match {
     this.label = opts.label || 'QUICK / 1v1';
     this.timeLeft = this.duration;
     this.rand = rng(opts.seed ?? ((Date.now() ^ (Math.random() * 0x7fffffff)) >>> 0));
+    const defs: Record<string, WeaponStats> = {};
+    for (const k in WEAPONS) defs[k] = { ...WEAPONS[k] };
+    this.defs = defs;
+    this.captureEnergy = CONFIG.captureEnergy.on;
+    this.captureEnergyPerTile = CONFIG.captureEnergy.perTile;
 
     this.grid = new TileGrid(g.cols, g.rows);
     this.grid.fillStartSplit(CONFIG.tile.startHp);
@@ -205,11 +235,10 @@ export class Match {
       x: home.x,
       y: home.y - (home.h! / 2 + CONFIG.commander.rowsAboveBase) * g.tile,
       r: CONFIG.commander.radius,
-      hp: WEAPONS[STARTING_WEAPON].hp, maxHp: WEAPONS[STARTING_WEAPON].hp,
       facing: 0
     });
 
-    this.player = new Commander(this.commander, this.loadouts[TEAM.ORANGE].handheld);
+    this.player = new Commander(this.commander, this.loadouts[TEAM.ORANGE].handheld, this.defs);
     this.player.control = opts.mode || 'manual';
     this.commanders.push(this.player);
 
@@ -222,10 +251,9 @@ export class Match {
         // spawn on the side of the base facing the middle of the map
         y: lh.y + (lh.y < g.originY + g.rows * g.tile / 2 ? 1 : -1) * (lh.h! / 2 + CONFIG.commander.rowsAboveBase) * g.tile,
         r: CONFIG.commander.radius,
-        hp: WEAPONS[STARTING_WEAPON].hp, maxHp: WEAPONS[STARTING_WEAPON].hp,
         facing: 0
       });
-      this.bot = new Commander(e, this.loadouts[TEAM.LETTUCE].handheld);
+      this.bot = new Commander(e, this.loadouts[TEAM.LETTUCE].handheld, this.defs);
       this.bot.control = 'auto';
       this.commanders.push(this.bot);
     } else this.bot = null;
@@ -257,7 +285,7 @@ export class Match {
   /** Where the next shot would land along a direction (aim reticle). */
   predict(dirX: number, dirY: number): { x: number; y: number } {
     const c = this.commander, len = Math.hypot(dirX, dirY) || 1, w = this.player.weapon.stats;
-    return traceShot(c.x, c.y, dirX / len, dirY / len, c.team, this.shotAtk(c.team, w), this.grid, this.locked, w.range * CONFIG.grid.tile, this.equipment.shieldAt);
+    return traceShot(c.x, c.y, dirX / len, dirY / len, c.team, this.shotAtk(c.team, w), this.grid, this.locked, w.range * CONFIG.grid.tile, this.equipment.teamAt);
   }
 
   /** Is (x,y) within `tiles` tiles of this team's base footprint? */
@@ -357,15 +385,41 @@ export class Match {
 
   /** Can a straight shot from (x,y) reach tile i without hitting a base? */
   clearShot(x: number, y: number, i: number, team?: TeamId): boolean {
-    const t = this.tileCenter(i), sh = this.equipment?.shieldAt;
+    const t = this.tileCenter(i), sh = this.equipment?.teamAt;
     let ok = true;
     walkCells(x, y, t.x, t.y, (col, row) => {
       if (!this.grid.inBounds(col, row)) { ok = false; return false; }
       const j = this.grid.index(col, row);
-      // v0.3.27: an OPPOSING shield wall stops the shot (the tile under it can't be hit either)
+      // v0.3.29: any OPPOSING equipment stops the shot (the tile under it can't be painted either)
       if (team && sh && sh[j] && sh[j] !== team) { ok = false; return false; }
       if (j === i) return false;
       if (this.locked[j]) { ok = false; return false; }
+      return true;
+    });
+    return ok;
+  }
+
+  /**
+   * v0.3.29 automated targeting: would a shot from (x,y) reach tile i?
+   * Stops: arena edge, bases, enemy equipment (except `targetUid`, the gear
+   * we're aiming at) and — for direct shots — enemy ground soaking up its ATK
+   * (a lobbed shell flies over ground). Friendly equipment lets shots pass.
+   */
+  canHit(x: number, y: number, i: number, team: TeamId, atk: number, lob: boolean, targetUid: number): boolean {
+    const t = this.tileCenter(i), eq = this.equipment, grid = this.grid;
+    let ok = true, power = atk, first = true;
+    walkCells(x, y, t.x, t.y, (col, row) => {
+      if (!grid.inBounds(col, row)) { ok = false; return false; }
+      const j = grid.index(col, row);
+      if (targetUid && eq.occupied[j] === targetUid) return false;   // reached the gear we want
+      if (j === i) return false;
+      if (this.locked[j]) { ok = false; return false; }
+      if (eq.teamAt[j] && eq.teamAt[j] !== team) { ok = false; return false; }
+      if (!lob && !first && grid.owner[j] !== team) {
+        power -= grid.hp[j];
+        if (power <= 0) { ok = false; return false; }
+      }
+      first = false;
       return true;
     });
     return ok;
@@ -390,6 +444,8 @@ export class Match {
     const minY = g.originY + c.r, maxY = g.originY + g.rows * g.tile - c.r;
     c.x = Math.min(maxX, Math.max(minX, c.x));
     c.y = Math.min(maxY, Math.max(minY, c.y));
+    // v0.3.29: fixed equipment blocks walking (slide along it)
+    this.equipment?.pushOut(c);
     for (const b of this.bases) {
       const l = g.originX + b.col! * g.tile, t = g.originY + b.row! * g.tile;
       const r = l + b.w! * g.tile, bt = t + b.h! * g.tile;
@@ -413,29 +469,74 @@ export class Match {
   /** Paint power of a weapon for a team: the weapon's ATK plus the team's ATK upgrades (team ATK starts at 1 = +0). */
   shotAtk(team: TeamId, w: WeaponStats): number { return Math.max(0, w.atk + this.stats[team].atk - 1); }
 
-  /** Fire one shot of any weapon for a team. */
-  spawnShot(team: TeamId, x: number, y: number, dx: number, dy: number, w: WeaponStats = WEAPONS[STARTING_WEAPON]): void {
-    const atk = this.shotAtk(team, w);
+  /**
+   * Fire one shot of any weapon for a team. `src` = uid of the equipment
+   * firing (0 = a character). `land` = a lobbed shell's distance to its aim point.
+   */
+  spawnShot(team: TeamId, x: number, y: number, dx: number, dy: number, w: WeaponStats = this.defs[STARTING_WEAPON], src = 0, land = 0): void {
+    const atk = this.shotAtk(team, w), len = Math.hypot(dx, dy) || 1;
+    dx /= len; dy /= len;
+    const lob = !!w.lob;
     this.projectiles.push({
       team, x, y, dx, dy,
-      speed: w.projectileSpeed, power: atk, atk, splash: w.splash,
-      traveled: 0, maxRange: w.range * CONFIG.grid.tile, lastCell: -1, alive: true
+      speed: w.projectileSpeed, power: atk, atk, splash: w.splash, damage: w.damage, src, lob,
+      traveled: 0, maxRange: lob && land > 0 ? Math.min(land, w.range * CONFIG.grid.tile) : w.range * CONFIG.grid.tile, lastCell: -1, alive: true
     });
     this.events.push({ type: 'shot', team, x, y, dx, dy });
   }
 
   private stepProjectiles(dt: number): void {
+    const eq = this.equipment;
+    // an OPPOSING piece of equipment on the tile stops the shot (friendly gear lets it through)
+    const hitEquip = (i: number, p: Projectile) => (eq.teamAt[i] && eq.teamAt[i] !== p.team ? eq.occupied[i] : 0);
     for (const p of this.projectiles) {
-      const hit = advanceProjectile(p, p.speed * dt, this.grid, this.locked, this.stats[p.team], this.equipment.shieldAt);
+      const hit = advanceProjectile(p, p.speed * dt, this.grid, this.locked, this.stats[p.team], hitEquip);
       if (hit) {
         this.events.push({ type: 'impact', ...hit });
         if (hit.flipped > 0) this.flips.push({ x: hit.x, y: hit.y, team: hit.team, t: this.elapsed });
         this.painted[hit.team] += hit.flipped;
+        const src = hit.src ? eq.get(hit.src) : undefined;
+        if (src && hit.flipped > 0) { src.st.tiles += hit.flipped; src.idle = 0; }
+        if (hit.flipped > 0) {
+          const got = this.gainCaptureEnergy(hit.team, hit.flipped);
+          if (src) src.st.energy += got;
+        }
+        this.damageAt(hit);
       }
     }
     for (let i = this.projectiles.length - 1; i >= 0; i--) if (!this.projectiles[i].alive) this.projectiles.splice(i, 1);
     if (this.events.length > 200) this.events.splice(0, this.events.length - 200);
     while (this.flips.length && this.elapsed - this.flips[0].t > 10) this.flips.shift();
+  }
+
+  /**
+   * v0.3.29: equipment damage from one impact. The gear it hit directly takes
+   * the shot's damage; a splash (cannon blast) also hurts every OTHER enemy
+   * gear in its area — once per piece per blast. Friendly gear is never hurt.
+   */
+  private damageAt(hit: Impact): void {
+    if (hit.damage <= 0) return;
+    const eq = this.equipment, victims = new Set<number>();
+    if (hit.hitEquip) victims.add(hit.hitEquip);
+    const R = Math.floor(hit.splash);
+    if (R > 0)
+      for (let r = hit.row - R; r <= hit.row + R; r++)
+        for (let c = hit.col - R; c <= hit.col + R; c++) {
+          if (!this.grid.inBounds(c, r)) continue;
+          const i = this.grid.index(c, r);
+          if (eq.occupied[i] && eq.teamAt[i] !== hit.team) victims.add(eq.occupied[i]);
+        }
+    for (const uid of victims) eq.damage(uid, hit.damage, hit.src);
+  }
+
+  /** v0.3.29 Capture Energy: +perTile per converted tile, up to the cap. Returns what was actually added. */
+  gainCaptureEnergy(team: TeamId, tiles: number): number {
+    if (!this.captureEnergy || tiles <= 0) return 0;
+    const before = this.points[team];
+    this.points[team] = Math.min(this.pointCap, before + tiles * this.captureEnergyPerTile);
+    const got = this.points[team] - before;
+    this.report.capture[team] += got;
+    return got;
   }
 
   private add(e: Entity): Entity { this.entities.push(e); this.spatial.insert(e); return e; }
@@ -525,8 +626,11 @@ export class Match {
     return this.loadouts[team].baseIncome + steps * CONFIG.points.bonusPer10;
   }
   private earnPoints(dt: number): void {
-    for (const t of [TEAM.ORANGE, TEAM.LETTUCE] as TeamId[])
-      this.points[t] = Math.min(this.pointCap, this.points[t] + this.pointIncome(t) * dt);
+    for (const t of [TEAM.ORANGE, TEAM.LETTUCE] as TeamId[]) {
+      const before = this.points[t];
+      this.points[t] = Math.min(this.pointCap, before + this.pointIncome(t) * dt);
+      this.report.passive[t] += this.points[t] - before;
+    }
   }
 
   /** Whole-number percentages that always add up correctly. */
