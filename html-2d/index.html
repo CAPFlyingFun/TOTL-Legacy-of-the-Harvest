@@ -1,0 +1,2869 @@
+<!doctype html>
+<html lang="en">
+
+<head>
+ <meta charset="utf-8">
+ <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+ <meta name="theme-color" content="#081522">
+ <title>Team Orange vs Team Lettuce</title>
+ <meta name="claude:search" content="A mobile territory battle game where Team Orange and Team Lettuce paint a split arena of tiles. You start a quick battle, watch the live score bar and match timer, and pinch to zoom around the arena. It looks like an HD retro tactical game with dark metallic blue panels and orange and green tiles, similar to Color Clash style paint battlers.">
+ <style>
+  :root {
+   --bg: #08131f;
+   --panel: #13283c;
+   --edge: #456985;
+   --ink: #f2f7ff;
+   --muted: #a7bdd2;
+   --cyan: #38d9fa;
+   --orange: #ff9b28;
+   --green: #8de540;
+   --purple: #b385ff;
+   --cut: polygon(10px 0, calc(100% - 10px) 0, 100% 10px, 100% calc(100% - 10px), calc(100% - 10px) 100%, 10px 100%, 0 calc(100% - 10px), 0 10px);
+   color-scheme: dark;
+   font-family: system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif
+  }
+
+  * {
+   box-sizing: border-box
+  }
+
+  body {
+   margin: 0;
+   color: var(--ink);
+   background: radial-gradient(ellipse at 50% 0, #213c56, #07111d 68%);
+   min-height: 100dvh
+  }
+
+  button,
+  input,
+  select {
+   font: inherit
+  }
+
+  button {
+   color: inherit;
+   cursor: pointer;
+   touch-action: manipulation
+  }
+
+  button:disabled {
+   opacity: .43;
+   cursor: not-allowed
+  }
+
+  button:focus-visible,
+  input:focus-visible,
+  select:focus-visible {
+   outline: 2px solid #fff;
+   outline-offset: 3px
+  }
+
+  button {
+   border: 1px solid var(--edge);
+   background: linear-gradient(165deg, #233e56, #102238);
+   border-radius: 5px;
+   padding: 10px;
+   font-weight: 750
+  }
+
+  button:active:not(:disabled) {
+   filter: brightness(1.25);
+   transform: translateY(1px)
+  }
+
+  .app {
+   max-width: 1040px;
+   margin: auto;
+   min-height: 100dvh;
+   display: flex;
+   flex-direction: column;
+   padding: max(9px, env(safe-area-inset-top)) max(10px, env(safe-area-inset-right)) max(9px, env(safe-area-inset-bottom)) max(10px, env(safe-area-inset-left));
+   position: relative
+  }
+
+  .app:before {
+   content: '';
+   position: fixed;
+   inset: 0;
+   pointer-events: none;
+   background: repeating-linear-gradient(125deg, transparent 0 140px, #5c9fd409 141px 143px, transparent 144px 240px);
+   z-index: -1
+  }
+
+  .top {
+   display: flex;
+   gap: 8px;
+   align-items: center;
+   padding: 7px 8px;
+   background: linear-gradient(160deg, #1c344a, #0a1729);
+   border: 1px solid #4d6f90;
+   box-shadow: inset 0 0 0 2px #091420, 0 4px 15px #0006;
+   border-radius: 8px;
+   min-height: 57px
+  }
+
+  .profile {
+   display: flex;
+   align-items: center;
+   gap: 8px;
+   flex: 1;
+   min-width: 0
+  }
+
+  .crest {
+   width: 40px;
+   height: 40px;
+   object-fit: cover;
+   border: 1px solid #76cafa;
+   border-radius: 5px
+  }
+
+  .profile strong {
+   font-size: 12px;
+   display: block;
+   white-space: nowrap
+  }
+
+  .sub {
+   font-size: 11px;
+   color: var(--muted)
+  }
+
+  .xp {
+   height: 5px;
+   background: #050e19;
+   border: 1px solid #507e9e;
+   border-radius: 5px;
+   overflow: hidden;
+   margin-top: 4px
+  }
+
+  .xp i {
+   height: 100%;
+   display: block;
+   background: linear-gradient(90deg, #0986b7, #6df7ff);
+   width: 68%
+  }
+
+  .wallet {
+   display: flex;
+   gap: 5px;
+   align-items: center
+  }
+
+  .currency {
+   border: 1px solid #385d7b;
+   background: #09192c;
+   border-radius: 5px;
+   padding: 6px;
+   font-size: 12px;
+   font-weight: 800;
+   white-space: nowrap
+  }
+
+  .currency b {
+   color: var(--purple)
+  }
+
+  .currency.gold b {
+   color: #ffcb61
+  }
+
+  .iconbtn {
+   min-width: 40px;
+   min-height: 40px;
+   padding: 5px;
+   font-size: 20px
+  }
+
+  .screen {
+   display: none;
+   flex: 1;
+   min-height: 0
+  }
+
+  .screen.active {
+   display: flex;
+   flex-direction: column
+  }
+
+  .head {
+   display: flex;
+   align-items: center;
+   gap: 10px;
+   margin: 10px 0 12px;
+   padding: 8px;
+   background: linear-gradient(120deg, #234a6b, #0d2036 75%);
+   border: 1px solid #486d8c;
+   border-bottom-color: var(--cyan);
+   clip-path: var(--cut)
+  }
+
+  .head h1 {
+   font-size: clamp(18px, 4vw, 26px);
+   margin: 0;
+   text-transform: uppercase;
+   font-weight: 950;
+   font-style: italic;
+   letter-spacing: .03em
+  }
+
+  .head small {
+   margin-left: auto;
+   color: var(--muted);
+   font-size: 10px;
+   text-transform: uppercase;
+   letter-spacing: .08em
+  }
+
+  .eyebrow {
+   color: #7bafce;
+   font-size: 10px;
+   letter-spacing: .16em;
+   text-transform: uppercase;
+   font-weight: 800
+  }
+
+  .home {
+   max-width: 600px;
+   width: 100%;
+   margin: auto;
+   gap: 10px
+  }
+
+  .hero {
+   position: relative;
+   min-height: 190px;
+   background-image: url('assets/hero.webp');
+   background-size: cover;
+   background-position: center;
+   border: 1px solid #385e7b;
+   clip-path: var(--cut);
+   box-shadow: inset 0 0 30px #0008;
+   aspect-ratio: 2.15
+  }
+
+  .hero:after {
+   content: '';
+   position: absolute;
+   inset: 0;
+   box-shadow: inset 0 -10px 28px #07152388;
+   pointer-events: none
+  }
+
+  .home-menu {
+   display: grid;
+   gap: 10px
+  }
+
+  .menu {
+   --accent: var(--cyan);
+   --tint: #234463;
+   position: relative;
+   isolation: isolate;
+   display: flex;
+   align-items: center;
+   text-align: left;
+   gap: 14px;
+   min-height: 72px;
+   padding: 10px 16px;
+   border: 0;
+   background: var(--accent);
+   clip-path: var(--cut);
+   filter: drop-shadow(0 3px 8px #0008)
+  }
+
+  .menu:before {
+   content: '';
+   position: absolute;
+   inset: 1.5px;
+   background: linear-gradient(110deg, var(--tint), #102030 85%);
+   clip-path: var(--cut);
+   z-index: -1
+  }
+
+  .menu:after {
+   content: '';
+   position: absolute;
+   inset: 3px;
+   clip-path: var(--cut);
+   background: linear-gradient(135deg, #ffffff12, transparent 40%), repeating-linear-gradient(125deg, transparent 0 45px, #ffffff06 46px 65px);
+   z-index: -1
+  }
+
+  .menu.orange {
+   --accent: #ffb342;
+   --tint: #85401a
+  }
+
+  .menu.green {
+   --accent: #90e940;
+   --tint: #245b31
+  }
+
+  .menu.purple {
+   --accent: #bb91ff;
+   --tint: #443473
+  }
+
+  .menu.blue {
+   --accent: #80bce7;
+   --tint: #244765
+  }
+
+  .menu .mi {
+   font-size: 35px;
+   width: 45px;
+   flex: none;
+   text-align: center;
+   color: var(--accent);
+   filter: drop-shadow(0 0 5px var(--accent))
+  }
+
+  .menu .mt {
+   flex: 1;
+   min-width: 0
+  }
+
+  .menu strong {
+   display: block;
+   font-size: clamp(19px, 5vw, 27px);
+   font-style: italic;
+   font-weight: 950;
+   line-height: 1.1;
+   text-transform: uppercase;
+   text-shadow: 1px 2px #000
+  }
+
+  .menu small {
+   display: block;
+   font-size: 12px;
+   font-weight: 500;
+   color: #d9e6f4;
+   margin-top: 5px
+  }
+
+  .menu .arrow {
+   font-size: 30px
+  }
+
+  .foot {
+   font-size: 10px;
+   color: #83a5c2;
+   text-align: center;
+   letter-spacing: .12em;
+   text-transform: uppercase;
+   margin: 8px 0 2px
+  }
+
+  .panel {
+   background: linear-gradient(150deg, #183149, #0d1e30);
+   border: 1px solid #355a78;
+   border-radius: 7px;
+   padding: 12px;
+   box-shadow: inset 0 1px #ffffff10
+  }
+
+  .panel h2 {
+   font-size: 14px;
+   text-transform: uppercase;
+   font-style: italic;
+   letter-spacing: .055em;
+   margin: 0 0 9px;
+   color: #d6efff
+  }
+
+  .stack {
+   display: grid;
+   gap: 10px
+  }
+
+  .tabs {
+   display: flex;
+   gap: 5px;
+   margin-bottom: 10px
+  }
+
+  .tabs button {
+   flex: 1;
+   font-size: 12px;
+   min-height: 42px
+  }
+
+  .tabs button.on,
+  .seg button.on {
+   background: linear-gradient(#176b87, #113b53);
+   border-color: var(--cyan);
+   box-shadow: inset 0 0 10px #38d9fa33;
+   color: #e7fcff
+  }
+
+  .setting-row {
+   display: flex;
+   align-items: center;
+   justify-content: space-between;
+   gap: 12px;
+   padding: 9px 0;
+   border-top: 1px solid #34516c65;
+   font-size: 13px
+  }
+
+  .setting-row:first-of-type {
+   border-top: 0
+  }
+
+  .setting-row span:first-child {
+   flex: 1
+  }
+
+  .setting-row input[type=range] {
+   width: 40%;
+   accent-color: var(--cyan)
+  }
+
+  .setting-row output {
+   font-variant-numeric: tabular-nums;
+   min-width: 35px;
+   text-align: right;
+   font-size: 12px
+  }
+
+  .switch {
+   appearance: none;
+   width: 42px;
+   height: 24px;
+   flex: none;
+   border-radius: 30px;
+   border: 1px solid #58718b;
+   background: #0a1728;
+   position: relative;
+   cursor: pointer;
+   margin: 0
+  }
+
+  .switch:before {
+   content: '';
+   position: absolute;
+   top: 3px;
+   left: 3px;
+   width: 16px;
+   height: 16px;
+   border-radius: 50%;
+   background: #c4d5e2;
+   transition: transform .12s
+  }
+
+  .switch:checked {
+   background: #0e9cb6;
+   border-color: #50e6ff
+  }
+
+  .switch:checked:before {
+   transform: translateX(18px);
+   background: #e6ffff
+  }
+
+  .seg {
+   display: flex;
+   gap: 3px;
+   flex-wrap: wrap
+  }
+
+  .seg button {
+   padding: 6px 8px;
+   font-size: 11px
+  }
+
+  .setting-row select,
+  select {
+   background: #102338;
+   border: 1px solid #557897;
+   padding: 8px;
+   border-radius: 5px;
+   color: var(--ink);
+   max-width: 100%
+  }
+
+  .settings-wrap {
+   display: grid;
+   gap: 10px
+  }
+
+  .setting-page {
+   display: none
+  }
+
+  .setting-page.active {
+   display: grid;
+   gap: 10px
+  }
+
+  .notice {
+   padding: 9px 12px;
+   border-left: 3px solid var(--cyan);
+   background: #0a2236;
+   color: #b8d5e9;
+   font-size: 12px;
+   line-height: 1.45
+  }
+
+  .primary {
+   background: linear-gradient(165deg, #a66bfa, #5125a3);
+   border-color: #d2aaff;
+   box-shadow: inset 0 0 12px #e2c1ff30;
+   font-weight: 900;
+   text-transform: uppercase;
+   min-height: 44px
+  }
+
+  .primary.cyan {
+   background: linear-gradient(165deg, #187f9d, #12425d);
+   border-color: #57dff7
+  }
+
+  .primary.green {
+   background: linear-gradient(165deg, #518b25, #1b512a);
+   border-color: #9ae955
+  }
+
+  .full {
+   width: 100%
+  }
+
+  .row {
+   display: flex;
+   align-items: center;
+   gap: 8px
+  }
+
+  .between {
+   justify-content: space-between
+  }
+
+  .grow {
+   flex: 1
+  }
+
+  .pill {
+   font-size: 11px;
+   color: #b9d7ef;
+   background: #0a1a2b;
+   border: 1px solid #476d8a;
+   padding: 4px 7px;
+   border-radius: 4px;
+   white-space: nowrap
+  }
+
+  .tree {
+   position: relative;
+   display: grid;
+   grid-template-columns: repeat(6, 1fr);
+   grid-template-rows: repeat(3, minmax(98px, 1fr));
+   gap: 15px 3px;
+   min-height: 345px;
+   padding: 12px 0;
+   background: radial-gradient(ellipse at center, #0b3446, #091b2c 78%);
+   border: 1px solid #2c5870;
+   border-radius: 6px;
+   isolation: isolate
+  }
+
+  .tree:before {
+   position: absolute;
+   content: '';
+   inset: 0;
+   z-index: -1;
+   background: linear-gradient(#3b9fb014 1px, transparent 1px), linear-gradient(90deg, #3b9fb014 1px, transparent 1px);
+   background-size: 26px 26px
+  }
+
+  .tree-lines {
+   position: absolute;
+   inset: 0;
+   width: 100%;
+   height: 100%;
+   z-index: -1
+  }
+
+  .node {
+   --n: #75de59;
+   position: relative;
+   min-width: 0;
+   width: 100%;
+   max-width: 118px;
+   justify-self: center;
+   align-self: center;
+   aspect-ratio: 1.05;
+   clip-path: polygon(50% 0, 96% 24%, 96% 76%, 50% 100%, 4% 76%, 4% 24%);
+   padding: 11px 3px;
+   background: var(--n);
+   border: 0;
+   border-radius: 0;
+   display: flex;
+   flex-direction: column;
+   justify-content: center;
+   align-items: center;
+   gap: 2px;
+   isolation: isolate
+  }
+
+  .node:before {
+   content: '';
+   position: absolute;
+   inset: 2px;
+   clip-path: inherit;
+   background: linear-gradient(145deg, #254c43, #102535 70%);
+   z-index: -1
+  }
+
+  .node[data-id=auto] {
+   --n: #55d9ff;
+   grid-column: 3/5;
+   grid-row: 1
+  }
+
+  .node[data-id=hp] {
+   grid-column: 1/3;
+   grid-row: 2
+  }
+
+  .node[data-id=atk] {
+   grid-column: 3/5;
+   grid-row: 2
+  }
+
+  .node[data-id=income] {
+   grid-column: 5/7;
+   grid-row: 2
+  }
+
+  .node[data-id=cannon] {
+   grid-column: 2/4;
+   grid-row: 3
+  }
+
+  .node[data-id=minion] {
+   grid-column: 4/6;
+   grid-row: 3
+  }
+
+  .node.selected {
+   --n: #ffbe4e;
+   background: #ffbe4e
+  }
+
+  .node.selected:before {
+   background: linear-gradient(145deg, #775019, #302312)
+  }
+
+  .node.locked {
+   --n: #536678
+  }
+
+  .node span {
+   font-size: 25px;
+   line-height: 1
+  }
+
+  .node strong {
+   font-size: 12px;
+   line-height: 1.1;
+   text-align: center
+  }
+
+  .node small {
+   font-size: 10px;
+   color: #b8d4e6
+  }
+
+  .research-detail {
+   display: flex;
+   flex-wrap: wrap;
+   align-items: center;
+   gap: 8px;
+   margin-top: 10px
+  }
+
+  .research-detail .desc {
+   flex: 1;
+   min-width: 155px
+  }
+
+  .research-detail strong {
+   font-size: 15px
+  }
+
+  .research-detail p {
+   font-size: 12px;
+   color: var(--muted);
+   margin: 5px 0
+  }
+
+  .research-detail button {
+   min-width: 110px
+  }
+
+  .team-list {
+   display: grid;
+   gap: 8px
+  }
+
+  .team-item {
+   display: flex;
+   gap: 10px;
+   align-items: center
+  }
+
+  .team-item img {
+   width: 53px;
+   height: 53px;
+   object-fit: cover;
+   border: 1px solid #5c829c;
+   border-radius: 5px
+  }
+
+  .team-item p {
+   margin: 3px 0;
+   font-size: 12px;
+   color: var(--muted)
+  }
+
+  .mission {
+   display: flex;
+   align-items: center;
+   gap: 12px;
+   padding: 13px
+  }
+
+  .mission .num {
+   width: 43px;
+   height: 43px;
+   display: grid;
+   place-items: center;
+   border: 1px solid #f4a94d;
+   background: #62401d;
+   border-radius: 6px;
+   font-weight: 900;
+   font-size: 20px
+  }
+
+  .mission h2 {
+   margin: 0 0 4px
+  }
+
+  .mission p {
+   font-size: 12px;
+   color: var(--muted);
+   margin: 0
+  }
+
+  .mission button {
+   margin-left: auto
+  }
+
+  .battle-screen {
+   gap: 7px
+  }
+
+  .battle-head {
+   display: grid;
+   grid-template-columns: 1fr auto;
+   gap: 6px;
+   align-items: center
+  }
+
+  .score {
+   height: 44px;
+   display: flex;
+   overflow: hidden;
+   border: 2px solid #839eac;
+   border-radius: 6px;
+   box-shadow: 0 0 12px #0009
+  }
+
+  .score>div {
+   display: flex;
+   align-items: center;
+   justify-content: space-between;
+   padding: 0 7px;
+   gap: 3px;
+   min-width: 0;
+   font-weight: 900;
+   text-shadow: 1px 2px #0009;
+   transition: width .3s
+  }
+
+  .score .orange-score {
+   background: linear-gradient(150deg, #b34c10, #ff9222);
+   width: 52%
+  }
+
+  .score .green-score {
+   background: linear-gradient(150deg, #427a1b, #7bc936);
+   width: 48%
+  }
+
+  .score small {
+   font-size: 10px;
+   line-height: 1.05;
+   text-transform: uppercase
+  }
+
+  .score b {
+   font-size: 20px
+  }
+
+  .battle-meta {
+   display: flex;
+   align-items: center;
+   justify-content: space-between;
+   gap: 4px
+  }
+
+  .clock {
+   font-weight: 900;
+   font-size: 19px;
+   background: #0b2539;
+   border: 1px solid #5ac8ec;
+   padding: 3px 12px;
+   clip-path: var(--cut);
+   font-variant-numeric: tabular-nums
+  }
+
+  .battle-body {
+   display: flex;
+   flex-direction: column;
+   gap: 7px;
+   flex: 1;
+   min-height: 0
+  }
+
+  .arena-wrap {
+   position: relative;
+   min-height: 0;
+   flex: 1;
+   display: grid;
+   place-items: center;
+   background: #071523;
+   border: 2px solid #62849a;
+   border-radius: 8px;
+   overflow: hidden;
+   box-shadow: 0 0 0 2px #102b40, inset 0 0 15px #0009
+  }
+
+  .arena {
+   width: 100%;
+   height: 100%;
+   display: block;
+   min-height: 0;
+   max-height: 100%;
+   touch-action: none;
+   object-fit: contain
+  }
+
+  .arena-ref {
+   position: absolute;
+   inset: 0;
+   width: 100%;
+   height: 100%;
+   object-fit: contain;
+   background: #071523;
+   display: none
+  }
+
+  .arena-wrap.reference .arena-ref {
+   display: block
+  }
+
+  .arena-wrap.reference canvas {
+   visibility: hidden
+  }
+
+  .arena-label {
+   position: absolute;
+   top: 7px;
+   left: 7px;
+   font-size: 9px;
+   letter-spacing: .06em;
+   background: #081625d9;
+   border: 1px solid #5a8196;
+   padding: 4px 6px;
+   border-radius: 4px;
+   color: #b5d9ed;
+   pointer-events: none
+  }
+
+  .map-tools {
+   position: absolute;
+   right: 7px;
+   top: 7px;
+   display: flex;
+   gap: 4px
+  }
+
+  .map-tools button {
+   padding: 4px 7px;
+   font-size: 10px;
+   min-height: 30px
+  }
+
+  .controls {
+   position: absolute;
+   left: 8px;
+   right: 8px;
+   bottom: 10px;
+   display: flex;
+   justify-content: space-between;
+   align-items: end;
+   pointer-events: none
+  }
+
+  .joy,
+  .aim {
+   pointer-events: auto;
+   position: relative;
+   width: clamp(63px, 18vw, 84px);
+   height: clamp(63px, 18vw, 84px);
+   border: 2px solid #cfedffb0;
+   border-radius: 50%;
+   background: radial-gradient(circle, #132c4d66, #07141ca0);
+   box-shadow: 0 0 0 3px #0005, inset 0 0 15px #a9deff30;
+   touch-action: none;
+   display: grid;
+   place-items: center;
+   user-select: none
+  }
+
+  .joy:before {
+   content: '▲';
+   position: absolute;
+   top: 2px;
+   font-size: 12px;
+   color: #fff9
+  }
+
+  .joy:after {
+   content: '▼';
+   position: absolute;
+   bottom: 2px;
+   font-size: 12px;
+   color: #fff9
+  }
+
+  .stick {
+   width: 39%;
+   height: 39%;
+   border-radius: 50%;
+   background: radial-gradient(circle at 35% 30%, #e0f2ff, #7390a9);
+   box-shadow: 0 2px 5px #000a;
+   border: 1px solid #e4f5ff;
+   pointer-events: none
+  }
+
+  .aim {
+   font-size: 43px;
+   color: #e5ffff;
+   line-height: 1;
+   border-color: #8ee9ff;
+   background: radial-gradient(circle, #12667180, #071721b0)
+  }
+
+  .aim small {
+   position: absolute;
+   bottom: -1px;
+   font-size: 9px;
+   font-weight: 900;
+   text-transform: uppercase;
+   letter-spacing: .1em;
+   color: #b1efff
+  }
+
+  .battle-controls {
+   display: grid;
+   gap: 6px
+  }
+
+  .energy {
+   display: flex;
+   align-items: center;
+   gap: 7px;
+   padding: 5px 8px;
+   border: 1px solid #41c8ec;
+   background: linear-gradient(90deg, #183f5e, #0a2137);
+   clip-path: var(--cut)
+  }
+
+  .energy b {
+   font-size: 19px;
+   color: #aff5ff;
+   white-space: nowrap
+  }
+
+  .energy-track {
+   display: flex;
+   gap: 3px;
+   flex: 1;
+   height: 12px;
+   transform: skewX(-15deg)
+  }
+
+  .energy-track i {
+   flex: 1;
+   background: #213b50;
+   border: 1px solid #497082
+  }
+
+  .energy-track i.filled {
+   background: linear-gradient(#a0f8ff, #17b7e7);
+   border-color: #7dfaff;
+   box-shadow: 0 0 5px #34d9fa
+  }
+
+  .energy small {
+   font-size: 10px;
+   color: #d4eafa
+  }
+
+  .deck {
+   display: grid;
+   grid-template-columns: repeat(5, minmax(0, 1fr));
+   gap: 5px
+  }
+
+  .card-unit {
+   position: relative;
+   padding: 4px 3px;
+   min-width: 0;
+   min-height: 73px;
+   display: flex;
+   flex-direction: column;
+   align-items: center;
+   justify-content: center;
+   gap: 2px;
+   background: linear-gradient(#416182, #152b45);
+   border: 1px solid #87b3d6;
+   box-shadow: inset 0 0 0 1px #152333;
+   overflow: hidden
+  }
+
+  .card-unit img {
+   width: 100%;
+   height: 40px;
+   object-fit: contain;
+   mix-blend-mode: normal;
+   border-radius: 3px
+  }
+
+  .card-unit strong {
+   font-size: 9px;
+   white-space: nowrap;
+   max-width: 100%;
+   overflow: hidden;
+   text-overflow: ellipsis
+  }
+
+  .card-unit em {
+   font-size: 11px;
+   font-style: normal;
+   font-weight: 900;
+   line-height: 1;
+   background: #071a2b;
+   border: 1px solid #5992b5;
+   padding: 2px 6px;
+   border-radius: 4px
+  }
+
+  .card-unit.selected {
+   border: 2px solid #ffb94a;
+   box-shadow: 0 0 10px #ffad4266, inset 0 0 12px #f4a73b33
+  }
+
+  .card-unit.unaffordable {
+   opacity: .5
+  }
+
+  .card-unit.lock {
+   background: #202d3d;
+   color: #8697a7
+  }
+
+  .card-unit.lock span {
+   font-size: 24px
+  }
+
+  .battle-buttons {
+   display: flex;
+   gap: 5px
+  }
+
+  .battle-buttons button {
+   flex: 1;
+   padding: 6px 4px;
+   font-size: 10px;
+   min-height: 32px
+  }
+
+  .battle-buttons button.active-mode {
+   border-color: #8de540;
+   color: #bdfc8f
+  }
+
+  .status {
+   min-height: 26px;
+   display: grid;
+   place-items: center;
+   font-size: 11px;
+   color: #b3cfe3;
+   text-align: center
+  }
+
+  .battle-screen.active {
+   height: calc(100dvh - max(9px, env(safe-area-inset-top)) - max(9px, env(safe-area-inset-bottom)));
+   flex: none
+  }
+
+  .app.in-battle .top {
+   display: none
+  }
+
+  .app.in-battle {
+   max-width: 960px
+  }
+
+  .dialog-back {
+   position: fixed;
+   inset: 0;
+   display: none;
+   place-items: center;
+   z-index: 20;
+   background: #030a13c9;
+   padding: 20px;
+   backdrop-filter: blur(4px)
+  }
+
+  .dialog-back.open {
+   display: grid
+  }
+
+  .dialog {
+   width: min(100%, 390px);
+   padding: 20px;
+   border: 1px solid #78bce2;
+   background: linear-gradient(145deg, #24435e, #0b192a);
+   box-shadow: 0 0 30px #1ac9fd25;
+   border-radius: 9px
+  }
+
+  .dialog h2 {
+   margin: 0 0 8px;
+   text-transform: uppercase;
+   font-style: italic
+  }
+
+  .dialog p {
+   color: var(--muted);
+   font-size: 13px;
+   line-height: 1.5
+  }
+
+  .dialog .stack {
+   margin-top: 15px
+  }
+
+  .toast {
+   position: fixed;
+   bottom: max(12px, env(safe-area-inset-bottom));
+   left: 50%;
+   transform: translateX(-50%);
+   width: max-content;
+   max-width: 90vw;
+   padding: 9px 15px;
+   background: #0d2e43;
+   border: 1px solid #64d8eb;
+   border-radius: 6px;
+   z-index: 50;
+   opacity: 0;
+   pointer-events: none;
+   transition: opacity .15s;
+   font-size: 12px;
+   text-align: center
+  }
+
+  .toast.show {
+   opacity: 1
+  }
+
+  .large-ui .setting-row {
+   font-size: 15px
+  }
+
+  .large-ui .menu small {
+   font-size: 14px
+  }
+
+  .contrast {
+   --muted: #e5efff;
+   --edge: #9cc4e1
+  }
+
+  .reduced *,
+  .reduced *:before,
+  .reduced *:after {
+   transition: none !important;
+   animation: none !important
+  }
+
+  .result {
+   max-width: 500px;
+   margin: auto;
+   width: 100%;
+   text-align: center
+  }
+
+  .result h2 {
+   font-size: 42px;
+   font-style: italic;
+   color: #ffc45c;
+   margin: 18px 0
+  }
+
+  .result .big {
+   font-size: 38px
+  }
+
+  .result .panel {
+   text-align: left;
+   margin: 10px 0
+  }
+
+  .muted {
+   color: var(--muted);
+   font-size: 12px
+  }
+
+  .demo-tag {
+   color: #8eb8d5;
+   font-size: 10px;
+   text-align: center;
+   letter-spacing: .12em;
+   text-transform: uppercase
+  }
+
+  .setup {
+   max-width: 560px;
+   width: 100%;
+   margin: auto
+  }
+
+  .setup label {
+   display: block;
+   margin: 10px 0 5px;
+   font-size: 12px;
+   color: var(--muted)
+  }
+
+  .setup select {
+   width: 100%
+  }
+
+  .setup .stack {
+   margin-top: 12px
+  }
+
+  .hidden {
+   display: none !important
+  }
+
+  @media(min-width:650px) {
+   .app {
+    padding-left: 18px;
+    padding-right: 18px
+   }
+
+   .home {
+    max-width: 650px
+   }
+
+   .home-menu {
+    grid-template-columns: 1fr 1fr
+   }
+
+   .hero {
+    aspect-ratio: 2.35
+   }
+
+   .settings-wrap {
+    grid-template-columns: 150px 1fr
+   }
+
+   .settings-wrap>.tabs {
+    flex-direction: column;
+    align-self: start
+   }
+
+   .tree {
+    max-width: 560px;
+    width: 100%;
+    margin: auto
+   }
+
+   .research-detail {
+    max-width: 700px;
+    width: 100%;
+    align-self: center
+   }
+
+   .team-list {
+    grid-template-columns: 1fr 1fr
+   }
+
+   .battle-body {
+    flex-direction: row
+   }
+
+   .battle-controls {
+    width: 220px;
+    align-content: start;
+    align-self: stretch;
+    display: flex;
+    flex-direction: column
+   }
+
+   .deck {
+    grid-template-columns: repeat(2, 1fr)
+   }
+
+   .card-unit {
+    min-height: 83px
+   }
+
+   .card-unit img {
+    height: 50px
+   }
+
+   .battle-buttons {
+    flex-wrap: wrap
+   }
+
+   .battle-buttons button {
+    flex: 1 1 40%
+   }
+
+   .arena-wrap {
+    flex: 1
+   }
+
+   .battle-screen.active {
+    height: calc(100dvh - max(9px, env(safe-area-inset-top)) - max(9px, env(safe-area-inset-bottom)))
+   }
+
+   .app.in-battle {
+    max-width: 1100px
+   }
+
+   .score small {
+    font-size: 12px
+   }
+
+   .score b {
+    font-size: 23px
+   }
+  }
+
+  @media(max-height:500px) and (min-width:650px) {
+   .battle-head .score {
+    height: 33px
+   }
+
+   .battle-meta .clock {
+    font-size: 14px
+   }
+
+   .battle-screen {
+    gap: 4px
+   }
+
+   .battle-body {
+    gap: 8px
+   }
+
+   .deck {
+    grid-template-columns: repeat(3, 1fr)
+   }
+
+   .card-unit {
+    min-height: 60px
+   }
+
+   .card-unit img {
+    height: 28px
+   }
+
+   .battle-controls {
+    width: 255px;
+    gap: 4px
+   }
+
+   .battle-buttons button {
+    min-height: 26px
+   }
+
+   .status {
+    min-height: 17px
+   }
+
+   .joy,
+   .aim {
+    width: 57px;
+    height: 57px
+   }
+
+   .home {
+    display: grid !important;
+    grid-template-columns: 1fr 1fr;
+    align-items: center
+   }
+
+   .screen.home:not(.active) {
+    display: none !important
+   }
+
+   .home-menu {
+    grid-template-columns: 1fr
+   }
+
+   .menu {
+    min-height: 53px;
+    padding: 6px 10px
+   }
+
+   .menu strong {
+    font-size: 18px
+   }
+
+   .menu small {
+    font-size: 10px
+   }
+
+   .menu .mi {
+    font-size: 25px
+   }
+
+   .home .foot {
+    grid-column: 1/-1
+   }
+
+   .home .hero {
+    aspect-ratio: 1.3
+   }
+
+   .top {
+    min-height: 42px;
+    padding: 4px 7px
+   }
+
+   .crest {
+    width: 32px;
+    height: 32px
+   }
+  }
+
+  @media(max-width:374px) {
+   .wallet {
+    gap: 3px
+   }
+
+   .currency {
+    font-size: 10px;
+    padding: 4px
+   }
+
+   .profile {
+    gap: 5px
+   }
+
+   .profile strong {
+    font-size: 11px
+   }
+
+   .hero {
+    min-height: 150px
+   }
+
+   .menu {
+    min-height: 64px
+   }
+
+   .score b {
+    font-size: 17px
+   }
+
+   .score small {
+    font-size: 9px
+   }
+
+   .card-unit strong {
+    font-size: 8px
+   }
+
+   .card-unit img {
+    height: 35px
+   }
+
+   .head small {
+    display: none
+   }
+  }
+
+  /* Portrait composition and artwork preview */
+  @media (min-height:740px) and (max-width:649px) {
+   .home {
+    justify-content: center;
+    padding-bottom: 35px
+   }
+
+   .hero {
+    min-height: 205px
+   }
+
+   .home-menu {
+    gap: 12px
+   }
+
+   .menu {
+    min-height: 79px
+   }
+  }
+
+  .arena-wrap.reference .controls {
+   display: none
+  }
+
+  /* ---- Engine additions (Claude): developer menu ---- */
+  .dev-dialog {
+   width: min(100%, 540px);
+   max-height: calc(100dvh - 40px);
+   overflow-y: auto;
+   padding: 14px;
+   display: grid;
+   gap: 10px
+  }
+
+  .dev-dialog h2 {
+   margin: 0
+  }
+
+  .dev-tabs {
+   margin: 0;
+   flex-wrap: wrap
+  }
+
+  .dev-tabs button {
+   min-height: 36px;
+   font-size: 11px;
+   padding: 6px 4px
+  }
+
+  .dev-page {
+   display: none;
+   gap: 10px
+  }
+
+  .dev-page.active {
+   display: grid
+  }
+
+  .dev-page .panel p {
+   margin: 8px 0 0
+  }
+
+  .dev-grid {
+   display: grid;
+   grid-template-columns: repeat(auto-fill, minmax(130px, 1fr));
+   gap: 6px;
+   margin-bottom: 8px
+  }
+
+  .dev-grid button {
+   font-size: 12px;
+   padding: 8px 6px
+  }
+
+  .dev-stats {
+   display: grid;
+   grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+   gap: 4px 12px;
+   font-size: 12px
+  }
+
+  .dev-stats div {
+   display: flex;
+   justify-content: space-between;
+   gap: 6px;
+   border-bottom: 1px solid #34516c55;
+   padding: 3px 0
+  }
+
+  .dev-stats span {
+   color: var(--muted)
+  }
+
+  .dev-stats b {
+   font-variant-numeric: tabular-nums
+  }
+
+  .dev-table-wrap {
+   overflow-x: auto
+  }
+
+  .dev-table {
+   width: 100%;
+   border-collapse: collapse;
+   font-size: 12px
+  }
+
+  .dev-table th {
+   text-align: left;
+   color: var(--muted);
+   font-weight: 700;
+   padding: 4px
+  }
+
+  .dev-table td {
+   padding: 3px 4px;
+   border-top: 1px solid #34516c55
+  }
+
+  .dev-table input {
+   width: 64px;
+   background: #102338;
+   border: 1px solid #557897;
+   color: var(--ink);
+   border-radius: 4px;
+   padding: 5px
+  }
+
+  #dev-panel {
+   z-index: 30
+  }
+ </style>
+</head>
+
+<body>
+ <main class="app" id="app">
+  <header class="top" id="top">
+   <div class="profile"><img class="crest" src="assets/crest.webp" alt="Commander badge">
+    <div class="grow"><strong>CAPFlyingFun</strong>
+     <div class="sub" id="profile-level">Lv. 3 · Commander</div>
+     <div class="xp"><i id="xp-fill"></i></div>
+    </div>
+   </div>
+   <div class="wallet"><span class="currency"><b>◆</b> <span id="gems">1,280</span></span><span class="currency gold"><b>⬢</b> <span id="coins">2,750</span></span></div>
+  </header>
+  <section id="home" class="screen home active">
+   <div class="hero" role="img" aria-label="Team Orange versus Team Lettuce, futuristic arena artwork from approved concept"></div>
+   <div class="home-menu"><button class="menu orange" data-go="campaign"><span class="mi">⚑</span><span class="mt"><strong>Campaign</strong><small>Battle through story operations</small></span><span class="arrow">›</span></button><button class="menu green" data-go="quick"><span class="mi">⚔</span><span class="mt"><strong>Quick Battle</strong><small>Jump into a territory battle</small></span><span class="arrow">›</span></button><button class="menu purple" data-go="upgrades"><span class="mi">⬡</span><span class="mt"><strong>Upgrades</strong><small>Research and strengthen your team</small></span><span class="arrow">›</span></button><button class="menu blue" data-go="settings"><span class="mi">⚙</span><span class="mt"><strong>Settings</strong><small>Customize your experience</small></span><span class="arrow">›</span></button></div>
+   <div class="foot">HD retro tactical · <span id="build-version">v0.2.0</span> · Step 1 arena</div>
+  </section>
+  <section id="campaign" class="screen">
+   <header class="head"><button class="iconbtn" data-back aria-label="Back">‹</button>
+    <h1>Campaign</h1><small>Operation select</small>
+   </header>
+   <div class="stack">
+    <div class="panel">
+     <div class="eyebrow">Chapter 01 / Orange frontier</div>
+     <h2 style="margin-top:7px">The Orange Uprising</h2>
+     <div class="muted">Learn to fight, deploy, and eventually automate your army. Missions below are navigation previews.</div>
+    </div>
+    <div class="panel mission">
+     <div class="num">01</div>
+     <div class="grow">
+      <h2>First Contact</h2>
+      <p>Movement · aiming · territory</p>
+     </div><button data-mission="1">Play</button>
+    </div>
+    <div class="panel mission">
+     <div class="num">02</div>
+     <div class="grow">
+      <h2>Hold the Line</h2>
+      <p>Deploy weapons · defend</p>
+     </div><button data-mission="2">Play</button>
+    </div>
+    <div class="panel mission">
+     <div class="num">03</div>
+     <div class="grow">
+      <h2>Reinforcements</h2>
+      <p>Unlock automatic targeting</p>
+     </div><button data-mission="3">Play</button>
+    </div>
+    <div class="panel mission">
+     <div class="num" style="opacity:.5">04</div>
+     <div class="grow">
+      <h2>Heavy Harvest</h2>
+      <p>Future content · merging</p>
+     </div><button disabled>Locked</button>
+    </div>
+   </div>
+  </section>
+  <section id="quick" class="screen">
+   <header class="head"><button class="iconbtn" data-back aria-label="Back">‹</button>
+    <h1>Quick Battle</h1><small>Match setup</small>
+   </header>
+   <div class="panel setup">
+    <div class="eyebrow">Territory conquest / 1 vs 1</div>
+    <h2 style="margin-top:8px">🍊 Team Orange <span style="color:var(--muted)">vs</span> Team Lettuce 🥬</h2><label for="difficulty">Opponent difficulty</label><select id="difficulty">
+     <option>Easy</option>
+     <option selected>Normal</option>
+     <option>Hard</option>
+    </select><label for="duration">Match duration</label><select id="duration">
+     <option value="180">3 minutes</option>
+     <option value="300">5 minutes</option>
+     <option value="420" selected>7 minutes</option>
+     <option value="600">10 minutes</option>
+    </select><label for="startmode">Starting control</label><select id="startmode">
+     <option value="manual">Manual</option>
+     <option value="assisted">Assisted</option>
+     <option value="auto" selected>Automatic (demo unlocked)</option>
+    </select>
+    <div class="stack"><button class="primary green" id="fresh-start">Start battle</button><button class="primary cyan" id="mid-start">Demo preview · mid-match UI mock</button>
+     <div class="notice"><b>Start battle</b> runs the real engine (Step 1): live 60 × 128 territory grid, bases, match timer and camera. Weapons, aiming and the AI arrive in later steps. <b>Demo preview</b> is the original UI mock, kept for reference.</div>
+    </div>
+   </div>
+  </section>
+  <section id="settings" class="screen">
+   <header class="head"><button class="iconbtn" data-back aria-label="Back">‹</button>
+    <h1>Settings</h1><small>System configuration</small>
+   </header>
+   <div class="settings-wrap">
+    <div class="tabs" id="settings-tabs"><button class="on" data-setting-tab="general">⚙ General</button><button data-setting-tab="controls">⌘ Controls</button><button data-setting-tab="access">◉ Accessibility</button><button data-setting-tab="account">♙ Profile</button><button data-setting-tab="dev">🛠 Developer</button></div>
+    <div>
+     <div class="setting-page active" data-setting-page="general">
+      <div class="panel">
+       <h2>♬ Audio</h2><label class="setting-row"><span>Sound effects</span><input type="range" min="0" max="100" data-setting="sfx"><output></output></label><label class="setting-row"><span>Music</span><input type="range" min="0" max="100" data-setting="music"><output></output></label>
+      </div>
+      <div class="panel">
+       <h2>▣ Graphics</h2>
+       <div class="setting-row"><span>Quality</span>
+        <div class="seg" data-seg="quality"><button data-value="Low">Low</button><button data-value="Medium">Med</button><button data-value="High">High</button><button data-value="Ultra">Ultra</button></div>
+       </div><label class="setting-row"><span>60 FPS target</span><input class="switch" type="checkbox" data-setting="fps"></label><label class="setting-row"><span>VFX / particles</span><input class="switch" type="checkbox" data-setting="vfx"></label>
+      </div>
+      <div class="notice">Audio, quality and FPS preferences are saved for engine integration; no actual audio or quality-dependent renderer is included.</div>
+     </div>
+     <div class="setting-page" data-setting-page="controls">
+      <div class="panel">
+       <h2>⌘ Controls</h2><label class="setting-row"><span>Control scheme</span><select data-setting="scheme">
+         <option>Virtual Stick + Aim</option>
+         <option>Tap to Move</option>
+        </select></label><label class="setting-row"><span>Aim assist</span><input class="switch" type="checkbox" data-setting="assist"></label><label class="setting-row"><span>Haptic feedback</span><input class="switch" type="checkbox" data-setting="haptics"></label><label class="setting-row"><span>Left-handed controls</span><input class="switch" type="checkbox" data-setting="leftHand"></label>
+      </div>
+      <div class="notice">Left-handed layout is reflected in the demo; other control preferences are reserved for Claude's engine.</div>
+     </div>
+     <div class="setting-page" data-setting-page="access">
+      <div class="panel">
+       <h2>◉ Accessibility</h2><label class="setting-row"><span>High contrast UI</span><input class="switch" type="checkbox" data-setting="contrast"></label><label class="setting-row"><span>Large UI text</span><input class="switch" type="checkbox" data-setting="large"></label><label class="setting-row"><span>Reduced motion</span><input class="switch" type="checkbox" data-setting="reduced"></label><label class="setting-row"><span>Colorblind palette (demo)</span><input class="switch" type="checkbox" data-setting="colorblind"></label><label class="setting-row"><span>Screen shake</span><input class="switch" type="checkbox" data-setting="shake"></label>
+      </div>
+     </div>
+     <div class="setting-page" data-setting-page="dev">
+      <div class="panel">
+       <h2>🛠 Developer tools</h2>
+       <p class="muted">Grant EXP, flip feature unlocks, edit weapon stats and set up battlefield situations without playing whole matches.</p><button class="primary cyan full" id="dev-open-settings">Open developer menu</button>
+      </div>
+     </div>
+     <div class="setting-page" data-setting-page="account">
+      <div class="panel">
+       <h2>Local demo profile</h2>
+       <p class="muted">Research and preferences stay in this browser if local storage is supported. No account, server or payments.</p><button class="full" id="reset">Reset demo progress</button>
+      </div>
+     </div>
+    </div>
+   </div>
+  </section>
+  <section id="upgrades" class="screen">
+   <header class="head"><button class="iconbtn" data-back aria-label="Back">‹</button>
+    <h1>Upgrades / Research</h1><small>Permanent progression</small>
+   </header>
+   <div class="tabs"><button class="on" data-up-tab="tree">⬡ Research Tree</button><button data-up-tab="team">▤ Team Upgrades</button></div>
+   <div id="tree-view">
+    <div class="tree" id="tree"><svg class="tree-lines" viewBox="0 0 600 345" preserveAspectRatio="none" aria-hidden="true">
+      <defs>
+       <filter id="glow">
+        <feGaussianBlur stdDeviation="3" result="b" />
+        <feMerge>
+         <feMergeNode in="b" />
+         <feMergeNode in="SourceGraphic" />
+        </feMerge>
+       </filter>
+      </defs>
+      <g fill="none" stroke-width="3" stroke-linejoin="round" filter="url(#glow)">
+       <path d="M300 56V105H100V174M300 105H500V174" stroke="#46e5dc" />
+       <path d="M300 56V174M100 174H500M300 174V232H200V289M300 232H400V289" stroke="#ffb943" />
+      </g>
+     </svg></div>
+    <div class="panel research-detail" id="research-detail"></div>
+    <p class="demo-tag">Research credits ◆ · demo values / no purchases</p>
+   </div>
+   <div id="team-view" class="hidden">
+    <div class="team-list" id="team-list"></div>
+    <div class="notice" style="margin-top:10px">Permanent research is separate from in-match points, tile HP, ATK, and merge levels.</div>
+   </div>
+  </section>
+  <section id="battle" class="screen battle-screen">
+   <div class="battle-head">
+    <div class="score" aria-label="Territory score">
+     <div class="orange-score" id="orange-score"><small>🍊 Team<br>Orange</small><b id="orange-percent">52%</b></div>
+     <div class="green-score" id="green-score"><b id="green-percent">48%</b><small>Team 🥬<br>Lettuce</small></div>
+    </div><button id="pause" class="iconbtn" aria-label="Pause battle">Ⅱ</button>
+   </div>
+   <div class="battle-meta"><span class="pill" id="battle-mission">DEMO / 1v1</span><span class="clock" id="timer">◷ 2:10</span><span class="pill" id="battle-mode">AUTO</span></div>
+   <div class="battle-body">
+    <div class="arena-wrap" id="arena-wrap"><canvas id="arena" class="arena" aria-label="Interactive mock territory arena"></canvas><img class="arena-ref" src="assets/arena-concept.webp" alt="Static arena art cropped from the approved design"><span class="arena-label" id="arena-label">MOCK BATTLE · NO AI</span>
+     <div class="map-tools"><button id="art-toggle" title="Toggle reference artwork">Art</button><button id="zoom-out" title="Zoom out" aria-label="Zoom out">－</button><button id="zoom" title="Zoom in" aria-label="Zoom in">＋</button><button id="fit" title="Fit arena">Fit</button><button id="dev-open" title="Developer menu" aria-label="Developer menu">🛠</button></div>
+     <div class="controls" id="controls">
+      <div class="joy" id="joystick" role="group" aria-label="Demo movement joystick">
+       <div class="stick" id="stick"></div>
+      </div><button class="aim" id="fire" aria-label="Preview fire">⊕<small>FIRE</small></button>
+     </div>
+    </div>
+    <aside class="battle-controls">
+     <div class="energy"><b>ϟ <span id="points">5</span></b>
+      <div class="energy-track" id="energy-track"></div><small id="energy-cap">MAX 20</small>
+     </div>
+     <div class="deck" id="deck"></div>
+     <div class="battle-buttons"><button id="control-mode" class="active-mode">🤖 Auto</button><button id="battle-upgrades">⬡ Upgrades</button><button id="battle-settings">⚙ Settings</button><button id="end-demo">⚑ End demo</button></div>
+     <div class="status" id="battle-status">Select a weapon or move your commander.</div>
+     <div class="demo-tag">Visual shell · simulated match</div>
+    </aside>
+   </div>
+  </section>
+  <section id="results" class="screen">
+   <header class="head"><button class="iconbtn" data-go="home" aria-label="Home">‹</button>
+    <h1>Battle Report</h1><small>Demo results</small>
+   </header>
+   <div class="result">
+    <div class="eyebrow">Simulation complete</div>
+    <h2 id="result-title">Victory</h2>
+    <div class="big" id="result-score">52% – 48%</div>
+    <div class="panel">
+     <div class="row between"><span>EXP awarded (demo)</span><strong>+40</strong></div>
+     <div class="row between" style="margin-top:10px"><span>Research credits (demo)</span><strong>+60 ◆</strong></div>
+    </div>
+    <div class="stack"><button class="primary green" data-go="quick">Another battle</button><button data-go="upgrades">Research upgrades</button><button data-go="home">Main menu</button></div>
+   </div>
+  </section>
+ </main>
+ <div class="dialog-back" id="modal" role="dialog" aria-modal="true" aria-labelledby="modal-title">
+  <div class="dialog">
+   <h2 id="modal-title">Paused</h2>
+   <p id="modal-text"></p>
+   <div class="stack" id="modal-actions"></div>
+  </div>
+ </div>
+ <div class="toast" id="toast" role="status"></div>
+ <script>
+  /* ENGINE SLOT (Claude, v0.2.0): the real engine lives in src/ and plugs in through
+     TeamOrangeShell.registerEngine(). source = 'demo' runs ChatGPT's DemoEngine (the
+     mid-match preview); source = 'real' hands the canvas, HUD and controls to the engine.
+     ENGINE HANDOFF: all simulation data below is mock-only. Keep views/CSS and replace DemoEngine.
+   Shell emits `tovl:action` with {type,payload}; integration can listen and call Shell.renderBattle(snapshot).
+   State fields: time,orange,points,cap,mode,units,player,aim,selected,zoom,paused. Coordinates normalized 0..1.
+   No networking or libraries. Assets are small WebP crops from the user-approved UI concept (not final sprites). */
+  (() => {
+   'use strict';
+   const $ = s => document.querySelector(s),
+    $$ = s => [...document.querySelectorAll(s)];
+   const defaults = {
+    sfx: 80,
+    music: 60,
+    quality: 'High',
+    fps: true,
+    vfx: true,
+    scheme: 'Virtual Stick + Aim',
+    assist: true,
+    haptics: true,
+    leftHand: false,
+    contrast: false,
+    large: false,
+    reduced: false,
+    colorblind: false,
+    shake: false
+   };
+   const initial = {
+    gems: 1280,
+    coins: 2750,
+    xp: 240,
+    levels: {
+     auto: 1,
+     hp: 2,
+     atk: 2,
+     income: 1,
+     cannon: 1,
+     minion: 2
+    },
+    settings: defaults
+   };
+   let save;
+   try {
+    let s = JSON.parse(localStorage.getItem('tovl-shell-v1') || 'null');
+    save = {
+     ...initial,
+     ...s,
+     levels: {
+      ...initial.levels,
+      ...s?.levels
+     },
+     settings: {
+      ...defaults,
+      ...s?.settings
+     }
+    }
+   } catch {
+    save = structuredClone(initial)
+   }
+   const persist = () => {
+    try {
+     localStorage.setItem('tovl-shell-v1', JSON.stringify(save))
+    } catch {}
+   };
+   const fmt = n => Math.floor(n).toLocaleString();
+   const emit = (type, payload = {}) => window.dispatchEvent(new CustomEvent('tovl:action', {
+    detail: {
+     type,
+     payload
+    }
+   }));
+   let current = 'home',
+    history = [],
+    toastTimer;
+   // Engine slot: which battle owns the canvas right now.
+   let engine = null,
+    source = 'demo';
+   const real = () => source === 'real' && engine;
+
+   function toast(s) {
+    $('#toast').textContent = s;
+    $('#toast').classList.add('show');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => $('#toast').classList.remove('show'), 2000)
+   }
+
+   function profile() {
+    $('#gems').textContent = fmt(save.gems);
+    $('#coins').textContent = fmt(save.coins);
+    $('#profile-level').textContent = `Lv. ${Math.floor(save.xp/100)+1} · Commander`;
+    $('#xp-fill').style.width = `${save.xp%100}%`;
+   }
+
+   function go(page, {
+    back = false
+   } = {}) {
+    if (!$('#' + page)?.classList.contains('screen')) return;
+    if (current === page) return;
+    if (!back) history.push(current);
+    if (current === 'battle' && page !== 'battle') real() ? engine.pause(true) : DemoEngine.pause(true);
+    current = page;
+    $$('.screen').forEach(e => e.classList.toggle('active', e.id === page));
+    $('#app').classList.toggle('in-battle', page === 'battle');
+    window.scrollTo(0, 0);
+    if (page === 'battle') {
+     real() ? engine.pause(false) : DemoEngine.pause(false);
+     requestAnimationFrame(draw)
+    }
+    if (page === 'upgrades') renderResearch();
+    if (page === 'settings') syncSettings();
+    emit('navigate', {
+     page
+    });
+   }
+
+   function back() {
+    go(history.pop() || 'home', {
+     back: true
+    })
+   }
+   $$('[data-go]').forEach(b => b.addEventListener('click', () => go(b.dataset.go)));
+   $$('[data-back]').forEach(b => b.addEventListener('click', back));
+
+   function modal(title, text, actions) {
+    $('#modal-title').textContent = title;
+    $('#modal-text').textContent = text;
+    $('#modal-actions').replaceChildren(...actions.map(a => {
+     let b = document.createElement('button');
+     b.textContent = a[0];
+     if (a[2]) b.className = 'primary cyan';
+     b.onclick = () => {
+      closeModal();
+      a[1]()
+     };
+     return b
+    }));
+    $('#modal').classList.add('open');
+    $('#modal-actions button')?.focus()
+   }
+
+   function closeModal() {
+    $('#modal').classList.remove('open')
+   }
+
+   function applySettings() {
+    let s = save.settings;
+    document.body.classList.toggle('large-ui', s.large);
+    document.body.classList.toggle('contrast', s.contrast);
+    document.body.classList.toggle('reduced', s.reduced);
+    $('#controls').style.flexDirection = s.leftHand ? 'row-reverse' : 'row';
+    if (current === 'battle') draw()
+   }
+
+   function syncSettings() {
+    $$('[data-setting]').forEach(e => {
+     let v = save.settings[e.dataset.setting];
+     if (e.type === 'checkbox') e.checked = v;
+     else e.value = v;
+     if (e.type === 'range') e.nextElementSibling.textContent = v + '%'
+    });
+    $$('[data-seg] button').forEach(b => b.classList.toggle('on', b.dataset.value === save.settings[b.parentElement.dataset.seg]));
+    applySettings()
+   }
+   $$('[data-setting]').forEach(e => e.addEventListener('input', () => {
+    let v = e.type === 'checkbox' ? e.checked : e.type === 'range' ? Number(e.value) : e.value;
+    save.settings[e.dataset.setting] = v;
+    if (e.type === 'range') e.nextElementSibling.textContent = v + '%';
+    persist();
+    applySettings();
+    emit('setting', {
+     key: e.dataset.setting,
+     value: v
+    })
+   }));
+   $$('[data-seg] button').forEach(b => b.onclick = () => {
+    save.settings[b.parentElement.dataset.seg] = b.dataset.value;
+    persist();
+    syncSettings();
+    emit('setting', {
+     key: b.parentElement.dataset.seg,
+     value: b.dataset.value
+    })
+   });
+   $$('[data-setting-tab]').forEach(b => b.onclick = () => {
+    $$('[data-setting-tab]').forEach(x => x.classList.toggle('on', x === b));
+    $$('[data-setting-page]').forEach(x => x.classList.toggle('active', x.dataset.settingPage === b.dataset.settingTab))
+   });
+   $('#reset').onclick = () => modal('Reset demo?', 'This clears the local prototype research and settings.', [
+    ['Reset', () => {
+     save = structuredClone(initial);
+     persist();
+     profile();
+     syncSettings();
+     toast('Demo reset')
+    }, true],
+    ['Cancel', () => {}]
+   ]);
+   const research = {
+    auto: {
+     name: 'Automation',
+     icon: '⚙',
+     desc: 'Unlock independent target acquisition and automatic weapon control.',
+     cost: 300,
+     max: 3
+    },
+    hp: {
+     name: 'Tile HP',
+     icon: '▤',
+     desc: 'Research additional defensive options for your territory.',
+     cost: 260,
+     max: 3
+    },
+    atk: {
+     name: 'ATK',
+     icon: '⚔',
+     desc: 'Research stronger paint-piercing options. Actual match ATK remains a separate upgrade.',
+     cost: 320,
+     max: 3
+    },
+    income: {
+     name: 'Base Income',
+     icon: '⬢',
+     desc: 'Unlock additional economy options for your team.',
+     cost: 240,
+     max: 3
+    },
+    cannon: {
+     name: 'Cannon',
+     icon: '◉',
+     desc: 'Unlock artillery research and future merge options.',
+     cost: 280,
+     max: 3
+    },
+    minion: {
+     name: 'Minions',
+     icon: '♟',
+     desc: 'Unlock improved squad behaviors and future merge options.',
+     cost: 220,
+     max: 3
+    }
+   };
+   let selectedResearch = 'atk';
+
+   function renderResearch() {
+    let tree = $('#tree');
+    tree.querySelectorAll('.node').forEach(n => n.remove());
+    Object.entries(research).forEach(([id, r]) => {
+     let b = document.createElement('button');
+     b.className = 'node' + (selectedResearch === id ? ' selected' : '');
+     b.dataset.id = id;
+     b.setAttribute('aria-label', `${r.name} level ${save.levels[id]} of ${r.max}`);
+     b.innerHTML = `<span>${r.icon}</span><strong>${r.name}</strong><small>Lv. ${save.levels[id]}/${r.max}</small>`;
+     b.onclick = () => {
+      selectedResearch = id;
+      renderResearch()
+     };
+     tree.append(b)
+    });
+    let r = research[selectedResearch],
+     lv = save.levels[selectedResearch];
+    $('#research-detail').innerHTML = `<div class="desc"><strong>${r.icon} ${r.name} · Lv. ${lv}${lv<r.max?' → '+(lv+1):' · MAX'}</strong><p>${r.desc}</p></div><button class="primary" ${lv>=r.max||save.gems<r.cost?'disabled':''}>${lv>=r.max?'Max level':`Research ◆ ${r.cost}`}</button>`;
+    $('#research-detail button').onclick = () => {
+     if (lv >= r.max || save.gems < r.cost) return;
+     save.gems -= r.cost;
+     save.levels[selectedResearch]++;
+     persist();
+     profile();
+     renderResearch();
+     emit('research', {
+      id: selectedResearch,
+      level: save.levels[selectedResearch]
+     });
+     toast('Research complete (demo)')
+    };
+    renderTeam()
+   }
+   $$('[data-up-tab]').forEach(b => b.onclick = () => {
+    $$('[data-up-tab]').forEach(x => x.classList.toggle('on', x === b));
+    $('#tree-view').classList.toggle('hidden', b.dataset.upTab !== 'tree');
+    $('#team-view').classList.toggle('hidden', b.dataset.upTab !== 'team')
+   });
+   const cards = [{
+    id: 'soldier',
+    name: 'Rapid Gun',
+    cost: 3,
+    type: 'turret',
+    img: 'assets/card-rapid-gun.webp'
+   }, {
+    id: 'drone',
+    name: 'Scout',
+    cost: 2,
+    type: 'drone',
+    img: 'assets/card-scout.webp'
+   }, {
+    id: 'cannon',
+    name: 'Cannon',
+    cost: 5,
+    type: 'cannon',
+    img: 'assets/card-cannon.webp'
+   }, {
+    id: 'tower',
+    name: 'Shield Wall',
+    cost: 3,
+    type: 'tower',
+    img: 'assets/card-shield-wall.webp'
+   }];
+
+   function renderTeam() {
+    $('#team-list').innerHTML = cards.map(c => `<div class="panel team-item"><img src="${c.img}" alt=""><div class="grow"><strong>${c.name}</strong><p>${c.type==='drone'?'Mobile RTS unit':'Stationary defense'}</p><span class="pill">Research Lv. ${c.id==='cannon'?save.levels.cannon:1}</span></div></div>`).join('')
+   }
+   const makeUnits = () => [{
+    x: .20,
+    y: .19,
+    team: 0,
+    type: 'cannon',
+    hp: 1
+   }, {
+    x: .31,
+    y: .36,
+    team: 0,
+    type: 'soldier',
+    hp: .76
+   }, {
+    x: .30,
+    y: .42,
+    team: 0,
+    type: 'soldier',
+    hp: .91
+   }, {
+    x: .80,
+    y: .31,
+    team: 1,
+    type: 'cannon',
+    hp: .93
+   }, {
+    x: .65,
+    y: .27,
+    team: 1,
+    type: 'soldier',
+    hp: .8
+   }, {
+    x: .72,
+    y: .43,
+    team: 1,
+    type: 'soldier',
+    hp: .84
+   }, {
+    x: .67,
+    y: .10,
+    team: 1,
+    type: 'drone',
+    hp: 1
+   }, {
+    x: .19,
+    y: .85,
+    team: 0,
+    type: 'tower',
+    hp: 1
+   }, {
+    x: .80,
+    y: .85,
+    team: 1,
+    type: 'tower',
+    hp: 1
+   }];
+   let battle = {
+    time: 130,
+    orange: 52,
+    points: 5,
+    cap: 20,
+    mode: 'auto',
+    units: makeUnits(),
+    player: {
+     x: .36,
+     y: .68
+    },
+    aim: {
+     x: .62,
+     y: .58
+    },
+    selected: null,
+    zoom: 1,
+    paused: true,
+    mid: true,
+    mission: 0
+   };
+   let running = false,
+    last = 0,
+    acc = 0,
+    shotUntil = 0;
+   const DemoEngine = {
+    start({
+     mid = true,
+     mission = 0
+    } = {}) {
+     source = 'demo';
+     setBattleChrome();
+     battle = {
+      time: mid ? 130 : Number($('#duration').value),
+      orange: mid ? 52 : 50,
+      points: 5,
+      cap: 20,
+      mode: mission === 1 ? 'manual' : $('#startmode').value,
+      units: mid ? makeUnits() : makeUnits().filter(u => u.type === 'tower'),
+      player: {
+       x: .36,
+       y: .68
+      },
+      aim: {
+       x: .62,
+       y: .58
+      },
+      selected: null,
+      zoom: 1,
+      paused: false,
+      mid,
+      mission
+     };
+     running = true;
+     acc = 0;
+     last = performance.now();
+     $('#arena-wrap').classList.remove('reference');
+     $('#art-toggle').textContent = 'Art';
+     $('#arena-label').textContent = 'MOCK BATTLE · NO AI';
+     go('battle');
+     renderBattle();
+     emit('battle-start', {
+      mid,
+      mission,
+      difficulty: $('#difficulty').value,
+      duration: battle.time,
+      mode: battle.mode
+     });
+    },
+    pause(v) {
+     battle.paused = v;
+     last = performance.now()
+    },
+    select(id) {
+     battle.selected = battle.selected === id ? null : id;
+     renderBattle();
+     emit('select-card', {
+      id: battle.selected
+     })
+    },
+    place(x, y) {
+     let c = cards.find(c => c.id === battle.selected);
+     if (!c) return false;
+     if (battle.points < c.cost) {
+      toast('Not enough battle points');
+      return true
+     }
+     if (x > front(y)) {
+      toast('Place on your own territory');
+      return true
+     }
+     battle.points -= c.cost;
+     battle.units.push({
+      x,
+      y,
+      team: 0,
+      type: c.type,
+      hp: 1
+     });
+     battle.selected = null;
+     renderBattle();
+     emit('place', {
+      id: c.id,
+      x,
+      y
+     });
+     toast(c.name + ' placed (visual only)');
+     return true
+    },
+    move(dx, dy) {
+     battle.player.x = Math.max(.035, Math.min(.965, battle.player.x + dx));
+     battle.player.y = Math.max(.035, Math.min(.965, battle.player.y + dy));
+     emit('move', {
+      x: battle.player.x,
+      y: battle.player.y
+     });
+     draw()
+    },
+    fire() {
+     shotUntil = performance.now() + 220;
+     draw();
+     emit('fire', {
+      ...battle.aim
+     });
+    },
+    end() {
+     if (!running) return;
+     running = false;
+     battle.paused = true;
+     save.xp += 40;
+     save.gems += 60;
+     persist();
+     profile();
+     $('#result-title').textContent = battle.orange === 50 ? 'Draw preview' : battle.orange > 50 ? 'Victory preview' : 'Defeat preview';
+     $('#result-score').textContent = `${battle.orange}% – ${100-battle.orange}%`;
+     go('results');
+     emit('battle-end', {
+      orange: battle.orange
+     })
+    }
+   };
+
+   function front(y) {
+    return battle.mid ? .52 + .055 * Math.sin(y * 19) + .026 * Math.cos(y * 39) : .5
+   }
+
+   function renderBattle() {
+    let s = battle;
+    $('#orange-score').style.width = s.orange + '%';
+    let lettuce = s.lettuce ?? 100 - s.orange;
+    $('#green-score').style.width = lettuce + '%';
+    $('#orange-percent').textContent = s.orange + '%';
+    $('#green-percent').textContent = lettuce + '%';
+    $('#timer').textContent = `◷ ${Math.floor(s.time/60)}:${String(s.time%60).padStart(2,'0')}`;
+    $('#points').textContent = Math.floor(s.points);
+    $('#energy-cap').textContent = 'MAX ' + s.cap;
+    $('#energy-track').innerHTML = Array.from({
+     length: 10
+    }, (_, i) => `<i class="${i<s.points/s.cap*10?'filled':''}"></i>`).join('');
+    $('#battle-mission').textContent = s.mission ? 'MISSION 0' + s.mission : (s.label || 'DEMO / 1v1');
+    $('#battle-mode').textContent = s.mode.toUpperCase();
+    $('#control-mode').textContent = ({
+     manual: '🎮 Manual',
+     assisted: '🎯 Assisted',
+     auto: '🤖 Auto'
+    })[s.mode];
+    $('#control-mode').classList.toggle('active-mode', s.mode === 'auto');
+    $('#deck').innerHTML = cards.map(c => `<button class="card-unit ${s.selected===c.id?'selected':''} ${s.points<c.cost?'unaffordable':''}" data-card="${c.id}" aria-pressed="${s.selected===c.id}"><img src="${c.img}" alt=""><strong>${c.name}</strong><em>ϟ ${c.cost}</em></button>`).join('') + '<button class="card-unit lock" disabled><span>🔒</span><strong>Locked</strong></button>';
+    $$('[data-card]').forEach(b => b.onclick = () => real() ? engine.onCardSelect(b.dataset.card) : DemoEngine.select(b.dataset.card));
+    if (!real()) $('#battle-status').textContent = s.selected ? `Tap owned territory to place ${cards.find(c=>c.id===s.selected).name}.` : 'Mock battle · move, aim, select and place.';
+    draw()
+   }
+   $('#mid-start').onclick = () => DemoEngine.start({
+    mid: true
+   });
+   $('#fresh-start').onclick = () => engine ? engine.startQuickBattle() : DemoEngine.start({
+    mid: false
+   });
+   $$('[data-mission]').forEach(b => b.onclick = () => DemoEngine.start({
+    mid: false,
+    mission: Number(b.dataset.mission)
+   }));
+   $('#pause').onclick = () => {
+    if (real()) {
+     engine.pause(true);
+     modal('Battle paused', 'The match clock is stopped.', [
+      ['Resume', () => engine.pause(false), true],
+      ['Settings', () => go('settings')],
+      ['Developer menu', () => {
+       engine.pause(false);
+       window.TOVL?.DevMenu?.open()
+      }],
+      ['End battle', () => engine.end('surrender')],
+      ['Main menu', () => {
+       engine.abandon();
+       go('home')
+      }]
+     ]);
+     return
+    }
+    DemoEngine.pause(true);
+    modal('Battle paused', 'This is a UI preview. Resume the simulated match or return to the menu.', [
+     ['Resume', () => DemoEngine.pause(false), true],
+     ['Settings', () => go('settings')],
+     ['End demo', () => DemoEngine.end()],
+     ['Main menu', () => {
+      running = false;
+      go('home')
+     }]
+    ])
+   };
+   $('#battle-settings').onclick = () => go('settings');
+   $('#battle-upgrades').onclick = () => go('upgrades');
+   $('#end-demo').onclick = () => {
+    if (real()) {
+     engine.pause(true);
+     modal('End battle?', 'End the match now and see the battle report with the current territory score.', [
+      ['End & view report', () => engine.end('surrender'), true],
+      ['Resume', () => engine.pause(false)]
+     ]);
+     return
+    }
+    DemoEngine.pause(true);
+    modal('End demo?', 'Show the sample battle report and grant demo rewards.', [
+     ['End & view report', () => DemoEngine.end(), true],
+     ['Resume', () => DemoEngine.pause(false)]
+    ])
+   };
+   $('#control-mode').onclick = () => {
+    if (real()) return engine.cycleMode();
+    let modes = ['manual', 'assisted', 'auto'];
+    battle.mode = modes[(modes.indexOf(battle.mode) + 1) % 3];
+    renderBattle();
+    emit('control-mode', {
+     mode: battle.mode
+    })
+   };
+   $('#art-toggle').onclick = () => {
+    let a = $('#arena-wrap');
+    a.classList.toggle('reference');
+    $('#art-toggle').textContent = a.classList.contains('reference') ? 'Live UI' : 'Art';
+    $('#arena-label').textContent = a.classList.contains('reference') ? 'ORIGINAL CONCEPT CROP' : real() ? 'LIVE ARENA · STEP 1' : 'MOCK BATTLE · NO AI';
+    toast(a.classList.contains('reference') ? 'Static art reference' : 'Interactive mock arena')
+   };
+   $('#zoom').onclick = () => {
+    if (real()) return engine.zoomIn();
+    battle.zoom = Math.min(2.5, battle.zoom + .5);
+    draw()
+   };
+   $('#zoom-out').onclick = () => {
+    if (real()) return engine.zoomOut();
+    battle.zoom = Math.max(1, battle.zoom - .5);
+    draw()
+   };
+   $('#fit').onclick = () => {
+    if (real()) return engine.fit();
+    battle.zoom = 1;
+    draw()
+   };
+   const openDev = () => window.TOVL?.DevMenu ? TOVL.DevMenu.open() : toast('Developer menu not loaded');
+   $('#dev-open').onclick = openDev;
+   $('#dev-open-settings').onclick = openDev;
+   const canvas = $('#arena'),
+    ctx = canvas.getContext('2d');
+   let viewport = {
+    x: 0,
+    y: 0,
+    w: 1,
+    h: 1,
+    scale: 1
+   };
+
+   function seeded(i) {
+    let n = Math.sin(i * 127.1 + 311.7) * 43758.5453;
+    return n - Math.floor(n)
+   }
+
+   function draw() {
+    if (current !== 'battle') return;
+    if (real()) return engine.render();
+    let r = canvas.getBoundingClientRect(),
+     dpr = Math.min(devicePixelRatio || 1, 2);
+    if (!r.width || !r.height) return;
+    let w = Math.round(r.width * dpr),
+     h = Math.round(r.height * dpr);
+    if (canvas.width !== w || canvas.height !== h) {
+     canvas.width = w;
+     canvas.height = h
+    }
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, r.width, r.height);
+    ctx.fillStyle = '#081523';
+    ctx.fillRect(0, 0, r.width, r.height);
+    let baseW = Math.min(r.width - 12, (r.height - 12) * .62),
+     baseH = baseW / .62;
+    let bw = baseW * battle.zoom,
+     bh = baseH * battle.zoom,
+     ox = (r.width - bw) / 2,
+     oy = (r.height - bh) / 2;
+    if (battle.zoom > 1) {
+     ox = Math.min(6, Math.max(r.width - bw - 6, r.width / 2 - battle.player.x * bw));
+     oy = Math.min(6, Math.max(r.height - bh - 6, r.height / 2 - battle.player.y * bh))
+    }
+    viewport = {
+     x: ox,
+     y: oy,
+     w: bw,
+     h: bh
+    };
+    ctx.save();
+    ctx.translate(ox, oy);
+    ctx.fillStyle = '#243a4b';
+    ctx.fillRect(-6, -6, bw + 12, bh + 12);
+    let cols = 60,
+     rows = 128,
+     tw = bw / cols,
+     th = bh / rows;
+    let cb = save.settings.colorblind;
+    for (let y = 0; y < rows; y++)
+     for (let x = 0; x < cols; x++) {
+      let o = (x + .5) / cols < front((y + .5) / rows);
+      let q = seeded(x + y * cols);
+      ctx.fillStyle = o ? (cb ? `hsl(34 85% ${46+q*7}%)` : `hsl(25 91% ${46+q*8}%)`) : (cb ? `hsl(207 77% ${42+q*8}%)` : `hsl(98 61% ${35+q*8}%)`);
+      ctx.fillRect(x * tw, y * th, tw + .25, th + .25)
+     }
+    ctx.strokeStyle = '#0a1b2b35';
+    ctx.lineWidth = .55;
+    ctx.beginPath();
+    for (let x = 0; x <= cols; x += 2) {
+     ctx.moveTo(x * tw, 0);
+     ctx.lineTo(x * tw, bh)
+    }
+    for (let y = 0; y <= rows; y += 2) {
+     ctx.moveTo(0, y * th);
+     ctx.lineTo(bw, y * th)
+    }
+    ctx.stroke();
+    if (battle.mid) {
+     ctx.fillStyle = '#3a5166';
+     for (let j = 0; j < 7; j++) {
+      let x = .47 + .06 * Math.sin(j * 1.8),
+       y = .06 + j * .133;
+      ctx.fillRect(x * bw, y * bh, bw * .045, bh * .038)
+     }
+    }
+    let size = Math.max(8, bw * .045);
+
+    function unit(u, player = false) {
+     let x = u.x * bw,
+      y = u.y * bh,
+      c = u.team ? (cb ? '#42aeff' : '#8ce548') : '#ff9d2b',
+      dark = u.team ? (cb ? '#0e4f82' : '#335b24') : '#87421d',
+      a = Math.atan2((battle.aim.y - u.y) * bh, (battle.aim.x - u.x) * bw);
+     if (!player) a = u.team ? Math.PI : 0;
+     ctx.save();
+     ctx.translate(x, y);
+     ctx.fillStyle = '#0006';
+     ctx.beginPath();
+     ctx.ellipse(2, 4, size * .7, size * .5, 0, 0, Math.PI * 2);
+     ctx.fill();
+     if (player) {
+      ctx.strokeStyle = '#fff4bd';
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.arc(0, 0, size * .83, 0, Math.PI * 2);
+      ctx.stroke()
+     }
+     ctx.rotate(a);
+     let g = ctx.createLinearGradient(-size * .5, -size * .5, size * .6, size * .6);
+     g.addColorStop(0, '#d5e5ed');
+     g.addColorStop(.28, c);
+     g.addColorStop(1, dark);
+     if (u.type === 'drone') {
+      ctx.fillStyle = g;
+      ctx.beginPath();
+      ctx.moveTo(size * .8, 0);
+      ctx.lineTo(-size * .6, -size * .7);
+      ctx.lineTo(-size * .23, 0);
+      ctx.lineTo(-size * .6, size * .7);
+      ctx.closePath();
+      ctx.fill();
+      ctx.strokeStyle = '#152a37';
+      ctx.stroke()
+     } else if (u.type === 'tower' || u.type === 'cannon' || u.type === 'turret') {
+      ctx.fillStyle = '#233342';
+      ctx.fillRect(-size * .64, -size * .64, size * 1.28, size * 1.28);
+      ctx.strokeStyle = '#7a9aaa';
+      ctx.strokeRect(-size * .64, -size * .64, size * 1.28, size * 1.28);
+      ctx.fillStyle = g;
+      ctx.beginPath();
+      ctx.arc(0, 0, size * .52, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#cbdbe4';
+      ctx.fillRect(0, -size * .14, size * .83, size * .28);
+      ctx.fillStyle = dark;
+      ctx.fillRect(size * .65, -size * .19, size * .2, size * .38)
+     } else {
+      ctx.fillStyle = '#23313d';
+      ctx.fillRect(-size * .33, -size * .5, size * .24, size);
+      ctx.fillRect(-size * .02, -size * .5, size * .24, size);
+      ctx.fillStyle = g;
+      ctx.beginPath();
+      ctx.ellipse(0, 0, size * .5, size * .42, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#213040';
+      ctx.fillRect(size * .03, -size * .35, size * .19, size * .7);
+      ctx.fillStyle = '#a4bbc9';
+      ctx.fillRect(size * .18, -size * .1, size * .58, size * .2)
+     }
+     ctx.restore();
+     ctx.fillStyle = '#101c23';
+     ctx.fillRect(x - size * .6, y - size * .9, size * 1.2, 3);
+     ctx.fillStyle = '#a1ef64';
+     ctx.fillRect(x - size * .6, y - size * .9, size * 1.2 * (u.hp ?? 1), 2)
+    }
+    battle.units.forEach(u => unit(u));
+    unit({
+     ...battle.player,
+     team: 0,
+     type: 'soldier',
+     hp: 1
+    }, true);
+    let px = battle.player.x * bw,
+     py = battle.player.y * bh,
+     ax = battle.aim.x * bw,
+     ay = battle.aim.y * bh;
+    ctx.strokeStyle = performance.now() < shotUntil ? '#fff3a1' : '#e7f8ffdc';
+    ctx.lineWidth = performance.now() < shotUntil ? 3 : 1.5;
+    ctx.setLineDash(performance.now() < shotUntil ? [] : [4, 5]);
+    ctx.beginPath();
+    ctx.moveTo(px, py);
+    ctx.lineTo(ax, ay);
+    ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.beginPath();
+    ctx.arc(ax, ay, 5, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(ax - 8, ay);
+    ctx.lineTo(ax + 8, ay);
+    ctx.moveTo(ax, ay - 8);
+    ctx.lineTo(ax, ay + 8);
+    ctx.stroke();
+    ctx.restore();
+   }
+
+   function coords(e) {
+    let r = canvas.getBoundingClientRect();
+    return {
+     x: (e.clientX - r.left - viewport.x) / viewport.w,
+     y: (e.clientY - r.top - viewport.y) / viewport.h
+    }
+   }
+   canvas.addEventListener('pointerdown', e => {
+    if (real() || battle.paused) return;
+    let p = coords(e);
+    if (p.x < 0 || p.x > 1 || p.y < 0 || p.y > 1) return;
+    if (!DemoEngine.place(p.x, p.y)) {
+     battle.aim = p;
+     emit('aim', p);
+     draw()
+    }
+   });
+   let joy = null;
+   $('#joystick').addEventListener('pointerdown', e => {
+    if (real()) engine.onJoystick();
+    e.currentTarget.setPointerCapture(e.pointerId);
+    joy = {
+     id: e.pointerId,
+     x: 0,
+     y: 0
+    };
+    updateJoy(e)
+   });
+
+   function updateJoy(e) {
+    if (!joy || joy.id !== e.pointerId) return;
+    let r = $('#joystick').getBoundingClientRect(),
+     dx = (e.clientX - r.left - r.width / 2) / (r.width / 2),
+     dy = (e.clientY - r.top - r.height / 2) / (r.height / 2),
+     m = Math.max(1, Math.hypot(dx, dy));
+    joy.x = dx / m;
+    joy.y = dy / m;
+    $('#stick').style.transform = `translate(${joy.x*20}px,${joy.y*20}px)`
+   }
+   $('#joystick').addEventListener('pointermove', updateJoy);
+
+   function releaseJoy() {
+    joy = null;
+    $('#stick').style.transform = ''
+   } ['pointerup', 'pointercancel', 'lostpointercapture'].forEach(n => $('#joystick').addEventListener(n, releaseJoy));
+   $('#fire').onclick = () => real() ? engine.onFire() : DemoEngine.fire();
+   let keys = new Set();
+   window.addEventListener('keydown', e => {
+    if (current !== 'battle' || e.target.matches('input,select')) return;
+    let k = e.key.toLowerCase();
+    if (real()) {
+     if (/^[1-4]$/.test(k)) engine.onCardSelect(cards[Number(k) - 1].id);
+     return
+    }
+    if (battle.paused) return;
+    if (['w', 'a', 's', 'd', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright', ' '].includes(k)) {
+     e.preventDefault();
+     keys.add(k);
+     if (k === ' ') DemoEngine.fire()
+    }
+    if (/^[1-4]$/.test(k)) DemoEngine.select(cards[Number(k) - 1].id)
+   });
+   window.addEventListener('keyup', e => keys.delete(e.key.toLowerCase()));
+   window.addEventListener('blur', () => {
+    keys.clear();
+    releaseJoy()
+   });
+   window.addEventListener('resize', () => requestAnimationFrame(draw));
+
+   function tick(now) {
+    let dt = Math.min(.1, (now - last) / 1000 || 0);
+    last = now;
+    if (current === 'battle' && running && !battle.paused) {
+     acc += dt;
+     if (acc >= 1) {
+      acc -= 1;
+      battle.time = Math.max(0, battle.time - 1);
+      battle.points = Math.min(battle.cap, battle.points + 1);
+      renderBattle();
+      if (!battle.time) DemoEngine.end()
+     }
+     let x = (keys.has('d') || keys.has('arrowright') ? 1 : 0) - (keys.has('a') || keys.has('arrowleft') ? 1 : 0) + (joy?.x || 0),
+      y = (keys.has('s') || keys.has('arrowdown') ? 1 : 0) - (keys.has('w') || keys.has('arrowup') ? 1 : 0) + (joy?.y || 0);
+     if (x || y) {
+      let n = Math.max(1, Math.hypot(x, y));
+      DemoEngine.move(x / n * dt * .24, y / n * dt * .24)
+     }
+     if (shotUntil && now > shotUntil) {
+      shotUntil = 0;
+      draw()
+     }
+    }
+    requestAnimationFrame(tick)
+   }
+   window.TeamOrangeShell = {
+    navigate: go,
+    renderBattle(snapshot) {
+     battle = {
+      ...battle,
+      ...snapshot
+     };
+     renderBattle()
+    },
+    getSettings: () => ({
+     ...save.settings
+    }),
+    getProgress: () => structuredClone(save),
+    setStatus: s => $('#battle-status').textContent = s,
+    disableDemo() {
+     running = false;
+     DemoEngine.pause(true)
+    },
+    emit,
+    /* ---- Engine slot API (Claude) ---- */
+    registerEngine(e) {
+     engine = e
+    },
+    battleSource: () => source,
+    currentScreen: () => current,
+    toast,
+    modal,
+    getQuickSetup: () => ({
+     difficulty: $('#difficulty').value,
+     duration: Number($('#duration').value),
+     mode: $('#startmode').value
+    }),
+    // Hand the battle screen to the real engine
+    beginRealBattle({
+     label
+    } = {}) {
+     running = false; // stop the demo clock
+     source = 'real';
+     battle = {
+      ...battle,
+      selected: null,
+      mission: 0,
+      mid: false,
+      label
+     };
+     $('#arena-wrap').classList.remove('reference');
+     $('#art-toggle').textContent = 'Art';
+     setBattleChrome();
+     go('battle');
+     $('#battle-status').textContent = 'Live arena · pinch or use － ＋ to zoom, two fingers to pan, Fit to reset.'
+    },
+    showResults({
+     title,
+     orange,
+     lettuce,
+     reason
+    }) {
+     save.xp += 40;
+     save.gems += 60;
+     persist();
+     profile();
+     $('#result-title').textContent = reason === 'time' ? title : title + (reason === 'surrender' ? ' · ended early' : ' · dev end');
+     $('#result-score').textContent = `${orange}% – ${lettuce}%`;
+     $('#results .head small').textContent = 'Live engine · Step 1';
+     go('results')
+    },
+    updateProgress(fn) {
+     fn(save);
+     persist();
+     profile();
+     if (current === 'upgrades') renderResearch()
+    }
+   };
+
+   // Labels that differ between the demo mock and the live engine
+   function setBattleChrome() {
+    let live = source === 'real';
+    $('#arena-label').textContent = live ? 'LIVE ARENA · STEP 1' : 'MOCK BATTLE · NO AI';
+    $('.battle-controls .demo-tag').textContent = live ? `Live engine · v${window.TOVL?.VERSION || '?'} · Step 1` : 'Visual shell · simulated match';
+    $('#end-demo').textContent = live ? '⚑ End battle' : '⚑ End demo';
+    if (!live) $('#results .head small').textContent = 'Demo results'
+   }
+   profile();
+   syncSettings();
+   renderResearch();
+   requestAnimationFrame(tick);
+  })();
+ </script>
+ <!-- Live engine (Claude). Load order matters: config → sim → render → input → dev → game. -->
+ <script src="src/sim/config.js"></script>
+ <script src="src/sim/grid.js"></script>
+ <script src="src/sim/spatial.js"></script>
+ <script src="src/sim/scenarios.js"></script>
+ <script src="src/sim/match.js"></script>
+ <script src="src/render/camera.js"></script>
+ <script src="src/render/arenaRenderer.js"></script>
+ <script src="src/input/arenaInput.js"></script>
+ <script src="src/dev/devMenu.js"></script>
+ <script src="src/game.js"></script>
+</body>
+
+</html>
