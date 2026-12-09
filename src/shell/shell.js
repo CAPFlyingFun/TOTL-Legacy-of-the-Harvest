@@ -22,7 +22,8 @@
     assist: true,
     haptics: true,
     leftHand: false,
-    orbitCam: true, // v0.3.15: 3D camera turns with your aim (Manual)
+    orbitCam: true, // v0.3.15/16: one-finger 3D camera orbit on the right half (Manual)
+    stickMode: 'Floating', // v0.3.16: movement stick on the left half: Floating or Fixed
     contrast: false,
     large: false,
     reduced: false,

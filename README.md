@@ -2,7 +2,7 @@
 
 A mobile territory battle game: Team Orange 🍊 vs Team Lettuce 🥬 paint a split arena. Built with TypeScript, Vite and Three.js inside ChatGPT's approved HD Retro Tactical UI. Installs as an offline PWA.
 
-**Version:** v0.3.15 (Manual 3D camera follows aim; ammo ring around the commander)
+**Version:** v0.3.16 (split-screen controls: left = move, right = orbit / aim, FIRE = fire)
 
 ## Branches
 
@@ -26,14 +26,14 @@ npm run preview  # serve the production build (with offline support)
 
 | | Phone / tablet | PC |
 | --- | --- | --- |
-| Walk | Joystick | WASD or arrow keys |
-| Aim | Drag one finger on the arena, or drag out of FIRE | Move the mouse |
-| Fire | Lift the finger, release FIRE, or tap FIRE | Left click or Space |
+| Walk | Left half of the arena (floating or fixed stick) | WASD or arrow keys |
+| Aim | Right half: one finger orbits the 3D camera (aim = where it looks) / points in 2D | Move the mouse; Q / E turn the 3D camera |
+| Fire | Tap FIRE (aiming is separate) | Left click or Space |
 | Reload early (Manual) | Tap your commander | R or click your commander |
-| Dash (Strict + Dash mode) | Double-tap the joystick | Shift |
+| Dash (Strict + Dash mode) | Double-tap the left half | Shift |
 | Zoom / pan | Pinch with two fingers | Wheel; right or middle drag |
 
-Camera (v0.3.15): in Manual + 3D the camera turns to face your aim / walking direction; joystick and FIRE drag are camera-relative (direction locked while you hold them). Semi-Auto / Auto and the 2D view stay fixed. Toggle: Settings → Controls → 3D camera follows aim.
+Split screen (v0.3.16, Manual / Semi-Auto): left half of the arena = movement stick (Floating or Fixed, Settings → Controls); right half one finger = orbit the 3D camera (Manual — you aim where it looks) or aim at your finger in 2D; two fingers = pan + zoom; FIRE only fires (aiming stays separate). PC: mouse aims, Q / E turn the 3D camera. Semi-Auto / Auto and 2D keep the fixed camera.
 
 Ammo shows as a ring around the commander (cyan → yellow → red, amber while reloading).
 

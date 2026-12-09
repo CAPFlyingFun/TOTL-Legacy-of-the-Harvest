@@ -1,10 +1,11 @@
 /* =====================================================================
    ArenaInput — touch, mouse and keyboard on the 3D canvas.
-     Touch: 2 fingers = pinch zoom + pan together; 1 finger = aim
-            (drag to aim, lift to fire), or the dev paint brush when on.
+     Touch (v0.3.16 split screen): left half = movement stick (floating or
+            fixed); right half 1 finger = orbit the 3D camera / aim (2D);
+            2 fingers = pinch zoom + pan. Dev paint brush when on.
      Mouse: move = aim, left click = fire, wheel = zoom at cursor,
             right/middle drag = pan.
-     Keys:  WASD / arrows = walk, Space = fire, R = reload, Shift = dash, + / − zoom,
+     Keys:  WASD / arrows = walk, Space = fire, R = reload, Shift = dash, Q / E = turn 3D camera, + / − zoom,
             F or 0 = Fit, V = switch view, ` = dev menu.
    Only turns gestures into camera moves or callbacks; no game rules.
    ===================================================================== */
@@ -20,6 +21,10 @@ export interface InputHooks {
   onKey(key: string): void;
   /** Aim with one finger / left mouse button. world = room coords. */
   onAim(world: { x: number; y: number } | null, phase: 'down' | 'move' | 'up' | 'cancel', mouse: boolean, screen?: { x: number; y: number }): void;
+  /** v0.3.16 split screen: does a finger landing here drive the movement stick? */
+  stickZone(p: { x: number; y: number }): boolean;
+  /** Movement stick finger (canvas pixels). */
+  onStick(phase: 'down' | 'move' | 'up', p: { x: number; y: number }): void;
 }
 
 const MOVE_KEYS: Record<string, [number, number]> = {
@@ -36,6 +41,8 @@ export class ArenaInput {
   private brushing = false;
   private aiming: number | null = null;
   private held = new Set<string>();
+  /** The finger currently driving the movement stick (not part of pinch / look). */
+  private stickId: number | null = null;
 
   constructor(private canvas: HTMLCanvasElement, private rig: CameraRig, private hooks: InputHooks) {
     canvas.addEventListener('pointerdown', e => this.down(e));
@@ -68,6 +75,12 @@ export class ArenaInput {
     if (!this.hooks.isActive()) return;
     const p = this.local(e);
     this.canvas.setPointerCapture(e.pointerId);
+    // split screen: a finger on the left half moves (it never joins a pinch)
+    if (e.pointerType !== 'mouse' && this.stickId === null && this.hooks.stickZone(p)) {
+      this.stickId = e.pointerId;
+      this.hooks.onStick('down', p);
+      return;
+    }
     this.pointers.set(e.pointerId, p);
     if (e.pointerType === 'mouse' && (e.button === 1 || e.button === 2)) {
       e.preventDefault();
@@ -87,6 +100,8 @@ export class ArenaInput {
     }
   }
 
+  isHeld(k: string): boolean { return this.held.has(k); }
+
   /** Walking direction from held keys (-1..1 each axis). */
   keyMove(): { x: number; y: number } {
     let x = 0, y = 0;
@@ -96,6 +111,7 @@ export class ArenaInput {
 
   private move(e: PointerEvent): void {
     const p = this.local(e);
+    if (e.pointerId === this.stickId) { this.hooks.onStick('move', p); return; }
     if (e.pointerType === 'mouse') this.hooks.onHover(this.world(p));
     if (!this.pointers.has(e.pointerId)) return;
     this.pointers.set(e.pointerId, p);
@@ -111,6 +127,7 @@ export class ArenaInput {
   }
 
   private up(e: PointerEvent): void {
+    if (e.pointerId === this.stickId) { this.stickId = null; this.hooks.onStick('up', this.local(e)); return; }
     if (!this.pointers.has(e.pointerId)) return;
     this.pointers.delete(e.pointerId);
     if (this.mousePan?.id === e.pointerId) this.mousePan = null;
@@ -154,7 +171,7 @@ export class ArenaInput {
   private key(e: KeyboardEvent): void {
     if (!this.hooks.isActive() || (e.target as HTMLElement).matches?.('input, select, textarea')) return;
     const k = e.key.toLowerCase();
-    if (MOVE_KEYS[k]) { e.preventDefault(); this.held.add(k); return; }
+    if (MOVE_KEYS[k] || k === 'q' || k === 'e') { e.preventDefault(); this.held.add(k); return; }
     if (e.key === ' ') { e.preventDefault(); if (!e.repeat) this.hooks.onKey(' '); return; }
     if (e.key === 'Shift') { if (!e.repeat) this.hooks.onKey('Shift'); return; }
     if (k === 'r') { if (!e.repeat) this.hooks.onKey('r'); return; }

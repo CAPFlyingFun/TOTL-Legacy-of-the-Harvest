@@ -38,7 +38,11 @@ export class Game {
   private input: ArenaInput;
   /** Aim sources, in priority order: FIRE-button drag, finger on arena, mouse. */
   private fireDrag: { id: number; cx: number; cy: number; dir: { x: number; y: number } | null; basis: number } | null = null;
-  private moveBasis: number | null = null;
+  private stick: { x: number; y: number } | null = null;
+  private stickCenter: { x: number; y: number } | null = null;
+  private lookLast: { x: number; y: number } | null = null;
+  /** 2D: last aim set with the right-half finger (FIRE shoots this way). */
+  private heldAim: { x: number; y: number } | null = null;
   private mouseMovedAt = 0;
   private tapStart: { x: number; y: number } | null = null;
   private tapScreen: { x: number; y: number } | null = null;
@@ -67,7 +71,9 @@ export class Game {
       onHover: w => this.hover(w),
       onCamera: () => {},
       onKey: k => this.key(k),
-      onAim: (w, phase, mouse, sp) => this.arenaAim(w, phase, mouse, sp)
+      onAim: (w, phase, mouse, sp) => this.arenaAim(w, phase, mouse, sp),
+      stickZone: p => this.stickZone(p),
+      onStick: (phase, p) => this.onStick(phase, p)
     });
     this.bindFireButton();
     // re-apply the saved control layout when the screen size / orientation changes
@@ -79,12 +85,6 @@ export class Game {
       const saved = localStorage.getItem(COLLISION_KEY) as CollisionMode | null;
       if (saved && COLLISION_MODES.includes(saved)) this.collisionMode = saved;
     } catch { /* no storage */ }
-    // Strict + Dash: double-tap the joystick to dash (Shift on PC)
-    document.getElementById('joystick')?.addEventListener('pointerdown', () => {
-      const now = performance.now();
-      if (now - this.lastJoyTap < 320) this.match?.dash();
-      this.lastJoyTap = now;
-    });
 
     shell().registerEngine(this);
     const v = document.getElementById('build-version');
@@ -110,6 +110,7 @@ export class Game {
   start(opts: MatchOptions): void {
     this.match = new Match(opts);
     this.touchAim = this.mouseAim = null; this.fireDrag = null; this.fireUiKey = ''; this.moveState = '';
+    this.heldAim = null; this.stick = null; this.stickCenter = null; this.field.rig.setYaw(0);
     this.match.collisionMode = this.collisionMode;
     this.applyControlUi(this.match.mode);
     requestAnimationFrame(() => HudEditor.applySaved());
@@ -216,16 +217,18 @@ export class Game {
 
   /** Joystick + WASD → walking; current aim → facing + reticle. */
   private applyControls(m: Match): void {
-    const j = shell().getJoystick(), k = this.input.keyMove();
+    const j = this.stick ?? shell().getJoystick(), k = this.input.keyMove();
     const walk = m.mode !== 'auto';   // Auto drives itself
     // Joystick / keys are camera-relative ("up" = the way the camera faces).
-    // The camera direction is locked when you start pushing and kept until you
-    // let go, so a turning camera can't send you walking in circles.
+    // v0.3.16: only YOU turn the camera now, so this is always steady.
     const rig = this.field.rig;
-    const jx = (j?.x || 0) + k.x, jy = (j?.y || 0) + k.y, pushing = Math.hypot(jx, jy) > 0.05;
-    if (!pushing) this.moveBasis = null;
-    else if (this.moveBasis === null) this.moveBasis = rig.yaw;
-    const mv = CameraRig.screenToRoomDir(jx, jy, this.moveBasis ?? rig.yaw);
+    const orbit = this.view === 'tactical' && m.mode === 'manual' && this.orbitEnabled();
+    if (orbit) {
+      const turn = (this.input.isHeld('e') ? 1 : 0) - (this.input.isHeld('q') ? 1 : 0);
+      if (turn) rig.setYaw(rig.yaw + turn * 1.8 * this.frameDt);
+    }
+    const jx = (j?.x || 0) + k.x, jy = (j?.y || 0) + k.y;
+    const mv = CameraRig.screenToRoomDir(jx, jy, rig.yaw);
     m.moveX = walk ? mv.x : 0;
     m.moveY = walk ? mv.y : 0;
     const dir = m.mode === 'manual' ? this.aimDir() : null;   // only Manual aims by hand
@@ -245,13 +248,10 @@ export class Game {
     }
     this.field.aim = this.shownAim;
 
-    // v0.3.15 Manual + 3D: the camera turns to face where you aim / walk (3rd-person
-    // style). Mouse and finger-on-arena aiming don't turn it (they'd chase the
-    // cursor forever). Semi-Auto / Auto keep the fixed camera.
-    const orbit = this.view === 'tactical' && m.mode === 'manual' && this.orbitEnabled();
-    if (!orbit) rig.yawTarget = 0;
-    else if (!this.touchAim && !this.mouseAimActive() && (m.aim || m.moving)) rig.yawTarget = m.commander.facing || 0;
-    rig.updateYaw(this.frameDt);
+    // Camera turning (v0.3.16): Manual + 3D = you orbit it (right-half finger,
+    // Q / E on PC) and it stays where you leave it; Semi-Auto / Auto / 2D ease
+    // back to the fixed view.
+    if (!orbit) { rig.yawTarget = 0; rig.updateYaw(this.frameDt); }
   }
 
   /** Settings → Controls → "3D camera follows aim (Manual)". On unless turned off. */
@@ -261,14 +261,75 @@ export class Game {
   private mouseAimActive(): boolean { return !!this.mouseAim && performance.now() - this.mouseMovedAt < 1500; }
 
   /** Unit aim direction in room coords, or null when not aiming. */
+  /**
+   * Manual aim (v0.3.16):
+   *   PC mouse over the arena → at the cursor
+   *   3D with camera orbit    → straight ahead, where the camera looks
+   *   2D (or orbit off)       → toward the right-half finger (kept after you lift it)
+   */
   private aimDir(): { x: number; y: number } | null {
-    const c = this.match?.commander;
-    if (!c) return null;
-    if (this.fireDrag?.dir) return this.fireDrag.dir;
-    const p = this.touchAim || this.mouseAim;
-    if (!p) return null;
-    const dx = p.x - c.x, dy = p.y - c.y, len = Math.hypot(dx, dy);
-    return len > 4 ? { x: dx / len, y: dy / len } : null;
+    const m = this.match, c = m?.commander;
+    if (!m || !c) return null;
+    const toward = (p: { x: number; y: number }) => {
+      const dx = p.x - c.x, dy = p.y - c.y, len = Math.hypot(dx, dy);
+      return len > 4 ? { x: dx / len, y: dy / len } : null;
+    };
+    if (this.mouseAimActive() && this.mouseAim) return toward(this.mouseAim);
+    if (this.view === 'tactical' && this.orbitEnabled()) {
+      const y = this.field.rig.yaw;
+      return { x: Math.sin(y), y: -Math.cos(y) };
+    }
+    if (this.touchAim) return toward(this.touchAim);
+    return this.heldAim;
+  }
+
+  /* ---------------- v0.3.16 split screen: left = move, right = look / aim ---------------- */
+
+  /** Left half of the arena (Manual / Semi-Auto) drives the movement stick. */
+  private stickZone(p: { x: number; y: number }): boolean {
+    const m = this.match;
+    if (!m || m.mode === 'auto' || this.devBrush.on || this.hudEditor.open || m.paused) return false;
+    return p.x < this.field.rig.viewW / 2;
+  }
+
+  /** Floating (appears under your thumb) or Fixed (stays put; touch anywhere on the left half). */
+  private stickFloating(): boolean { return shell().getSettings().stickMode !== 'Fixed'; }
+
+  private onStick(phase: 'down' | 'move' | 'up', p: { x: number; y: number }): void {
+    const joy = document.getElementById('joystick'), knob = document.getElementById('stick');
+    const canvas = this.field.canvas.getBoundingClientRect();
+    if (!joy || !knob) return;
+    if (phase === 'down') {
+      const now = performance.now();
+      if (now - this.lastJoyTap < 320) this.match?.dash();   // double-tap = dash (Strict + Dash)
+      this.lastJoyTap = now;
+      if (this.stickFloating()) {
+        // slide the joystick under the thumb (an offset from its home spot, so
+        // the layout around it — e.g. FIRE — doesn't move)
+        joy.classList.remove('floating');
+        const r = joy.getBoundingClientRect();
+        joy.style.setProperty('--fdx', (canvas.left + p.x - (r.left + r.width / 2)) + 'px');
+        joy.style.setProperty('--fdy', (canvas.top + p.y - (r.top + r.height / 2)) + 'px');
+        joy.classList.add('floating');
+        this.stickCenter = { x: p.x, y: p.y };
+      } else {
+        const r = joy.getBoundingClientRect();
+        this.stickCenter = { x: r.left + r.width / 2 - canvas.left, y: r.top + r.height / 2 - canvas.top };
+      }
+      joy.classList.add('active');
+    }
+    if (phase === 'up' || !this.stickCenter) {
+      this.stick = null; this.stickCenter = null;
+      knob.style.transform = '';
+      joy.classList.remove('floating', 'active');
+      return;
+    }
+    const radius = joy.getBoundingClientRect().width / 2 || 40;
+    let x = (p.x - this.stickCenter.x) / radius, y = (p.y - this.stickCenter.y) / radius;
+    const len = Math.hypot(x, y);
+    if (len > 1) { x /= len; y /= len; }
+    this.stick = { x, y };
+    knob.style.transform = `translate(${x * 20}px,${y * 20}px)`;
   }
 
   private shoot(dir: { x: number; y: number } | null): void {
@@ -288,13 +349,28 @@ export class Game {
       if (phase === 'down') { if (this.onCommander(sp)) this.reloadMagazine(); else this.shoot(this.aimDir()); }
       return;
     }
-    if (phase === 'down') { this.tapStart = w; this.tapScreen = sp ?? null; }
-    if (phase === 'down' || phase === 'move') { if (w) this.touchAim = w; return; }
+    if (phase === 'down') { this.tapStart = w; this.tapScreen = sp ?? null; this.lookLast = sp ?? null; }
+    const m = this.match;
+    const orbit = !!m && m.mode === 'manual' && this.view === 'tactical' && this.orbitEnabled();
+    if (phase === 'down' || phase === 'move') {
+      if (orbit) {
+        // one finger on the right half orbits the 3D camera (you aim where it looks)
+        if (phase === 'move' && sp && this.lookLast) this.field.rig.setYaw(this.field.rig.yaw + (sp.x - this.lookLast.x) * 0.008);
+        this.lookLast = sp ?? null;
+        return;
+      }
+      if (w && m?.mode === 'manual') this.touchAim = w;
+      return;
+    }
     // v0.3.15: a quick tap on your own commander reloads (Manual) instead of firing
     const tap = phase === 'up' && w && this.tapStart && Math.hypot(w.x - this.tapStart.x, w.y - this.tapStart.y) < 12;
     if (tap && this.onCommander(this.tapScreen ?? sp)) { this.touchAim = null; this.tapStart = null; this.reloadMagazine(); return; }
-    if (phase === 'up' && w) { this.touchAim = w; this.shoot(this.aimDir()); }
-    this.touchAim = null; this.tapStart = null;
+    // v0.3.16: lifting the finger no longer fires (FIRE does); 2D keeps the aim
+    if (phase === 'up' && w && !orbit && m?.mode === 'manual') {
+      const c = m.commander, dx = w.x - c.x, dy = w.y - c.y, len = Math.hypot(dx, dy);
+      if (len > 4) this.heldAim = { x: dx / len, y: dy / len };
+    }
+    this.touchAim = null; this.tapStart = null; this.lookLast = null;
   }
 
   /**
@@ -317,7 +393,6 @@ export class Game {
   private bindFireButton(): void {
     const btn = document.getElementById('fire');
     if (!btn) return;
-    const DEAD = 14;
     btn.addEventListener('pointerdown', e => {
       if (!this.isActive()) return;
       const r = btn.getBoundingClientRect();
@@ -325,13 +400,8 @@ export class Game {
       this.fireDrag = { id: e.pointerId, cx: r.left + r.width / 2, cy: r.top + r.height / 2, dir: null, basis: this.field.rig.yaw };
       btn.classList.add('aiming');
     });
-    btn.addEventListener('pointermove', e => {
-      const d = this.fireDrag;
-      if (!d || d.id !== e.pointerId) return;
-      const dx = e.clientX - d.cx, dy = e.clientY - d.cy, len = Math.hypot(dx, dy);
-      // camera-relative, using the camera direction from when you touched FIRE
-      d.dir = len > DEAD ? CameraRig.screenToRoomDir(dx / len, dy / len, d.basis) : null;
-    });
+    // v0.3.16: FIRE only fires. Aiming is separate: right half of the screen
+    // (3D: orbit the camera, 2D: point at the spot), or the mouse on PC.
     const release = (e: PointerEvent) => {
       const d = this.fireDrag;
       if (!d || d.id !== e.pointerId) return;
@@ -339,7 +409,7 @@ export class Game {
       btn.classList.remove('aiming');
       if (e.type !== 'pointerup') return;
       this.suppressClickUntil = performance.now() + 500;  // the click that follows is the same press
-      this.shoot(d.dir || this.aimDir());
+      this.shoot(this.aimDir());
     };
     for (const ev of ['pointerup', 'pointercancel']) btn.addEventListener(ev, e => release(e as PointerEvent));
   }

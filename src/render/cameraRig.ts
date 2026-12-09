@@ -113,6 +113,13 @@ export class CameraRig {
     this.apply();
   }
 
+  /** Turn the tactical camera right now (player orbit). */
+  setYaw(v: number): void {
+    this.yaw = this.yawTarget = Math.atan2(Math.sin(v), Math.cos(v));
+    this.clamp();
+    this.apply();
+  }
+
   /** Screen direction (x right, y down) → room direction, for a given camera yaw. */
   static screenToRoomDir(x: number, y: number, yaw: number): { x: number; y: number } {
     const c = Math.cos(yaw), s = Math.sin(yaw);
