@@ -2102,7 +2102,7 @@
 
   /* ---- v0.3.11 (Claude): control modes ----
      Semi-Auto hides FIRE (aiming is automatic); Auto also hides the joystick
-     so the battlefield underneath shows. A small reload ring stays visible. */
+     so the battlefield underneath shows. The reload ring under the commander stays. */
   .arena-wrap[data-control=semi] #fire,
   .arena-wrap[data-control=auto] #fire,
   .arena-wrap[data-control=auto] #joystick {
@@ -2110,39 +2110,7 @@
    pointer-events: none
   }
 
-  .reload-mini {
-   display: none;
-   position: absolute;
-   right: 4px;
-   bottom: 4px;
-   width: 34px;
-   height: 34px;
-   border-radius: 50%;
-   place-items: center;
-   font-size: 17px;
-   color: #e5ffff;
-   background: radial-gradient(circle, #12667199, #071721cc);
-   box-shadow: 0 0 0 2px #0006;
-   pointer-events: none
-  }
 
-  .reload-mini::after {
-   content: '';
-   position: absolute;
-   inset: -3px;
-   border-radius: 50%;
-   background: conic-gradient(#ffb94a calc(var(--reload, 1) * 360deg), #ffffff22 0);
-   -webkit-mask: radial-gradient(farthest-side, transparent calc(100% - 4px), #000 calc(100% - 3px));
-   mask: radial-gradient(farthest-side, transparent calc(100% - 4px), #000 calc(100% - 3px))
-  }
-
-  .reload-mini:not(.reloading)::after { background: #8ee9ff }
-  .reload-mini.reloading span { opacity: .55 }
-
-  .arena-wrap[data-control=semi] .reload-mini,
-  .arena-wrap[data-control=auto] .reload-mini {
-   display: grid
-  }
 
   .dev-tune input[type=number] {
    width: 84px;

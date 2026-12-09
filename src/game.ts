@@ -169,7 +169,7 @@ export class Game {
    *   manual: you move, aim and fire          → joystick + FIRE shown
    *   semi  : you move; it targets/aims/fires → joystick only
    *   auto  : it moves, aims, fires, retreats → no joystick / FIRE, more battlefield
-   * Cards and upgrades stay yours in every mode. A small reload ring always shows.
+   * Cards and upgrades stay yours in every mode. The reload ring under the commander shows in every mode.
    */
   setControlMode(mode: ControlMode, quiet = false): void {
     if (!this.match) return;
@@ -310,18 +310,6 @@ export class Game {
     this.fireUiKey = key;
     btn.style.setProperty('--reload', key);
     btn.classList.toggle('reloading', p < 1);
-    // small reload ring shown when FIRE is hidden (Semi-Auto / Auto)
-    let mini = document.getElementById('reload-mini');
-    if (!mini) {
-      mini = document.createElement('div');
-      mini.id = 'reload-mini';
-      mini.className = 'reload-mini';
-      mini.setAttribute('aria-hidden', 'true');
-      mini.innerHTML = '<span>⊕</span>';
-      document.getElementById('controls')?.appendChild(mini);
-    }
-    mini.style.setProperty('--reload', key);
-    mini.classList.toggle('reloading', p < 1);
   }
   openDev(): void { this.devOpener?.(); }
 
