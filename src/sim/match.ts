@@ -414,12 +414,16 @@ export class Match {
     };
   }
 
-  /** Whole-number percentages of the paintable tiles, always adding up correctly. */
+  /**
+   * Percentages of the paintable tiles with one decimal (v0.3.20: close
+   * matches showed 50%–50% even when one side won by dozens of tiles).
+   * Orange + Lettuce always add up to exactly 100.0 when nothing is neutral.
+   */
   percents() {
-    const s = this.scoreCounts(), n = s.total;
-    const orange = Math.round(s.orange / n * 100);
-    const neutral = Math.round(s.neutral / n * 100);
-    const lettuce = s.neutral === 0 ? 100 - orange : Math.round(s.lettuce / n * 100);
+    const s = this.scoreCounts(), n = s.total, d1 = (v: number) => Math.round(v * 10) / 10;
+    const orange = d1(s.orange / n * 100);
+    const neutral = d1(s.neutral / n * 100);
+    const lettuce = s.neutral === 0 ? d1(100 - orange) : d1(s.lettuce / n * 100);
     return { orange, lettuce, neutral };
   }
 

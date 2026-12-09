@@ -94,7 +94,11 @@ describe('Match', () => {
     const m = new Match({ bot: false });
     Scenarios.frontLine(m.grid, 0.65, 0.6, 11);
     m.end('surrender');
-    expect(m.result).toMatchObject({ winner: 'orange', orange: 65, lettuce: 35, reason: 'surrender' });
+    expect(m.result).toMatchObject({ winner: 'orange', reason: 'surrender' });
+    // one decimal (v0.3.20), adding up to exactly 100
+    expect(Math.round(m.result!.orange)).toBe(65);
+    expect(m.result!.orange * 10 % 1).toBe(0);
+    expect(m.result!.orange + m.result!.lettuce).toBeCloseTo(100, 6);
   });
 });
 

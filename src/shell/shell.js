@@ -519,8 +519,9 @@
     $('#orange-score').style.width = s.orange + '%';
     let lettuce = s.lettuce ?? 100 - s.orange;
     $('#green-score').style.width = lettuce + '%';
-    $('#orange-percent').textContent = s.orange + '%';
-    $('#green-percent').textContent = lettuce + '%';
+    // v0.3.20: one decimal (50.3% – 49.7%)
+    $('#orange-percent').textContent = Number(s.orange).toFixed(1) + '%';
+    $('#green-percent').textContent = Number(lettuce).toFixed(1) + '%';
     $('#timer').textContent = `◷ ${Math.floor(s.time/60)}:${String(s.time%60).padStart(2,'0')}`;
     $('#points').textContent = Math.floor(s.points);
     $('#energy-cap').textContent = 'MAX ' + s.cap;
@@ -984,7 +985,7 @@
      persist();
      profile();
      $('#result-title').textContent = reason === 'time' ? title : title + (reason === 'surrender' ? ' · ended early' : ' · dev end');
-     $('#result-score').textContent = `${orange}% – ${lettuce}%`;
+     $('#result-score').textContent = `${Number(orange).toFixed(1)}% – ${Number(lettuce).toFixed(1)}%`;
      $('#results .head small').textContent = 'Live engine · v' + __APP_VERSION__;
      go('results')
     },

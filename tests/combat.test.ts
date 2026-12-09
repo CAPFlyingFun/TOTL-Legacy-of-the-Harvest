@@ -7,7 +7,7 @@ import { Commander } from '../src/sim/commander';
 
 const ROW = 50;
 function setup(atk: number, lettuceHp: number) {
-  const m = new Match({ bot: false });
+  const m = new Match({ bot: false, seed: 7 });   // fixed seed: AI picks are repeatable
   m.stats[TEAM.ORANGE].atk = atk;
   m.setTileHp(TEAM.LETTUCE, lettuceHp, true);
   const p = cellCenter(25, ROW);
@@ -214,8 +214,9 @@ describe('control modes + AI controller', () => {
   it('Auto: backs off when closer than 6 tiles to enemy ground', () => {
     const m = setup(1, 1); m.mode = 'auto'; m.collisionMode = 'off';
     const p = cellCenter(28, ROW); m.commander.x = p.x; m.commander.y = p.y;
-    run(m, 0.5);
+    run(m, 0.1);
     expect(m.player.ai.state).toBe('back');
+    run(m, 0.4);
     expect(m.commander.x).toBeLessThan(p.x - 10);
   });
 
@@ -390,8 +391,9 @@ describe('magazines (Rapid Paint Rifle)', () => {
   it('auto-reloads in Semi-Auto and Auto too (same weapon rules)', () => {
     for (const mode of ['semi', 'auto'] as const) {
       const m = setup(1, 1); m.mode = mode; m.collisionMode = 'off';
-      run(m, 16);   // 30 shots x 0.5 s = 15 s
-      expect(m.weapon.reloading || m.weapon.ammo > 25).toBe(true);
+      let reloaded = false;
+      for (let i = 0; i < 30 * 30 && !reloaded; i++) { m.update(1 / 30); if (m.weapon.reloading) reloaded = true; }   // 30 shots ≈ 15 s (random waits)
+      expect(reloaded).toBe(true);
     }
   });
 
