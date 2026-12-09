@@ -2,7 +2,7 @@
 
 A mobile territory battle game: Team Orange 🍊 vs Team Lettuce 🥬 paint a split arena. Built with TypeScript, Vite and Three.js inside ChatGPT's approved HD Retro Tactical UI. Installs as an offline PWA.
 
-**Version:** v0.3.20 (score shows one decimal)
+**Version:** v0.3.21 (AI painting patterns: loose / runs / stripes / rings; decimal score)
 
 ## Branches
 
@@ -34,6 +34,8 @@ npm run preview  # serve the production build (with offline support)
 | Zoom / pan | Pinch with two fingers | Wheel; right or middle drag |
 
 Split screen (v0.3.16, Manual / Semi-Auto): left half of the arena = movement stick (Floating or Fixed, Settings → Controls); right half one finger = orbit the 3D camera (all modes; in Auto anywhere — Manual aims where it looks) or aim at your finger in 2D (Manual); two fingers = pan + zoom; FIRE only fires (aiming stays separate). PC: mouse aims, Q / E turn the 3D camera. 2D keeps the fixed camera.
+
+AI painting patterns (v0.3.21, `src/sim/patterns.ts`, from Mow & Grow's mowing styles): loose (random front tile), runs (along the front), stripes (sweep rows, alternate diagonal), rings (circle outward). Each AI side switches at random every 45–75 s; lock one in 🛠 → Battle → Lettuce bot. Tournament: `TOURNAMENT=1 npx vitest run tools/pattern-tournament.test.ts`.
 
 Shot timing: each wait between shots is random (fireJitter 0.5 → 0.25, 0.30 … 0.75 s, averaging 0.5 s; near base 0.15–0.45 s), for both teams.
 

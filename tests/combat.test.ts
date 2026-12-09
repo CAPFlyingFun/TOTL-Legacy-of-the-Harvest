@@ -596,3 +596,46 @@ describe('random wait between shots (v0.3.19)', () => {
     finally { WEAPONS.rifle.fireJitter = 0.5; }
   });
 });
+
+describe('painting patterns (v0.3.21)', () => {
+  it('every pattern picks a reachable front-line tile, 3+ tiles from its last pick', async () => {
+    const { PAINT_PATTERNS, PatternState, pickByPattern } = await import('../src/sim/patterns');
+    for (const p of PAINT_PATTERNS) {
+      const m = new Match({ bot: false, seed: 5 });
+      const st = new PatternState(); st.lock = p; st.tick(m, 0);
+      let last: number[] | null = null;
+      for (let k = 0; k < 6; k++) {
+        const i = pickByPattern(m, st, TEAM.ORANGE, m.commander.x, m.commander.y, 20);
+        expect(i, p).toBeGreaterThanOrEqual(0);
+        expect(m.grid.owner[i]).toBe(TEAM.LETTUCE);
+        expect(m.clearShot(m.commander.x, m.commander.y, i)).toBe(true);
+        const c = i % m.grid.cols, r = (i / m.grid.cols) | 0;
+        if (last && p !== 'loose') expect(Math.max(Math.abs(c - last[0]), Math.abs(r - last[1])), p).toBeGreaterThan(2);
+        last = [c, r];
+      }
+    }
+  });
+
+  it('stripes sweep in order down (or up) the front', async () => {
+    const { PatternState, pickByPattern } = await import('../src/sim/patterns');
+    const m = new Match({ bot: false, seed: 5 });
+    const st = new PatternState(); st.lock = 'stripes'; st.tick(m, 0); st.sweepDir = 1; st.diagonal = false;
+    const rows: number[] = [];
+    for (let k = 0; k < 5; k++) rows.push((pickByPattern(m, st, TEAM.ORANGE, m.commander.x, m.commander.y, 20) / m.grid.cols) | 0);
+    for (let k = 1; k < rows.length; k++) expect(rows[k]).toBeGreaterThan(rows[k - 1]);
+  });
+
+  it('mixed: each side switches to a different pattern about once a minute', () => {
+    const m = new Match({ mode: 'auto', seed: 9 });
+    const seen = [new Set<string>(), new Set<string>()];
+    let switches = 0, prev = m.player.ai.paint.pattern;
+    for (let i = 0; i < 30 * 360; i++) {
+      m.update(1 / 30);
+      m.commanders.forEach((c, k) => seen[k].add(c.ai.paint.pattern));
+      if (m.player.ai.paint.pattern !== prev) { switches++; prev = m.player.ai.paint.pattern; }
+    }
+    expect(switches).toBeGreaterThanOrEqual(4);   // 6 minutes, a switch every 45–75 s
+    expect(switches).toBeLessThanOrEqual(9);
+    expect(seen[0].size).toBeGreaterThanOrEqual(3);
+  });
+});

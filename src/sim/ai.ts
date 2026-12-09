@@ -12,8 +12,9 @@
      2. Threat: an enemy unit within threatRange (8 tiles) → shoot it.
         If enemy ground is in the way the shot paints through it, which
         captures the blocking tiles first.
-     3. Paint (v0.3.19): a random enemy tile within detectRange (20 tiles)
-        that touches our colour — spreads the fight along the whole front.
+     3. Paint: a front-line tile (touching our colour) within detectRange,
+        chosen by the current painting PATTERN (patterns.ts, v0.3.21:
+        loose / runs / stripes / rings, switched about once a minute).
         Keeps that target until it's painted (no jittery switching).
    Movement (full Auto only):
      • farther than advanceBeyond (16) from enemy ground → walk to the front
@@ -26,6 +27,7 @@ import { CONFIG } from './config';
 import { TUNING } from './tuning';
 import type { Entity, Match } from './match';
 import type { Commander } from './commander';
+import { PatternState, pickByPattern } from './patterns';
 
 export type TargetKind = 'rescue' | 'unit' | 'tile' | null;
 type Pt = { x: number; y: number };
@@ -43,6 +45,8 @@ export class AIController {
   private timer = 0;
   /** Auto: a reachable enemy tile farther than detection range to walk toward. */
   private far: { x: number; y: number } | null = null;
+  /** Painting pattern (loose / runs / stripes / rings), switched about once a minute. */
+  readonly paint = new PatternState();
   /** Auto roaming: a front-line tile anywhere on the map we're walking toward. */
   private roamTile = -1;
   private roamGoal: { x: number; y: number } | null = null;
@@ -53,6 +57,7 @@ export class AIController {
   reset(): void { this.roamTile = -1; this.roamGoal = null; this.far = null; this.farTimer = 0; this.target = null; this.kind = null; this.targetTile = -1; this.targetUnit = null; this.timer = 0; this.state = 'hold'; this.move = { x: 0, y: 0 }; }
 
   think(m: Match, me: Commander, dt: number, canMove: boolean): AIOutput {
+    this.paint.tick(m, dt);
     this.timer -= dt;
     if (this.timer <= 0 || !this.valid(m, me)) {
       this.timer = TUNING.retargetEvery;
@@ -110,7 +115,7 @@ export class AIController {
         Math.hypot(m.tileCenter(this.targetTile).x - c.x, m.tileCenter(this.targetTile).y - c.y) / T <= TUNING.detectRange;
       let inRange = keepCur ? this.targetTile : -1;
       if (inRange < 0 && this.frontTiles <= TUNING.detectRange) {
-        inRange = m.randomFrontTile(me.team, c.x, c.y, TUNING.detectRange);
+        inRange = pickByPattern(m, this.paint, me.team, c.x, c.y, TUNING.detectRange);
         if (inRange < 0) inRange = m.nearestReachableEnemyTile(me.team, c.x, c.y, TUNING.detectRange);
       }
       // Full Auto also roams: sometimes it picks a front-line spot ANYWHERE on the

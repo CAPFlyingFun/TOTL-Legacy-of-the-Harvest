@@ -268,6 +268,18 @@ export class Match {
    * of everyone hammering the same nearest tile. -1 if none.
    */
   randomFrontTile(team: TeamId, x: number, y: number, maxTiles: number): number {
+    const pool = this.frontTiles(team, x, y, maxTiles);
+    // random picks until one can be hit (bases block shots)
+    for (let tries = 0; tries < 24 && pool.length; tries++) {
+      const k = Math.floor(this.rand() * pool.length), i = pool[k];
+      if (this.clearShot(x, y, i)) return i;
+      pool[k] = pool[pool.length - 1]; pool.pop();
+    }
+    return -1;
+  }
+
+  /** Every enemy tile within `maxTiles` that shares an edge with this team's colour (the front line). */
+  frontTiles(team: TeamId, x: number, y: number, maxTiles: number): number[] {
     const g = CONFIG.grid, grid = this.grid, cols = grid.cols, rows = grid.rows, o = grid.owner;
     const cx = (x - g.originX) / g.tile - 0.5, cy = (y - g.originY) / g.tile - 0.5;
     const r0 = Math.max(0, Math.floor(cy - maxTiles)), r1 = Math.min(rows - 1, Math.ceil(cy + maxTiles));
@@ -282,13 +294,7 @@ export class Match {
           (r > 0 && o[i - cols] === team && !this.locked[i - cols]) || (r < rows - 1 && o[i + cols] === team && !this.locked[i + cols]);
         if (touches) pool.push(i);
       }
-    // random picks until one can be hit (bases block shots)
-    for (let tries = 0; tries < 24 && pool.length; tries++) {
-      const k = Math.floor(this.rand() * pool.length), i = pool[k];
-      if (this.clearShot(x, y, i)) return i;
-      pool[k] = pool[pool.length - 1]; pool.pop();
-    }
-    return -1;
+    return pool;
   }
 
   /** Can a straight shot from (x,y) reach tile i without hitting a base? */

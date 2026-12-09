@@ -6,6 +6,7 @@
 import { CONFIG, TEAM, VERSION, WEAPONS, WEAPON_DEFAULTS, saveWeaponOverride, resetWeaponOverrides, type TeamId, type WeaponStats } from '../sim/config';
 import { Scenarios } from '../sim/scenarios';
 import type { CollisionMode } from '../sim/movement';
+import type { PaintPattern } from '../sim/patterns';
 import { TUNING, saveTuning, resetTuning, type Tuning } from '../sim/tuning';
 import { shell } from '../shell/shellApi';
 import type { Game } from '../game';
@@ -69,7 +70,9 @@ export class DevMenu {
             <h2>🥬 Lettuce bot</h2>
             <div class="setting-row"><span>Bot commander</span><div class="seg" id="dev-bot">
               <button data-v="auto" class="on">Auto</button><button data-v="semi">Semi (stands still)</button><button data-v="manual">Idle</button></div></div>
-            <p class="muted">Same commander, rifle, magazine, movement rules and AI as yours. Put yourself in Auto to watch AI vs AI.</p>
+            <div class="setting-row"><span>Painting pattern (both)</span><div class="seg" id="dev-pattern">
+              <button data-v="mixed" class="on">Mixed</button><button data-v="loose">Loose</button><button data-v="runs">Runs</button><button data-v="stripes">Stripes</button><button data-v="rings">Rings</button></div></div>
+            <p class="muted">Same commander, rifle, magazine, movement rules and AI as yours. Put yourself in Auto to watch AI vs AI. Mixed = each side switches pattern at random about once a minute.</p>
           </div>
           <div class="panel">
             <h2>Rapid Paint Rifle (saved on this device)</h2>
@@ -212,6 +215,13 @@ export class DevMenu {
       if (!v || !m?.bot) return;
       m.bot.control = v; m.bot.moveX = m.bot.moveY = 0;
       this.seg(this.$('#dev-bot'), v);
+    };
+
+    this.$('#dev-pattern').onclick = e => {
+      const v = (e.target as HTMLElement).dataset.v, m = g.match;
+      if (!v || !m) return;
+      for (const c of m.commanders) c.ai.paint.lock = v === 'mixed' ? null : v as PaintPattern;
+      this.seg(this.$('#dev-pattern'), v);
     };
 
     this.$('#dev-atk').onclick = e => {
@@ -371,6 +381,7 @@ export class DevMenu {
         stat('Next shot', m.reload > 0 ? m.reload.toFixed(2) + ' s' : 'ready') +
         stat('Last wait', m.weapon.lastInterval.toFixed(2) + ' s') +
         stat('Shots in flight', m.projectiles.length) +
+        stat('Patterns', m.commanders.map(c => (c.team === 1 ? '🍊 ' : '🥬 ') + c.ai.paint.pattern + (c.ai.paint.lock ? '' : ` (${Math.ceil(c.ai.paint.timer)}s)`)).join(' · ')) +
         (m.bot ? stat('🥬 Bot', `${m.bot.control} · ${m.bot.ai.state} · ${m.bot.weapon.reloading ? 'reloading' : m.bot.weapon.ammo + '/' + m.bot.weapon.magazine}`) : '') +
         stat('Control', m.mode + (m.mode !== 'manual' ? ` · ${m.player.ai.kind || 'no target'}` : '')) +
         stat('AI state', m.mode === 'auto' ? `${m.player.ai.state} · front ${isFinite(m.player.ai.frontTiles) ? m.player.ai.frontTiles.toFixed(1) : '–'} tiles` : '–') +
