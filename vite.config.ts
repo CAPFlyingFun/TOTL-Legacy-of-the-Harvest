@@ -25,7 +25,7 @@ export default defineConfig({
       injectRegister: false,           // registered in src/pwa/pwa.ts
       manifest: {
         name: 'Team Orange vs Team Lettuce: Legacy of the Harvest',
-        short_name: 'Orange vs Lettuce',
+        short_name: 'TOTL: Legacy',   // home-screen label; fits iOS without being cut off
         description: 'Territory battle: paint the arena orange or lettuce green.',
         start_url: './',
         scope: './',
