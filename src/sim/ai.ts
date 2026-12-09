@@ -94,11 +94,14 @@ export class AIController {
     }
     if (threat) { this.kind = 'unit'; this.targetUnit = threat; this.targetTile = -1; this.target = { x: threat.x, y: threat.y }; }
     else {
-      // 3) paint the nearest enemy tile in range, without needless switching
-      const inRange = this.frontTiles <= TUNING.detectRange ? front : -1;
+      // 3) paint the nearest enemy tile in range that a shot can reach (bases
+      //    block shots, so tiles behind/under a base are skipped), without
+      //    needless switching
+      const inRange = this.frontTiles <= TUNING.detectRange ? m.nearestReachableEnemyTile(me.team, c.x, c.y, TUNING.detectRange) : -1;
       if (inRange < 0) { this.kind = null; this.target = null; this.targetTile = -1; }
       else {
-        const keep = this.kind === 'tile' && this.targetTile >= 0 && m.grid.owner[this.targetTile] !== me.team && !m.locked[this.targetTile];
+        const keep = this.kind === 'tile' && this.targetTile >= 0 && m.grid.owner[this.targetTile] !== me.team &&
+          !m.locked[this.targetTile] && m.clearShot(c.x, c.y, this.targetTile);
         if (keep) {
           const p = m.tileCenter(this.targetTile), d = Math.hypot(p.x - c.x, p.y - c.y) / T;
           if (d > this.frontTiles + 1.5 || d > TUNING.detectRange) this.setTile(m, inRange, 'tile');
@@ -116,7 +119,10 @@ export class AIController {
     const tooCloseUnit = threat && td < TUNING.preferMin * T;
 
     if (tooCloseUnit) this.setMove(c.x - threat!.x, c.y - threat!.y);
-    else if (this.state === 'advance' && frontPt) this.setMove(frontPt.x - c.x, frontPt.y - c.y);
+    else if (this.state === 'advance' && (this.target || frontPt)) {
+      const goal = this.kind === 'tile' && this.target ? this.target : frontPt!;
+      this.setMove(goal.x - c.x, goal.y - c.y);
+    }
     else if (this.state === 'back' && frontPt) this.setMove(c.x - frontPt.x, c.y - frontPt.y);
     else this.move = { x: 0, y: 0 };
   }

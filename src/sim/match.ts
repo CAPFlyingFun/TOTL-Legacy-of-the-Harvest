@@ -10,7 +10,7 @@ import { TileGrid } from './grid';
 import { SpatialHash } from './spatial';
 import type { CollisionMode, Mover } from './movement';
 import { Commander } from './commander';
-import { advanceProjectile, traceShot, type Impact, type Projectile, type TeamStats } from './combat';
+import { advanceProjectile, traceShot, walkCells, type Impact, type Projectile, type TeamStats } from './combat';
 
 export type ControlMode = 'manual' | 'semi' | 'auto';
 export type EndReason = 'time' | 'surrender' | 'dev';
@@ -196,6 +196,44 @@ export class Match {
       }
     }
     return best;
+  }
+
+  /**
+   * Nearest paintable tile within `maxTiles` that a straight shot can actually
+   * reach (no base in the way). Bases block shots, so a tile hidden behind or
+   * under a base is skipped instead of being shot at forever. -1 if none.
+   */
+  nearestReachableEnemyTile(team: TeamId, x: number, y: number, maxTiles: number): number {
+    const g = CONFIG.grid, grid = this.grid;
+    const cx = (x - g.originX) / g.tile - 0.5, cy = (y - g.originY) / g.tile - 0.5;
+    const r0 = Math.max(0, Math.floor(cy - maxTiles)), r1 = Math.min(grid.rows - 1, Math.ceil(cy + maxTiles));
+    const c0 = Math.max(0, Math.floor(cx - maxTiles)), c1 = Math.min(grid.cols - 1, Math.ceil(cx + maxTiles));
+    const max2 = maxTiles * maxTiles, cand: [number, number][] = [];
+    for (let r = r0; r <= r1; r++)
+      for (let c = c0; c <= c1; c++) {
+        const i = r * grid.cols + c;
+        if (grid.owner[i] === team || this.locked[i]) continue;
+        const d = (c - cx) ** 2 + (r - cy) ** 2;
+        if (d <= max2) cand.push([d, i]);
+      }
+    cand.sort((a, b) => a[0] - b[0]);
+    for (let k = 0; k < cand.length && k < 60; k++)
+      if (this.clearShot(x, y, cand[k][1])) return cand[k][1];
+    return -1;
+  }
+
+  /** Can a straight shot from (x,y) reach tile i without hitting a base? */
+  clearShot(x: number, y: number, i: number): boolean {
+    const t = this.tileCenter(i);
+    let ok = true;
+    walkCells(x, y, t.x, t.y, (col, row) => {
+      if (!this.grid.inBounds(col, row)) { ok = false; return false; }
+      const j = this.grid.index(col, row);
+      if (j === i) return false;
+      if (this.locked[j]) { ok = false; return false; }
+      return true;
+    });
+    return ok;
   }
 
   nearestEnemyTile(team: TeamId, x: number, y: number): { x: number; y: number } | null {

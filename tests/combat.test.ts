@@ -92,7 +92,7 @@ describe('sniper shots paint territory (design doc ATK / tile HP)', () => {
 });
 
 describe('sniper reload', () => {
-  it('cannot fire again until reloaded (1.25 s away from base)', () => {
+  it('cannot fire again until reloaded (0.5 s away from base)', () => {
     const m = setup(1, 1);
     expect(m.fire(1, 0)).toBe(true); run(m, 0.1);
     expect(m.fire(1, 0)).toBe(false);
@@ -102,7 +102,7 @@ describe('sniper reload', () => {
     expect(m.fire(1, 0)).toBe(true);
   });
 
-  it('reloads in 0.9 s next to your own base', () => {
+  it('reloads in 0.3 s next to your own base', () => {
     const m = new Match();
     const b = CONFIG.bases[0];
     const p = cellCenter(b.col + 2, b.row - 2);
@@ -157,9 +157,9 @@ describe('commander movement', () => {
 
 describe('control modes + AI controller', () => {
   const HALF = CONFIG.grid.cols * CONFIG.grid.rows / 2;
-  it('new reload defaults: 1.25 s, 0.9 s near base', () => {
-    expect(WEAPONS.sniper.fireEvery).toBe(1.25);
-    expect(TUNING.reloadAtBase).toBe(0.9);
+  it('reload defaults: 0.5 s, 0.3 s near base', () => {
+    expect(WEAPONS.sniper.fireEvery).toBe(0.5);
+    expect(TUNING.reloadAtBase).toBe(0.3);
   });
 
   it('Manual: never fires by itself', () => {
@@ -239,6 +239,20 @@ describe('control modes + AI controller', () => {
     m.entities.push({ id: 'dummy', kind: 'unit', team: TEAM.LETTUCE, x: q.x, y: q.y, r: 10, hp: 10 });
     run(m, 0.3);
     expect(m.player.ai.kind).toBe('tile');
+  });
+
+  it('skips tiles a base is blocking (no shooting at the base forever)', () => {
+    const m = setup(1, 1); m.mode = 'semi';
+    const lb = CONFIG.bases[1]; // Lettuce base, cols 42-47, rows 118-123
+    for (let r = 0; r < CONFIG.grid.rows; r++) for (let c = 0; c < CONFIG.grid.cols; c++) m.grid.setCell(c, r, TEAM.ORANGE, 1);
+    for (let r = lb.row; r < lb.row + lb.h; r++) m.grid.setCell(lb.col + lb.w, r, TEAM.LETTUCE, 1); // hidden behind the base
+    m.grid.setCell(30, 104, TEAM.LETTUCE, 1);                                                 // reachable, farther away
+    const p = cellCenter(lb.col - 3, lb.row + 3); m.commander.x = p.x; m.commander.y = p.y;
+    run(m, 0.1);
+    const t = cellAt(m.autoTarget!.x, m.autoTarget!.y);
+    expect(t).toEqual({ col: 30, row: 104 });
+    run(m, 1);
+    expect(m.grid.ownerAt(30, 104)).toBe(TEAM.ORANGE);
   });
 
   it('nothing within 20 tiles → holds fire', () => {

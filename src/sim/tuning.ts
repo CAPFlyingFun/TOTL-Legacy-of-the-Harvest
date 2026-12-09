@@ -1,7 +1,7 @@
 /* =====================================================================
    Balance values we're still testing (v0.3.11). Editable in the 🛠 dev
    menu → Battle → Tuning, saved on this device. Distances are in TILES.
-   The sniper's normal reload lives in WEAPONS.sniper.fireEvery (1.25 s).
+   The sniper's normal reload lives in WEAPONS.sniper.fireEvery (0.5 s).
    ===================================================================== */
 export interface Tuning {
   reloadAtBase: number;   // sniper reload within 2 tiles of your base (s)
@@ -14,7 +14,7 @@ export interface Tuning {
 }
 
 export const TUNING_DEFAULTS: Tuning = {
-  reloadAtBase: 0.9,
+  reloadAtBase: 0.3,
   detectRange: 20,
   threatRange: 8,
   preferMin: 6,
