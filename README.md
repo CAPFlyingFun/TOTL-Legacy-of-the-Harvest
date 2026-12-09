@@ -2,7 +2,7 @@
 
 A mobile territory battle game: Team Orange 🍊 vs Team Lettuce 🥬 paint a split arena. Built with TypeScript, Vite and Three.js inside ChatGPT's approved HD Retro Tactical UI. Installs as an offline PWA.
 
-**Version:** v0.3.28 (Phase 4A + no placing on a character: Rapid Turret + Shield Wall, card → preview → place, 10 equipment slots, bot equipment strategy, configurable 51% / overtime rule)
+**Version:** v0.3.29 (Phase 4B: drag-from-card deploy, equipment damage and HP, collision, targeting modes, equipment panel, Capture Energy, Cannon, AI equipment strategy v2)
 
 ## Branches
 
@@ -81,6 +81,17 @@ Color Collision (experiment): 🛠 Dev menu → Battle → Movement switches Off
 - **Locked loadouts:** a match copies and freezes both sides' levels and equipped weapon when it starts. The AI opponent uses the same rules; its starting levels are set in 🛠 → Battle → Starting stats.
 - **Battle points:** start 5, cap 20, 1/s plus 0.1/s per full 10 points of territory above 50%, reset every match (spent on deploys in Phase 4).
 - **Rewards:** winner 100% of the prize (⬢ 1,000), the other side 10% + 10% of its final territory (a draw pays both that); paid once per completed competition, none for an early end. In `CONFIG.rewards`.
+
+## Phase 4B — equipment combat (v0.3.29)
+
+- **Deploy (4B.1):** drag a card onto the battlefield (the preview floats above your finger), let go to PLAN it, drag it to adjust, then press **Deploy** in the toolbar (or tap a card, then tap the battlefield). Validity is re-checked live and again when you press Deploy. ✕ cancels and spends nothing. One ground ring per character; ammo, equipment HP and reload bars; slanted energy bar.
+- **Damage (4B.2a):** equipment has HP; characters are immune and are never targets. An opposing shot that reaches equipment stops there and does its equipment damage (Rapid Gun 2, Rapid Turret 2, Cannon 30 to every enemy piece in its 3 x 3 blast, once each). Friendly gear is never hurt and lets friendly shots through. At 0 HP it shuts down (effect), is removed and frees its slots. Each piece keeps its stats (tiles, Capture Energy, damage, kills, time active). Equipment definitions are locked per match (`match.defs`; the 🛠 editor edits the running match's copy too).
+- **Collision (4B.2b):** fixed equipment blocks walking (characters slide along it); Auto steers round it; placement is refused if it would trap a character (`Would trap a character`). Movable-equipment collision is data only (`CONFIG.equipment.movable`).
+- **Targeting & management (4B.2c):** Paint / Equipment / Balanced (default). Tap a deployed piece for its panel (picture, HP, ammo, reload, mode, slots, tiles, energy, damage, kills, time) with mode buttons and **Retire** (asks to confirm, no refund). Enemy gear shows a read-only panel. The coach picks a mode for Auto commanders and holds it at least 10 s.
+- **Capture Energy (4B.3a):** +0.1 ϟ per tile converted by any of your shots or gear, up to the cap; nothing for cracks, bases, equipment hits. Tracked apart from passive income (`match.report`). On/off and per-tile in 🛠.
+- **Cannon (4B.3b):** 5 ϟ, 2 slots, 3 x 3, 150 HP; lobs a shell over the ground to its aim point every 3 s: ATK 3 on each tile of a 3 x 3 blast, 30 damage to each enemy piece in it; 6 shells, 8 s reload, range 25.
+- **AI (4B.3c):** `src/sim/equipAI.ts` — retire idle gear (one per 20 s, only when the slots are wanted), counter enemy attackers with a cannon, shield gear that is under fire, turrets for coverage, cannons for ground; spends before hitting the cap. Same rules as the player.
+- **Report tool:** `ENERGY=1 npx vitest run tools/energy-compare.test.ts` (AI vs AI, Capture Energy on vs off).
 
 ## Phase 4A — fixed equipment (v0.3.27)
 

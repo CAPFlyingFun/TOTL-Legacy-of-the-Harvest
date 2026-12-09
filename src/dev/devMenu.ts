@@ -108,7 +108,9 @@ export class DevMenu {
             <p class="muted">Used from the NEXT competition (the running one keeps what it started with). Your levels are the same ones bought on the Upgrades screen; ⬢ <span id="dev-wallet">0</span>.</p>
           </div>
           <div class="panel">
-            <h2>Equipment &amp; competition rules (Phase 4A)</h2>
+            <h2>Equipment &amp; competition rules (Phase 4)</h2>
+            <label class="setting-row"><span>⚡ Capture Energy (+ϟ per tile converted)</span><input class="switch" type="checkbox" id="dev-capture"></label>
+            <label class="setting-row"><span>Capture Energy per tile (ϟ)</span><input type="number" min="0" max="5" step="0.05" id="dev-capture-per"></label>
             <label class="setting-row"><span>Equipment capacity (slots per team)</span><input type="number" min="0" max="60" step="1" id="dev-capacity"></label>
             <label class="setting-row"><span>Win threshold (% at the end)</span><input type="number" min="50" max="100" step="0.5" id="dev-winpct"></label>
             <label class="setting-row"><span>Overtime (first to the threshold wins)</span><input class="switch" type="checkbox" id="dev-overtime"></label>
@@ -116,7 +118,7 @@ export class DevMenu {
             <label class="setting-row"><span>🍊 Your Auto also deploys equipment (AI vs AI tests)</span><input class="switch" type="checkbox" id="dev-autodeploy"></label>
             <label class="setting-row"><span>🥬 Bot deploys equipment</span><input class="switch" type="checkbox" id="dev-botdeploy"></label>
             <div class="dev-grid" data-match-only><button id="dev-retire">Retire my newest equipment</button><button id="dev-retire-bot">Retire bot's newest</button></div>
-            <p class="muted">Capacity and rules apply right away (this device only, reset on reload). Turret / Shield Wall numbers are in the Weapons tab → Fixed. <span id="dev-eq-ai"></span></p>
+            <p class="muted">Capacity, rules and Capture Energy apply right away (this device only, reset on reload). Turret / Cannon / Shield Wall numbers are in the Weapons tab → Fixed. <span id="dev-energy"></span> <span id="dev-eq-ai"></span></p>
           </div>
           <div class="panel" data-match-only>
             <h2>Mid-match override (testing only — breaks the lock)</h2>
@@ -324,6 +326,12 @@ export class DevMenu {
       this.$<HTMLInputElement>(sel).onchange = e => { const v = Number((e.target as HTMLInputElement).value); if (isFinite(v) && v >= 0) set(v); };
     };
     num('#dev-capacity', v => { CONFIG.equipment.capacity = Math.floor(v); });
+    // v0.3.29 Capture Energy: from now on (the running match too)
+    this.$<HTMLInputElement>('#dev-capture').onchange = e => {
+      CONFIG.captureEnergy.on = (e.target as HTMLInputElement).checked;
+      if (g.match) g.match.captureEnergy = CONFIG.captureEnergy.on;
+    };
+    num('#dev-capture-per', v => { CONFIG.captureEnergy.perTile = v; if (g.match) g.match.captureEnergyPerTile = v; });
     num('#dev-winpct', v => { CONFIG.rules.winPct = Math.min(100, Math.max(50, v)); });
     num('#dev-maxot', v => { CONFIG.rules.maxOvertime = v; });
     this.$<HTMLInputElement>('#dev-overtime').onchange = e => { CONFIG.rules.overtime = (e.target as HTMLInputElement).checked; };
@@ -438,7 +446,7 @@ export class DevMenu {
       ['fireJitter', 'Fire interval random spread', 0.05], ['reloadTime', 'Magazine reload (s)', 0.25],
       ['splash', 'Splash radius (tiles)', 1], ['range', 'Effective range (tiles)', 1], ['projectileSpeed', 'Shot speed', 50],
       ['cost', 'Deploy cost (battle points)', 1], ['slots', 'Equipment slots it takes', 1], ['footW', 'Footprint width (tiles)', 1], ['footH', 'Footprint depth (tiles)', 1],
-      ['damage', 'Equipment damage (Phase 4B)', 1], ['hp', 'Equipment HP', 1]];
+      ['damage', 'Equipment damage per hit', 1], ['hp', 'Equipment HP', 1]];
     this.$('#dev-eq-editor').innerHTML = `<h3 class="dev-eq-title">${esc(w.name)} <small>${esc(w.category)} · ${STATUS[w.status]}${w.attacks ? '' : ' · support (never attacks)'}</small></h3>` +
       rows.map(([k, label, step]) =>
         `<label class="setting-row"><span>${esc(label)}</span><input type="number" min="0" step="${step}" value="${esc(w[k])}" data-w="${this.eqId}" data-k="${k}"></label>`).join('');
@@ -452,6 +460,9 @@ export class DevMenu {
         const id = inp.dataset.w!, k = inp.dataset.k as keyof WeaponStats, v = Number(inp.value);
         if (!isFinite(v) || v < 0) { inp.value = String(WEAPONS[id][k]); return; }
         (WEAPONS[id] as unknown as Record<string, number>)[k] = v;
+        // v0.3.29: a match locks its own copy of the table — the dev tool edits that copy too
+        const md = this.game.match?.defs[id];
+        if (md) (md as unknown as Record<string, number>)[k] = v;
         saveWeaponOverride(id, k, v);
         this.$$(`[data-w="${id}"][data-k="${k}"]`).forEach(o => { if (o !== inp) (o as HTMLInputElement).value = String(v); });
       };
@@ -474,10 +485,13 @@ export class DevMenu {
     };
     setIf('#dev-capacity', CONFIG.equipment.capacity); setIf('#dev-winpct', CONFIG.rules.winPct);
     setIf('#dev-overtime', CONFIG.rules.overtime); setIf('#dev-maxot', CONFIG.rules.maxOvertime);
+    setIf('#dev-capture', CONFIG.captureEnergy.on); setIf('#dev-capture-per', CONFIG.captureEnergy.perTile);
     if (m) {
+      const r = m.report, f = (n: number) => n.toFixed(1);
+      this.$('#dev-energy').textContent = `Energy earned — 🍊 passive ${f(r.passive[1])} + capture ${f(r.capture[1])} · 🥬 passive ${f(r.passive[2])} + capture ${f(r.capture[2])}.`;
       setIf('#dev-autodeploy', m.autoDeploy[TEAM.ORANGE]); setIf('#dev-botdeploy', m.autoDeploy[TEAM.LETTUCE]);
       const c = (t: number, k: string) => m.equipment.list.filter(e => e.team === t && e.kind === k).length;
-      this.$('#dev-eq-ai').textContent = `Now: 🍊 ${c(1, 'rapidGunTurret')} turrets / ${c(1, 'shieldWall')} walls (▦ ${m.equipment.slotsUsed(1)}) · 🥬 ${c(2, 'rapidGunTurret')} / ${c(2, 'shieldWall')} (▦ ${m.equipment.slotsUsed(2)}) · bot: ${m.equipAI[2].last || '—'}`;
+      this.$('#dev-eq-ai').textContent = `Now (turrets / cannons / walls): 🍊 ${c(1, 'rapidGunTurret')} / ${c(1, 'cannon')} / ${c(1, 'shieldWall')} (▦ ${m.equipment.slotsUsed(1)}) · 🥬 ${c(2, 'rapidGunTurret')} / ${c(2, 'cannon')} / ${c(2, 'shieldWall')} (▦ ${m.equipment.slotsUsed(2)}) · bot: ${m.equipAI[2].last || '—'}`;
     }
 
     // v0.3.26 starting stats

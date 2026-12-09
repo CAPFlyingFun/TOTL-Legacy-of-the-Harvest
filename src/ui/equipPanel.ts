@@ -31,6 +31,8 @@ export class EquipPanel {
   private uid = 0;
   private confirmUntil = 0;
   private refresh = 0;
+  /** When it opened: the click that a finger's tap fires right after must not press a button under it. */
+  private openedAt = 0;
 
   constructor(private readonly host: EquipPanelHost) {
     const wrap = document.getElementById('arena-wrap');
@@ -57,7 +59,7 @@ export class EquipPanel {
       </div>`;
     el.addEventListener('click', e => {
       const b = (e.target as HTMLElement).closest<HTMLElement>('[data-eqp]');
-      if (!b) return;
+      if (!b || performance.now() - this.openedAt < 400) return;
       const a = b.dataset.eqp;
       if (a === 'close') this.close();
       else if (a === 'mode') this.setMode(b.dataset.mode as TargetMode);
@@ -74,7 +76,7 @@ export class EquipPanel {
 
   show(e: Equip): void {
     if (!this.el) return;
-    this.uid = e.uid; this.confirmUntil = 0;
+    this.uid = e.uid; this.confirmUntil = 0; this.openedAt = performance.now();
     this.el.hidden = false;
     this.render(true);
   }
@@ -140,7 +142,7 @@ export class EquipPanel {
       rows.push(['Ammo', w.reloading ? `Reloading ${Math.ceil(w.reloadLeft * 10) / 10}s` : `${w.ammo} / ${w.magazine}`]);
       rows.push(['Reload', `${s.reloadTime}s`]);
       rows.push(['Mode', TARGET_MODES.find(t => t.id === e.mode)!.name]);
-    } else rows.push(['Role', 'Blocks enemy shots']);
+    } else rows.push(['Role', 'Blocker']);
     rows.push(['Slots', String(e.slots)]);
     if (w) {
       rows.push(['Tiles', String(e.st.tiles)]);
