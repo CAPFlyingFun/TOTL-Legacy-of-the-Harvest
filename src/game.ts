@@ -73,7 +73,8 @@ export class Game {
 
     this.input = new ArenaInput(canvas, this.field.rig, {
       isActive: () => this.isActive() && shell().currentScreen() === 'battle',
-      onBrush: (w, phase, mouse) => this.placement.pointer(w, phase, !!mouse) || this.brush(w, phase === 'cancel' ? 'up' : phase),
+      onBrush: (w, phase, mouse, sp) => this.placement.pointer(w, phase, !!mouse, sp ? this.input.worldAt({ x: sp.x, y: sp.y - 70 }) : null)
+        || this.brush(w, phase === 'cancel' ? 'up' : phase),
       onHover: w => this.hover(w),
       onCamera: () => {},
       onKey: k => this.key(k),
@@ -98,7 +99,9 @@ export class Game {
       view: () => this.field.equipmentView,
       status: t => shell().setStatus(t),
       toast: t => shell().toast(t),
-      changed: () => this.pushHud(true)
+      changed: () => this.pushHud(true),
+      clientToWorld: (x, y) => { const r = this.field.canvas.getBoundingClientRect(); return this.input.worldAt({ x: x - r.left, y: y - r.top }); },
+      overArena: (x, y) => { const r = this.field.canvas.getBoundingClientRect(); return x >= r.left && x <= r.right && y >= r.top && y <= r.bottom; }
     });
     shell().registerEngine(this);
     // v0.3.26: the wallet on the home screen shows your real ⬢ coins
@@ -320,7 +323,8 @@ export class Game {
   /** Left half of the arena (Manual / Semi-Auto) drives the movement stick. */
   private stickZone(p: { x: number; y: number }): boolean {
     const m = this.match;
-    if (!m || m.mode === 'auto' || this.devBrush.on || this.hudEditor.open || m.paused || this.placement.active) return false;
+    if (!m || m.mode === 'auto' || this.devBrush.on || this.hudEditor.open || m.paused) return false;
+    if (this.placement.claims(this.input.worldAt(p))) return false;   // a press on the planned equipment moves it
     return p.x < this.field.rig.viewW / 2;
   }
 
@@ -575,6 +579,7 @@ export class Game {
   private key(k: string): void {
     if (this.placement.active && k === 'Escape') { this.placement.cancel(); return; }
     if (this.placement.active && (k === 'r' || k === 'R')) { this.placement.rotate(); return; }
+    if (this.placement.active && k === 'Enter') { this.placement.deploy(); return; }
     if (k === '+' || k === '=') this.zoomIn();
     else if (k === '-' || k === '_') this.zoomOut();
     else if (k === 'f' || k === 'F' || k === '0') this.fit();

@@ -15,7 +15,7 @@ import type { CameraRig } from '../render/cameraRig';
 export interface InputHooks {
   isActive(): boolean;
   /** Dev brush: return true if it used the pointer. world = room coords. */
-  onBrush(world: { x: number; y: number } | null, phase: 'down' | 'move' | 'up' | 'cancel', mouse?: boolean): boolean;
+  onBrush(world: { x: number; y: number } | null, phase: 'down' | 'move' | 'up' | 'cancel', mouse?: boolean, screen?: { x: number; y: number }): boolean;
   onHover(world: { x: number; y: number } | null): void;
   onCamera(): void;
   onKey(key: string): void;
@@ -66,6 +66,8 @@ export class ArenaInput {
   }
 
   /** Screen point → room coords (x across, y down the room), or null off the ground. */
+  /** Canvas-local point → ground point (room units). */
+  worldAt(p: Pt): { x: number; y: number } | null { return this.world(p); }
   private world(p: Pt): { x: number; y: number } | null {
     const g = this.rig.screenToGround(p.x, p.y);
     return g ? { x: g.x, y: g.z } : null;
@@ -93,7 +95,7 @@ export class ArenaInput {
       this.startGesture();
       return;
     }
-    if (this.hooks.onBrush(this.world(p), 'down', e.pointerType === 'mouse')) { this.brushing = true; return; }
+    if (this.hooks.onBrush(this.world(p), 'down', e.pointerType === 'mouse', p)) { this.brushing = true; return; }
     if (e.pointerType !== 'mouse' || e.button === 0) {
       this.aiming = e.pointerId;
       this.hooks.onAim(this.world(p), 'down', e.pointerType === 'mouse', p);
@@ -122,7 +124,7 @@ export class ArenaInput {
       return;
     }
     if (this.gesture && this.pointers.size >= 2) { this.updateGesture(); return; }
-    if (this.brushing) this.hooks.onBrush(this.world(p), 'move', e.pointerType === 'mouse');
+    if (this.brushing) this.hooks.onBrush(this.world(p), 'move', e.pointerType === 'mouse', p);
     else if (this.aiming === e.pointerId) this.hooks.onAim(this.world(p), 'move', e.pointerType === 'mouse', p);
   }
 

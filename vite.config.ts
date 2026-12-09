@@ -43,6 +43,13 @@ export default defineConfig({
         // Everything the game needs is cached for offline play.
         globPatterns: ['**/*.{js,css,html,webp,png,svg,glb,json}'],
         globIgnores: ['version.json'],  // always ask the network for this one
+        // v0.3.29 FIX: by default every file under assets/ was treated as if its
+        // name already changed with its content (true only for Vite's own hashed
+        // .js/.css). Our hand-made art in public/assets/ (card images, models,
+        // base sprites) was cached ONCE and never refreshed — phones kept the
+        // v0.3.0 card art. Now only real hashed files skip the content check;
+        // everything else gets a revision and updates with the app.
+        dontCacheBustURLsMatching: /-[A-Za-z0-9_-]{8}\.(?:js|css)$/,
         maximumFileSizeToCacheInBytes: 4 * 1024 * 1024
       }
     })
