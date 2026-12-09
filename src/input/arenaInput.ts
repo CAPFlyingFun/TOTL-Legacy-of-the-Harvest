@@ -1,9 +1,11 @@
 /* =====================================================================
    ArenaInput — touch, mouse and keyboard on the 3D canvas.
-     Touch: 2 fingers = pinch zoom + pan together; 1 finger = reserved
-            for aiming (Step 2), or the dev paint brush when it's on.
-     Mouse: wheel = zoom at cursor; right/middle drag = pan.
-     Keys:  + / − zoom, F or 0 = Fit, V = switch view, ` = dev menu.
+     Touch: 2 fingers = pinch zoom + pan together; 1 finger = aim
+            (drag to aim, lift to fire), or the dev paint brush when on.
+     Mouse: move = aim, left click = fire, wheel = zoom at cursor,
+            right/middle drag = pan.
+     Keys:  WASD / arrows = walk, Space = fire, + / − zoom,
+            F or 0 = Fit, V = switch view, ` = dev menu.
    Only turns gestures into camera moves or callbacks; no game rules.
    ===================================================================== */
 import { CONFIG } from '../sim/config';
@@ -16,7 +18,14 @@ export interface InputHooks {
   onHover(world: { x: number; y: number } | null): void;
   onCamera(): void;
   onKey(key: string): void;
+  /** Aim with one finger / left mouse button. world = room coords. */
+  onAim(world: { x: number; y: number } | null, phase: 'down' | 'move' | 'up' | 'cancel', mouse: boolean): void;
 }
+
+const MOVE_KEYS: Record<string, [number, number]> = {
+  w: [0, -1], arrowup: [0, -1], s: [0, 1], arrowdown: [0, 1],
+  a: [-1, 0], arrowleft: [-1, 0], d: [1, 0], arrowright: [1, 0]
+};
 
 type Pt = { x: number; y: number };
 
@@ -25,6 +34,8 @@ export class ArenaInput {
   private gesture: { dist: number; mx: number; my: number } | null = null;
   private mousePan: { id: number; x: number; y: number } | null = null;
   private brushing = false;
+  private aiming: number | null = null;
+  private held = new Set<string>();
 
   constructor(private canvas: HTMLCanvasElement, private rig: CameraRig, private hooks: InputHooks) {
     canvas.addEventListener('pointerdown', e => this.down(e));
@@ -35,6 +46,8 @@ export class ArenaInput {
     canvas.addEventListener('wheel', e => this.wheel(e), { passive: false });
     canvas.addEventListener('contextmenu', e => { if (hooks.isActive()) e.preventDefault(); });
     window.addEventListener('keydown', e => this.key(e));
+    window.addEventListener('keyup', e => this.held.delete(e.key.toLowerCase()));
+    window.addEventListener('blur', () => this.held.clear());
     // iOS Safari's own pinch would zoom the whole page; block it while the arena is live.
     for (const ev of ['gesturestart', 'gesturechange', 'gestureend'])
       document.addEventListener(ev, e => { if (hooks.isActive()) e.preventDefault(); }, { passive: false });
@@ -63,10 +76,22 @@ export class ArenaInput {
     }
     if (this.pointers.size >= 2) {
       if (this.brushing) { this.brushing = false; this.hooks.onBrush(null, 'up'); }
+      if (this.aiming !== null) { this.aiming = null; this.hooks.onAim(null, 'cancel', false); }
       this.startGesture();
       return;
     }
-    if (this.hooks.onBrush(this.world(p), 'down')) this.brushing = true;
+    if (this.hooks.onBrush(this.world(p), 'down')) { this.brushing = true; return; }
+    if (e.pointerType !== 'mouse' || e.button === 0) {
+      this.aiming = e.pointerId;
+      this.hooks.onAim(this.world(p), 'down', e.pointerType === 'mouse');
+    }
+  }
+
+  /** Walking direction from held keys (-1..1 each axis). */
+  keyMove(): { x: number; y: number } {
+    let x = 0, y = 0;
+    for (const k of this.held) { const v = MOVE_KEYS[k]; if (v) { x += v[0]; y += v[1]; } }
+    return { x, y };
   }
 
   private move(e: PointerEvent): void {
@@ -82,12 +107,17 @@ export class ArenaInput {
     }
     if (this.gesture && this.pointers.size >= 2) { this.updateGesture(); return; }
     if (this.brushing) this.hooks.onBrush(this.world(p), 'move');
+    else if (this.aiming === e.pointerId) this.hooks.onAim(this.world(p), 'move', e.pointerType === 'mouse');
   }
 
   private up(e: PointerEvent): void {
     if (!this.pointers.has(e.pointerId)) return;
     this.pointers.delete(e.pointerId);
     if (this.mousePan?.id === e.pointerId) this.mousePan = null;
+    if (this.aiming === e.pointerId) {
+      this.aiming = null;
+      this.hooks.onAim(e.type === 'pointerup' ? this.world(this.local(e)) : null, e.type === 'pointerup' ? 'up' : 'cancel', e.pointerType === 'mouse');
+    }
     if (this.brushing && this.pointers.size === 0) { this.brushing = false; this.hooks.onBrush(null, 'up'); }
     if (this.pointers.size < 2) this.gesture = null;
     else this.startGesture();
@@ -122,6 +152,9 @@ export class ArenaInput {
 
   private key(e: KeyboardEvent): void {
     if (!this.hooks.isActive() || (e.target as HTMLElement).matches?.('input, select, textarea')) return;
+    const k = e.key.toLowerCase();
+    if (MOVE_KEYS[k]) { e.preventDefault(); this.held.add(k); return; }
+    if (e.key === ' ') { e.preventDefault(); if (!e.repeat) this.hooks.onKey(' '); return; }
     if (['+', '=', '-', '_', 'f', 'F', '0', '`', 'v', 'V'].includes(e.key)) {
       e.preventDefault();
       this.hooks.onKey(e.key);

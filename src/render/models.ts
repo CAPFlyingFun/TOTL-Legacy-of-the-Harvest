@@ -199,5 +199,6 @@ export function animateUnit(u: THREE.Object3D, t: number): void {
   if (!body) return;
   const ph = u.userData.phase || 0;
   if (u.userData.kind === 'buzz-saw') body.rotation.y = t * 6 + ph;
+  else if (u.userData.walk) body.position.y = Math.abs(Math.sin(t * 9 + ph)) * 3.2; // walking stride
   else body.position.y = Math.abs(Math.sin(t * 2.2 + ph)) * 1.4; // gentle idle bob
 }

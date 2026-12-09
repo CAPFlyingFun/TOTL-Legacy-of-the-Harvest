@@ -1834,7 +1834,24 @@
     font-size: 12px
    }
   }
- </style>
+ 
+  /* v0.3.7 Step 2: sniper reload ring + aiming glow on FIRE (same button look) */
+  .aim::after {
+   content: '';
+   position: absolute;
+   inset: -6px;
+   border-radius: 50%;
+   background: conic-gradient(#ffb94a calc(var(--reload, 1) * 360deg), #ffffff22 0);
+   -webkit-mask: radial-gradient(farthest-side, transparent calc(100% - 4px), #000 calc(100% - 3px));
+   mask: radial-gradient(farthest-side, transparent calc(100% - 4px), #000 calc(100% - 3px));
+   opacity: 0;
+   transition: opacity .2s;
+   pointer-events: none
+  }
+  .live .aim.reloading::after { opacity: 1 }
+  .live .aim.reloading { color: #e5ffff99 }
+  .aim.aiming { box-shadow: 0 0 0 3px #0005, 0 0 18px #8ee9ffcc, inset 0 0 15px #a9deff60 }
+</style>
 </head>
 
 <body>
@@ -1851,7 +1868,7 @@
   <section id="home" class="screen home active">
    <div class="hero" role="img" aria-label="Team Orange versus Team Lettuce, futuristic arena artwork from approved concept"></div>
    <div class="home-menu"><button class="menu orange" data-go="campaign"><span class="mi">⚑</span><span class="mt"><strong>Campaign</strong><small>Battle through story operations</small></span><span class="arrow">›</span></button><button class="menu green" data-go="quick"><span class="mi">⚔</span><span class="mt"><strong>Quick Battle</strong><small>Jump into a territory battle</small></span><span class="arrow">›</span></button><button class="menu purple" data-go="upgrades"><span class="mi">⬡</span><span class="mt"><strong>Upgrades</strong><small>Research and strengthen your team</small></span><span class="arrow">›</span></button><button class="menu blue" data-go="settings"><span class="mi">⚙</span><span class="mt"><strong>Settings</strong><small>Customize your experience</small></span><span class="arrow">›</span></button></div>
-   <div class="foot">HD retro tactical · <span id="build-version">v0.3.6</span> · 3D arena</div>
+   <div class="foot">HD retro tactical · <span id="build-version">v0.3.7</span> · 3D arena</div>
   </section>
   <section id="campaign" class="screen">
    <header class="head"><button class="iconbtn" data-back aria-label="Back">‹</button>
@@ -1960,7 +1977,7 @@
      <div class="setting-page" data-setting-page="account">
       <div class="panel">
        <h2>⟳ App updates</h2>
-       <div class="setting-row"><span>Installed version</span><strong id="app-version">v0.3.6</strong></div>
+       <div class="setting-row"><span>Installed version</span><strong id="app-version">v0.3.7</strong></div>
        <p class="muted" id="update-status" role="status">Checks automatically when the app opens, when you come back to it, and every 30 minutes.</p><button class="primary cyan full" id="check-updates">Check for updates</button>
       </div>
       <div class="panel">

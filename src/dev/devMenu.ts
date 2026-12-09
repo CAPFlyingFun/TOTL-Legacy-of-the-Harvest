@@ -3,7 +3,7 @@
    Open: 🛠 on the arena, Settings → Developer, pause menu, or ` key.
    Tabs: Battle · Progress · Unlocks · Weapons · View (3D + performance)
    ===================================================================== */
-import { CONFIG, VERSION, WEAPONS, WEAPON_DEFAULTS, saveWeaponOverride, resetWeaponOverrides, type TeamId, type WeaponStats } from '../sim/config';
+import { CONFIG, TEAM, VERSION, WEAPONS, WEAPON_DEFAULTS, saveWeaponOverride, resetWeaponOverrides, type TeamId, type WeaponStats } from '../sim/config';
 import { Scenarios } from '../sim/scenarios';
 import { shell } from '../shell/shellApi';
 import type { Game } from '../game';
@@ -51,6 +51,17 @@ export class DevMenu {
         <div class="dev-page" data-dev-page="battle">
           <div class="notice" data-needs-match>Start a Quick Battle to use the battlefield tools.</div>
           <div class="panel" data-match-only><h2>Live readout</h2><div class="dev-stats" id="dev-live"></div></div>
+          <div class="panel" data-match-only>
+            <h2>Combat (ATK vs tile HP)</h2>
+            <div class="setting-row"><span>🍊 ATK</span><div class="seg" id="dev-atk">
+              <button data-v="1" class="on">1</button><button data-v="2">2</button><button data-v="3">3</button><button data-v="5">5</button><button data-v="10">10</button></div></div>
+            <div class="setting-row"><span>🥬 tile HP</span><div class="seg" id="dev-hp-2">
+              <button data-v="1" class="on">1</button><button data-v="2">2</button><button data-v="3">3</button><button data-v="5">5</button><button data-v="10">10</button></div></div>
+            <div class="setting-row"><span>🍊 tile HP</span><div class="seg" id="dev-hp-1">
+              <button data-v="1" class="on">1</button><button data-v="2">2</button><button data-v="3">3</button><button data-v="5">5</button><button data-v="10">10</button></div></div>
+            <label class="setting-row"><span>Instant reload</span><input type="checkbox" id="dev-instant"></label>
+            <p class="muted">Tile HP changes apply to that team's existing tiles too. A shot loses each enemy tile's HP from its ATK as it flips it; when it runs out it splashes the 8 tiles around it.</p>
+          </div>
           <div class="panel" data-match-only>
             <h2>Battlefield situations</h2>
             <div class="dev-grid">
@@ -146,6 +157,22 @@ export class DevMenu {
     share.oninput = () => { this.$('#dev-share-out').textContent = share.value + '%'; };
     this.$('#dev-share-apply').onclick = () => { if (g.match) { Scenarios.frontLine(g.match.grid, Number(share.value) / 100, 0.6, 11); this.refresh(); } };
 
+    this.$('#dev-atk').onclick = e => {
+      const v = (e.target as HTMLElement).dataset.v, m = g.match; if (v === undefined || !m) return;
+      m.stats[TEAM.ORANGE].atk = Number(v);
+      this.seg(this.$('#dev-atk'), v);
+    };
+    for (const team of [TEAM.ORANGE, TEAM.LETTUCE] as TeamId[]) {
+      this.$('#dev-hp-' + team).onclick = e => {
+        const v = (e.target as HTMLElement).dataset.v, m = g.match; if (v === undefined || !m) return;
+        m.setTileHp(team, Number(v), true);
+        this.seg(this.$('#dev-hp-' + team), v);
+      };
+    }
+    this.$<HTMLInputElement>('#dev-instant').onchange = e => {
+      if (g.match) g.match.instantReload = (e.target as HTMLInputElement).checked;
+    };
+
     this.$('#dev-brush-team').onclick = e => {
       const v = (e.target as HTMLElement).dataset.v; if (v === undefined) return;
       g.devBrush.on = v !== 'off';
@@ -229,12 +256,20 @@ export class DevMenu {
     this.$$('[data-needs-match]').forEach(el => el.classList.toggle('hidden', live));
 
     if (live && m) {
+      this.seg(this.$('#dev-atk'), String(m.stats[TEAM.ORANGE].atk));
+      this.seg(this.$('#dev-hp-1'), String(m.stats[TEAM.ORANGE].tileHp));
+      this.seg(this.$('#dev-hp-2'), String(m.stats[TEAM.LETTUCE].tileHp));
+      this.$<HTMLInputElement>('#dev-instant').checked = m.instantReload;
       const c = m.grid.counts, p = m.percents(), t = m.timeLeft;
       this.$('#dev-live').innerHTML =
         stat('Orange tiles', `${c[1].toLocaleString()} (${(c[1] / m.grid.size * 100).toFixed(2)}%)`) +
         stat('Lettuce tiles', `${c[2].toLocaleString()} (${(c[2] / m.grid.size * 100).toFixed(2)}%)`) +
         stat('Neutral tiles', c[0].toLocaleString()) + stat('HUD shows', `${p.orange}% – ${p.lettuce}%`) +
         stat('Time left', `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, '0')}`) +
+        stat('🍊 ATK / tile HP', `${m.stats[1].atk} / ${m.stats[1].tileHp}`) +
+        stat('🥬 tile HP', m.stats[2].tileHp) +
+        stat('Reload', m.reload > 0 ? m.reload.toFixed(1) + ' s' : 'ready') +
+        stat('Shots in flight', m.projectiles.length) +
         stat('Sim ticks', m.ticks.toLocaleString()) + stat('FPS', g.perf.fps) + stat('Draw calls', g.perf.drawCalls);
     }
     const pr = shell().getProgress();

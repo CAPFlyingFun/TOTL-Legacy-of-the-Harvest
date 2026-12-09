@@ -2,7 +2,7 @@
 
 A mobile territory battle game: Team Orange 🍊 vs Team Lettuce 🥬 paint a split arena. Built with TypeScript, Vite and Three.js inside ChatGPT's approved HD Retro Tactical UI. Installs as an offline PWA.
 
-**Version:** v0.3.6 (home-screen name "TOTL: Legacy")
+**Version:** v0.3.7 (Step 2: move, aim, shoot and paint)
 
 ## Branches
 
@@ -22,15 +22,24 @@ npm run build    # type-check + production build into dist/
 npm run preview  # serve the production build (with offline support)
 ```
 
+## Controls (v0.3.7)
+
+| | Phone / tablet | PC |
+| --- | --- | --- |
+| Walk | Joystick | WASD or arrow keys |
+| Aim | Drag one finger on the arena, or drag out of FIRE | Move the mouse |
+| Fire | Lift the finger, release FIRE, or tap FIRE | Left click or Space |
+| Zoom / pan | Pinch with two fingers | Wheel; right or middle drag |
+
 ## Code layout
 
 | Path | What it holds |
 | --- | --- |
 | `index.html` | ChatGPT's UI shell markup and CSS |
 | `src/shell/shell.js` | ChatGPT's UI behaviour (menus, HUD, settings, research), kept as plain JavaScript |
-| `src/sim/` | Game rules and data. No page or Three.js code, so tests run them directly |
-| `src/render/` | Three.js battlefield: territory (one shader plane), room, models, camera rig |
-| `src/input/` | Pinch zoom, panning, mouse wheel, keys |
+| `src/sim/` | Game rules and data. No page or Three.js code, so tests run them directly. `combat.ts` = shots painting tiles (ATK vs tile HP, splash) |
+| `src/render/` | Three.js battlefield: territory (one shader plane), room, models, camera rig, combat effects |
+| `src/input/` | Aiming, pinch zoom, panning, mouse wheel, keys |
 | `src/dev/` | Developer menu |
 | `src/pwa/` | Offline cache, version checks, update prompt |
 | `src/game.ts` | Connects shell, simulation, renderer and input |

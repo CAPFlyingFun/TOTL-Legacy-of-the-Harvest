@@ -908,6 +908,8 @@
     requestAnimationFrame(tick)
    }
    window.TeamOrangeShell = {
+    /** Live joystick (x,y -1..1, screen axes) or null when not touched. v0.3.7 */
+    getJoystick: () => joy ? { x: joy.x, y: joy.y } : null,
     navigate: go,
     renderBattle(snapshot) {
      battle = {

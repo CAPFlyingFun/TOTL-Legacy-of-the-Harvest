@@ -37,7 +37,23 @@ export const CONFIG = {
     { team: TEAM.LETTUCE as TeamId, col: 42, row: 118, w: 6, h: 6 }
   ],
 
-  commander: { rowsAboveBase: 4, radius: 17 },
+  commander: {
+    rowsAboveBase: 4,
+    radius: 17,
+    speed: 120,               // world units per second (~8.6 tiles/s). Undecided value.
+    enemyTileSpeedMult: 0.5,  // enemy ground slows you to half speed (design doc)
+    baseReloadRangeTiles: 2   // within 2 tiles of your base = faster reload
+  },
+
+  /** Player sniper (design doc "Player character and sniper"). Undecided values. */
+  sniper: {
+    reloadAtBase: 1.8,        // seconds; away from base uses WEAPONS.sniper.fireEvery (2.5)
+    projectileSpeed: 1400,    // world units per second
+    maxRange: 2200            // longer than the arena: effectively full range
+  },
+
+  /** In-battle team stats. Start values; ATK / tile HP upgrades arrive in Step 3. */
+  teamStart: { atk: 1, tileHp: 1 },
 
   camera: {
     maxTileScreenPx: 18,

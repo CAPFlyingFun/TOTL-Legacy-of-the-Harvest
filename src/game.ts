@@ -7,7 +7,7 @@
      Game (this file)      starts matches, runs the frame loop, pushes
                            HUD snapshots, and serves the dev menu
    ===================================================================== */
-import { CONFIG, VERSION, TEAM, type TeamId } from './sim/config';
+import { CONFIG, VERSION, TEAM, WEAPONS, type TeamId } from './sim/config';
 import { Match, type MatchOptions, type MatchResult } from './sim/match';
 import { Battlefield, type Quality } from './render/battlefield';
 import type { ViewMode } from './render/cameraRig';
@@ -26,6 +26,13 @@ export class Game {
   private last = performance.now();
   private hudKey = '';
   private devOpener: (() => void) | null = null;
+  private input: ArenaInput;
+  /** Aim sources, in priority order: FIRE-button drag, finger on arena, mouse. */
+  private fireDrag: { id: number; cx: number; cy: number; dir: { x: number; y: number } | null } | null = null;
+  private touchAim: { x: number; y: number } | null = null;
+  private mouseAim: { x: number; y: number } | null = null;
+  private suppressClickUntil = 0;
+  private fireUiKey = '';
 
   constructor() {
     const canvas = document.getElementById('arena3d') as HTMLCanvasElement;
@@ -33,13 +40,15 @@ export class Game {
     try { if (localStorage.getItem(VIEW_KEY) === 'tactical') this.view = 'tactical'; } catch { /* no storage */ }
     this.field.setView(this.view);
 
-    new ArenaInput(canvas, this.field.rig, {
+    this.input = new ArenaInput(canvas, this.field.rig, {
       isActive: () => this.isActive() && shell().currentScreen() === 'battle',
       onBrush: (w, phase) => this.brush(w, phase),
       onHover: w => this.hover(w),
       onCamera: () => {},
-      onKey: k => this.key(k)
+      onKey: k => this.key(k),
+      onAim: (w, phase, mouse) => this.arenaAim(w, phase, mouse)
     });
+    this.bindFireButton();
 
     shell().registerEngine(this);
     const v = document.getElementById('build-version');
@@ -64,6 +73,7 @@ export class Game {
 
   start(opts: MatchOptions): void {
     this.match = new Match(opts);
+    this.touchAim = this.mouseAim = null; this.fireDrag = null; this.fireUiKey = '';
     this.match.onEnd(r => this.finish(r));
     this.field.setMatch(this.match);
     this.field.rig.fit();
@@ -97,7 +107,9 @@ export class Game {
     this.last = now;
     if (this.isActive() && shell().currentScreen() === 'battle' && !document.hidden) {
       const m = this.match!;
+      this.applyControls(m);
       m.update(dt);
+      this.updateFireButton(m);
       const s = shell().getSettings();
       this.field.setColorblind(!!s.colorblind);
       this.field.setQuality((s.quality as Quality) || 'High');
@@ -134,8 +146,96 @@ export class Game {
     this.pushHud(true);
   }
   onCardSelect(): void { shell().setStatus('Weapon cards go live in Step 4. Try pinch zoom, the 3D button and the 🛠 Dev menu.'); }
-  onFire(): void { shell().setStatus('Aiming and the sniper arrive in Step 2.'); }
-  onJoystick(): void { shell().setStatus('Commander movement arrives in Step 2.'); }
+  /** FIRE clicked (keyboard / accessibility path; finger + mouse use pointer events). */
+  onFire(): void { if (performance.now() > this.suppressClickUntil) this.shoot(this.aimDir()); }
+  onJoystick(): void { /* movement is read every frame from shell().getJoystick() */ }
+
+  /* ---------------- Step 2: move, aim, shoot ---------------- */
+
+  /** Joystick + WASD → walking; current aim → facing + reticle. */
+  private applyControls(m: Match): void {
+    const j = shell().getJoystick(), k = this.input.keyMove();
+    m.moveX = (j?.x || 0) + k.x;
+    m.moveY = (j?.y || 0) + k.y;
+    const dir = this.aimDir();
+    m.aim = dir;
+    this.field.aim = dir;
+  }
+
+  /** Unit aim direction in room coords, or null when not aiming. */
+  private aimDir(): { x: number; y: number } | null {
+    const c = this.match?.commander;
+    if (!c) return null;
+    if (this.fireDrag?.dir) return this.fireDrag.dir;
+    const p = this.touchAim || this.mouseAim;
+    if (!p) return null;
+    const dx = p.x - c.x, dy = p.y - c.y, len = Math.hypot(dx, dy);
+    return len > 4 ? { x: dx / len, y: dy / len } : null;
+  }
+
+  private shoot(dir: { x: number; y: number } | null): void {
+    const m = this.match;
+    if (!m || m.paused || m.phase !== 'running') return;
+    if (!(dir ? m.fire(dir.x, dir.y) : m.fire())) {
+      document.getElementById('fire')?.animate(
+        [{ transform: 'translateX(0)' }, { transform: 'translateX(-4px)' }, { transform: 'translateX(4px)' }, { transform: 'translateX(0)' }],
+        { duration: 180 });
+    }
+  }
+
+  /** One finger on the arena: drag to aim, lift to fire. Mouse: hover aims, click fires. */
+  private arenaAim(w: { x: number; y: number } | null, phase: 'down' | 'move' | 'up' | 'cancel', mouse: boolean): void {
+    if (mouse) {
+      if (w) this.mouseAim = w;
+      if (phase === 'down') this.shoot(this.aimDir());
+      return;
+    }
+    if (phase === 'down' || phase === 'move') { if (w) this.touchAim = w; return; }
+    if (phase === 'up' && w) { this.touchAim = w; this.shoot(this.aimDir()); }
+    this.touchAim = null;
+  }
+
+  /** FIRE: tap = shoot where you face (or at your aim); drag out of it = aim like a 2nd stick, release = shoot. */
+  private bindFireButton(): void {
+    const btn = document.getElementById('fire');
+    if (!btn) return;
+    const DEAD = 14;
+    btn.addEventListener('pointerdown', e => {
+      if (!this.isActive()) return;
+      const r = btn.getBoundingClientRect();
+      btn.setPointerCapture(e.pointerId);
+      this.fireDrag = { id: e.pointerId, cx: r.left + r.width / 2, cy: r.top + r.height / 2, dir: null };
+      btn.classList.add('aiming');
+    });
+    btn.addEventListener('pointermove', e => {
+      const d = this.fireDrag;
+      if (!d || d.id !== e.pointerId) return;
+      const dx = e.clientX - d.cx, dy = e.clientY - d.cy, len = Math.hypot(dx, dy);
+      d.dir = len > DEAD ? { x: dx / len, y: dy / len } : null;
+    });
+    const release = (e: PointerEvent) => {
+      const d = this.fireDrag;
+      if (!d || d.id !== e.pointerId) return;
+      this.fireDrag = null;
+      btn.classList.remove('aiming');
+      if (e.type !== 'pointerup') return;
+      this.suppressClickUntil = performance.now() + 500;  // the click that follows is the same press
+      this.shoot(d.dir || this.aimDir());
+    };
+    for (const ev of ['pointerup', 'pointercancel']) btn.addEventListener(ev, e => release(e as PointerEvent));
+  }
+
+  /** Reload ring on the FIRE button (only touches the DOM when it changes). */
+  private updateFireButton(m: Match): void {
+    const btn = document.getElementById('fire');
+    if (!btn) return;
+    const p = m.reload > 0 ? 1 - m.reload / WEAPONS.sniper.fireEvery : 1;
+    const key = p.toFixed(2);
+    if (key === this.fireUiKey) return;
+    this.fireUiKey = key;
+    btn.style.setProperty('--reload', key);
+    btn.classList.toggle('reloading', p < 1);
+  }
   openDev(): void { this.devOpener?.(); }
 
   /** Top-down ⇄ tactical. Same battlefield, simulation and models. */
@@ -158,6 +258,7 @@ export class Game {
     else if (k === 'f' || k === 'F' || k === '0') this.fit();
     else if (k === 'v' || k === 'V') this.toggleView();
     else if (k === '`') this.openDev();
+    else if (k === ' ') this.shoot(this.aimDir());
   }
 
   /* ---------------- developer paint brush ---------------- */
@@ -175,6 +276,7 @@ export class Game {
   }
 
   private hover(w: { x: number; y: number } | null): void {
+    if (!this.devBrush.on) this.mouseAim = w;
     if (!this.devBrush.on || !w) { this.field.setBrush(null); return; }
     this.field.setBrush({ x: w.x, y: w.y, radius: (this.devBrush.size / 2) * CONFIG.grid.tile, team: this.devBrush.team });
   }

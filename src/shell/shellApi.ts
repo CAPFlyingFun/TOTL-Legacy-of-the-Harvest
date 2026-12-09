@@ -12,6 +12,7 @@ export interface ShellProgress {
 export interface ShellApi {
   navigate(page: string): void;
   renderBattle(snapshot: Partial<Snapshot>): void;
+  getJoystick(): { x: number; y: number } | null;
   getSettings(): Record<string, unknown> & { colorblind?: boolean; quality?: string };
   getProgress(): ShellProgress;
   setStatus(text: string): void;

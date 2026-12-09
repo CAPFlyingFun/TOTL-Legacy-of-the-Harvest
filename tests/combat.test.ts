@@ -1,0 +1,150 @@
+import { describe, it, expect } from 'vitest';
+import { Match } from '../src/sim/match';
+import { CONFIG, TEAM, WEAPONS } from '../src/sim/config';
+import { cellCenter, cellAt } from '../src/sim/combat';
+
+const ROW = 50;
+function setup(atk: number, lettuceHp: number) {
+  const m = new Match();
+  m.stats[TEAM.ORANGE].atk = atk;
+  m.setTileHp(TEAM.LETTUCE, lettuceHp, true);
+  const p = cellCenter(25, ROW);
+  m.commander.x = p.x; m.commander.y = p.y;
+  return m;
+}
+function run(m: Match, seconds: number) { for (let i = 0; i < seconds * 30; i++) m.update(1 / 30); }
+const own = (m: Match, c: number, r: number) => m.grid.ownerAt(c, r);
+const hp = (m: Match, c: number, r: number) => m.grid.hp[m.grid.index(c, r)];
+
+describe('sniper shots paint territory (design doc ATK / tile HP)', () => {
+  it('ATK 10 vs HP 5: flips 2 tiles, stops on the 2nd, splashes around it', () => {
+    const m = setup(10, 5);
+    expect(m.fire(1, 0)).toBe(true);
+    run(m, 1);
+    expect(own(m, 30, ROW)).toBe(TEAM.ORANGE);
+    expect(own(m, 31, ROW)).toBe(TEAM.ORANGE);
+    expect(own(m, 32, ROW)).toBe(TEAM.ORANGE);   // splash neighbour
+    expect(own(m, 33, ROW)).toBe(TEAM.LETTUCE);  // beyond the splash
+    expect(own(m, 32, ROW - 1)).toBe(TEAM.ORANGE);
+    expect(own(m, 32, ROW + 1)).toBe(TEAM.ORANGE);
+    expect(m.grid.verifyCounts()).toBe(true);
+  });
+
+  it('ATK 10 vs HP 2: flips 5 tiles in a row', () => {
+    const m = setup(10, 2);
+    m.fire(1, 0); run(m, 1);
+    for (let c = 30; c <= 34; c++) expect(own(m, c, ROW)).toBe(TEAM.ORANGE);
+    expect(own(m, 35, ROW)).toBe(TEAM.ORANGE);   // splash
+    expect(own(m, 36, ROW)).toBe(TEAM.LETTUCE);
+  });
+
+  it('ATK 3 vs HP 5: first tile is cracked to 2 HP and keeps its colour', () => {
+    const m = setup(3, 5);
+    m.fire(1, 0); run(m, 1);
+    expect(own(m, 30, ROW)).toBe(TEAM.LETTUCE);
+    expect(hp(m, 30, ROW)).toBe(2);
+    expect(hp(m, 31, ROW)).toBe(2);              // splash cracks too
+    expect(hp(m, 32, ROW)).toBe(5);
+  });
+
+  it('ATK 1 vs HP 1: a 3x3 patch at the front line', () => {
+    const m = setup(1, 1);
+    m.fire(1, 0); run(m, 1);
+    for (let r = ROW - 1; r <= ROW + 1; r++) {
+      expect(own(m, 30, r)).toBe(TEAM.ORANGE);
+      expect(own(m, 31, r)).toBe(TEAM.ORANGE);
+      expect(own(m, 32, r)).toBe(TEAM.LETTUCE);
+    }
+  });
+
+  it('own tiles are passed freely and never changed', () => {
+    const m = setup(1, 1);
+    m.fire(1, 0); run(m, 1);
+    for (let c = 25; c < 30; c++) { expect(own(m, c, ROW)).toBe(TEAM.ORANGE); expect(hp(m, c, ROW)).toBe(1); }
+  });
+
+  it('predict() matches where the shot really lands', () => {
+    const m = setup(10, 5);
+    const p = m.predict(1, 0);
+    expect(cellAt(p.x, p.y)).toEqual({ col: 31, row: ROW });
+  });
+
+  it('diagonal shots paint without skipping tiles', () => {
+    const m = setup(1, 1);
+    m.fire(1, 1); run(m, 1);
+    expect(m.grid.counts[TEAM.ORANGE]).toBeGreaterThan(CONFIG.grid.cols * CONFIG.grid.rows / 2);
+    expect(m.grid.verifyCounts()).toBe(true);
+  });
+
+  it('base tiles cannot be painted and stop shots', () => {
+    const m = new Match();
+    m.stats[TEAM.ORANGE].atk = 50;
+    const lb = CONFIG.bases[1];
+    const p = cellCenter(lb.col - 4, lb.row + 2);
+    m.commander.x = p.x; m.commander.y = p.y;
+    m.fire(1, 0); run(m, 1);
+    expect(own(m, lb.col, lb.row + 2)).toBe(TEAM.LETTUCE);
+    expect(own(m, lb.col + 5, lb.row + 2)).toBe(TEAM.LETTUCE);
+    expect(own(m, lb.col - 1, lb.row + 2)).toBe(TEAM.ORANGE);
+  });
+});
+
+describe('sniper reload', () => {
+  it('cannot fire again until reloaded (2.5 s away from base)', () => {
+    const m = setup(1, 1);
+    expect(m.fire(1, 0)).toBe(true); run(m, 0.1);
+    expect(m.fire(1, 0)).toBe(false);
+    run(m, WEAPONS.sniper.fireEvery - 0.2);
+    expect(m.reload).toBeGreaterThan(0);
+    run(m, 0.2);
+    expect(m.fire(1, 0)).toBe(true);
+  });
+
+  it('reloads in 1.8 s next to your own base', () => {
+    const m = new Match();
+    const b = CONFIG.bases[0];
+    const p = cellCenter(b.col + 2, b.row - 2);
+    m.commander.x = p.x; m.commander.y = p.y;
+    m.fire(0, -1); run(m, 0.05);
+    expect(m.reloadTotal).toBe(CONFIG.sniper.reloadAtBase);
+    run(m, CONFIG.sniper.reloadAtBase);
+    expect(m.reload).toBe(0);
+  });
+});
+
+describe('commander movement', () => {
+  it('walks at full speed on own ground, half on enemy ground', () => {
+    const m = setup(1, 1);
+    const x0 = m.commander.x;
+    m.moveX = 1; run(m, 0.5);
+    const ownDist = m.commander.x - x0;
+    expect(ownDist).toBeCloseTo(CONFIG.commander.speed * 0.5, 0);
+
+    const m2 = setup(1, 1);
+    const q = cellCenter(45, ROW); m2.commander.x = q.x; m2.commander.y = q.y;
+    m2.moveX = 1; run(m2, 0.5);
+    expect(m2.commander.x - q.x).toBeCloseTo(CONFIG.commander.speed * 0.5 * CONFIG.commander.enemyTileSpeedMult, 0);
+  });
+
+  it('cannot walk through a base', () => {
+    const m = new Match();
+    const b = m.bases[0];
+    m.commander.x = b.x; m.commander.y = b.y - 120;
+    m.moveY = 1; run(m, 3);
+    const top = CONFIG.grid.originY + b.row! * CONFIG.grid.tile;
+    expect(m.commander.y).toBeLessThanOrEqual(top - m.commander.r + 0.01);
+  });
+
+  it('stays inside the grid', () => {
+    const m = new Match();
+    m.moveX = -1; m.moveY = -1; run(m, 20);
+    expect(m.commander.x).toBeGreaterThanOrEqual(CONFIG.grid.originX);
+    expect(m.commander.y).toBeGreaterThanOrEqual(CONFIG.grid.originY);
+  });
+
+  it('faces where you aim', () => {
+    const m = new Match();
+    m.aim = { x: 1, y: 0 }; run(m, 0.1);
+    expect(m.commander.facing).toBeCloseTo(Math.PI / 2, 5);
+  });
+});

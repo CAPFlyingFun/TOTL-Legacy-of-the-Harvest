@@ -8,6 +8,7 @@
 import { CONFIG, TEAM, WEAPONS, type TeamId } from './config';
 import { TileGrid } from './grid';
 import { SpatialHash } from './spatial';
+import { advanceProjectile, cellAt, traceShot, type Impact, type Projectile, type TeamStats } from './combat';
 
 export type ControlMode = 'manual' | 'assisted' | 'auto';
 export type EndReason = 'time' | 'surrender' | 'dev';
@@ -33,6 +34,11 @@ export interface MatchResult {
   orange: number; lettuce: number; neutral: number;
   elapsed: number;
 }
+
+/** Things that happened this step, for sounds / effects. Renderer drains them. */
+export type MatchEvent =
+  | { type: 'shot'; team: TeamId; x: number; y: number; dx: number; dy: number }
+  | ({ type: 'impact' } & Impact);
 
 export interface Snapshot {
   time: number; orange: number; lettuce: number;
@@ -60,6 +66,27 @@ export class Match {
   readonly entities: Entity[] = [];
   readonly bases: Entity[];
   readonly commander: Entity;
+
+  /** Per-team ATK and the HP new tiles get. Step 3 upgrades change these. */
+  readonly stats: Record<number, TeamStats> = {
+    [TEAM.ORANGE]: { ...CONFIG.teamStart }, [TEAM.LETTUCE]: { ...CONFIG.teamStart }
+  };
+  /** 1 = tile can't be painted (base footprints). Shots stop on it. */
+  readonly locked: Uint8Array;
+  readonly projectiles: Projectile[] = [];
+  readonly events: MatchEvent[] = [];
+
+  /** Player input, set by the controls every frame (-1..1 each axis). */
+  moveX = 0; moveY = 0;
+  /** Aim direction while aiming (unit vector), or null. */
+  aim: { x: number; y: number } | null = null;
+  /** Seconds until the sniper can fire again. */
+  reload = 0;
+  reloadTotal = WEAPONS.sniper.fireEvery;
+  /** Dev: no reload wait. */
+  instantReload = false;
+  moving = false;
+  private fireQueued: { x: number; y: number } | null = null;
 
   private readonly step = 1 / CONFIG.match.stepHz;
   private acc = 0;
@@ -96,6 +123,119 @@ export class Match {
       hp: WEAPONS.sniper.hp, maxHp: WEAPONS.sniper.hp,
       facing: 0
     });
+
+    this.locked = new Uint8Array(this.grid.size);
+    for (const b of CONFIG.bases)
+      for (let r = b.row; r < b.row + b.h; r++)
+        for (let c = b.col; c < b.col + b.w; c++) this.locked[this.grid.index(c, r)] = 1;
+  }
+
+  // ---------------------------------------------------------------- player
+
+  /** Ask to fire in a direction (or the way you're facing). Runs next step. */
+  fire(dirX?: number, dirY?: number): boolean {
+    if (this.phase !== 'running' || this.reload > 0) return false;
+    let x = dirX ?? 0, y = dirY ?? 0;
+    if (dirX === undefined || Math.hypot(x, y) < 1e-6) {
+      const f = this.commander.facing || 0;
+      x = Math.sin(f); y = -Math.cos(f);
+    }
+    const len = Math.hypot(x, y);
+    this.fireQueued = { x: x / len, y: y / len };
+    return true;
+  }
+
+  /** Where the next shot would land along a direction (aim reticle). */
+  predict(dirX: number, dirY: number): { x: number; y: number } {
+    const c = this.commander, len = Math.hypot(dirX, dirY) || 1;
+    return traceShot(c.x, c.y, dirX / len, dirY / len, c.team, this.stats[c.team].atk, this.grid, this.locked);
+  }
+
+  /** Is (x,y) within `tiles` tiles of this team's base footprint? */
+  nearBase(team: TeamId, x: number, y: number, tiles: number): boolean {
+    const g = CONFIG.grid, b = this.bases.find(e => e.team === team)!;
+    const pad = tiles * g.tile;
+    const left = g.originX + b.col! * g.tile - pad, top = g.originY + b.row! * g.tile - pad;
+    const right = g.originX + (b.col! + b.w!) * g.tile + pad, bottom = g.originY + (b.row! + b.h!) * g.tile + pad;
+    return x >= left && x <= right && y >= top && y <= bottom;
+  }
+
+  /** Set a team's tile HP and (optionally) apply it to all its tiles now. Dev tool. */
+  setTileHp(team: TeamId, hp: number, applyExisting: boolean): void {
+    this.stats[team].tileHp = hp;
+    if (!applyExisting) return;
+    for (let i = 0; i < this.grid.size; i++) if (this.grid.owner[i] === team) this.grid.setTile(i, team, hp);
+  }
+
+  private stepCommander(dt: number): void {
+    const c = this.commander, g = CONFIG.grid, cc = CONFIG.commander;
+    let mx = this.moveX, my = this.moveY;
+    const m = Math.hypot(mx, my);
+    if (m > 1) { mx /= m; my /= m; }
+    this.moving = m > 0.05;
+    if (this.moving) {
+      const { col, row } = cellAt(c.x, c.y);
+      const own = this.grid.ownerAt(col, row);
+      const slow = own >= 0 && own !== c.team && !this.locked[this.grid.index(col, row)] ? cc.enemyTileSpeedMult : 1;
+      c.x += mx * cc.speed * slow * dt;
+      c.y += my * cc.speed * slow * dt;
+      // stay on the grid
+      const minX = g.originX + c.r, maxX = g.originX + g.cols * g.tile - c.r;
+      const minY = g.originY + c.r, maxY = g.originY + g.rows * g.tile - c.r;
+      c.x = Math.min(maxX, Math.max(minX, c.x));
+      c.y = Math.min(maxY, Math.max(minY, c.y));
+      // can't walk through bases: push out of each footprint (circle vs box)
+      for (const b of this.bases) {
+        const l = g.originX + b.col! * g.tile, t = g.originY + b.row! * g.tile;
+        const r = l + b.w! * g.tile, bt = t + b.h! * g.tile;
+        const nx = Math.max(l, Math.min(c.x, r)), ny = Math.max(t, Math.min(c.y, bt));
+        let dx = c.x - nx, dy = c.y - ny;
+        const d = Math.hypot(dx, dy);
+        if (d < c.r) {
+          if (d < 1e-6) { // centre inside the box: push out the nearest side
+            const opts = [[c.x - l, -1, 0], [r - c.x, 1, 0], [c.y - t, 0, -1], [bt - c.y, 0, 1]];
+            opts.sort((a, b2) => a[0] - b2[0]);
+            dx = opts[0][1]; dy = opts[0][2];
+            c.x = dx ? (dx < 0 ? l - c.r : r + c.r) : c.x;
+            c.y = dy ? (dy < 0 ? t - c.r : bt + c.r) : c.y;
+          } else {
+            c.x = nx + dx / d * c.r; c.y = ny + dy / d * c.r;
+          }
+        }
+      }
+      this.spatial.update(c);
+    }
+    // face the aim, otherwise the way you're walking
+    if (this.aim) c.facing = Math.atan2(this.aim.x, -this.aim.y);
+    else if (this.moving) c.facing = Math.atan2(mx, -my);
+
+    // sniper reload: faster near your own base
+    const atBase = this.nearBase(c.team, c.x, c.y, cc.baseReloadRangeTiles);
+    this.reloadTotal = atBase ? CONFIG.sniper.reloadAtBase : WEAPONS.sniper.fireEvery;
+    if (this.instantReload) this.reload = 0;
+    else if (this.reload > 0) this.reload = Math.max(0, this.reload - dt * (WEAPONS.sniper.fireEvery / this.reloadTotal));
+
+    if (this.fireQueued && this.reload <= 0) {
+      const d = this.fireQueued, s = this.stats[c.team];
+      c.facing = Math.atan2(d.x, -d.y);
+      this.projectiles.push({
+        team: c.team, x: c.x, y: c.y, dx: d.x, dy: d.y,
+        speed: CONFIG.sniper.projectileSpeed, power: s.atk, atk: s.atk,
+        traveled: 0, maxRange: CONFIG.sniper.maxRange, lastCell: -1, alive: true
+      });
+      this.events.push({ type: 'shot', team: c.team, x: c.x, y: c.y, dx: d.x, dy: d.y });
+      this.reload = this.instantReload ? 0 : WEAPONS.sniper.fireEvery;
+    }
+    this.fireQueued = null;
+  }
+
+  private stepProjectiles(dt: number): void {
+    for (const p of this.projectiles) {
+      const hit = advanceProjectile(p, p.speed * dt, this.grid, this.locked, this.stats[p.team]);
+      if (hit) this.events.push({ type: 'impact', ...hit });
+    }
+    for (let i = this.projectiles.length - 1; i >= 0; i--) if (!this.projectiles[i].alive) this.projectiles.splice(i, 1);
+    if (this.events.length > 200) this.events.splice(0, this.events.length - 200);
   }
 
   private add(e: Entity): Entity { this.entities.push(e); this.spatial.insert(e); return e; }
@@ -121,6 +261,8 @@ export class Match {
   private fixedStep(dt: number): void {
     this.ticks++;
     this.elapsed += dt;
+    this.stepCommander(dt);
+    this.stepProjectiles(dt);
     this.timeLeft = Math.max(0, this.timeLeft - dt);
     if (this.timeLeft <= 0) this.end('time');
   }

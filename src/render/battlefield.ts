@@ -7,12 +7,13 @@
    commander ~11. Showcase models add ~9 per model.
    ===================================================================== */
 import * as THREE from 'three';
-import { CONFIG, TEAM } from '../sim/config';
+import { CONFIG, TEAM, WEAPONS } from '../sim/config';
 import type { Match, Entity } from '../sim/match';
 import { CameraRig, type ViewMode } from './cameraRig';
 import { TerritoryLayer } from './territory';
 import { buildRoom } from './room';
 import { ModelLibrary, animateUnit, type UnitKind } from './models';
+import { CombatEffects } from './effects';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 
 /** Room coordinates (x, y) → Three.js world (x, 0, z). */
@@ -26,6 +27,9 @@ export class Battlefield {
   readonly rig: CameraRig;
   readonly territory = new TerritoryLayer();
   readonly models = new ModelLibrary();
+  readonly effects = new CombatEffects();
+  /** Aim to show this frame (set by the game), in room coords. */
+  aim: { x: number; y: number } | null = null;
   private match: Match | null = null;
   private matchLayer = new THREE.Group();
   private commander: THREE.Group | null = null;
@@ -60,7 +64,7 @@ export class Battlefield {
     this.scene.add(sun, sun.target);
     sun.target.position.set(room.width / 2, 0, room.height / 2);
 
-    this.scene.add(buildRoom(), this.territory.mesh, this.matchLayer);
+    this.scene.add(buildRoom(), this.territory.mesh, this.matchLayer, this.effects.group);
 
     // Dev paint-brush outline
     this.brush = new THREE.Mesh(
@@ -98,6 +102,7 @@ export class Battlefield {
     this.territory.setGrid(match ? match.grid : null);
     this.matchLayer.clear();
     this.commander = null;
+    this.effects.clear();
     if (!match) return;
 
     for (const b of match.bases) {
@@ -170,8 +175,22 @@ export class Battlefield {
     this.territory.sync();
     this.territory.setDetail(CONFIG.grid.tile * this.rig.scale);
 
-    const c = this.match.commander;
-    if (this.commander) { this.placeUnit(this.commander, c); animateUnit(this.commander, this.clock); }
+    const m = this.match, c = m.commander;
+    if (this.commander) {
+      this.placeUnit(this.commander, c);
+      this.commander.userData.walk = m.moving;
+      animateUnit(this.commander, this.clock);
+    }
+
+    // combat effects
+    for (const ev of m.events) if (ev.type === 'impact') this.effects.impact(ev.x, ev.y, ev.team);
+    m.events.length = 0;
+    this.effects.setScreenScale(this.rig.scale);
+    this.effects.syncProjectiles(m.projectiles);
+    const ready = m.reload <= 0;
+    this.effects.setAim(this.aim ? c : null, this.aim ? m.predict(this.aim.x, this.aim.y) : null, c.team, ready);
+    this.effects.setReload(c.x, c.y, ready ? 1 : 1 - m.reload / WEAPONS.sniper.fireEvery, c.team, m.phase === 'running');
+    this.effects.update(dt);
     if (this.hpBar && this.hpFill) {
       this.hpBar.position.set(c.x, 78, c.y);
       this.hpBar.quaternion.copy(this.rig.camera.quaternion); // always face the camera
