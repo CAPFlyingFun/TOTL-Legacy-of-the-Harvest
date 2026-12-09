@@ -103,6 +103,8 @@ export class Match {
    * shot, when). The coach reads it to see what the enemy just took.
    */
   readonly flips: { x: number; y: number; team: TeamId; t: number }[] = [];
+  /** v0.3.25: tiles each team has captured with shots this match (painting efficiency). */
+  readonly painted: Record<number, number> = { 1: 0, 2: 0 };
   /** Match random numbers (AI target picks). Seeded so a match can be replayed. */
   readonly rand: () => number;
 
@@ -379,6 +381,7 @@ export class Match {
       if (hit) {
         this.events.push({ type: 'impact', ...hit });
         if (hit.flipped > 0) this.flips.push({ x: hit.x, y: hit.y, team: hit.team, t: this.elapsed });
+        this.painted[hit.team] += hit.flipped;
       }
     }
     for (let i = this.projectiles.length - 1; i >= 0; i--) if (!this.projectiles[i].alive) this.projectiles.splice(i, 1);

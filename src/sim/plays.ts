@@ -242,7 +242,10 @@ function callFor(p: Play, x: Ctx): PlayCall {
       if (!x.enemy) return NONE;
       const e = x.enemy.entity;
       const last = x.steals[x.steals.length - 1] ?? { x: e.x, y: e.y };
-      return { focus: last, goal: toward(e, c, TUNING.preferMax), backOff: 0 };
+      // v0.3.25: shadow from outside tactical-avoidance range (else it would walk
+      // in, avoid, walk in again… tennis)
+      const keep = x.me.ai.avoidSettings().on ? Math.max(TUNING.preferMax, x.me.ai.avoidSettings().until) : TUNING.preferMax;
+      return { focus: last, goal: toward(e, c, keep), backOff: 0 };
     }
 
     case 'zone': {

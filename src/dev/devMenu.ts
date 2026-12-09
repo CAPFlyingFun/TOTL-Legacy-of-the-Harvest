@@ -321,7 +321,11 @@ export class DevMenu {
       ['stopTime', 'Slow-down time, all commanders (s)', 0, 2, 0.05],
       ['smoothDraw', 'Smooth drawing between steps (1 on / 0 off)', 0, 1, 1],
       ['wanderAngle', 'AI walking sway (degrees)', 0, 90, 5],
-      ['aimWobble', 'AI aim wobble (tiles)', 0, 2, 0.1]
+      ['aimWobble', 'AI aim wobble (tiles)', 0, 2, 0.1],
+      ['avoidOn', 'Tactical avoidance (1 on / 0 off)', 0, 1, 1],
+      ['avoidStart', 'Avoid: start within (tiles)', 0, 60, 1],
+      ['avoidUntil', 'Avoid: separate until (tiles)', 0, 80, 1],
+      ['avoidStrength', 'Avoid: strength (0–2)', 0, 2, 0.1]
     ];
     const val = (k: string) => TUNING[k as keyof Tuning];
     this.$('#dev-tune').innerHTML = rows.map(([k, label, min, max, step]) =>

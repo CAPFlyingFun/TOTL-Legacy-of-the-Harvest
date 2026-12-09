@@ -98,7 +98,11 @@ export interface WeaponStats {
   fireJitter: number;
 }
 export const WEAPON_DEFAULTS: Record<string, WeaponStats> = {
-  rifle:      { name: 'Rapid Paint Rifle (player)', cost: 0, hp: 100, damage: 60, atk: 1, magazine: 30, fireInterval: 0.5,  fireIntervalAtBase: 0.3,  reloadTime: 5, splash: 1, range: 160, projectileSpeed: 1400, fireJitter: 0.5 },
+  // v0.3.25 starting rifle: one steady, recognizable rate (0.25 s everywhere, no
+  // jitter); each hit paints ONE tile by ATK vs tile HP (no splash — splash is
+  // for specialized weapons like the cannon); 60-ball magazine, 5 s reload.
+  // ATK and tile HP can be upgraded in battle; the firing rate never changes.
+  rifle:      { name: 'Rapid Paint Rifle (player)', cost: 0, hp: 100, damage: 60, atk: 1, magazine: 60, fireInterval: 0.25, fireIntervalAtBase: 0.25, reloadTime: 5, splash: 0, range: 160, projectileSpeed: 1400, fireJitter: 0 },
   rapidGun:   { name: 'Rapid Gun',    cost: 3, hp: 80,  damage: 8,  atk: 1, magazine: 20, fireInterval: 0.25, fireIntervalAtBase: 0.25, reloadTime: 3, splash: 0, range: 12, projectileSpeed: 1200, fireJitter: 0 },
   cannon:     { name: 'Cannon',       cost: 5, hp: 150, damage: 30, atk: 3, magazine: 1,  fireInterval: 3,    fireIntervalAtBase: 3,    reloadTime: 3, splash: 2, range: 18, projectileSpeed: 900, fireJitter: 0 },
   buzzSaw:    { name: 'Buzz Saw',     cost: 4, hp: 60,  damage: 40, atk: 2, magazine: 0,  fireInterval: 0,    fireIntervalAtBase: 0,    reloadTime: 0, splash: 0, range: 1,  projectileSpeed: 0, fireJitter: 0 },
@@ -108,18 +112,40 @@ export const WEAPON_DEFAULTS: Record<string, WeaponStats> = {
 
 const WEAPON_KEY = 'tovl-weapon-overrides';
 
-/** Defaults + any developer-menu edits saved in this browser. */
+/**
+ * A saved developer-menu edit. v0.3.25: each edit remembers the DEFAULT it
+ * was made against (`base`). When we change a default in a new version, an
+ * edit made against the old default no longer applies, so old edits can
+ * never silently keep the previous settings. (Edits saved before v0.3.25
+ * were plain numbers with no `base` and are dropped the same way.)
+ */
+type SavedEdit = { v: number; base: number };
+
+/** Defaults + any developer-menu edits saved in this browser that still apply. */
 export function loadWeapons(): Record<string, WeaponStats> {
-  let overrides: Record<string, Partial<WeaponStats>> = {};
-  try { overrides = JSON.parse(globalThis.localStorage?.getItem(WEAPON_KEY) || '{}') || {}; } catch { /* no storage */ }
-  const out: Record<string, WeaponStats> = {};
-  for (const id in WEAPON_DEFAULTS) out[id] = { ...WEAPON_DEFAULTS[id], ...(overrides[id] || {}) };
+  let saved: Record<string, Record<string, unknown>> = {};
+  try { saved = JSON.parse(globalThis.localStorage?.getItem(WEAPON_KEY) || '{}') || {}; } catch { /* no storage */ }
+  const out: Record<string, WeaponStats> = {}, keep: Record<string, Record<string, SavedEdit>> = {};
+  let dropped = false;
+  for (const id in WEAPON_DEFAULTS) {
+    const w: WeaponStats = { ...WEAPON_DEFAULTS[id] };
+    for (const [k, e] of Object.entries(saved[id] || {})) {
+      const def = (WEAPON_DEFAULTS[id] as unknown as Record<string, unknown>)[k];
+      const ok = typeof def === 'number' && !!e && typeof e === 'object' &&
+        typeof (e as SavedEdit).v === 'number' && (e as SavedEdit).base === def;
+      if (ok) { (w as unknown as Record<string, number>)[k] = (e as SavedEdit).v; (keep[id] ??= {})[k] = e as SavedEdit; }
+      else dropped = true;   // made against an old default (or old format): use the new default
+    }
+    out[id] = w;
+  }
+  if (dropped) try { globalThis.localStorage?.setItem(WEAPON_KEY, JSON.stringify(keep)); } catch { /* ignore */ }
   return out;
 }
 export function saveWeaponOverride(id: string, key: keyof WeaponStats, value: number): void {
   try {
     const o = JSON.parse(localStorage.getItem(WEAPON_KEY) || '{}') || {};
-    o[id] = { ...(o[id] || {}), [key]: value };
+    const base = (WEAPON_DEFAULTS[id] as unknown as Record<string, number>)[key];
+    o[id] = { ...(o[id] || {}), [key]: { v: value, base } };
     localStorage.setItem(WEAPON_KEY, JSON.stringify(o));
   } catch { /* no storage */ }
 }

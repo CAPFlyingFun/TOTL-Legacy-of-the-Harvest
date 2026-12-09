@@ -16,6 +16,10 @@ export interface Tuning {
   smoothDraw: number;     // v0.3.23 lerp: 1 = draw commanders blended between sim steps, 0 = off
   wanderAngle: number;    // v0.3.23 Perlin: AI walking sway, max degrees either side (0 = straight lines)
   aimWobble: number;      // v0.3.23 Perlin: AI aim wobble, max tiles off the target (0 = exact)
+  avoidOn: number;        // v0.3.25 tactical avoidance: 1 = AI keeps its distance from enemy units, 0 = off
+  avoidStart: number;     // v0.3.25: start avoiding when an enemy unit is closer than this (tiles)
+  avoidUntil: number;     // v0.3.25: keep separating until at least this far apart (tiles)
+  avoidStrength: number;  // v0.3.25: how much avoidance matters (0 = never, 1 = normal, 2 = strong)
 }
 
 export const TUNING_DEFAULTS: Tuning = {
@@ -30,7 +34,11 @@ export const TUNING_DEFAULTS: Tuning = {
   stopTime: 0.15,
   smoothDraw: 1,
   wanderAngle: 25,
-  aimWobble: 0.4
+  aimWobble: 0.4,
+  avoidOn: 1,
+  avoidStart: 12,
+  avoidUntil: 18,
+  avoidStrength: 1
 };
 
 const KEY = 'tovl-tuning';

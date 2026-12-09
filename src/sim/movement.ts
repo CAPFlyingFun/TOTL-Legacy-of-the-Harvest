@@ -48,8 +48,8 @@ export function walkable(grid: TileGrid, locked: Uint8Array, team: TeamId, i: nu
   return o === team || o === TEAM.NEUTRAL;
 }
 
-/** Every blocked tile touched by a circle at (x,y). */
-function blockedUnder(grid: TileGrid, locked: Uint8Array, team: TeamId, x: number, y: number, r: number, out: number[]): number[] {
+/** Every blocked tile touched by a circle at (x,y). (exported v0.3.25: the AI checks its path) */
+export function blockedUnder(grid: TileGrid, locked: Uint8Array, team: TeamId, x: number, y: number, r: number, out: number[]): number[] {
   out.length = 0;
   const g = CONFIG.grid, t = g.tile;
   const c0 = Math.max(0, Math.floor((x - r - g.originX) / t)), c1 = Math.min(grid.cols - 1, Math.floor((x + r - g.originX) / t));

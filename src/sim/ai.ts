@@ -21,6 +21,14 @@
        until within preferMax (12)
      • closer than preferMin (6) → back off to a safer distance
      • otherwise hold position and shoot
+     • v0.3.25 TACTICAL AVOIDANCE: an enemy unit closer than avoidStart (12
+       tiles) → slide away ALONG the front line toward enemy ground it can
+       paint (not just retreat) until avoidUntil (18) apart; keeps aiming and
+       painting meanwhile, and may reposition during a reload. Each unit can
+       have its own distances / strength, or ignore avoidance.
+     • v0.3.25 CORRIDORS: with no splash the rifle paints one tile per hit,
+       and the commander is ~2.4 tiles wide, so before walking on it paints
+       every enemy tile its body would touch on the way (a 3-tile-wide lane).
    Cheap: one bounded tile scan every 0.2 s, no pathfinding.
    ===================================================================== */
 import { CONFIG } from './config';
@@ -30,14 +38,20 @@ import type { Commander } from './commander';
 import { PatternState, pickByPattern } from './patterns';
 import { Perlin } from './noise';
 import { Coach } from './plays';
+import { blockedUnder } from './movement';
 
 /** v0.3.23 Perlin: how fast the walking sway and aim wobble change (cycles-ish per second). */
 const SWAY_SPEED = 0.35, WOBBLE_SPEED = 0.6;
 
 /** v0.3.24 brain: what it's doing is only dropped for an option scoring at least this ratio of it, plus this margin. */
 const SWITCH_RATIO = 1.3, SWITCH_MARGIN = 8;
-type MoveChoice = 'hold' | 'advance' | 'back' | 'roam' | 'play';
-const MOVE_CHOICES: MoveChoice[] = ['hold', 'advance', 'back', 'roam', 'play'];
+type MoveChoice = 'hold' | 'advance' | 'back' | 'roam' | 'play' | 'avoid';
+const MOVE_CHOICES: MoveChoice[] = ['hold', 'advance', 'back', 'roam', 'play', 'avoid'];
+
+/** v0.3.25: one unit's tactical-avoidance settings (tiles; strength 0 = ignore avoidance). */
+export interface AvoidSettings { on: boolean; start: number; until: number; strength: number }
+/** Avoidance tries this many walking directions (every 22.5°). */
+const AVOID_HEADINGS = 16;
 /** v0.3.22: no progress toward a walking goal for this long = give the goal up. */
 const STUCK_SECONDS = 3;
 
@@ -51,7 +65,16 @@ export class AIController {
   kind: TargetKind = null;
   /** Distance to the nearest enemy tile, in tiles (for the dev readout). */
   frontTiles = Infinity;
-  state: 'hold' | 'advance' | 'back' | 'retreat' | 'roam' | 'play' = 'hold';
+  state: 'hold' | 'advance' | 'back' | 'retreat' | 'roam' | 'play' | 'avoid' = 'hold';
+  /**
+   * v0.3.25: this unit's own avoidance settings (null = the shared ones in
+   * 🛠 Tuning). Future units can keep a different distance, avoid harder or
+   * softer, or ignore avoidance completely ({ on: false }).
+   */
+  avoidance: Partial<AvoidSettings> | null = null;
+  /** Distance to the nearest enemy unit, in tiles (dev readout / tests). */
+  foeTiles = Infinity;
+  private avoidDir: Pt | null = null;
   /** v0.3.24: the coach calling plays (plays.ts). */
   readonly coach = new Coach();
   private stuckAt = -999;
@@ -60,7 +83,7 @@ export class AIController {
   private targetUnit: Entity | null = null;
   private timer = 0;
   /** v0.3.24: the last movement scores (dev readout). */
-  scores: Record<MoveChoice, number> = { hold: 0, advance: 0, back: 0, roam: 0, play: 0 };
+  scores: Record<MoveChoice, number> = { hold: 0, advance: 0, back: 0, roam: 0, play: 0, avoid: 0 };
 
   private bestDist = Infinity;
   private stuckSince = 0;
@@ -78,7 +101,17 @@ export class AIController {
   private noise: Perlin | null = null;
 
   reset(): void { this.noise = null; this.coach.reset(); this.resetRest(); }
-  private resetRest(): void { this.roamTile = -1; this.roamGoal = null; this.far = null; this.farTimer = 0; this.target = null; this.kind = null; this.targetTile = -1; this.targetUnit = null; this.timer = 0; this.state = 'hold'; this.move = { x: 0, y: 0 }; }
+  /** The avoidance settings in force for this unit. */
+  avoidSettings(): AvoidSettings {
+    const o = this.avoidance ?? {};
+    return {
+      on: o.on ?? TUNING.avoidOn > 0,
+      start: o.start ?? TUNING.avoidStart,
+      until: Math.max(o.until ?? TUNING.avoidUntil, o.start ?? TUNING.avoidStart),
+      strength: o.strength ?? TUNING.avoidStrength
+    };
+  }
+  private resetRest(): void { this.avoidDir = null; this.roamTile = -1; this.roamGoal = null; this.far = null; this.farTimer = 0; this.target = null; this.kind = null; this.targetTile = -1; this.targetUnit = null; this.timer = 0; this.state = 'hold'; this.move = { x: 0, y: 0 }; }
 
   think(m: Match, me: Commander, dt: number, canMove: boolean): AIOutput {
     this.paint.tick(m, dt);
@@ -90,8 +123,9 @@ export class AIController {
     }
     if (this.kind === 'unit' && this.targetUnit) this.target = { x: this.targetUnit.x, y: this.targetUnit.y };
     // v0.3.22: stand still while the magazine reloads (only escaping enemy paint
-    // underfoot still moves you)
-    const still = me.weapon.reloading && this.state !== 'retreat';
+    // underfoot still moves you — and, v0.3.25, getting away from an enemy unit:
+    // a reload is a good moment to reposition)
+    const still = me.weapon.reloading && this.state !== 'retreat' && this.state !== 'avoid';
     const go = canMove && !still;
     let mx = go ? this.move.x : 0, my = go ? this.move.y : 0;
     const nz = this.noise ??= new Perlin(Math.floor(m.rand() * 4294967296));
@@ -207,7 +241,7 @@ export class AIController {
     // scores itself 0–100; the best one wins, but what it's already doing is
     // HELD TO (commitment): it only switches when another option clearly beats
     // it (SWITCH_RATIO x its score + SWITCH_MARGIN), or in an emergency.
-    const sc: Record<MoveChoice, number> = { hold: 0, advance: 0, back: 0, roam: 0, play: 0 };
+    const sc: Record<MoveChoice, number> = { hold: 0, advance: 0, back: 0, roam: 0, play: 0, avoid: 0 };
     const near = Math.min(D, this.frontTiles);   // backing off is about the CLOSEST enemy ground
     // the called play can dare closer (fast break, press) or keep extra room (prevent defense)
     const call = this.coach.call, goal = call.goal;
@@ -224,12 +258,28 @@ export class AIController {
     // (preferMax), then stop and paint — never all the way onto the front edge
     if (goal && goalD > TUNING.preferMax + 3) sc.play = 52;
     else if (goal && prevState === 'play' && goalD > TUNING.preferMax) sc.play = 40;   // finish getting there
+    // v0.3.25 tactical avoidance: an enemy unit is too close → get some distance
+    // (starts inside avoidStart, keeps going until avoidUntil: no flip-flopping)
+    const av = this.avoidSettings();
+    let foe: Entity | null = null, fd = Infinity;
+    for (const e of m.entities) {
+      if (e.team === me.team || (e.kind !== 'commander' && e.kind !== 'unit') || (e.hp ?? 1) <= 0) continue;
+      const d = Math.hypot(e.x - c.x, e.y - c.y);
+      if (d < fd) { fd = d; foe = e; }
+    }
+    const foeT = fd / T;
+    this.foeTiles = foeT;
+    if (canMove && av.on && av.strength > 0 && foe) {
+      if (foeT < av.start) sc.avoid = Math.min(98, (70 + (av.start - foeT) * 2) * av.strength);
+      else if (prevState === 'avoid' && foeT < av.until) sc.avoid = 45 * av.strength;
+    }
     let best: MoveChoice = 'hold';
     for (const k of MOVE_CHOICES) if (sc[k] > sc[best]) best = k;
     let st: typeof this.state = best;
     if (prevState !== 'retreat') {
       const cur = prevState as MoveChoice, curScore = sc[cur];
-      const emergency = best === 'back' && near < minD - 2;
+      const emergency = (best === 'back' && near < minD - 2) ||
+        (best === 'avoid' && foeT < av.start - 2);   // well inside avoidance range: go now
       if (curScore > 0 && !emergency && sc[best] < curScore * SWITCH_RATIO + SWITCH_MARGIN) st = cur;   // held to
     }
     if (st === 'back' && this.roamGoal) { this.roamTile = -1; this.roamGoal = null; }   // backing off ends a roam
@@ -258,7 +308,90 @@ export class AIController {
     else if (this.state === 'roam' && this.roamGoal) this.setMove(this.roamGoal.x - c.x, this.roamGoal.y - c.y);
     else if (this.state === 'play' && goal) this.setMove(goal.x - c.x, goal.y - c.y);
     else if (this.state === 'back' && frontPt) this.setMove(c.x - frontPt.x, c.y - frontPt.y);
+    else if (this.state === 'avoid' && foe) { const d = this.avoidHeading(m, me, foe, frontPt); this.setMove(d.x, d.y); }
     else this.move = { x: 0, y: 0 };
+    if (this.state !== 'avoid') this.avoidDir = null;
+
+    // v0.3.25 CORRIDORS: walking somewhere (not escaping)? paint the enemy tiles
+    // the body would touch on the way first, so the lane is wide enough
+    if (canMove && this.kind !== 'rescue' && this.kind !== 'unit' && (this.move.x || this.move.y) &&
+        (m.collisionMode === 'strict' || m.collisionMode === 'dash')) {
+      const blocker = this.corridorBlocker(m, me);
+      if (blocker >= 0) {
+        if (this.targetTile !== blocker) this.setTile(m, blocker, 'tile');
+        this.corridor = true;
+        // right in front of us: wait for it to be painted instead of pushing into it
+        // (but never stop while getting away from an enemy unit)
+        if (this.state !== 'avoid' && this.blockedAt(m, me, 0.8)) this.move = { x: 0, y: 0 };
+      } else this.corridor = false;
+    } else this.corridor = false;
+  }
+
+  /** v0.3.25: true while the current target is a tile blocking our path. */
+  corridor = false;
+
+  /** Is the body blocked (enemy paint, base, arena edge) `tiles` ahead along the current move? */
+  private blockedAt(m: Match, me: Commander, tiles: number): boolean {
+    const T = CONFIG.grid.tile, c = me.entity;
+    return this.blockedPoint(m, me, c.x + this.move.x * tiles * T, c.y + this.move.y * tiles * T);
+  }
+  private blockedPoint(m: Match, me: Commander, x: number, y: number): boolean {
+    const g = CONFIG.grid, r = me.mover.r;
+    if (x - r < g.originX || y - r < g.originY || x + r > g.originX + g.cols * g.tile || y + r > g.originY + g.rows * g.tile) return true;
+    for (const b of m.bases) {
+      const hw = (b.w ?? 0) * g.tile / 2 + r, hh = (b.h ?? 0) * g.tile / 2 + r;
+      if (Math.abs(x - b.x) < hw && Math.abs(y - b.y) < hh) return true;
+    }
+    if (m.collisionMode !== 'strict' && m.collisionMode !== 'dash') return false;
+    return blockedUnder(m.grid, m.locked, me.team, x, y, r, this.scratch).length > 0;
+  }
+  private readonly scratch: number[] = [];
+
+  /** The nearest paintable enemy tile the body would touch walking 0.5–2.5 tiles ahead (-1 = path clear). */
+  private corridorBlocker(m: Match, me: Commander): number {
+    const T = CONFIG.grid.tile, c = me.entity, r = me.mover.r + 2;
+    let best = -1, bd = Infinity;
+    for (const k of [0.5, 1.5, 2.5]) {
+      const x = c.x + this.move.x * k * T, y = c.y + this.move.y * k * T;
+      for (const i of blockedUnder(m.grid, m.locked, me.team, x, y, r, this.scratch)) {
+        if (m.locked[i]) continue;
+        const p = m.tileCenter(i), d = Math.hypot(p.x - c.x, p.y - c.y);
+        if (d < bd && m.clearShot(c.x, c.y, i)) { bd = d; best = i; }
+      }
+      if (best >= 0) return best;   // nearest stretch first
+    }
+    return best;
+  }
+
+  /**
+   * v0.3.25 tactical avoidance: which way to walk away from `foe`. Tries 16
+   * directions and prefers ones that (1) open the distance, (2) run ALONG the
+   * front line rather than straight back, (3) lead toward enemy ground we can
+   * paint, and (4) keep roughly the same heading as last time (no zig-zag).
+   * Directions the body can't walk (enemy paint in Strict, a base, the arena
+   * edge) are skipped.
+   */
+  private avoidHeading(m: Match, me: Commander, foe: Entity, frontPt: Pt | null): Pt {
+    const T = CONFIG.grid.tile, c = me.entity;
+    let ax = c.x - foe.x, ay = c.y - foe.y; const al = Math.hypot(ax, ay) || 1; ax /= al; ay /= al;
+    let nx = 0, ny = 0;
+    if (frontPt) { nx = frontPt.x - c.x; ny = frontPt.y - c.y; const l = Math.hypot(nx, ny) || 1; nx /= l; ny /= l; }
+    let best: Pt | null = null, bs = -Infinity;
+    for (let k = 0; k < AVOID_HEADINGS; k++) {
+      const a = k / AVOID_HEADINGS * Math.PI * 2, hx = Math.cos(a), hy = Math.sin(a);
+      if (this.blockedPoint(m, me, c.x + hx * 1.5 * T, c.y + hy * 1.5 * T) ||
+          this.blockedPoint(m, me, c.x + hx * 3 * T, c.y + hy * 3 * T)) continue;
+      const away = hx * ax + hy * ay;                       // opens the distance
+      const along = frontPt ? 1 - Math.abs(hx * nx + hy * ny) : 0.5;   // parallel to the front
+      const back = frontPt ? Math.max(0, -(hx * nx + hy * ny) - 0.3) : 0;   // straight retreat
+      const p = { x: c.x + hx * 6 * T, y: c.y + hy * 6 * T };
+      const avail = Math.min(1, m.frontTiles(me.team, p.x, p.y, 8).length / 20);   // enemy ground to paint over there
+      const keep = this.avoidDir ? hx * this.avoidDir.x + hy * this.avoidDir.y : 0;
+      const s = 1.0 * away + 0.8 * along + 0.9 * avail - 1.2 * back + 0.35 * keep;
+      if (s > bs) { bs = s; best = { x: hx, y: hy }; }
+    }
+    this.avoidDir = best ?? { x: ax, y: ay };
+    return this.avoidDir;
   }
 
   private setTile(m: Match, i: number, kind: TargetKind): void {
