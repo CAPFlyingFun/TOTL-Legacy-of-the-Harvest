@@ -1,1 +1,45 @@
-# Team-Orange-vs-Team-Lettuce
+# Team Orange vs Team Lettuce
+
+A mobile territory battle game: Team Orange 🍊 vs Team Lettuce 🥬 paint a split arena. Built with TypeScript, Vite and Three.js inside ChatGPT's approved HD Retro Tactical UI. Installs as an offline PWA.
+
+**Version:** v0.3.0 (TypeScript + Three.js foundation, everything from v0.2.1)
+
+## Branches
+
+| Branch | Purpose |
+| --- | --- |
+| `main` | Approved, playable version. GitHub Actions deploys it to GitHub Pages. |
+| `claude/typescript` | Claude's TypeScript work branch, tested and reviewed before merging to `main` |
+| `claude/html-2d-prototype` | The original 2D HTML prototype, kept as a backup |
+
+## Commands
+
+```
+npm install      # once
+npm run dev      # local dev server
+npm test         # simulation tests
+npm run build    # type-check + production build into dist/
+npm run preview  # serve the production build (with offline support)
+```
+
+## Code layout
+
+| Path | What it holds |
+| --- | --- |
+| `index.html` | ChatGPT's UI shell markup and CSS |
+| `src/shell/shell.js` | ChatGPT's UI behaviour (menus, HUD, settings, research), kept as plain JavaScript |
+| `src/sim/` | Game rules and data. No page or Three.js code, so tests run them directly |
+| `src/render/` | Three.js battlefield: territory (one shader plane), room, models, camera rig |
+| `src/input/` | Pinch zoom, panning, mouse wheel, keys |
+| `src/dev/` | Developer menu |
+| `src/pwa/` | Offline cache, version checks, update prompt |
+| `src/game.ts` | Connects shell, simulation, renderer and input |
+| `public/assets/` | UI images, base sprites and ChatGPT's GLB models |
+| `tests/` | Vitest simulation tests |
+
+## Performance notes
+
+- The 7,680 territory tiles are one mesh drawing from a 60 × 128 data texture (1 draw call).
+- Models are loaded once and cloned, so all copies share geometry and materials.
+- No shadow maps: units use soft blob shadows.
+- Pixel ratio follows Settings → Graphics → Quality (Low 1×, Medium 1.5×, High 2×, Ultra up to 3×).

@@ -1,0 +1,265 @@
+/* =====================================================================
+   Developer menu — test tools so we don't have to play whole matches.
+   Open: 🛠 on the arena, Settings → Developer, pause menu, or ` key.
+   Tabs: Battle · Progress · Unlocks · Weapons · View (3D + performance)
+   ===================================================================== */
+import { CONFIG, VERSION, WEAPONS, WEAPON_DEFAULTS, saveWeaponOverride, resetWeaponOverrides, type TeamId, type WeaponStats } from '../sim/config';
+import { Scenarios } from '../sim/scenarios';
+import { shell } from '../shell/shellApi';
+import type { Game } from '../game';
+
+const UNLOCKS: [string, string, boolean?][] = [
+  ['manual', 'Manual combat', true],
+  ['assisted', 'Assisted targeting'],
+  ['autoStationary', 'Automatic stationary weapons'],
+  ['autoMobile', 'Automatic mobile units'],
+  ['aiCommander', 'AI control of the main character'],
+  ['tactics', 'Advanced tactical commands']
+];
+
+/** Escape text before it goes into HTML. */
+const esc = (v: unknown) => String(v).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]!));
+const stat = (k: string, v: unknown) => `<div><span>${esc(k)}</span><b>${esc(v)}</b></div>`;
+
+export class DevMenu {
+  private root!: HTMLDivElement;
+  private timer = 0;
+  private tab = 'battle';
+
+  constructor(private game: Game) {}
+
+  private $<T extends HTMLElement = HTMLElement>(s: string): T { return this.root.querySelector(s) as T; }
+  private $$(s: string): HTMLElement[] { return [...this.root.querySelectorAll<HTMLElement>(s)]; }
+  private seg(el: HTMLElement, v: string): void { [...el.children].forEach(b => b.classList.toggle('on', (b as HTMLElement).dataset.v === v)); }
+
+  private build(): void {
+    this.root = document.createElement('div');
+    this.root.className = 'dialog-back';
+    this.root.id = 'dev-panel';
+    this.root.setAttribute('role', 'dialog');
+    this.root.setAttribute('aria-modal', 'true');
+    this.root.setAttribute('aria-label', 'Developer menu');
+    this.root.innerHTML = `
+      <div class="dialog dev-dialog">
+        <div class="row between"><h2>🛠 Developer</h2><button class="iconbtn" data-dev-close aria-label="Close">✕</button></div>
+        <div class="tabs dev-tabs">
+          <button data-dev-tab="battle" class="on">Battle</button><button data-dev-tab="progress">Progress</button>
+          <button data-dev-tab="unlocks">Unlocks</button><button data-dev-tab="weapons">Weapons</button><button data-dev-tab="view">View</button>
+        </div>
+
+        <div class="dev-page" data-dev-page="battle">
+          <div class="notice" data-needs-match>Start a Quick Battle to use the battlefield tools.</div>
+          <div class="panel" data-match-only><h2>Live readout</h2><div class="dev-stats" id="dev-live"></div></div>
+          <div class="panel" data-match-only>
+            <h2>Battlefield situations</h2>
+            <div class="dev-grid">
+              <button data-scn="split">Starting split</button><button data-scn="front">Random front</button>
+              <button data-scn="scatter">Scatter 5%</button><button data-scn="quarters">2×2 quarters</button>
+              <button data-scn="box">Box in a box</button><button data-scn="verify">Verify counts</button>
+            </div>
+            <label class="setting-row"><span>Orange share</span><input type="range" min="0" max="100" value="65" id="dev-share"><output id="dev-share-out">65%</output></label>
+            <button class="full" id="dev-share-apply">Apply orange share</button>
+          </div>
+          <div class="panel" data-match-only>
+            <h2>Paint brush</h2>
+            <div class="setting-row"><span>Paint</span><div class="seg" id="dev-brush-team">
+              <button data-v="off" class="on">Off</button><button data-v="1">🍊</button><button data-v="2">🥬</button><button data-v="0">Neutral</button></div></div>
+            <div class="setting-row"><span>Brush size</span><div class="seg" id="dev-brush-size">
+              <button data-v="1">1</button><button data-v="3" class="on">3</button><button data-v="7">7</button><button data-v="15">15</button></div></div>
+            <p class="muted">With the brush on, tap or drag on the arena with one finger. Two fingers still zoom. Works in both views.</p>
+          </div>
+          <div class="panel" data-match-only>
+            <h2>Clock</h2>
+            <div class="setting-row"><span>Sim speed</span><div class="seg" id="dev-speed">
+              <button data-v="0">Pause</button><button data-v="1" class="on">1×</button><button data-v="4">4×</button><button data-v="16">16×</button></div></div>
+            <div class="dev-grid"><button data-time="10">Set 0:10</button><button data-time="60">Set 1:00</button><button data-time="420">Set 7:00</button></div>
+            <button class="primary full" id="dev-end">End match now</button>
+          </div>
+        </div>
+
+        <div class="dev-page" data-dev-page="progress">
+          <div class="panel">
+            <h2>Player progress</h2>
+            <div class="dev-stats" id="dev-progress"></div>
+            <div class="dev-grid">
+              <button data-grant="xp:100">+100 EXP</button><button data-grant="xp:1000">+1,000 EXP</button>
+              <button data-grant="gems:1000">+1,000 ◆</button><button data-grant="coins:10000">+10,000 ⬢</button>
+            </div>
+            <p class="muted">EXP per level and unlock levels are undecided values. The shell shows 100 EXP per level for now. Progress is saved on this device.</p>
+          </div>
+        </div>
+
+        <div class="dev-page" data-dev-page="unlocks">
+          <div class="panel"><h2>Automation unlocks</h2><div id="dev-unlocks"></div></div>
+          <div class="notice">Stored now. Each switch starts affecting gameplay in the build step that adds that feature.</div>
+        </div>
+
+        <div class="dev-page" data-dev-page="weapons">
+          <div class="panel"><h2>Weapon stats</h2><div class="dev-table-wrap"><table class="dev-table" id="dev-weapons"></table></div>
+          <button class="full" id="dev-weapons-reset">Reset to design doc values</button></div>
+          <div class="notice">Saved on this device. Weapons go live in Step 4. "Fire every" is seconds between shots (0 = no firing).</div>
+        </div>
+
+        <div class="dev-page" data-dev-page="view">
+          <div class="panel">
+            <h2>Camera</h2>
+            <div class="setting-row"><span>View</span><div class="seg" id="dev-view">
+              <button data-v="top">Top-down</button><button data-v="tactical">Tactical 3D</button></div></div>
+            <label class="setting-row"><span>Model showcase (all 6 GLB models)</span><input class="switch" type="checkbox" id="dev-showcase"></label>
+            <label class="setting-row"><span>Performance overlay</span><input class="switch" type="checkbox" id="dev-perf"></label>
+          </div>
+          <div class="panel"><h2>Performance &amp; build</h2><div class="dev-stats" id="dev-info"></div></div>
+        </div>
+      </div>`;
+    document.body.appendChild(this.root);
+    this.bind();
+  }
+
+  private bind(): void {
+    const g = this.game;
+    this.root.addEventListener('click', e => { if (e.target === this.root) this.close(); });
+    this.$('[data-dev-close]').onclick = () => this.close();
+    this.$$('[data-dev-tab]').forEach(b => b.onclick = () => { this.tab = b.dataset.devTab!; this.refresh(); });
+
+    this.$$('[data-scn]').forEach(b => b.onclick = () => {
+      const m = g.match; if (!m) return;
+      const grid = m.grid;
+      const actions: Record<string, () => void> = {
+        split: () => Scenarios.startSplit(grid),
+        front: () => Scenarios.frontLine(grid, 0.5, 1, Date.now() & 0xffff),
+        scatter: () => Scenarios.scatter(grid, 0.05),
+        quarters: () => Scenarios.quarters(grid),
+        box: () => Scenarios.boxInBox(grid),
+        verify: () => shell().toast(grid.verifyCounts() ? '✅ Tile counts match a full recount' : '❌ Count mismatch!')
+      };
+      actions[b.dataset.scn!]();
+      this.refresh();
+    });
+    const share = this.$<HTMLInputElement>('#dev-share');
+    share.oninput = () => { this.$('#dev-share-out').textContent = share.value + '%'; };
+    this.$('#dev-share-apply').onclick = () => { if (g.match) { Scenarios.frontLine(g.match.grid, Number(share.value) / 100, 0.6, 11); this.refresh(); } };
+
+    this.$('#dev-brush-team').onclick = e => {
+      const v = (e.target as HTMLElement).dataset.v; if (v === undefined) return;
+      g.devBrush.on = v !== 'off';
+      if (g.devBrush.on) g.devBrush.team = Number(v) as TeamId;
+      this.seg(this.$('#dev-brush-team'), v);
+      shell().setStatus(g.devBrush.on ? 'Dev brush ON: tap or drag on the arena to paint.' : 'Dev brush off.');
+    };
+    this.$('#dev-brush-size').onclick = e => {
+      const v = (e.target as HTMLElement).dataset.v; if (v === undefined) return;
+      g.devBrush.size = Number(v);
+      this.seg(this.$('#dev-brush-size'), v);
+    };
+    this.$('#dev-speed').onclick = e => {
+      const v = (e.target as HTMLElement).dataset.v, m = g.match; if (v === undefined || !m) return;
+      if (v === '0') m.paused = true; else { m.paused = false; m.speed = Number(v); }
+      this.seg(this.$('#dev-speed'), v);
+    };
+    this.$$('[data-time]').forEach(b => b.onclick = () => { if (g.match) { g.match.timeLeft = Number(b.dataset.time); this.refresh(); } });
+    this.$('#dev-end').onclick = () => { if (g.match) { this.close(); g.match.end('dev'); } };
+
+    this.$$('[data-grant]').forEach(b => b.onclick = () => {
+      const [key, amount] = b.dataset.grant!.split(':') as ['xp' | 'gems' | 'coins', string];
+      shell().updateProgress(save => { save[key] = (save[key] || 0) + Number(amount); });
+      shell().toast(b.textContent + ' granted');
+      this.refresh();
+    });
+
+    this.$('#dev-weapons-reset').onclick = () => {
+      resetWeaponOverrides();
+      for (const id in WEAPON_DEFAULTS) WEAPONS[id] = { ...WEAPON_DEFAULTS[id] };
+      this.renderWeapons();
+      shell().toast('Weapon stats reset');
+    };
+
+    this.$('#dev-view').onclick = e => {
+      const v = (e.target as HTMLElement).dataset.v as 'top' | 'tactical' | undefined; if (!v) return;
+      g.setView(v); this.seg(this.$('#dev-view'), v);
+    };
+    this.$<HTMLInputElement>('#dev-showcase').onchange = e => g.field.setShowcase((e.target as HTMLInputElement).checked);
+    this.$<HTMLInputElement>('#dev-perf').onchange = e => g.perf.setOverlay((e.target as HTMLInputElement).checked);
+  }
+
+  private renderUnlocks(): void {
+    const unlocks = shell().getProgress().unlocks || {};
+    this.$('#dev-unlocks').innerHTML = UNLOCKS.map(([id, name, always]) =>
+      `<label class="setting-row"><span>${esc(name)}</span><input class="switch" type="checkbox" data-unlock="${id}" ${always || unlocks[id] ? 'checked' : ''} ${always ? 'disabled' : ''}></label>`).join('');
+    this.$$('[data-unlock]').forEach(el => (el as HTMLInputElement).onchange = () => {
+      const on = (el as HTMLInputElement).checked;
+      shell().updateProgress(save => { save.unlocks = { ...(save.unlocks || {}), [el.dataset.unlock!]: on }; });
+    });
+  }
+
+  private renderWeapons(): void {
+    const cols: [keyof WeaponStats, string][] = [['cost', 'Cost'], ['hp', 'HP'], ['damage', 'Dmg'], ['fireEvery', 'Fire every']];
+    this.$('#dev-weapons').innerHTML = `<tr><th>Weapon</th>${cols.map(c => `<th>${c[1]}</th>`).join('')}</tr>` +
+      Object.keys(WEAPONS).map(id => `<tr><td>${esc(WEAPONS[id].name)}</td>${cols.map(([k]) =>
+        `<td><input type="number" min="0" step="${k === 'fireEvery' ? 0.05 : 1}" value="${esc(WEAPONS[id][k])}" data-w="${id}" data-k="${k}"></td>`).join('')}</tr>`).join('');
+    this.$$('[data-w]').forEach(el => {
+      const inp = el as HTMLInputElement;
+      inp.onchange = () => {
+        const id = inp.dataset.w!, k = inp.dataset.k as keyof WeaponStats, v = Number(inp.value);
+        if (!isFinite(v) || v < 0) { inp.value = String(WEAPONS[id][k]); return; }
+        (WEAPONS[id] as unknown as Record<string, number>)[k] = v;
+        saveWeaponOverride(id, k, v);
+      };
+    });
+  }
+
+  /** Live numbers, refreshed 4x a second while open. */
+  private refresh(): void {
+    const g = this.game, m = g.match, live = !!m && g.isActive();
+    this.$$('[data-dev-tab]').forEach(b => b.classList.toggle('on', b.dataset.devTab === this.tab));
+    this.$$('[data-dev-page]').forEach(p => p.classList.toggle('active', p.dataset.devPage === this.tab));
+    this.$$('[data-match-only]').forEach(el => el.classList.toggle('hidden', !live));
+    this.$$('[data-needs-match]').forEach(el => el.classList.toggle('hidden', live));
+
+    if (live && m) {
+      const c = m.grid.counts, p = m.percents(), t = m.timeLeft;
+      this.$('#dev-live').innerHTML =
+        stat('Orange tiles', `${c[1].toLocaleString()} (${(c[1] / m.grid.size * 100).toFixed(2)}%)`) +
+        stat('Lettuce tiles', `${c[2].toLocaleString()} (${(c[2] / m.grid.size * 100).toFixed(2)}%)`) +
+        stat('Neutral tiles', c[0].toLocaleString()) + stat('HUD shows', `${p.orange}% – ${p.lettuce}%`) +
+        stat('Time left', `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, '0')}`) +
+        stat('Sim ticks', m.ticks.toLocaleString()) + stat('FPS', g.perf.fps) + stat('Draw calls', g.perf.drawCalls);
+    }
+    const pr = shell().getProgress();
+    this.$('#dev-progress').innerHTML = stat('Level', Math.floor(pr.xp / 100) + 1) + stat('EXP', pr.xp.toLocaleString()) +
+      stat('Research ◆', pr.gems.toLocaleString()) + stat('Coins ⬢', pr.coins.toLocaleString());
+
+    const rig = g.field.rig, perf = g.perf, mem = perf.memoryMb();
+    this.seg(this.$('#dev-view'), g.view);
+    this.$<HTMLInputElement>('#dev-showcase').checked = g.field.showcaseOn;
+    this.$<HTMLInputElement>('#dev-perf').checked = perf.overlayOn;
+    this.$('#dev-info').innerHTML = stat('Version', 'v' + VERSION) +
+      stat('FPS', perf.fps) + stat('Worst frame', perf.worstMs.toFixed(0) + ' ms') +
+      stat('Render time', perf.renderMs.toFixed(2) + ' ms') + stat('Draw calls', perf.drawCalls) +
+      stat('Triangles', perf.triangles.toLocaleString()) + (mem !== null ? stat('JS memory', mem + ' MB') : '') +
+      stat('Pixel ratio', g.field.renderer.getPixelRatio()) +
+      stat('Quality', String(shell().getSettings().quality || 'High')) +
+      stat('Arena box', `${Math.round(rig.viewW)} × ${Math.round(rig.viewH)}`) +
+      stat('Zoom', `${rig.zoom.toFixed(2)}× (max ${rig.maxZoom.toFixed(2)}×)`) +
+      stat('Tile on screen', (CONFIG.grid.tile * rig.scale).toFixed(1) + ' px') +
+      stat('Camera follow', rig.following ? 'on' : 'off') +
+      stat('Models', g.field.models.failed.length ? 'fallback: ' + g.field.models.failed.join(', ') : g.field.models.ready ? 'all loaded' : 'loading…');
+  }
+
+  open(): void {
+    if (!this.root) this.build();
+    this.renderUnlocks();
+    this.renderWeapons();
+    const m = this.game.match;
+    if (m) this.seg(this.$('#dev-speed'), m.paused ? '0' : String(m.speed));
+    this.refresh();
+    this.root.classList.add('open');
+    clearInterval(this.timer);
+    this.timer = window.setInterval(() => this.refresh(), 250);
+  }
+
+  close(): void {
+    if (!this.root) return;
+    this.root.classList.remove('open');
+    clearInterval(this.timer);
+  }
+}

@@ -1,0 +1,188 @@
+/* =====================================================================
+   Battlefield — the Three.js scene for one match.
+   Reads a Match every frame and mirrors it in 3D. Never changes game
+   state. One scene + one renderer, shared by both camera views.
+
+   Draw-call budget (v0.3.0): room ~9, territory 1, each base ~10,
+   commander ~11. Showcase models add ~9 per model.
+   ===================================================================== */
+import * as THREE from 'three';
+import { CONFIG, TEAM } from '../sim/config';
+import type { Match, Entity } from '../sim/match';
+import { CameraRig, type ViewMode } from './cameraRig';
+import { TerritoryLayer } from './territory';
+import { buildRoom } from './room';
+import { ModelLibrary, animateUnit, type UnitKind } from './models';
+import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
+
+/** Room coordinates (x, y) → Three.js world (x, 0, z). */
+const toWorld = (x: number, y: number, h = 0) => new THREE.Vector3(x, h, y);
+
+export type Quality = 'Low' | 'Medium' | 'High' | 'Ultra';
+
+export class Battlefield {
+  readonly renderer: THREE.WebGLRenderer;
+  readonly scene = new THREE.Scene();
+  readonly rig: CameraRig;
+  readonly territory = new TerritoryLayer();
+  readonly models = new ModelLibrary();
+  private match: Match | null = null;
+  private matchLayer = new THREE.Group();
+  private commander: THREE.Group | null = null;
+  private hpBar: THREE.Group | null = null;
+  private hpFill: THREE.Mesh | null = null;
+  private showcase: THREE.Group | null = null;
+  private brush: THREE.Mesh;
+  private clock = 0;
+  private quality: Quality = 'High';
+  stats = { drawCalls: 0, triangles: 0, frameMs: 0 };
+
+  constructor(readonly canvas: HTMLCanvasElement) {
+    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
+    this.renderer.outputColorSpace = THREE.SRGBColorSpace;
+    this.renderer.setClearColor(0x081523);
+    this.renderer.info.autoReset = true;
+
+    const room = CONFIG.room;
+    this.rig = new CameraRig(room.width, room.height);
+
+    // Reflections for metal parts: a small studio environment, generated ONCE at
+    // startup (no per-frame cost). Without it, metallic armour renders almost black.
+    const pmrem = new THREE.PMREMGenerator(this.renderer);
+    this.scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+    this.scene.environmentIntensity = 0.35;
+    pmrem.dispose();
+
+    // Lighting: cheap hemisphere fill + one sun. No shadow maps (blob shadows instead).
+    this.scene.add(new THREE.HemisphereLight(0xcfe6ff, 0x1c2b3a, 1.1));
+    const sun = new THREE.DirectionalLight(0xfff1dc, 2.0);
+    sun.position.set(-500, 1200, 400);
+    this.scene.add(sun, sun.target);
+    sun.target.position.set(room.width / 2, 0, room.height / 2);
+
+    this.scene.add(buildRoom(), this.territory.mesh, this.matchLayer);
+
+    // Dev paint-brush outline
+    this.brush = new THREE.Mesh(
+      new THREE.RingGeometry(0.9, 1, 48).rotateX(-Math.PI / 2),
+      new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.9, depthTest: false })
+    );
+    this.brush.renderOrder = 10;
+    this.brush.visible = false;
+    this.scene.add(this.brush);
+  }
+
+  /** Match the canvas size and pixel density to its box on screen. */
+  resize(): boolean {
+    const r = this.canvas.getBoundingClientRect();
+    if (!r.width || !r.height) return false;
+    const dprCap = { Low: 1, Medium: 1.5, High: 2, Ultra: 3 }[this.quality];
+    const dpr = Math.min(window.devicePixelRatio || 1, dprCap);
+    if (this.renderer.getPixelRatio() !== dpr) this.renderer.setPixelRatio(dpr);
+    const size = this.renderer.getSize(new THREE.Vector2());
+    if (size.x !== Math.round(r.width) || size.y !== Math.round(r.height)) {
+      this.renderer.setSize(Math.round(r.width), Math.round(r.height), false);
+      this.rig.changed = true;
+    }
+    this.rig.setViewport(r.width, r.height);
+    return true;
+  }
+
+  setQuality(q: Quality): void { if (q !== this.quality) { this.quality = q; this.rig.changed = true; } }
+  setColorblind(on: boolean): void { this.territory.setColorblind(on); }
+  setView(mode: ViewMode): void { this.rig.setMode(mode); }
+
+  /** Build 3D objects for a new match (bases + commander). */
+  setMatch(match: Match | null): void {
+    this.match = match;
+    this.territory.setGrid(match ? match.grid : null);
+    this.matchLayer.clear();
+    this.commander = null;
+    if (!match) return;
+
+    for (const b of match.bases) {
+      const base = this.models.createBase(b.team, b.w!, b.h!);
+      base.position.copy(toWorld(b.x, b.y));
+      this.matchLayer.add(base);
+    }
+
+    const c = match.commander;
+    this.commander = this.models.createUnit('commander', c.team, { ring: true });
+    this.matchLayer.add(this.commander);
+    this.hpBar = this.makeHpBar();
+    this.matchLayer.add(this.hpBar);
+    if (this.showcase) this.matchLayer.add(this.showcase);
+    this.rig.changed = true;
+  }
+
+  private makeHpBar(): THREE.Group {
+    const g = new THREE.Group();
+    const back = new THREE.Mesh(new THREE.PlaneGeometry(40, 5), new THREE.MeshBasicMaterial({ color: 0x101c23, depthTest: false }));
+    const fillGeo = new THREE.PlaneGeometry(40, 4);
+    fillGeo.translate(20, 0, 0); // grow from the left edge
+    this.hpFill = new THREE.Mesh(fillGeo, new THREE.MeshBasicMaterial({ color: 0xa1ef64, depthTest: false }));
+    this.hpFill.position.set(-20, 0, 0.1);
+    back.renderOrder = 20; this.hpFill.renderOrder = 21;
+    g.add(back, this.hpFill);
+    return g;
+  }
+
+  /** Dev: line up every model so they can be inspected in both views. */
+  setShowcase(on: boolean): void {
+    if (this.showcase) { this.matchLayer.remove(this.showcase); this.showcase = null; }
+    if (!on) { this.rig.changed = true; return; }
+    const g = new THREE.Group();
+    const kinds: UnitKind[] = ['commander', 'infantry', 'buzz-saw'];
+    const cx = CONFIG.room.width / 2, z0 = CONFIG.room.height * 0.42;
+    [TEAM.ORANGE, TEAM.LETTUCE].forEach((team, row) => kinds.forEach((kind, i) => {
+      const u = this.models.createUnit(kind, team, { ring: kind === 'commander' });
+      u.position.set(cx + (i - 1) * 130 + (row ? 0 : 0), 0, z0 + row * 130);
+      u.rotation.y = Math.PI * 0.85;
+      g.add(u);
+    }));
+    this.showcase = g;
+    this.matchLayer.add(g);
+    this.rig.changed = true;
+  }
+  get showcaseOn(): boolean { return !!this.showcase; }
+
+  setBrush(p: { x: number; y: number; radius: number; team: number } | null): void {
+    this.brush.visible = !!p;
+    if (p) {
+      this.brush.position.copy(toWorld(p.x, p.y, 3));
+      this.brush.scale.setScalar(p.radius);
+      (this.brush.material as THREE.MeshBasicMaterial).color.setHex(p.team === 1 ? 0xffb94a : p.team === 2 ? 0x9ae955 : 0xc4d5e2);
+    }
+    this.rig.changed = true;
+  }
+
+  private placeUnit(obj: THREE.Object3D, e: Entity): void {
+    obj.position.set(e.x, 0, e.y);
+    obj.rotation.y = Math.PI - (e.facing || 0); // facing 0 = up the field (-Z)
+  }
+
+  /** Draw one frame. dt in seconds. */
+  render(dt: number): void {
+    if (!this.match || !this.resize()) return;
+    const t0 = performance.now();
+    this.clock += dt;
+
+    this.territory.sync();
+    this.territory.setDetail(CONFIG.grid.tile * this.rig.scale);
+
+    const c = this.match.commander;
+    if (this.commander) { this.placeUnit(this.commander, c); animateUnit(this.commander, this.clock); }
+    if (this.hpBar && this.hpFill) {
+      this.hpBar.position.set(c.x, 78, c.y);
+      this.hpBar.quaternion.copy(this.rig.camera.quaternion); // always face the camera
+      this.hpFill.scale.x = Math.max(0.001, (c.hp || 0) / (c.maxHp || 1));
+    }
+    this.showcase?.children.forEach(u => animateUnit(u, this.clock));
+
+    this.renderer.render(this.scene, this.rig.camera);
+    this.rig.changed = false;
+    this.stats.drawCalls = this.renderer.info.render.calls;
+    this.stats.triangles = this.renderer.info.render.triangles;
+    this.stats.frameMs = performance.now() - t0;
+  }
+}

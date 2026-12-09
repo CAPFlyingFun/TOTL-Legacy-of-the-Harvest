@@ -1,0 +1,34 @@
+/* Types for ChatGPT's UI shell (src/shell/shell.js), so the TypeScript
+   engine can call it safely. The shell itself stays plain JavaScript. */
+import type { Snapshot } from '../sim/match';
+
+export interface ShellProgress {
+  gems: number; coins: number; xp: number;
+  levels: Record<string, number>;
+  unlocks?: Record<string, boolean>;
+  settings: Record<string, unknown>;
+}
+
+export interface ShellApi {
+  navigate(page: string): void;
+  renderBattle(snapshot: Partial<Snapshot>): void;
+  getSettings(): Record<string, unknown> & { colorblind?: boolean; quality?: string };
+  getProgress(): ShellProgress;
+  setStatus(text: string): void;
+  emit(type: string, payload?: unknown): void;
+  registerEngine(engine: unknown): void;
+  battleSource(): 'demo' | 'real';
+  currentScreen(): string;
+  toast(text: string): void;
+  modal(title: string, text: string, actions: [string, () => void, boolean?][]): void;
+  getQuickSetup(): { difficulty: string; duration: number; mode: 'manual' | 'assisted' | 'auto' };
+  beginRealBattle(opts: { label?: string }): void;
+  showResults(r: { title: string; orange: number; lettuce: number; reason: string }): void;
+  updateProgress(fn: (save: ShellProgress) => void): void;
+}
+
+declare global {
+  interface Window { TeamOrangeShell: ShellApi }
+}
+
+export const shell = (): ShellApi => window.TeamOrangeShell;
