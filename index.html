@@ -2226,6 +2226,174 @@
     top: 100px
    }
   }
+
+  .battle-buttons button[hidden],
+  .hud-handle[hidden] {
+   display: none
+  }
+
+  /* ---- v0.3.14 (Claude): customizable controls (Edit HUD) ----
+     Saved positions are proportional (% of the arena box). */
+  .controls.hud-custom {
+   inset: 0
+  }
+
+  .controls.hud-custom .hud-placed {
+   position: absolute;
+   left: var(--hud-x);
+   top: var(--hud-y);
+   right: auto;
+   bottom: auto;
+   margin: 0;
+   transform: translate(-50%, -50%) scale(var(--hud-scale, 1));
+   transform-origin: center
+  }
+
+  /* editor: show every customizable control, real controls don't react */
+  .arena-wrap.hud-editing #joystick,
+  .arena-wrap.hud-editing #fire,
+  .arena-wrap.hud-editing #ammo-hud {
+   visibility: visible !important;
+   pointer-events: none !important
+  }
+
+  .arena-wrap.hud-editing .map-tools,
+  .arena-wrap.hud-editing .arena-label {
+   visibility: hidden
+  }
+
+  .hud-editor {
+   position: absolute;
+   inset: 0;
+   z-index: 40;
+   background: #04101a59
+  }
+
+  .hud-handles {
+   position: absolute;
+   inset: 0
+  }
+
+  .hud-handle {
+   position: absolute;
+   border: 2px dashed #8ee9ffb0;
+   border-radius: 10px;
+   touch-action: none;
+   cursor: grab;
+   display: grid;
+   place-items: start center
+  }
+
+  .hud-handle span {
+   transform: translateY(-110%);
+   font-size: 9px;
+   font-weight: 800;
+   letter-spacing: .06em;
+   text-transform: uppercase;
+   color: #b5d9ed;
+   background: #081625e6;
+   border: 1px solid #5a8196;
+   padding: 2px 5px;
+   border-radius: 4px;
+   white-space: nowrap;
+   pointer-events: none
+  }
+
+  .hud-handle.selected {
+   border: 2px solid #ffb94a;
+   box-shadow: 0 0 12px #ffb94a88
+  }
+
+  .hud-handle.selected span {
+   color: #ffd59a;
+   border-color: #ffb94a
+  }
+
+  .hud-editor-bar {
+   position: absolute;
+   z-index: 2;
+   top: 8px;
+   left: 50%;
+   transform: translateX(-50%);
+   width: min(340px, calc(100% - 16px));
+   display: grid;
+   gap: 6px;
+   padding: 10px 12px;
+   background: linear-gradient(#12304acc, #081625f0);
+   border: 1px solid #5ac8ec;
+   clip-path: var(--cut);
+   box-shadow: 0 0 18px #0009
+  }
+
+  /* the panel jumps to the other end of the arena if a control sits under it */
+  .hud-editor-bar.at-bottom {
+   top: auto;
+   bottom: 8px
+  }
+
+  .hud-handles {
+   z-index: 1
+  }
+
+  .hud-editor-title {
+   display: flex;
+   gap: 6px;
+   align-items: baseline;
+   flex-wrap: wrap;
+   font-size: 14px;
+   text-transform: uppercase;
+   letter-spacing: .06em
+  }
+
+  .hud-editor-title small {
+   margin-left: auto;
+   color: #ffd59a;
+   font-size: 11px
+  }
+
+  .hud-editor-row {
+   display: grid;
+   grid-template-columns: 62px 1fr 44px;
+   align-items: center;
+   gap: 8px;
+   font-size: 12px
+  }
+
+  .hud-editor-row output {
+   text-align: right;
+   font-variant-numeric: tabular-nums
+  }
+
+  .hud-editor-actions {
+   display: grid;
+   grid-template-columns: 1.3fr 1fr 1fr;
+   gap: 6px
+  }
+
+  .hud-editor-actions button {
+   min-height: 32px;
+   font-size: 11px;
+   padding: 4px
+  }
+
+  .hud-editor-tip {
+   margin: 0;
+   font-size: 10px;
+   color: #8eb8d5;
+   text-align: center
+  }
+
+  @media (orientation:landscape) and (max-height:500px) {
+   .hud-editor-bar {
+    gap: 3px;
+    padding: 6px 10px;
+    width: min(320px, calc(100% - 16px))
+   }
+
+   .hud-editor-tip {
+    display: none
+   }
+  }
 </style>
 </head>
 
@@ -2243,7 +2411,7 @@
   <section id="home" class="screen home active">
    <div class="hero" role="img" aria-label="Team Orange versus Team Lettuce, futuristic arena artwork from approved concept"></div>
    <div class="home-menu"><button class="menu orange" data-go="campaign"><span class="mi">⚑</span><span class="mt"><strong>Campaign</strong><small>Battle through story operations</small></span><span class="arrow">›</span></button><button class="menu green" data-go="quick"><span class="mi">⚔</span><span class="mt"><strong>Quick Battle</strong><small>Jump into a territory battle</small></span><span class="arrow">›</span></button><button class="menu purple" data-go="upgrades"><span class="mi">⬡</span><span class="mt"><strong>Upgrades</strong><small>Research and strengthen your team</small></span><span class="arrow">›</span></button><button class="menu blue" data-go="settings"><span class="mi">⚙</span><span class="mt"><strong>Settings</strong><small>Customize your experience</small></span><span class="arrow">›</span></button></div>
-   <div class="foot">HD retro tactical · <span id="build-version">v0.3.13</span> · 3D arena</div>
+   <div class="foot">HD retro tactical · <span id="build-version">v0.3.14</span> · 3D arena</div>
   </section>
   <section id="campaign" class="screen">
    <header class="head"><button class="iconbtn" data-back aria-label="Back">‹</button>
@@ -2334,7 +2502,7 @@
        <h2>⌘ Controls</h2><label class="setting-row"><span>Control scheme</span><select data-setting="scheme">
          <option>Virtual Stick + Aim</option>
          <option>Tap to Move</option>
-        </select></label><label class="setting-row"><span>Aim assist</span><input class="switch" type="checkbox" data-setting="assist"></label><label class="setting-row"><span>Haptic feedback</span><input class="switch" type="checkbox" data-setting="haptics"></label><label class="setting-row"><span>Left-handed controls</span><input class="switch" type="checkbox" data-setting="leftHand"></label>
+        </select></label><div class="setting-row"><span>Control positions</span><button class="primary cyan" id="edit-hud">🎮 Customize Controls</button></div><label class="setting-row"><span>Aim assist</span><input class="switch" type="checkbox" data-setting="assist"></label><label class="setting-row"><span>Haptic feedback</span><input class="switch" type="checkbox" data-setting="haptics"></label><label class="setting-row"><span>Left-handed controls</span><input class="switch" type="checkbox" data-setting="leftHand"></label>
       </div>
       <div class="notice">Left-handed layout is reflected in the demo; other control preferences are reserved for Claude's engine.</div>
      </div>
@@ -2352,7 +2520,7 @@
      <div class="setting-page" data-setting-page="account">
       <div class="panel">
        <h2>⟳ App updates</h2>
-       <div class="setting-row"><span>Installed version</span><strong id="app-version">v0.3.13</strong></div>
+       <div class="setting-row"><span>Installed version</span><strong id="app-version">v0.3.14</strong></div>
        <p class="muted" id="update-status" role="status">Checks automatically when the app opens, when you come back to it, and every 30 minutes.</p><button class="primary cyan full" id="check-updates">Check for updates</button>
       </div>
       <div class="panel">

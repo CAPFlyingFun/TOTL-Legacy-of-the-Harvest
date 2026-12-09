@@ -558,11 +558,12 @@
      modal('Battle paused', 'The match clock is stopped.', [
       ['Resume', () => engine.pause(false), true],
       ['Settings', () => go('settings')],
+      ['Edit HUD', () => engine.openHudEditor()],
       ['Developer menu', () => {
        engine.pause(false);
        engine.openDev()
       }],
-      ['End battle', () => engine.end('surrender')],
+      ['End battle', () => confirmEnd()],
       ['Main menu', () => {
        engine.abandon();
        go('home')
@@ -583,13 +584,18 @@
    };
    $('#battle-settings').onclick = () => go('settings');
    $('#battle-upgrades').onclick = () => go('upgrades');
+   // v0.3.14: End Battle lives in the Pause menu (asks first, so it can't be hit by accident)
+   function confirmEnd() {
+    engine.pause(true);
+    modal('End battle?', 'End the match now and see the battle report with the current territory score.', [
+     ['End & view report', () => engine.end('surrender'), true],
+     ['Resume', () => engine.pause(false)]
+    ])
+   }
+   $('#edit-hud').onclick = () => engine ? engine.openHudEditor() : toast('Controls editor is loading…');
    $('#end-demo').onclick = () => {
     if (real()) {
-     engine.pause(true);
-     modal('End battle?', 'End the match now and see the battle report with the current territory score.', [
-      ['End & view report', () => engine.end('surrender'), true],
-      ['Resume', () => engine.pause(false)]
-     ]);
+     confirmEnd();
      return
     }
     DemoEngine.pause(true);
@@ -915,6 +921,7 @@
     /** Live joystick (x,y -1..1, screen axes) or null when not touched. v0.3.7 */
     getJoystick: () => joy ? { x: joy.x, y: joy.y } : null,
     navigate: go,
+    back,
     renderBattle(snapshot) {
      battle = {
       ...battle,
@@ -995,6 +1002,7 @@
     $('#view-toggle').classList.toggle('hidden', !live);
     $('.battle-controls .demo-tag').textContent = live ? `Live engine · v${__APP_VERSION__}` : 'Visual shell · simulated match';
     $('#end-demo').textContent = live ? '⚑ End battle' : '⚑ End demo';
+    $('#end-demo').hidden = live; // v0.3.14: live battles end from the Pause menu
     if (!live) $('#results .head small').textContent = 'Demo results'
    }
    profile();

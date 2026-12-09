@@ -13,6 +13,7 @@ import { Battlefield, type Quality } from './render/battlefield';
 import type { ViewMode } from './render/cameraRig';
 import { ArenaInput } from './input/arenaInput';
 import { COLLISION_MODES, type CollisionMode } from './sim/movement';
+import { HudEditor } from './ui/hudEditor';
 import { shell } from './shell/shellApi';
 import { PerfMonitor } from './perf';
 
@@ -45,6 +46,8 @@ export class Game {
   collisionMode: CollisionMode = CONFIG.collision.defaultMode;
   private moveState = '';
   private lastJoyTap = 0;
+  readonly hudEditor = new HudEditor({ ensureControls: () => this.ensureAmmoHud(), onClose: s => this.hudClosed(s) });
+  private hudPreview = false;
 
   constructor() {
     const canvas = document.getElementById('arena3d') as HTMLCanvasElement;
@@ -61,6 +64,11 @@ export class Game {
       onAim: (w, phase, mouse) => this.arenaAim(w, phase, mouse)
     });
     this.bindFireButton();
+    // re-apply the saved control layout when the screen size / orientation changes
+    let hudT = 0;
+    const relayout = () => { clearTimeout(hudT); hudT = window.setTimeout(() => { if (!this.hudEditor.open) HudEditor.applySaved(); }, 120); };
+    addEventListener('resize', relayout);
+    addEventListener('orientationchange', relayout);
     try {
       const saved = localStorage.getItem(COLLISION_KEY) as CollisionMode | null;
       if (saved && COLLISION_MODES.includes(saved)) this.collisionMode = saved;
@@ -98,6 +106,7 @@ export class Game {
     this.touchAim = this.mouseAim = null; this.fireDrag = null; this.fireUiKey = ''; this.moveState = '';
     this.match.collisionMode = this.collisionMode;
     this.applyControlUi(this.match.mode);
+    requestAnimationFrame(() => HudEditor.applySaved());
     this.match.onEnd(r => this.finish(r));
     this.field.setMatch(this.match);
     this.field.rig.fit();
@@ -317,15 +326,7 @@ export class Game {
       btn.classList.toggle('reloading', w.reloading);
     }
     // ammo counter (all modes): rounds left / magazine, or reload progress
-    let hud = document.getElementById('ammo-hud');
-    if (!hud) {
-      hud = document.createElement('button');
-      hud.id = 'ammo-hud';
-      hud.className = 'ammo-hud';
-      hud.innerHTML = '<span class="ammo-text"></span><i class="ammo-bar"><s></s></i>';
-      hud.addEventListener('click', () => this.reloadMagazine());
-      document.getElementById('controls')?.appendChild(hud);
-    }
+    const hud = this.ensureAmmoHud();
     const text = hud.querySelector('.ammo-text') as HTMLElement, bar = hud.querySelector('.ammo-bar s') as HTMLElement;
     if (w.unlimited) { text.textContent = '∞'; bar.style.width = '100%'; }
     else if (w.reloading) { text.textContent = `RELOADING ${w.reloadLeft.toFixed(1)}s`; bar.style.width = (p * 100).toFixed(0) + '%'; }
@@ -339,6 +340,54 @@ export class Game {
     hud.classList.toggle('warn', warn);
     hud.setAttribute('aria-label', w.reloading ? 'Reloading' : `Ammo ${w.ammo} of ${w.magazine}. Tap to reload.`);
     (hud as HTMLButtonElement).disabled = m.mode !== 'manual';
+  }
+
+  private ensureAmmoHud(): HTMLElement {
+    let hud = document.getElementById('ammo-hud');
+    if (!hud) {
+      hud = document.createElement('button');
+      hud.id = 'ammo-hud';
+      hud.className = 'ammo-hud';
+      hud.innerHTML = '<span class="ammo-text"><b>30</b> / 30</span><i class="ammo-bar"><s></s></i>';
+      hud.addEventListener('click', () => this.reloadMagazine());
+      document.getElementById('controls')?.appendChild(hud);
+      HudEditor.applySaved();
+    }
+    return hud;
+  }
+
+  /* ---------------- v0.3.14: Edit HUD ---------------- */
+
+  /**
+   * Open the controls editor over a paused battlefield. From Settings with
+   * no battle running, a preview match is started (and closed afterwards).
+   */
+  openHudEditor(): void {
+    if (this.hudEditor.open) return;
+    if (!this.isActive()) {
+      this.hudPreview = true;
+      this.start({ duration: CONFIG.match.defaultDuration, mode: 'manual', label: 'HUD PREVIEW' });
+    } else if (shell().currentScreen() !== 'battle') {
+      shell().navigate('battle');
+    }
+    this.pause(true);
+    requestAnimationFrame(() => {
+      this.field.resize();
+      this.hudEditor.start();
+      shell().setStatus('Edit HUD: drag controls, adjust size and opacity, then Save.');
+    });
+  }
+
+  private hudClosed(saved: boolean): void {
+    if (saved) shell().toast('Control layout saved');
+    if (this.hudPreview) {
+      this.hudPreview = false;
+      this.abandon();
+      shell().back();   // return to Settings
+      return;
+    }
+    if (this.match) shell().setStatus(MODE_TEXT[this.match.mode]);
+    this.pause(false);
   }
 
   /** Manual mode: reload early (R key or tap the ammo counter). */

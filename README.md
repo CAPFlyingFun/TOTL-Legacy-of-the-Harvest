@@ -2,7 +2,7 @@
 
 A mobile territory battle game: Team Orange 🍊 vs Team Lettuce 🥬 paint a split arena. Built with TypeScript, Vite and Three.js inside ChatGPT's approved HD Retro Tactical UI. Installs as an offline PWA.
 
-**Version:** v0.3.13 (weapon system: Rapid Paint Rifle magazines, ammo HUD; bases excluded from scoring)
+**Version:** v0.3.14 (Customize Controls / Edit HUD; End Battle in the Pause menu)
 
 ## Branches
 
@@ -32,6 +32,8 @@ npm run preview  # serve the production build (with offline support)
 | Reload early (Manual) | Tap the ammo counter | R |
 | Dash (Strict + Dash mode) | Double-tap the joystick | Shift |
 | Zoom / pan | Pinch with two fingers | Wheel; right or middle drag |
+
+Customize Controls: Settings → Controls → 🎮 Customize Controls, or Pause → Edit HUD. Drag the joystick, FIRE and ammo counter; size 60–150%, opacity 20–100%; portrait and landscape saved separately (proportional positions, `src/ui/hudLayout.ts`).
 
 Control modes (switch with the 🤖 button, all free while testing):
 - **Manual**: you move, aim and fire. Joystick + FIRE.
