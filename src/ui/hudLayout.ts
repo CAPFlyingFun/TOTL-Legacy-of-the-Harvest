@@ -25,8 +25,9 @@ export interface HudControlDef {
 /** Controls the player can move today. Future ones: add a row. */
 export const HUD_CONTROLS: HudControlDef[] = [
   { id: 'joystick', label: 'Movement joystick', selector: '#joystick' },
-  { id: 'fire', label: 'FIRE / aim', selector: '#fire' },
-  { id: 'ammo', label: 'Ammo counter', selector: '#ammo-hud' }
+  { id: 'fire', label: 'FIRE / aim', selector: '#fire' }
+  // v0.3.15: ammo moved to a ring around the commander (counter hidden).
+  // Add { id: 'ammo', label: 'Ammo counter', selector: '#ammo-hud' } back to make it placeable again.
 ];
 
 export interface HudItem { x: number; y: number; scale: number; opacity: number }

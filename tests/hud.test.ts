@@ -11,8 +11,8 @@ const store = new Map<string, string>();
 describe('HUD layout storage', () => {
   beforeEach(() => store.clear());
 
-  it('joystick, FIRE and ammo are customizable; adding more is one line', () => {
-    expect(HUD_CONTROLS.map(c => c.id)).toEqual(['joystick', 'fire', 'ammo']);
+  it('joystick and FIRE are customizable (ammo is now a ring); adding more is one line', () => {
+    expect(HUD_CONTROLS.map(c => c.id)).toEqual(['joystick', 'fire']);
   });
 
   it('keeps size within 60–150% and opacity within 20–100%, positions 0..1', () => {

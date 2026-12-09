@@ -2,7 +2,7 @@
 
 A mobile territory battle game: Team Orange 🍊 vs Team Lettuce 🥬 paint a split arena. Built with TypeScript, Vite and Three.js inside ChatGPT's approved HD Retro Tactical UI. Installs as an offline PWA.
 
-**Version:** v0.3.14 (Customize Controls / Edit HUD; End Battle in the Pause menu)
+**Version:** v0.3.15 (Manual 3D camera follows aim; ammo ring around the commander)
 
 ## Branches
 
@@ -29,11 +29,15 @@ npm run preview  # serve the production build (with offline support)
 | Walk | Joystick | WASD or arrow keys |
 | Aim | Drag one finger on the arena, or drag out of FIRE | Move the mouse |
 | Fire | Lift the finger, release FIRE, or tap FIRE | Left click or Space |
-| Reload early (Manual) | Tap the ammo counter | R |
+| Reload early (Manual) | Tap your commander | R or click your commander |
 | Dash (Strict + Dash mode) | Double-tap the joystick | Shift |
 | Zoom / pan | Pinch with two fingers | Wheel; right or middle drag |
 
-Customize Controls: Settings → Controls → 🎮 Customize Controls, or Pause → Edit HUD. Drag the joystick, FIRE and ammo counter; size 60–150%, opacity 20–100%; portrait and landscape saved separately (proportional positions, `src/ui/hudLayout.ts`).
+Camera (v0.3.15): in Manual + 3D the camera turns to face your aim / walking direction; joystick and FIRE drag are camera-relative (direction locked while you hold them). Semi-Auto / Auto and the 2D view stay fixed. Toggle: Settings → Controls → 3D camera follows aim.
+
+Ammo shows as a ring around the commander (cyan → yellow → red, amber while reloading).
+
+Customize Controls: Settings → Controls → 🎮 Customize Controls, or Pause → Edit HUD. Drag the joystick and FIRE; size 60–150%, opacity 20–100%; portrait and landscape saved separately (proportional positions, `src/ui/hudLayout.ts`).
 
 Control modes (switch with the 🤖 button, all free while testing):
 - **Manual**: you move, aim and fire. Joystick + FIRE.

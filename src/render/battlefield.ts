@@ -170,6 +170,13 @@ export class Battlefield {
     this.rig.changed = true;
   }
 
+  /** World point (room x, height, room y) → pixel on the arena canvas, or null if behind the camera. */
+  toScreen(x: number, h: number, y: number): { x: number; y: number } | null {
+    const v = new THREE.Vector3(x, h, y).project(this.rig.camera);
+    if (v.z > 1) return null;
+    return { x: (v.x + 1) / 2 * this.rig.viewW, y: (1 - v.y) / 2 * this.rig.viewH };
+  }
+
   /** Draw one frame. dt in seconds. */
   render(dt: number): void {
     if (!this.match || !this.resize()) return;
@@ -197,8 +204,16 @@ export class Battlefield {
     this.effects.syncProjectiles(m.projectiles);
     const ready = m.reload <= 0;
     this.effects.setAim(this.aim ? c : null, this.aim ? m.predict(this.aim.x, this.aim.y) : null, c.team, ready);
-    // ring under the commander fills while the magazine reloads
-    this.effects.setReload(c.x, c.y, m.weapon.reloadProgress, c.team, m.phase === 'running');
+    // ammo ring: rounds left (cyan / yellow at a third / red at a sixth), amber while reloading
+    const w = m.weapon;
+    let arc = 1, col = 0x8ee9ff;
+    if (w.reloading) { arc = w.reloadProgress; col = 0xffb94a; }
+    else if (!w.unlimited) {
+      arc = w.ammo / w.magazine;
+      if (w.ammo <= Math.max(1, Math.round(w.magazine / 6))) col = 0xff5a4a;
+      else if (w.ammo <= Math.max(2, Math.round(w.magazine / 3))) col = 0xffe14a;
+    }
+    this.effects.setAmmoRing(c.x, c.y, arc, col, m.phase === 'running');
     this.effects.update(dt);
     if (this.hpBar && this.hpFill) {
       this.hpBar.position.set(c.x, 78, c.y);

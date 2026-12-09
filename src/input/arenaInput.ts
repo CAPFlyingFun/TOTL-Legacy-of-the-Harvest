@@ -19,7 +19,7 @@ export interface InputHooks {
   onCamera(): void;
   onKey(key: string): void;
   /** Aim with one finger / left mouse button. world = room coords. */
-  onAim(world: { x: number; y: number } | null, phase: 'down' | 'move' | 'up' | 'cancel', mouse: boolean): void;
+  onAim(world: { x: number; y: number } | null, phase: 'down' | 'move' | 'up' | 'cancel', mouse: boolean, screen?: { x: number; y: number }): void;
 }
 
 const MOVE_KEYS: Record<string, [number, number]> = {
@@ -83,7 +83,7 @@ export class ArenaInput {
     if (this.hooks.onBrush(this.world(p), 'down')) { this.brushing = true; return; }
     if (e.pointerType !== 'mouse' || e.button === 0) {
       this.aiming = e.pointerId;
-      this.hooks.onAim(this.world(p), 'down', e.pointerType === 'mouse');
+      this.hooks.onAim(this.world(p), 'down', e.pointerType === 'mouse', p);
     }
   }
 
@@ -107,7 +107,7 @@ export class ArenaInput {
     }
     if (this.gesture && this.pointers.size >= 2) { this.updateGesture(); return; }
     if (this.brushing) this.hooks.onBrush(this.world(p), 'move');
-    else if (this.aiming === e.pointerId) this.hooks.onAim(this.world(p), 'move', e.pointerType === 'mouse');
+    else if (this.aiming === e.pointerId) this.hooks.onAim(this.world(p), 'move', e.pointerType === 'mouse', p);
   }
 
   private up(e: PointerEvent): void {
@@ -116,7 +116,8 @@ export class ArenaInput {
     if (this.mousePan?.id === e.pointerId) this.mousePan = null;
     if (this.aiming === e.pointerId) {
       this.aiming = null;
-      this.hooks.onAim(e.type === 'pointerup' ? this.world(this.local(e)) : null, e.type === 'pointerup' ? 'up' : 'cancel', e.pointerType === 'mouse');
+      const lp = this.local(e);
+      this.hooks.onAim(e.type === 'pointerup' ? this.world(lp) : null, e.type === 'pointerup' ? 'up' : 'cancel', e.pointerType === 'mouse', lp);
     }
     if (this.brushing && this.pointers.size === 0) { this.brushing = false; this.hooks.onBrush(null, 'up'); }
     if (this.pointers.size < 2) this.gesture = null;

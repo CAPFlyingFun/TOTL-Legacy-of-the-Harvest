@@ -60,7 +60,9 @@ export class CombatEffects {
       this.group.add(mesh);
     }
 
-    // Reload ring: a ring that fills clockwise (progress uniform, no geometry rebuilds).
+    // Ammo ring around the commander (v0.3.15): the coloured arc = rounds left
+    // (cyan → yellow → red), or amber filling up while the magazine reloads.
+    // Progress is a uniform, so there are no geometry rebuilds.
     this.reloadMat = new THREE.ShaderMaterial({
       transparent: true, depthWrite: false,
       uniforms: { progress: { value: 1 }, color: { value: new THREE.Color(0xffb94a) } },
@@ -68,13 +70,14 @@ export class CombatEffects {
       fragmentShader: `uniform float progress; uniform vec3 color; varying vec2 vUv;
         void main(){
           vec2 p = vUv - 0.5; float r = length(p) * 2.0;
-          if (r < 0.82 || r > 1.0) discard;
+          if (r < 0.84 || r > 1.0) discard;
           float a = fract(atan(p.x, p.y) / 6.28318530718 + 1.0);
           float on = a <= progress ? 1.0 : 0.0;
-          gl_FragColor = vec4(mix(vec3(0.1,0.15,0.2), color, on), mix(0.35, 0.95, on));
+          float edge = smoothstep(0.84, 0.87, r) * (1.0 - smoothstep(0.97, 1.0, r));
+          gl_FragColor = vec4(mix(vec3(0.06,0.1,0.14), color, on), mix(0.45, 0.95, on) * edge);
         }`
     });
-    this.reloadRing = new THREE.Mesh(new THREE.PlaneGeometry(56, 56).rotateX(-Math.PI / 2), this.reloadMat);
+    this.reloadRing = new THREE.Mesh(new THREE.PlaneGeometry(70, 70).rotateX(-Math.PI / 2), this.reloadMat);
     this.reloadRing.renderOrder = 5;
 
     this.group.add(this.dots, this.reticle, this.splashBox, this.shots, this.reloadRing);
@@ -130,13 +133,13 @@ export class CombatEffects {
     slot.mesh.visible = true;
   }
 
-  /** Ring under the commander that fills while the sniper reloads (hidden when ready). */
-  setReload(x: number, y: number, progress: number, team: number, show: boolean): void {
-    this.reloadRing.visible = show && progress < 1;
+  /** Ammo ring around the commander: arc 0..1 in the given colour (always shown during a match). */
+  setAmmoRing(x: number, y: number, progress: number, color: number, show: boolean): void {
+    this.reloadRing.visible = show;
     if (!show) return;
     this.reloadRing.position.set(x, 1.5, y);
-    this.reloadMat.uniforms.progress.value = progress;
-    this.reloadMat.uniforms.color.value.setHex(progress >= 1 ? TEAM_COLORS[team].glow : 0xffffff);
+    this.reloadMat.uniforms.progress.value = Math.max(0, Math.min(1, progress));
+    this.reloadMat.uniforms.color.value.setHex(color);
   }
 
   /** Fade impacts. Returns true while something is animating. */

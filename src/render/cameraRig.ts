@@ -24,6 +24,9 @@ export class CameraRig {
   maxZoom = 2.5;
   cx: number; cz: number;
   following = true;
+  /** Tactical view yaw (radians, 0 = looking up the field). v0.3.15 Manual orbit. */
+  yaw = 0;
+  yawTarget = 0;
   /** Set whenever the picture needs redrawing. */
   changed = true;
 
@@ -77,7 +80,9 @@ export class CameraRig {
       p.fov = CONFIG.camera.tacticalFovDeg;
       p.aspect = this.viewW / this.viewH;
       const dist = halfH / Math.tan(THREE.MathUtils.degToRad(p.fov / 2)) * Math.sin(pitch) * 1.05;
-      p.position.set(this.cx, dist * Math.sin(pitch), this.cz + dist * Math.cos(pitch));
+      // behind the look point, turned by yaw (0 = from the bottom of the room)
+      const back = dist * Math.cos(pitch);
+      p.position.set(this.cx - Math.sin(this.yaw) * back, dist * Math.sin(pitch), this.cz + Math.cos(this.yaw) * back);
       p.lookAt(this.cx, 0, this.cz);
       p.near = Math.max(1, dist * 0.05);
       p.far = dist * 6 + 4000;
@@ -85,12 +90,33 @@ export class CameraRig {
       p.updateMatrixWorld();
       // measure how much ground the bottom edge shows (depends only on angle + aspect)
       const a = this.screenToGround(0, this.viewH), b = this.screenToGround(this.viewW, this.viewH);
-      if (a && b) {
+      if (a && b && Math.abs(this.yaw) < 1e-4) {
         this.nearWidthRatio = (b.x - a.x) / (halfW * 2);
         this.nearDownRatio = (a.z - this.cz) / halfH;
       }
     }
     this.changed = true;
+  }
+
+  /**
+   * Ease the tactical camera's yaw toward yawTarget (short way round).
+   * Top view always stays north-up.
+   */
+  updateYaw(dt: number): void {
+    const target = this.mode === 'tactical' ? this.yawTarget : 0;
+    let d = target - this.yaw;
+    d = Math.atan2(Math.sin(d), Math.cos(d));
+    if (Math.abs(d) < 1e-4) { if (this.yaw !== target) { this.yaw = Math.atan2(Math.sin(target), Math.cos(target)); this.apply(); } return; }
+    this.yaw += d * (1 - Math.exp(-CONFIG.camera.orbitSpeed * dt));
+    this.yaw = Math.atan2(Math.sin(this.yaw), Math.cos(this.yaw));
+    this.clamp();
+    this.apply();
+  }
+
+  /** Screen direction (x right, y down) → room direction, for a given camera yaw. */
+  static screenToRoomDir(x: number, y: number, yaw: number): { x: number; y: number } {
+    const c = Math.cos(yaw), s = Math.sin(yaw);
+    return { x: x * c - y * s, y: x * s + y * c };
   }
 
   /** Screen pixel → point on the ground (y = 0). Works in both views. */
@@ -165,9 +191,11 @@ export class CameraRig {
     }
   }
 
-  /** Glide toward a target (the commander) when zoomed in and following. */
+  /** Glide toward a target (the commander) when zoomed in and following (always, while the camera is turned). */
   follow(tx: number, tz: number, dt: number): void {
-    if (!this.following || this.zoom <= 1.001) return;
+    const turned = this.mode === 'tactical' && (Math.abs(this.yaw) > 1e-3 || Math.abs(this.yawTarget) > 1e-3);
+    if (!this.following && !turned) return;
+    if (this.zoom <= 1.001 && !turned) return;
     const k = 1 - Math.exp(-CONFIG.camera.followSpeed * dt);
     const nx = this.cx + (tx - this.cx) * k, nz = this.cz + (tz - this.cz) * k;
     if (Math.abs(nx - this.cx) < 0.01 && Math.abs(nz - this.cz) < 0.01) return;
@@ -196,6 +224,12 @@ export class CameraRig {
       else this.cx = THREE.MathUtils.clamp(this.cx, halfW - pad, this.worldW + pad - halfW);
       if (this.worldH + pad * 2 <= halfH * 2) this.cz = this.worldH / 2;
       else this.cz = THREE.MathUtils.clamp(this.cz, halfH - pad, Math.max(this.worldH + pad - halfH, gb + hud - halfH));
+      return;
+    }
+    if (Math.abs(this.yaw) > 1e-3 || Math.abs(this.yawTarget) > 1e-3) {
+      // turned camera: any spot on the grid can be centred
+      this.cx = THREE.MathUtils.clamp(this.cx, gl, gr);
+      this.cz = THREE.MathUtils.clamp(this.cz, gt, gb);
       return;
     }
     const nearHalfW = halfW * this.nearWidthRatio, nearDown = halfH * this.nearDownRatio;

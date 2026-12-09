@@ -68,7 +68,9 @@ export const CONFIG = {
     startAtGridWidthInPortrait: true,
     /** Tactical (angled 3D) view: degrees above the ground and lens angle. */
     tacticalPitchDeg: 52,
-    tacticalFovDeg: 38
+    tacticalFovDeg: 38,
+    /** Manual + 3D: how fast the camera turns to face your aim (per second). */
+    orbitSpeed: 4
   }
 };
 

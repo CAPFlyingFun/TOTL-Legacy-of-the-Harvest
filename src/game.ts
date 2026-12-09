@@ -10,7 +10,7 @@
 import { CONFIG, VERSION, TEAM, type TeamId } from './sim/config';
 import { Match, type ControlMode, type MatchOptions, type MatchResult } from './sim/match';
 import { Battlefield, turnToward, type Quality } from './render/battlefield';
-import type { ViewMode } from './render/cameraRig';
+import { CameraRig, type ViewMode } from './render/cameraRig';
 import { ArenaInput } from './input/arenaInput';
 import { COLLISION_MODES, type CollisionMode } from './sim/movement';
 import { HudEditor } from './ui/hudEditor';
@@ -37,7 +37,11 @@ export class Game {
   private devOpener: (() => void) | null = null;
   private input: ArenaInput;
   /** Aim sources, in priority order: FIRE-button drag, finger on arena, mouse. */
-  private fireDrag: { id: number; cx: number; cy: number; dir: { x: number; y: number } | null } | null = null;
+  private fireDrag: { id: number; cx: number; cy: number; dir: { x: number; y: number } | null; basis: number } | null = null;
+  private moveBasis: number | null = null;
+  private mouseMovedAt = 0;
+  private tapStart: { x: number; y: number } | null = null;
+  private tapScreen: { x: number; y: number } | null = null;
   private touchAim: { x: number; y: number } | null = null;
   private mouseAim: { x: number; y: number } | null = null;
   private suppressClickUntil = 0;
@@ -63,7 +67,7 @@ export class Game {
       onHover: w => this.hover(w),
       onCamera: () => {},
       onKey: k => this.key(k),
-      onAim: (w, phase, mouse) => this.arenaAim(w, phase, mouse)
+      onAim: (w, phase, mouse, sp) => this.arenaAim(w, phase, mouse, sp)
     });
     this.bindFireButton();
     // re-apply the saved control layout when the screen size / orientation changes
@@ -151,7 +155,7 @@ export class Game {
       const s = shell().getSettings();
       this.field.setColorblind(!!s.colorblind);
       this.field.setQuality((s.quality as Quality) || 'High');
-      this.field.rig.follow(m.commander.x, m.commander.y, dt);
+      this.field.rig.follow(m.commander.x, m.commander.y, dt);   // (always follows while the 3D camera is turned)
       this.field.render(dt);
       this.pushHud(false);
       this.perf.frame(now, this.field.stats);
@@ -214,8 +218,16 @@ export class Game {
   private applyControls(m: Match): void {
     const j = shell().getJoystick(), k = this.input.keyMove();
     const walk = m.mode !== 'auto';   // Auto drives itself
-    m.moveX = walk ? (j?.x || 0) + k.x : 0;
-    m.moveY = walk ? (j?.y || 0) + k.y : 0;
+    // Joystick / keys are camera-relative ("up" = the way the camera faces).
+    // The camera direction is locked when you start pushing and kept until you
+    // let go, so a turning camera can't send you walking in circles.
+    const rig = this.field.rig;
+    const jx = (j?.x || 0) + k.x, jy = (j?.y || 0) + k.y, pushing = Math.hypot(jx, jy) > 0.05;
+    if (!pushing) this.moveBasis = null;
+    else if (this.moveBasis === null) this.moveBasis = rig.yaw;
+    const mv = CameraRig.screenToRoomDir(jx, jy, this.moveBasis ?? rig.yaw);
+    m.moveX = walk ? mv.x : 0;
+    m.moveY = walk ? mv.y : 0;
     const dir = m.mode === 'manual' ? this.aimDir() : null;   // only Manual aims by hand
     m.aim = dir;
     // Semi-Auto / Auto show their own aim line toward the current target
@@ -232,7 +244,21 @@ export class Game {
       this.shownAim = { x: Math.cos(a), y: Math.sin(a) };
     }
     this.field.aim = this.shownAim;
+
+    // v0.3.15 Manual + 3D: the camera turns to face where you aim / walk (3rd-person
+    // style). Mouse and finger-on-arena aiming don't turn it (they'd chase the
+    // cursor forever). Semi-Auto / Auto keep the fixed camera.
+    const orbit = this.view === 'tactical' && m.mode === 'manual' && this.orbitEnabled();
+    if (!orbit) rig.yawTarget = 0;
+    else if (!this.touchAim && !this.mouseAimActive() && (m.aim || m.moving)) rig.yawTarget = m.commander.facing || 0;
+    rig.updateYaw(this.frameDt);
   }
+
+  /** Settings → Controls → "3D camera follows aim (Manual)". On unless turned off. */
+  private orbitEnabled(): boolean { return shell().getSettings().orbitCam !== false; }
+
+  /** The mouse is aiming right now (moved over the arena in the last moment). */
+  private mouseAimActive(): boolean { return !!this.mouseAim && performance.now() - this.mouseMovedAt < 1500; }
 
   /** Unit aim direction in room coords, or null when not aiming. */
   private aimDir(): { x: number; y: number } | null {
@@ -256,15 +282,35 @@ export class Game {
   }
 
   /** One finger on the arena: drag to aim, lift to fire. Mouse: hover aims, click fires. */
-  private arenaAim(w: { x: number; y: number } | null, phase: 'down' | 'move' | 'up' | 'cancel', mouse: boolean): void {
+  private arenaAim(w: { x: number; y: number } | null, phase: 'down' | 'move' | 'up' | 'cancel', mouse: boolean, sp?: { x: number; y: number }): void {
     if (mouse) {
-      if (w) this.mouseAim = w;
-      if (phase === 'down') this.shoot(this.aimDir());
+      if (w) { this.mouseAim = w; this.mouseMovedAt = performance.now(); }
+      if (phase === 'down') { if (this.onCommander(sp)) this.reloadMagazine(); else this.shoot(this.aimDir()); }
       return;
     }
+    if (phase === 'down') { this.tapStart = w; this.tapScreen = sp ?? null; }
     if (phase === 'down' || phase === 'move') { if (w) this.touchAim = w; return; }
+    // v0.3.15: a quick tap on your own commander reloads (Manual) instead of firing
+    const tap = phase === 'up' && w && this.tapStart && Math.hypot(w.x - this.tapStart.x, w.y - this.tapStart.y) < 12;
+    if (tap && this.onCommander(this.tapScreen ?? sp)) { this.touchAim = null; this.tapStart = null; this.reloadMagazine(); return; }
     if (phase === 'up' && w) { this.touchAim = w; this.shoot(this.aimDir()); }
-    this.touchAim = null;
+    this.touchAim = null; this.tapStart = null;
+  }
+
+  /**
+   * Did this screen tap land on the player's commander? Checked on screen
+   * (feet to head), so tapping the model's body works in the 3D view too.
+   */
+  private onCommander(sp: { x: number; y: number } | null | undefined): boolean {
+    const c = this.match?.commander;
+    if (!sp || !c) return false;
+    const feet = this.field.toScreen(c.x, 0, c.y), head = this.field.toScreen(c.x, 60, c.y);
+    if (!feet || !head) return false;
+    const vx = head.x - feet.x, vy = head.y - feet.y, len2 = vx * vx + vy * vy || 1;
+    const t = Math.max(0, Math.min(1, ((sp.x - feet.x) * vx + (sp.y - feet.y) * vy) / len2));
+    const d = Math.hypot(sp.x - (feet.x + vx * t), sp.y - (feet.y + vy * t));
+    const radiusPx = Math.max(22, c.r * this.field.rig.scale * 1.3);
+    return d <= radiusPx;
   }
 
   /** FIRE: tap = shoot where you face (or at your aim); drag out of it = aim like a 2nd stick, release = shoot. */
@@ -276,14 +322,15 @@ export class Game {
       if (!this.isActive()) return;
       const r = btn.getBoundingClientRect();
       btn.setPointerCapture(e.pointerId);
-      this.fireDrag = { id: e.pointerId, cx: r.left + r.width / 2, cy: r.top + r.height / 2, dir: null };
+      this.fireDrag = { id: e.pointerId, cx: r.left + r.width / 2, cy: r.top + r.height / 2, dir: null, basis: this.field.rig.yaw };
       btn.classList.add('aiming');
     });
     btn.addEventListener('pointermove', e => {
       const d = this.fireDrag;
       if (!d || d.id !== e.pointerId) return;
       const dx = e.clientX - d.cx, dy = e.clientY - d.cy, len = Math.hypot(dx, dy);
-      d.dir = len > DEAD ? { x: dx / len, y: dy / len } : null;
+      // camera-relative, using the camera direction from when you touched FIRE
+      d.dir = len > DEAD ? CameraRig.screenToRoomDir(dx / len, dy / len, d.basis) : null;
     });
     const release = (e: PointerEvent) => {
       const d = this.fireDrag;
@@ -448,7 +495,7 @@ export class Game {
   }
 
   private hover(w: { x: number; y: number } | null): void {
-    if (!this.devBrush.on) this.mouseAim = w;
+    if (!this.devBrush.on) { this.mouseAim = w; if (w) this.mouseMovedAt = performance.now(); }
     if (!this.devBrush.on || !w) { this.field.setBrush(null); return; }
     this.field.setBrush({ x: w.x, y: w.y, radius: (this.devBrush.size / 2) * CONFIG.grid.tile, team: this.devBrush.team });
   }

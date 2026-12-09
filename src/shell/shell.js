@@ -22,6 +22,7 @@
     assist: true,
     haptics: true,
     leftHand: false,
+    orbitCam: true, // v0.3.15: 3D camera turns with your aim (Manual)
     contrast: false,
     large: false,
     reduced: false,
