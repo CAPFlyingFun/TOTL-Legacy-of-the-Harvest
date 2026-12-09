@@ -8,7 +8,7 @@
                            HUD snapshots, and serves the dev menu
    ===================================================================== */
 import { CONFIG, VERSION, TEAM, WEAPONS, type TeamId } from './sim/config';
-import { Match, type MatchOptions, type MatchResult } from './sim/match';
+import { Match, type ControlMode, type MatchOptions, type MatchResult } from './sim/match';
 import { Battlefield, type Quality } from './render/battlefield';
 import type { ViewMode } from './render/cameraRig';
 import { ArenaInput } from './input/arenaInput';
@@ -91,6 +91,7 @@ export class Game {
     this.match = new Match(opts);
     this.touchAim = this.mouseAim = null; this.fireDrag = null; this.fireUiKey = ''; this.moveState = '';
     this.match.collisionMode = this.collisionMode;
+    this.applyControlUi(this.match.mode);
     this.match.onEnd(r => this.finish(r));
     this.field.setMatch(this.match);
     this.field.rig.fit();
@@ -159,14 +160,33 @@ export class Game {
   fit(): void { this.field.rig.fit(); }
   cycleMode(): void {
     if (!this.match) return;
-    const modes = ['manual', 'assisted', 'auto'] as const;
-    this.match.mode = modes[(modes.indexOf(this.match.mode) + 1) % 3];
+    const modes = ['manual', 'semi', 'auto'] as const;
+    this.setControlMode(modes[(modes.indexOf(this.match.mode) + 1) % 3]);
+  }
+
+  /**
+   * Control modes (v0.3.11), switchable freely while testing:
+   *   manual: you move, aim and fire          → joystick + FIRE shown
+   *   semi  : you move; it targets/aims/fires → joystick only
+   *   auto  : it moves, aims, fires, retreats → no joystick / FIRE, more battlefield
+   * Cards and upgrades stay yours in every mode. A small reload ring always shows.
+   */
+  setControlMode(mode: ControlMode, quiet = false): void {
+    if (!this.match) return;
+    this.match.mode = mode;
+    this.touchAim = this.mouseAim = null; this.fireDrag = null;
+    this.applyControlUi(mode);
     this.pushHud(true);
-    shell().setStatus({
-      manual: 'Manual: you aim and fire.',
-      assisted: 'Assisted: you aim and fire (aim help comes later).',
-      auto: 'Auto: aims at the nearest Lettuce tile and fires every reload. Aim yourself any time to take over.'
-    }[this.match.mode]);
+    if (!quiet) shell().setStatus({
+      manual: 'Manual: you move, aim and fire.',
+      semi: 'Semi-Auto: you move; your commander picks targets, aims and fires.',
+      auto: 'Auto: your commander moves, aims, fires and retreats by itself. You handle cards and upgrades.'
+    }[mode]);
+  }
+
+  private applyControlUi(mode: ControlMode): void {
+    document.getElementById('arena-wrap')?.setAttribute('data-control', mode);
+    document.getElementById('fire')?.classList.remove('aiming');
   }
   onCardSelect(): void { shell().setStatus('Weapon cards go live in Step 4. Try pinch zoom, the 3D button and the 🛠 Dev menu.'); }
   /** FIRE clicked (keyboard / accessibility path; finger + mouse use pointer events). */
@@ -178,13 +198,14 @@ export class Game {
   /** Joystick + WASD → walking; current aim → facing + reticle. */
   private applyControls(m: Match): void {
     const j = shell().getJoystick(), k = this.input.keyMove();
-    m.moveX = (j?.x || 0) + k.x;
-    m.moveY = (j?.y || 0) + k.y;
-    const dir = this.aimDir();
+    const walk = m.mode !== 'auto';   // Auto drives itself
+    m.moveX = walk ? (j?.x || 0) + k.x : 0;
+    m.moveY = walk ? (j?.y || 0) + k.y : 0;
+    const dir = m.mode === 'manual' ? this.aimDir() : null;   // only Manual aims by hand
     m.aim = dir;
-    // Auto mode shows its own aim line toward the tile it's about to shoot
+    // Semi-Auto / Auto show their own aim line toward the current target
     let shown = dir;
-    if (!dir && m.mode === 'auto' && m.autoTarget) {
+    if (!dir && m.mode !== 'manual' && m.autoTarget) {
       const c = m.commander, dx = m.autoTarget.x - c.x, dy = m.autoTarget.y - c.y, len = Math.hypot(dx, dy);
       if (len > 1e-3) shown = { x: dx / len, y: dy / len };
     }
@@ -204,7 +225,7 @@ export class Game {
 
   private shoot(dir: { x: number; y: number } | null): void {
     const m = this.match;
-    if (!m || m.paused || m.phase !== 'running') return;
+    if (!m || m.paused || m.phase !== 'running' || m.mode !== 'manual') return;
     if (!(dir ? m.fire(dir.x, dir.y) : m.fire())) {
       document.getElementById('fire')?.animate(
         [{ transform: 'translateX(0)' }, { transform: 'translateX(-4px)' }, { transform: 'translateX(4px)' }, { transform: 'translateX(0)' }],
@@ -289,6 +310,18 @@ export class Game {
     this.fireUiKey = key;
     btn.style.setProperty('--reload', key);
     btn.classList.toggle('reloading', p < 1);
+    // small reload ring shown when FIRE is hidden (Semi-Auto / Auto)
+    let mini = document.getElementById('reload-mini');
+    if (!mini) {
+      mini = document.createElement('div');
+      mini.id = 'reload-mini';
+      mini.className = 'reload-mini';
+      mini.setAttribute('aria-hidden', 'true');
+      mini.innerHTML = '<span>⊕</span>';
+      document.getElementById('controls')?.appendChild(mini);
+    }
+    mini.style.setProperty('--reload', key);
+    mini.classList.toggle('reloading', p < 1);
   }
   openDev(): void { this.devOpener?.(); }
 

@@ -6,6 +6,7 @@
 import { CONFIG, TEAM, VERSION, WEAPONS, WEAPON_DEFAULTS, saveWeaponOverride, resetWeaponOverrides, type TeamId, type WeaponStats } from '../sim/config';
 import { Scenarios } from '../sim/scenarios';
 import type { CollisionMode } from '../sim/movement';
+import { TUNING, saveTuning, resetTuning, type Tuning } from '../sim/tuning';
 import { shell } from '../shell/shellApi';
 import type { Game } from '../game';
 import { simulateSafeAreas, readSafeAreas, measureAppHeight } from '../viewport';
@@ -52,6 +53,12 @@ export class DevMenu {
         <div class="dev-page" data-dev-page="battle">
           <div class="notice" data-needs-match>Start a Quick Battle to use the battlefield tools.</div>
           <div class="panel" data-match-only><h2>Live readout</h2><div class="dev-stats" id="dev-live"></div></div>
+          <div class="panel">
+            <h2>Tuning · reload + AI (saved on this device)</h2>
+            <div class="dev-tune" id="dev-tune"></div>
+            <button class="full" id="dev-tune-reset">Reset to defaults</button>
+            <p class="muted">Distances are in tiles. Semi-Auto and Auto use these; the bot will use the same AI later.</p>
+          </div>
           <div class="panel">
             <h2>Movement · Color Collision (experiment)</h2>
             <div class="seg" id="dev-collision">
@@ -169,6 +176,15 @@ export class DevMenu {
       g.setCollisionMode(v);
       this.seg(this.$('#dev-collision'), v);
     };
+    this.renderTuning();
+    this.$('#dev-tune-reset').onclick = () => {
+      resetTuning();
+      WEAPONS.sniper.fireEvery = WEAPON_DEFAULTS.sniper.fireEvery;
+      saveWeaponOverride('sniper', 'fireEvery', WEAPON_DEFAULTS.sniper.fireEvery);
+      this.renderTuning(); this.renderWeapons();
+      shell().toast('Tuning reset');
+    };
+
     this.$('#dev-atk').onclick = e => {
       const v = (e.target as HTMLElement).dataset.v, m = g.match; if (v === undefined || !m) return;
       m.stats[TEAM.ORANGE].atk = Number(v);
@@ -243,6 +259,31 @@ export class DevMenu {
     });
   }
 
+  private renderTuning(): void {
+    const rows: [string, string, number, number, number][] = [
+      ['reloadAway', 'Sniper reload (s)', 0.1, 10, 0.05],
+      ['reloadAtBase', 'Reload near base (s)', 0.1, 10, 0.05],
+      ['detectRange', 'Enemy detection range', 1, 60, 1],
+      ['threatRange', 'Threat range', 1, 40, 1],
+      ['preferMin', 'Preferred distance min', 0, 40, 1],
+      ['preferMax', 'Preferred distance max', 1, 60, 1],
+      ['advanceBeyond', 'Auto advances if farther than', 1, 60, 1],
+      ['retargetEvery', 'Re-check targets every (s)', 0.05, 2, 0.05]
+    ];
+    const val = (k: string) => k === 'reloadAway' ? WEAPONS.sniper.fireEvery : TUNING[k as keyof Tuning];
+    this.$('#dev-tune').innerHTML = rows.map(([k, label, min, max, step]) =>
+      `<label class="setting-row"><span>${esc(label)}</span><input type="number" min="${min}" max="${max}" step="${step}" value="${esc(val(k))}" data-tune="${k}"></label>`).join('');
+    this.$$('[data-tune]').forEach(el => {
+      const inp = el as HTMLInputElement;
+      inp.onchange = () => {
+        const k = inp.dataset.tune!, v = Number(inp.value);
+        if (!isFinite(v) || v < Number(inp.min) || v > Number(inp.max)) { inp.value = String(val(k)); return; }
+        if (k === 'reloadAway') { WEAPONS.sniper.fireEvery = v; saveWeaponOverride('sniper', 'fireEvery', v); this.renderWeapons(); }
+        else saveTuning(k as keyof Tuning, v);
+      };
+    });
+  }
+
   private renderWeapons(): void {
     const cols: [keyof WeaponStats, string][] = [['cost', 'Cost'], ['hp', 'HP'], ['damage', 'Dmg'], ['fireEvery', 'Fire every']];
     this.$('#dev-weapons').innerHTML = `<tr><th>Weapon</th>${cols.map(c => `<th>${c[1]}</th>`).join('')}</tr>` +
@@ -283,6 +324,8 @@ export class DevMenu {
         stat('🥬 tile HP', m.stats[2].tileHp) +
         stat('Reload', m.reload > 0 ? m.reload.toFixed(1) + ' s' : 'ready') +
         stat('Shots in flight', m.projectiles.length) +
+        stat('Control', m.mode + (m.mode !== 'manual' ? ` · ${m.player.ai.kind || 'no target'}` : '')) +
+        stat('AI state', m.mode === 'auto' ? `${m.player.ai.state} · front ${isFinite(m.player.ai.frontTiles) ? m.player.ai.frontTiles.toFixed(1) : '–'} tiles` : '–') +
         stat('Movement', m.collisionMode + (m.mover.trapped ? ' · TRAPPED' : m.mover.grace.size ? ' · grace' : '')) +
         stat('Sim ticks', m.ticks.toLocaleString()) + stat('FPS', g.perf.fps) + stat('Draw calls', g.perf.drawCalls);
     }

@@ -1,0 +1,133 @@
+/* =====================================================================
+   AIController — the "brain" for any mobile shooter (v0.3.11).
+   Used now by the player's commander in Semi-Auto and Auto; the bot's
+   commander and future mobile units will use the same class, so both
+   teams follow identical rules. It only DECIDES (where to walk, what to
+   shoot); the Commander still obeys the normal movement, collision and
+   reload rules.
+
+   Priorities, re-checked every TUNING.retargetEvery (0.2 s):
+     1. Rescue: enemy paint under me → shoot that tile (and, in Auto,
+        walk away from it).
+     2. Threat: an enemy unit within threatRange (8 tiles) → shoot it.
+        If enemy ground is in the way the shot paints through it, which
+        captures the blocking tiles first.
+     3. Paint: the nearest enemy tile within detectRange (20 tiles).
+        Keeps its current target unless a clearly closer one appears
+        (no jittery switching).
+   Movement (full Auto only):
+     • farther than advanceBeyond (16) from enemy ground → walk to the front
+       until within preferMax (12)
+     • closer than preferMin (6) → back off to a safer distance
+     • otherwise hold position and shoot
+   Cheap: one bounded tile scan every 0.2 s, no pathfinding.
+   ===================================================================== */
+import { CONFIG } from './config';
+import { TUNING } from './tuning';
+import type { Entity, Match } from './match';
+import type { Commander } from './commander';
+
+export type TargetKind = 'rescue' | 'unit' | 'tile' | null;
+type Pt = { x: number; y: number };
+
+export interface AIOutput { moveX: number; moveY: number; target: Pt | null; kind: TargetKind }
+
+export class AIController {
+  target: Pt | null = null;
+  kind: TargetKind = null;
+  /** Distance to the nearest enemy tile, in tiles (for the dev readout). */
+  frontTiles = Infinity;
+  state: 'hold' | 'advance' | 'back' | 'retreat' = 'hold';
+  private targetTile = -1;
+  private targetUnit: Entity | null = null;
+  private timer = 0;
+  private move: Pt = { x: 0, y: 0 };
+
+  reset(): void { this.target = null; this.kind = null; this.targetTile = -1; this.targetUnit = null; this.timer = 0; this.state = 'hold'; this.move = { x: 0, y: 0 }; }
+
+  think(m: Match, me: Commander, dt: number, canMove: boolean): AIOutput {
+    this.timer -= dt;
+    if (this.timer <= 0 || !this.valid(m, me)) {
+      this.timer = TUNING.retargetEvery;
+      this.evaluate(m, me);
+    }
+    if (this.kind === 'unit' && this.targetUnit) this.target = { x: this.targetUnit.x, y: this.targetUnit.y };
+    return { moveX: canMove ? this.move.x : 0, moveY: canMove ? this.move.y : 0, target: this.target, kind: this.kind };
+  }
+
+  /** Current target still worth shooting? (checked every step, cheap) */
+  private valid(m: Match, me: Commander): boolean {
+    if (me.mover.grace.size && this.kind !== 'rescue') return false; // paint under me: react now
+    if (!this.kind) return true;
+    if (this.kind === 'unit') return !!this.targetUnit && (this.targetUnit.hp ?? 1) > 0;
+    return this.targetTile >= 0 && m.grid.owner[this.targetTile] !== me.team;
+  }
+
+  private evaluate(m: Match, me: Commander): void {
+    const T = CONFIG.grid.tile, c = me.entity, mv = me.mover;
+    const front = m.nearestEnemyTileIndex(me.team, c.x, c.y);
+    const frontPt = front >= 0 ? m.tileCenter(front) : null;
+    this.frontTiles = frontPt ? Math.hypot(frontPt.x - c.x, frontPt.y - c.y) / T : Infinity;
+
+    // 1) rescue: enemy paint landed under me
+    if (mv.grace.size) {
+      let best = -1, bd = Infinity;
+      for (const i of mv.grace.keys()) {
+        const p = m.tileCenter(i), d = Math.hypot(p.x - c.x, p.y - c.y);
+        if (d < bd) { bd = d; best = i; }
+      }
+      this.setTile(m, best, 'rescue');
+      // walk away from the paint under me (toward my own ground)
+      let ax = 0, ay = 0;
+      for (const i of mv.grace.keys()) { const p = m.tileCenter(i); ax += c.x - p.x; ay += c.y - p.y; }
+      if (Math.hypot(ax, ay) < 1e-3) { const b = m.baseOf(me.team); ax = b.x - c.x; ay = b.y - c.y; }
+      this.setMove(ax, ay); this.state = 'retreat';
+      return;
+    }
+
+    // 2) threats: enemy units within threat range
+    let threat: Entity | null = null, td = TUNING.threatRange * T;
+    for (const e of m.entities) {
+      if (e.team === me.team || (e.kind !== 'commander' && e.kind !== 'unit') || (e.hp ?? 1) <= 0) continue;
+      const d = Math.hypot(e.x - c.x, e.y - c.y);
+      if (d <= td) { td = d; threat = e; }
+    }
+    if (threat) { this.kind = 'unit'; this.targetUnit = threat; this.targetTile = -1; this.target = { x: threat.x, y: threat.y }; }
+    else {
+      // 3) paint the nearest enemy tile in range, without needless switching
+      const inRange = this.frontTiles <= TUNING.detectRange ? front : -1;
+      if (inRange < 0) { this.kind = null; this.target = null; this.targetTile = -1; }
+      else {
+        const keep = this.kind === 'tile' && this.targetTile >= 0 && m.grid.owner[this.targetTile] !== me.team && !m.locked[this.targetTile];
+        if (keep) {
+          const p = m.tileCenter(this.targetTile), d = Math.hypot(p.x - c.x, p.y - c.y) / T;
+          if (d > this.frontTiles + 1.5 || d > TUNING.detectRange) this.setTile(m, inRange, 'tile');
+        } else this.setTile(m, inRange, 'tile');
+      }
+    }
+
+    // movement (only used in full Auto)
+    const D = this.frontTiles;
+    if (this.state === 'retreat') this.state = 'hold';
+    if (D > TUNING.advanceBeyond) this.state = 'advance';
+    else if (this.state === 'advance' && D <= TUNING.preferMax) this.state = 'hold';
+    if (D < TUNING.preferMin) this.state = 'back';
+    else if (this.state === 'back' && D >= Math.min(TUNING.preferMin + 2, TUNING.preferMax)) this.state = 'hold';
+    const tooCloseUnit = threat && td < TUNING.preferMin * T;
+
+    if (tooCloseUnit) this.setMove(c.x - threat!.x, c.y - threat!.y);
+    else if (this.state === 'advance' && frontPt) this.setMove(frontPt.x - c.x, frontPt.y - c.y);
+    else if (this.state === 'back' && frontPt) this.setMove(c.x - frontPt.x, c.y - frontPt.y);
+    else this.move = { x: 0, y: 0 };
+  }
+
+  private setTile(m: Match, i: number, kind: TargetKind): void {
+    this.kind = kind; this.targetTile = i; this.targetUnit = null;
+    this.target = i >= 0 ? m.tileCenter(i) : null;
+  }
+
+  private setMove(x: number, y: number): void {
+    const l = Math.hypot(x, y);
+    this.move = l > 1e-6 ? { x: x / l, y: y / l } : { x: 0, y: 0 };
+  }
+}

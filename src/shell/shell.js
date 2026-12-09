@@ -529,7 +529,8 @@
     $('#battle-mode').textContent = s.mode.toUpperCase();
     $('#control-mode').textContent = ({
      manual: '🎮 Manual',
-     assisted: '🎯 Assisted',
+     semi: '🎯 Semi-Auto',
+     assisted: '🎯 Semi-Auto',
      auto: '🤖 Auto'
     })[s.mode];
     $('#control-mode').classList.toggle('active-mode', s.mode === 'auto');
@@ -596,7 +597,7 @@
    };
    $('#control-mode').onclick = () => {
     if (real()) return engine.cycleMode();
-    let modes = ['manual', 'assisted', 'auto'];
+    let modes = ['manual', 'semi', 'auto'];
     battle.mode = modes[(modes.indexOf(battle.mode) + 1) % 3];
     renderBattle();
     emit('control-mode', {

@@ -2099,6 +2099,55 @@
     top: 94px
    }
   }
+
+  /* ---- v0.3.11 (Claude): control modes ----
+     Semi-Auto hides FIRE (aiming is automatic); Auto also hides the joystick
+     so the battlefield underneath shows. A small reload ring stays visible. */
+  .arena-wrap[data-control=semi] #fire,
+  .arena-wrap[data-control=auto] #fire,
+  .arena-wrap[data-control=auto] #joystick {
+   visibility: hidden;
+   pointer-events: none
+  }
+
+  .reload-mini {
+   display: none;
+   position: absolute;
+   right: 4px;
+   bottom: 4px;
+   width: 34px;
+   height: 34px;
+   border-radius: 50%;
+   place-items: center;
+   font-size: 17px;
+   color: #e5ffff;
+   background: radial-gradient(circle, #12667199, #071721cc);
+   box-shadow: 0 0 0 2px #0006;
+   pointer-events: none
+  }
+
+  .reload-mini::after {
+   content: '';
+   position: absolute;
+   inset: -3px;
+   border-radius: 50%;
+   background: conic-gradient(#ffb94a calc(var(--reload, 1) * 360deg), #ffffff22 0);
+   -webkit-mask: radial-gradient(farthest-side, transparent calc(100% - 4px), #000 calc(100% - 3px));
+   mask: radial-gradient(farthest-side, transparent calc(100% - 4px), #000 calc(100% - 3px))
+  }
+
+  .reload-mini:not(.reloading)::after { background: #8ee9ff }
+  .reload-mini.reloading span { opacity: .55 }
+
+  .arena-wrap[data-control=semi] .reload-mini,
+  .arena-wrap[data-control=auto] .reload-mini {
+   display: grid
+  }
+
+  .dev-tune input[type=number] {
+   width: 84px;
+   text-align: right
+  }
 </style>
 </head>
 
@@ -2116,7 +2165,7 @@
   <section id="home" class="screen home active">
    <div class="hero" role="img" aria-label="Team Orange versus Team Lettuce, futuristic arena artwork from approved concept"></div>
    <div class="home-menu"><button class="menu orange" data-go="campaign"><span class="mi">⚑</span><span class="mt"><strong>Campaign</strong><small>Battle through story operations</small></span><span class="arrow">›</span></button><button class="menu green" data-go="quick"><span class="mi">⚔</span><span class="mt"><strong>Quick Battle</strong><small>Jump into a territory battle</small></span><span class="arrow">›</span></button><button class="menu purple" data-go="upgrades"><span class="mi">⬡</span><span class="mt"><strong>Upgrades</strong><small>Research and strengthen your team</small></span><span class="arrow">›</span></button><button class="menu blue" data-go="settings"><span class="mi">⚙</span><span class="mt"><strong>Settings</strong><small>Customize your experience</small></span><span class="arrow">›</span></button></div>
-   <div class="foot">HD retro tactical · <span id="build-version">v0.3.10</span> · 3D arena</div>
+   <div class="foot">HD retro tactical · <span id="build-version">v0.3.11</span> · 3D arena</div>
   </section>
   <section id="campaign" class="screen">
    <header class="head"><button class="iconbtn" data-back aria-label="Back">‹</button>
@@ -2175,7 +2224,7 @@
      <option value="600">10 minutes</option>
     </select><label for="startmode">Starting control</label><select id="startmode">
      <option value="manual">Manual</option>
-     <option value="assisted">Assisted</option>
+     <option value="semi">Semi-Automatic</option>
      <option value="auto" selected>Automatic (demo unlocked)</option>
     </select>
     <div class="stack"><button class="primary green" id="fresh-start">Start battle</button><button class="primary cyan" id="mid-start">Demo preview · mid-match UI mock</button>
@@ -2225,7 +2274,7 @@
      <div class="setting-page" data-setting-page="account">
       <div class="panel">
        <h2>⟳ App updates</h2>
-       <div class="setting-row"><span>Installed version</span><strong id="app-version">v0.3.10</strong></div>
+       <div class="setting-row"><span>Installed version</span><strong id="app-version">v0.3.11</strong></div>
        <p class="muted" id="update-status" role="status">Checks automatically when the app opens, when you come back to it, and every 30 minutes.</p><button class="primary cyan full" id="check-updates">Check for updates</button>
       </div>
       <div class="panel">

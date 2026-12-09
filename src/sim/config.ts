@@ -46,7 +46,7 @@ export const CONFIG = {
 
   /** Player sniper (design doc "Player character and sniper"). Undecided values. */
   sniper: {
-    reloadAtBase: 1.8,        // seconds; away from base uses WEAPONS.sniper.fireEvery (2.5)
+    // reload: away from base = WEAPONS.sniper.fireEvery (1.25 s), near base = TUNING.reloadAtBase (0.9 s)
     projectileSpeed: 1400,    // world units per second
     maxRange: 2200            // longer than the arena: effectively full range
   },
@@ -82,7 +82,7 @@ export const CONFIG = {
 /** Weapon stats (design doc). UNDECIDED values for tuning; live from Step 4. */
 export interface WeaponStats { name: string; cost: number; hp: number; damage: number; fireEvery: number }
 export const WEAPON_DEFAULTS: Record<string, WeaponStats> = {
-  sniper:     { name: 'Sniper (player)', cost: 0, hp: 100, damage: 60, fireEvery: 2.5 },
+  sniper:     { name: 'Sniper (player)', cost: 0, hp: 100, damage: 60, fireEvery: 1.25 },
   rapidGun:   { name: 'Rapid Gun',       cost: 3, hp: 80,  damage: 8,  fireEvery: 0.25 },
   cannon:     { name: 'Cannon',          cost: 5, hp: 150, damage: 30, fireEvery: 3 },
   buzzSaw:    { name: 'Buzz Saw',        cost: 4, hp: 60,  damage: 40, fireEvery: 0 },

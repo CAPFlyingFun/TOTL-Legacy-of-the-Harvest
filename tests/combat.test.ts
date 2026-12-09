@@ -2,6 +2,8 @@ import { describe, it, expect } from 'vitest';
 import { Match } from '../src/sim/match';
 import { CONFIG, TEAM, WEAPONS } from '../src/sim/config';
 import { cellCenter, cellAt } from '../src/sim/combat';
+import { TUNING } from '../src/sim/tuning';
+import { Commander } from '../src/sim/commander';
 
 const ROW = 50;
 function setup(atk: number, lettuceHp: number) {
@@ -90,7 +92,7 @@ describe('sniper shots paint territory (design doc ATK / tile HP)', () => {
 });
 
 describe('sniper reload', () => {
-  it('cannot fire again until reloaded (2.5 s away from base)', () => {
+  it('cannot fire again until reloaded (1.25 s away from base)', () => {
     const m = setup(1, 1);
     expect(m.fire(1, 0)).toBe(true); run(m, 0.1);
     expect(m.fire(1, 0)).toBe(false);
@@ -100,14 +102,14 @@ describe('sniper reload', () => {
     expect(m.fire(1, 0)).toBe(true);
   });
 
-  it('reloads in 1.8 s next to your own base', () => {
+  it('reloads in 0.9 s next to your own base', () => {
     const m = new Match();
     const b = CONFIG.bases[0];
     const p = cellCenter(b.col + 2, b.row - 2);
     m.commander.x = p.x; m.commander.y = p.y;
     m.fire(0, -1); run(m, 0.05);
-    expect(m.reloadTotal).toBe(CONFIG.sniper.reloadAtBase);
-    run(m, CONFIG.sniper.reloadAtBase);
+    expect(m.reloadTotal).toBe(TUNING.reloadAtBase);
+    run(m, TUNING.reloadAtBase);
     expect(m.reload).toBe(0);
   });
 });
@@ -153,35 +155,109 @@ describe('commander movement', () => {
   });
 });
 
-describe('Auto mode (aim → shoot → reload → repeat)', () => {
-  it('fires at the nearest enemy tile on its own, every reload', () => {
-    const m = setup(1, 1);
-    m.mode = 'auto';
-    run(m, 0.2);
-    expect(m.autoTarget).not.toBeNull();
-    const t = cellAt(m.autoTarget!.x, m.autoTarget!.y);
-    expect(m.grid.ownerAt(t.col, t.row)).toBe(TEAM.LETTUCE);   // always an enemy tile
-    expect(Math.abs(t.row - ROW)).toBeLessThanOrEqual(2);        // right beside the commander
-    expect(t.col).toBeLessThanOrEqual(32);
-    const after1 = m.grid.counts[TEAM.ORANGE];
-    expect(after1).toBeGreaterThan(CONFIG.grid.cols * CONFIG.grid.rows / 2);
-    run(m, WEAPONS.sniper.fireEvery + 0.3);
-    expect(m.grid.counts[TEAM.ORANGE]).toBeGreaterThan(after1);
+describe('control modes + AI controller', () => {
+  const HALF = CONFIG.grid.cols * CONFIG.grid.rows / 2;
+  it('new reload defaults: 1.25 s, 0.9 s near base', () => {
+    expect(WEAPONS.sniper.fireEvery).toBe(1.25);
+    expect(TUNING.reloadAtBase).toBe(0.9);
   });
 
-  it('does nothing in manual mode', () => {
-    const m = setup(1, 1);
-    m.mode = 'manual';
+  it('Manual: never fires by itself', () => {
+    const m = setup(1, 1); m.mode = 'manual';
     run(m, 3);
-    expect(m.grid.counts[TEAM.ORANGE]).toBe(CONFIG.grid.cols * CONFIG.grid.rows / 2);
+    expect(m.grid.counts[TEAM.ORANGE]).toBe(HALF);
   });
 
-  it('your own aim overrides auto', () => {
-    const m = setup(1, 1);
-    m.mode = 'auto';
+  it('Semi-Auto: targets the nearest enemy tile and fires every reload', () => {
+    const m = setup(1, 1); m.mode = 'semi';
+    run(m, 0.3);
+    const t = cellAt(m.autoTarget!.x, m.autoTarget!.y);
+    expect(m.grid.ownerAt(t.col, t.row)).toBe(TEAM.LETTUCE);
+    const a = m.grid.counts[TEAM.ORANGE];
+    expect(a).toBeGreaterThan(HALF);
+    run(m, WEAPONS.sniper.fireEvery + 0.3);
+    expect(m.grid.counts[TEAM.ORANGE]).toBeGreaterThan(a);
+  });
+
+  it('Semi-Auto never moves the commander, but you still can', () => {
+    const m = setup(1, 1); m.mode = 'semi';
+    const x0 = m.commander.x, y0 = m.commander.y;
+    run(m, 3);
+    expect([m.commander.x, m.commander.y]).toEqual([x0, y0]);
+    m.moveY = -1; run(m, 0.5);
+    expect(m.commander.y).toBeLessThan(y0 - 40);
+  });
+
+  it('Semi-Auto ignores hand aiming (no FIRE button)', () => {
+    const m = setup(1, 1); m.mode = 'semi';
     m.aim = { x: 0, y: -1 };
+    run(m, 0.3);
+    expect(m.grid.counts[TEAM.ORANGE]).toBeGreaterThan(HALF);
+  });
+
+  it('Auto: walks toward the front when farther than 16 tiles, stops within 12', () => {
+    const m = setup(1, 1); m.mode = 'auto';
+    const p = cellCenter(4, ROW); m.commander.x = p.x; m.commander.y = p.y;   // 26 tiles from enemy ground
+    run(m, 0.5);
+    expect(m.player.ai.state).toBe('advance');
+    expect(m.commander.x).toBeGreaterThan(p.x + 30);
+    run(m, 6);
+    const d = m.player.ai.frontTiles;
+    expect(d).toBeLessThanOrEqual(TUNING.advanceBeyond);
+  });
+
+  it('Auto: backs off when closer than 6 tiles to enemy ground', () => {
+    const m = setup(1, 1); m.mode = 'auto'; m.collisionMode = 'off';
+    const p = cellCenter(28, ROW); m.commander.x = p.x; m.commander.y = p.y;
+    run(m, 0.5);
+    expect(m.player.ai.state).toBe('back');
+    expect(m.commander.x).toBeLessThan(p.x - 10);
+  });
+
+  it('Auto: enemy paint under you → shoots it / walks off it first', () => {
+    const m = setup(1, 1); m.mode = 'auto';
+    for (let c = 24; c <= 26; c++) for (let r = ROW - 1; r <= ROW + 1; r++) m.grid.setCell(c, r, TEAM.LETTUCE, 1);
+    m.update(1 / 30); m.update(1 / 30);
+    expect(m.player.ai.kind).toBe('rescue');
+    run(m, 0.5);
+    expect(m.mover.trapped).toBe(false);
+    expect(m.mover.grace.size).toBe(0);
+  });
+
+  it('threats: an enemy unit within 8 tiles is targeted before tiles', () => {
+    const m = setup(1, 1); m.mode = 'semi';
+    const q = cellCenter(31, ROW - 2);
+    m.entities.push({ id: 'dummy', kind: 'unit', team: TEAM.LETTUCE, x: q.x, y: q.y, r: 10, hp: 10 });
+    run(m, 0.3);
+    expect(m.player.ai.kind).toBe('unit');
+    expect(m.autoTarget).toEqual({ x: q.x, y: q.y });
+  });
+
+  it('enemy units beyond 8 tiles are not chased; keeps painting', () => {
+    const m = setup(1, 1); m.mode = 'semi';
+    const q = cellCenter(45, ROW);
+    m.entities.push({ id: 'dummy', kind: 'unit', team: TEAM.LETTUCE, x: q.x, y: q.y, r: 10, hp: 10 });
+    run(m, 0.3);
+    expect(m.player.ai.kind).toBe('tile');
+  });
+
+  it('nothing within 20 tiles → holds fire', () => {
+    const m = setup(1, 1); m.mode = 'semi';
+    const p = cellCenter(4, ROW); m.commander.x = p.x; m.commander.y = p.y;
     run(m, 1);
-    expect(m.grid.counts[TEAM.ORANGE]).toBe(CONFIG.grid.cols * CONFIG.grid.rows / 2);
+    expect(m.autoTarget).toBeNull();
+    expect(m.grid.counts[TEAM.ORANGE]).toBe(HALF);
+  });
+
+  it('same rules for the other team: a Lettuce commander with the same AI paints green', () => {
+    const m = setup(1, 1);
+    const p = cellCenter(40, 60);
+    const e = { id: 'bot', kind: 'commander' as const, team: TEAM.LETTUCE as 2, x: p.x, y: p.y, r: 17, hp: 100, maxHp: 100, facing: 0 };
+    m.entities.push(e);
+    const bot = new Commander(e); bot.control = 'auto';
+    m.commanders.push(bot);
+    run(m, 4);
+    expect(m.grid.counts[TEAM.LETTUCE]).toBeGreaterThan(HALF);
   });
 });
 

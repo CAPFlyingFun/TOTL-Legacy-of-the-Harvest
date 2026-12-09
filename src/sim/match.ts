@@ -8,15 +8,16 @@
 import { CONFIG, TEAM, WEAPONS, type TeamId } from './config';
 import { TileGrid } from './grid';
 import { SpatialHash } from './spatial';
-import { newMover, stepMover, tryDash, type CollisionMode, type Mover } from './movement';
+import type { CollisionMode, Mover } from './movement';
+import { Commander } from './commander';
 import { advanceProjectile, traceShot, type Impact, type Projectile, type TeamStats } from './combat';
 
-export type ControlMode = 'manual' | 'assisted' | 'auto';
+export type ControlMode = 'manual' | 'semi' | 'auto';
 export type EndReason = 'time' | 'surrender' | 'dev';
 
 export interface Entity {
   id: string;
-  kind: 'base' | 'commander';
+  kind: 'base' | 'commander' | 'unit';
   team: TeamId;
   /** World position in room units (y = down the screen in top view). */
   x: number; y: number; r: number;
@@ -49,7 +50,6 @@ export interface Snapshot {
 export class Match {
   readonly duration: number;
   readonly difficulty: string;
-  mode: ControlMode;
   readonly label: string;
 
   timeLeft: number;
@@ -77,24 +77,29 @@ export class Match {
   readonly projectiles: Projectile[] = [];
   readonly events: MatchEvent[] = [];
 
-  /** Player input, set by the controls every frame (-1..1 each axis). */
-  moveX = 0; moveY = 0;
-  /** Aim direction while aiming (unit vector), or null. */
-  aim: { x: number; y: number } | null = null;
-  /** Seconds until the sniper can fire again. */
-  reload = 0;
-  reloadTotal = WEAPONS.sniper.fireEvery;
   /** Dev: no reload wait. */
   instantReload = false;
-  moving = false;
   /** Color Collision mode (dev menu). Same rules for player and bot. */
   collisionMode: CollisionMode = CONFIG.collision.defaultMode;
-  /** Movement state for the player's commander (bot gets its own later). */
-  readonly mover: Mover;
-  private dashQueued = false;
-  /** Auto mode's current target tile centre (room coords), or null. */
-  autoTarget: { x: number; y: number } | null = null;
-  private fireQueued: { x: number; y: number } | null = null;
+  /** Every mobile shooter. [0] = the player's commander; the bot joins later. */
+  readonly commanders: Commander[] = [];
+  readonly player: Commander;
+
+  // ---- the player's commander, exposed for the controls / UI / tests
+  get mode(): ControlMode { return this.player.control; }
+  set mode(v: ControlMode) { this.player.control = v; }
+  get moveX(): number { return this.player.moveX; }
+  set moveX(v: number) { this.player.moveX = v; }
+  get moveY(): number { return this.player.moveY; }
+  set moveY(v: number) { this.player.moveY = v; }
+  get aim(): { x: number; y: number } | null { return this.player.aim; }
+  set aim(v: { x: number; y: number } | null) { this.player.aim = v; }
+  get reload(): number { return this.player.reload; }
+  set reload(v: number) { this.player.reload = v; }
+  get reloadTotal(): number { return this.player.reloadTotal; }
+  get moving(): boolean { return this.player.moving; }
+  get mover(): Mover { return this.player.mover; }
+  get autoTarget(): { x: number; y: number } | null { return this.player.autoTarget; }
 
   private readonly step = 1 / CONFIG.match.stepHz;
   private acc = 0;
@@ -104,7 +109,6 @@ export class Match {
     const g = CONFIG.grid;
     this.duration = opts.duration || CONFIG.match.defaultDuration;
     this.difficulty = opts.difficulty || 'Normal';
-    this.mode = opts.mode || 'manual';
     this.label = opts.label || 'QUICK / 1v1';
     this.timeLeft = this.duration;
 
@@ -132,7 +136,9 @@ export class Match {
       facing: 0
     });
 
-    this.mover = newMover(this.commander.x, this.commander.y, this.commander.r, this.commander.team);
+    this.player = new Commander(this.commander);
+    this.player.control = opts.mode || 'manual';
+    this.commanders.push(this.player);
 
     this.locked = new Uint8Array(this.grid.size);
     for (const b of CONFIG.bases)
@@ -142,18 +148,14 @@ export class Match {
 
   // ---------------------------------------------------------------- player
 
-  /** Ask to fire in a direction (or the way you're facing). Runs next step. */
+  /** Player: fire in a direction (or the way you're facing). Runs next step. */
   fire(dirX?: number, dirY?: number): boolean {
-    if (this.phase !== 'running' || this.reload > 0) return false;
-    let x = dirX ?? 0, y = dirY ?? 0;
-    if (dirX === undefined || Math.hypot(x, y) < 1e-6) {
-      const f = this.commander.facing || 0;
-      x = Math.sin(f); y = -Math.cos(f);
-    }
-    const len = Math.hypot(x, y);
-    this.fireQueued = { x: x / len, y: y / len };
-    return true;
+    if (this.phase !== 'running') return false;
+    return this.player.fire(dirX, dirY);
   }
+
+  /** Strict + Dash mode: the player dashes the way they're walking (or facing). */
+  dash(): void { this.player.dash(); }
 
   /** Where the next shot would land along a direction (aim reticle). */
   predict(dirX: number, dirY: number): { x: number; y: number } {
@@ -177,8 +179,8 @@ export class Match {
     for (let i = 0; i < this.grid.size; i++) if (this.grid.owner[i] === team) this.grid.setTile(i, team, hp);
   }
 
-  /** Centre of the nearest tile this team can paint (enemy or neutral, not a base), or null. */
-  nearestEnemyTile(team: TeamId, x: number, y: number): { x: number; y: number } | null {
+  /** Index of the nearest tile this team can paint (enemy or neutral, not a base), or -1. */
+  nearestEnemyTileIndex(team: TeamId, x: number, y: number): number {
     const g = CONFIG.grid, grid = this.grid;
     const cx = (x - g.originX) / g.tile - 0.5, cy = (y - g.originY) / g.tile - 0.5;
     let best = -1, bestD = Infinity;
@@ -193,97 +195,57 @@ export class Match {
         if (d < bestD) { bestD = d; best = i; }
       }
     }
-    if (best < 0) return null;
-    const col = best % grid.cols, row = (best / grid.cols) | 0;
+    return best;
+  }
+
+  nearestEnemyTile(team: TeamId, x: number, y: number): { x: number; y: number } | null {
+    const i = this.nearestEnemyTileIndex(team, x, y);
+    return i < 0 ? null : this.tileCenter(i);
+  }
+
+  tileCenter(i: number): { x: number; y: number } {
+    const g = CONFIG.grid, col = i % this.grid.cols, row = (i / this.grid.cols) | 0;
     return { x: g.originX + (col + 0.5) * g.tile, y: g.originY + (row + 0.5) * g.tile };
   }
 
-  /**
-   * Auto mode: aim at the nearest enemy tile and fire every time the sniper
-   * is ready (aim → shoot → reload → repeat). Your own aim always wins.
-   */
-  private stepAuto(): void {
-    const c = this.commander;
-    if (this.mode !== 'auto' || this.aim) { this.autoTarget = null; return; }
-    if (this.ticks % 3 === 0 || !this.autoTarget) this.autoTarget = this.nearestEnemyTile(c.team, c.x, c.y);
-    const t = this.autoTarget;
-    if (!t) return;
-    const dx = t.x - c.x, dy = t.y - c.y;
-    if (Math.hypot(dx, dy) < 1e-3) return;
-    if (!this.moving) c.facing = Math.atan2(dx, -dy);
-    if (this.reload <= 0 && !this.fireQueued) this.fire(dx, dy);
-  }
+  baseOf(team: TeamId): Entity { return this.bases.find(b => b.team === team)!; }
 
-  /** Strict + Dash mode: dash the way you're walking (or facing). */
-  dash(): void { this.dashQueued = true; }
-
-  private stepCommander(dt: number): void {
-    const c = this.commander, g = CONFIG.grid, cc = CONFIG.commander, mv = this.mover;
-    let mx = this.moveX, my = this.moveY;
-    const m = Math.hypot(mx, my);
-    if (m > 1) { mx /= m; my /= m; }
-    if (this.dashQueued) {
-      this.dashQueued = false;
-      const f = c.facing || 0;
-      tryDash(mv, this.collisionMode, m > 0.05 ? mx : Math.sin(f), m > 0.05 ? my : -Math.cos(f));
-    }
-    // dev tools may move the commander directly; keep the mover in sync
-    mv.x = c.x; mv.y = c.y;
-    const res = stepMover(mv, this.collisionMode, this.grid, this.locked, mx, my, cc.speed, dt);
-    this.moving = res.moved;
-    if (res.moved) {
-      c.x = mv.x; c.y = mv.y;
-      // stay on the grid
-      const minX = g.originX + c.r, maxX = g.originX + g.cols * g.tile - c.r;
-      const minY = g.originY + c.r, maxY = g.originY + g.rows * g.tile - c.r;
-      c.x = Math.min(maxX, Math.max(minX, c.x));
-      c.y = Math.min(maxY, Math.max(minY, c.y));
-      // can't walk through bases: push out of each footprint (circle vs box)
-      for (const b of this.bases) {
-        const l = g.originX + b.col! * g.tile, t = g.originY + b.row! * g.tile;
-        const r = l + b.w! * g.tile, bt = t + b.h! * g.tile;
-        const nx = Math.max(l, Math.min(c.x, r)), ny = Math.max(t, Math.min(c.y, bt));
-        let dx = c.x - nx, dy = c.y - ny;
-        const d = Math.hypot(dx, dy);
-        if (d < c.r) {
-          if (d < 1e-6) { // centre inside the box: push out the nearest side
-            const opts = [[c.x - l, -1, 0], [r - c.x, 1, 0], [c.y - t, 0, -1], [bt - c.y, 0, 1]];
-            opts.sort((a, b2) => a[0] - b2[0]);
-            dx = opts[0][1]; dy = opts[0][2];
-            c.x = dx ? (dx < 0 ? l - c.r : r + c.r) : c.x;
-            c.y = dy ? (dy < 0 ? t - c.r : bt + c.r) : c.y;
-          } else {
-            c.x = nx + dx / d * c.r; c.y = ny + dy / d * c.r;
-          }
+  /** Keep a unit on the grid and out of both bases (circle vs box push-out). */
+  keepInArena(c: Entity): void {
+    const g = CONFIG.grid;
+    const minX = g.originX + c.r, maxX = g.originX + g.cols * g.tile - c.r;
+    const minY = g.originY + c.r, maxY = g.originY + g.rows * g.tile - c.r;
+    c.x = Math.min(maxX, Math.max(minX, c.x));
+    c.y = Math.min(maxY, Math.max(minY, c.y));
+    for (const b of this.bases) {
+      const l = g.originX + b.col! * g.tile, t = g.originY + b.row! * g.tile;
+      const r = l + b.w! * g.tile, bt = t + b.h! * g.tile;
+      const nx = Math.max(l, Math.min(c.x, r)), ny = Math.max(t, Math.min(c.y, bt));
+      let dx = c.x - nx, dy = c.y - ny;
+      const d = Math.hypot(dx, dy);
+      if (d < c.r) {
+        if (d < 1e-6) { // centre inside the box: push out the nearest side
+          const opts = [[c.x - l, -1, 0], [r - c.x, 1, 0], [c.y - t, 0, -1], [bt - c.y, 0, 1]];
+          opts.sort((a, b2) => a[0] - b2[0]);
+          dx = opts[0][1]; dy = opts[0][2];
+          c.x = dx ? (dx < 0 ? l - c.r : r + c.r) : c.x;
+          c.y = dy ? (dy < 0 ? t - c.r : bt + c.r) : c.y;
+        } else {
+          c.x = nx + dx / d * c.r; c.y = ny + dy / d * c.r;
         }
       }
-      mv.x = c.x; mv.y = c.y;
-      this.spatial.update(c);
     }
-    // face the aim, otherwise the way you're walking
-    if (this.aim) c.facing = Math.atan2(this.aim.x, -this.aim.y);
-    else if (this.moving) c.facing = Math.atan2(mx, -my);
+  }
 
-    // sniper reload: faster near your own base
-    const atBase = this.nearBase(c.team, c.x, c.y, cc.baseReloadRangeTiles);
-    this.reloadTotal = atBase ? CONFIG.sniper.reloadAtBase : WEAPONS.sniper.fireEvery;
-    if (this.instantReload) this.reload = 0;
-    else if (this.reload > 0) this.reload = Math.max(0, this.reload - dt * (WEAPONS.sniper.fireEvery / this.reloadTotal));
-
-    this.stepAuto();
-
-    if (this.fireQueued && this.reload <= 0) {
-      const d = this.fireQueued, s = this.stats[c.team];
-      c.facing = Math.atan2(d.x, -d.y);
-      this.projectiles.push({
-        team: c.team, x: c.x, y: c.y, dx: d.x, dy: d.y,
-        speed: CONFIG.sniper.projectileSpeed, power: s.atk, atk: s.atk,
-        traveled: 0, maxRange: CONFIG.sniper.maxRange, lastCell: -1, alive: true
-      });
-      this.events.push({ type: 'shot', team: c.team, x: c.x, y: c.y, dx: d.x, dy: d.y });
-      this.reload = this.instantReload ? 0 : WEAPONS.sniper.fireEvery;
-    }
-    this.fireQueued = null;
+  /** Fire one sniper shot for a team (any commander). */
+  spawnShot(team: TeamId, x: number, y: number, dx: number, dy: number): void {
+    const s = this.stats[team];
+    this.projectiles.push({
+      team, x, y, dx, dy,
+      speed: CONFIG.sniper.projectileSpeed, power: s.atk, atk: s.atk,
+      traveled: 0, maxRange: CONFIG.sniper.maxRange, lastCell: -1, alive: true
+    });
+    this.events.push({ type: 'shot', team, x, y, dx, dy });
   }
 
   private stepProjectiles(dt: number): void {
@@ -318,7 +280,7 @@ export class Match {
   private fixedStep(dt: number): void {
     this.ticks++;
     this.elapsed += dt;
-    this.stepCommander(dt);
+    for (const c of this.commanders) c.step(this, dt);
     this.stepProjectiles(dt);
     this.timeLeft = Math.max(0, this.timeLeft - dt);
     if (this.timeLeft <= 0) this.end('time');
