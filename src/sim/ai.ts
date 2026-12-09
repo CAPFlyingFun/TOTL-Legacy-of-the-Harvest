@@ -12,9 +12,9 @@
      2. Threat: an enemy unit within threatRange (8 tiles) → shoot it.
         If enemy ground is in the way the shot paints through it, which
         captures the blocking tiles first.
-     3. Paint: the nearest enemy tile within detectRange (20 tiles).
-        Keeps its current target unless a clearly closer one appears
-        (no jittery switching).
+     3. Paint (v0.3.19): a random enemy tile within detectRange (20 tiles)
+        that touches our colour — spreads the fight along the whole front.
+        Keeps that target until it's painted (no jittery switching).
    Movement (full Auto only):
      • farther than advanceBeyond (16) from enemy ground → walk to the front
        until within preferMax (12)
@@ -37,22 +37,26 @@ export class AIController {
   kind: TargetKind = null;
   /** Distance to the nearest enemy tile, in tiles (for the dev readout). */
   frontTiles = Infinity;
-  state: 'hold' | 'advance' | 'back' | 'retreat' = 'hold';
+  state: 'hold' | 'advance' | 'back' | 'retreat' | 'roam' = 'hold';
   private targetTile = -1;
   private targetUnit: Entity | null = null;
   private timer = 0;
   /** Auto: a reachable enemy tile farther than detection range to walk toward. */
   private far: { x: number; y: number } | null = null;
+  /** Auto roaming: a front-line tile anywhere on the map we're walking toward. */
+  private roamTile = -1;
+  private roamGoal: { x: number; y: number } | null = null;
+  private rand(m: Match): number { return m.rand(); }
   private farTimer = 0;
   private move: Pt = { x: 0, y: 0 };
 
-  reset(): void { this.far = null; this.farTimer = 0; this.target = null; this.kind = null; this.targetTile = -1; this.targetUnit = null; this.timer = 0; this.state = 'hold'; this.move = { x: 0, y: 0 }; }
+  reset(): void { this.roamTile = -1; this.roamGoal = null; this.far = null; this.farTimer = 0; this.target = null; this.kind = null; this.targetTile = -1; this.targetUnit = null; this.timer = 0; this.state = 'hold'; this.move = { x: 0, y: 0 }; }
 
   think(m: Match, me: Commander, dt: number, canMove: boolean): AIOutput {
     this.timer -= dt;
     if (this.timer <= 0 || !this.valid(m, me)) {
       this.timer = TUNING.retargetEvery;
-      this.evaluate(m, me);
+      this.evaluate(m, me, canMove);
     }
     if (this.kind === 'unit' && this.targetUnit) this.target = { x: this.targetUnit.x, y: this.targetUnit.y };
     return { moveX: canMove ? this.move.x : 0, moveY: canMove ? this.move.y : 0, target: this.target, kind: this.kind };
@@ -66,7 +70,7 @@ export class AIController {
     return this.targetTile >= 0 && m.grid.owner[this.targetTile] !== me.team;
   }
 
-  private evaluate(m: Match, me: Commander): void {
+  private evaluate(m: Match, me: Commander, canMove: boolean): void {
     const T = CONFIG.grid.tile, c = me.entity, mv = me.mover;
     const front = m.nearestEnemyTileIndex(me.team, c.x, c.y);
     const frontPt = front >= 0 ? m.tileCenter(front) : null;
@@ -97,10 +101,33 @@ export class AIController {
     }
     if (threat) { this.kind = 'unit'; this.targetUnit = threat; this.targetTile = -1; this.target = { x: threat.x, y: threat.y }; }
     else {
-      // 3) paint the nearest enemy tile in range that a shot can reach (bases
-      //    block shots, so tiles behind/under a base are skipped), without
-      //    needless switching
-      const inRange = this.frontTiles <= TUNING.detectRange ? m.nearestReachableEnemyTile(me.team, c.x, c.y, TUNING.detectRange) : -1;
+      // 3) paint the front line (v0.3.19): keep shooting the current target
+      //    until it's painted; then pick a RANDOM enemy tile in range that
+      //    touches our colour and can be hit. Falls back to the nearest
+      //    reachable tile if nothing in range touches our colour.
+      const keepCur = this.kind === 'tile' && this.targetTile >= 0 && m.grid.owner[this.targetTile] !== me.team &&
+        !m.locked[this.targetTile] && m.clearShot(c.x, c.y, this.targetTile) &&
+        Math.hypot(m.tileCenter(this.targetTile).x - c.x, m.tileCenter(this.targetTile).y - c.y) / T <= TUNING.detectRange;
+      let inRange = keepCur ? this.targetTile : -1;
+      if (inRange < 0 && this.frontTiles <= TUNING.detectRange) {
+        inRange = m.randomFrontTile(me.team, c.x, c.y, TUNING.detectRange);
+        if (inRange < 0) inRange = m.nearestReachableEnemyTile(me.team, c.x, c.y, TUNING.detectRange);
+      }
+      // Full Auto also roams: sometimes it picks a front-line spot ANYWHERE on the
+      // map and walks there (shooting only once it's within detection range), so
+      // the whole front gets contested instead of one corner.
+      if (!canMove) this.roamTile = -1;
+      else {
+        if (this.roamTile >= 0 && m.grid.owner[this.roamTile] === me.team) this.roamTile = -1;   // that spot got painted
+        if (this.roamTile < 0 && !keepCur && this.rand(m) < TUNING.roamChance)
+          this.roamTile = m.randomFrontTile(me.team, c.x, c.y, 300);
+      }
+      if (canMove && this.roamTile >= 0 && m.grid.owner[this.roamTile] !== me.team) {
+        const rp = m.tileCenter(this.roamTile), rd = Math.hypot(rp.x - c.x, rp.y - c.y) / T;
+        if (rd > TUNING.detectRange || !m.clearShot(c.x, c.y, this.roamTile)) {
+          this.roamGoal = rp;          // walk there; keep shooting whatever is in range meanwhile
+        } else { inRange = this.roamTile; this.roamTile = -1; this.roamGoal = null; }
+      } else { this.roamTile = -1; this.roamGoal = null; }
       if (inRange < 0) {
         this.kind = null; this.target = null; this.targetTile = -1;
         // v0.3.14 fix: nothing shootable nearby (e.g. every close tile hides
@@ -113,26 +140,23 @@ export class AIController {
           this.far = i >= 0 ? m.tileCenter(i) : null;
         }
       } else this.far = null;
-      if (inRange >= 0) {
-        const keep = this.kind === 'tile' && this.targetTile >= 0 && m.grid.owner[this.targetTile] !== me.team &&
-          !m.locked[this.targetTile] && m.clearShot(c.x, c.y, this.targetTile);
-        if (keep) {
-          const p = m.tileCenter(this.targetTile), d = Math.hypot(p.x - c.x, p.y - c.y) / T;
-          if (d > this.frontTiles + 1.5 || d > TUNING.detectRange) this.setTile(m, inRange, 'tile');
-        } else this.setTile(m, inRange, 'tile');
-      }
+      if (inRange >= 0 && !keepCur) this.setTile(m, inRange, 'tile');
     }
 
     // movement (only used in full Auto)
     // distance to the ground we can actually shoot (falls back to the nearest enemy tile)
     const D = this.kind === 'tile' && this.target ? Math.hypot(this.target.x - c.x, this.target.y - c.y) / T
       : this.far ? Math.hypot(this.far.x - c.x, this.far.y - c.y) / T : this.frontTiles;
-    if (this.state === 'retreat') this.state = 'hold';
+    if (this.state === 'retreat' || this.state === 'roam') this.state = 'hold';
     if (!this.kind && frontPt) this.state = 'advance';   // nothing to shoot here: go find something
     if (D > TUNING.advanceBeyond) this.state = 'advance';
     else if (this.state === 'advance' && D <= TUNING.preferMax) this.state = 'hold';
-    if (D < TUNING.preferMin) this.state = 'back';
-    else if (this.state === 'back' && D >= Math.min(TUNING.preferMin + 2, TUNING.preferMax)) this.state = 'hold';
+    // backing off is about the CLOSEST enemy ground, whatever we're shooting at
+    const near = Math.min(D, this.frontTiles);
+    if (near < TUNING.preferMin) this.state = 'back';
+    else if (this.state === 'back' && near >= Math.min(TUNING.preferMin + 2, TUNING.preferMax)) this.state = 'hold';
+    // roaming to a far front-line spot (safety back-off still wins)
+    if (this.roamGoal && this.state !== 'back') this.state = 'roam';
     const tooCloseUnit = threat && td < TUNING.preferMin * T;
 
     if (tooCloseUnit) this.setMove(c.x - threat!.x, c.y - threat!.y);
@@ -140,6 +164,7 @@ export class AIController {
       const goal = this.kind === 'tile' && this.target ? this.target : this.far ?? frontPt!;
       this.setMove(goal.x - c.x, goal.y - c.y);
     }
+    else if (this.state === 'roam' && this.roamGoal) this.setMove(this.roamGoal.x - c.x, this.roamGoal.y - c.y);
     else if (this.state === 'back' && frontPt) this.setMove(c.x - frontPt.x, c.y - frontPt.y);
     else this.move = { x: 0, y: 0 };
   }

@@ -10,6 +10,7 @@ export interface Tuning {
   preferMax: number;      // …and max
   advanceBeyond: number;  // AI (full Auto): walk to the front if farther than this
   retargetEvery: number;  // AI: re-check targets this often (s)
+  roamChance: number;     // AI (full Auto): chance per new target to head for a random front spot anywhere
 }
 
 export const TUNING_DEFAULTS: Tuning = {
@@ -18,7 +19,8 @@ export const TUNING_DEFAULTS: Tuning = {
   preferMin: 6,
   preferMax: 12,
   advanceBeyond: 16,
-  retargetEvery: 0.2
+  retargetEvery: 0.2,
+  roamChance: 0.15
 };
 
 const KEY = 'tovl-tuning';

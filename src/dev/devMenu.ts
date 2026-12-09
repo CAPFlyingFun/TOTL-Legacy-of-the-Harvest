@@ -294,7 +294,8 @@ export class DevMenu {
       ['preferMin', 'Preferred distance min', 0, 40, 1],
       ['preferMax', 'Preferred distance max', 1, 60, 1],
       ['advanceBeyond', 'Auto advances if farther than', 1, 60, 1],
-      ['retargetEvery', 'Re-check targets every (s)', 0.05, 2, 0.05]
+      ['retargetEvery', 'Re-check targets every (s)', 0.05, 2, 0.05],
+      ['roamChance', 'Auto roam chance (0–1)', 0, 1, 0.05]
     ];
     const val = (k: string) => TUNING[k as keyof Tuning];
     this.$('#dev-tune').innerHTML = rows.map(([k, label, min, max, step]) =>

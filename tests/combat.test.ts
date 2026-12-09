@@ -534,3 +534,30 @@ describe('AI vs AI (v0.3.18 Lettuce bot)', () => {
     console.log('AI vs AI result:', p, m.result!.winner);
   });
 });
+
+describe('front-line targeting (v0.3.19)', () => {
+  it('picks random enemy tiles that touch its own colour', () => {
+    const m = new Match({ mode: 'semi', bot: false, seed: 42 });
+    const seen = new Set<number>();
+    for (let k = 0; k < 40; k++) {
+      const i = m.randomFrontTile(TEAM.ORANGE, m.commander.x, m.commander.y, 20);
+      expect(i).toBeGreaterThanOrEqual(0);
+      const c = i % m.grid.cols, r = (i / m.grid.cols) | 0;
+      expect(m.grid.owner[i]).toBe(TEAM.LETTUCE);
+      const touches = [[c - 1, r], [c + 1, r], [c, r - 1], [c, r + 1]].some(([x, y]) => m.grid.ownerAt(x, y) === TEAM.ORANGE);
+      expect(touches).toBe(true);
+      seen.add(i);
+    }
+    expect(seen.size).toBeGreaterThan(10);   // really spread out, not one tile
+  });
+
+  it('AI vs AI contests the whole front line, not one corner', () => {
+    const m = new Match({ mode: 'auto', seed: 3 });
+    const start = m.grid.owner.slice(), rowsTouched = new Set<number>();
+    while (m.phase === 'running') {
+      m.update(1 / 30);
+      if (m.ticks % 30 === 0) for (let i = 0; i < m.grid.size; i++) if (m.grid.owner[i] !== start[i]) rowsTouched.add((i / m.grid.cols) | 0);
+    }
+    expect(rowsTouched.size).toBeGreaterThan(m.grid.rows * 0.6);   // fighting along most of the map's length
+  });
+});

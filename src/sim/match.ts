@@ -8,6 +8,7 @@
 import { CONFIG, TEAM, WEAPONS, type TeamId, type WeaponStats } from './config';
 import { TileGrid } from './grid';
 import { SpatialHash } from './spatial';
+import { rng } from './scenarios';
 import type { CollisionMode, Mover } from './movement';
 import { Commander } from './commander';
 import type { Weapon } from './weapon';
@@ -32,6 +33,8 @@ export interface MatchOptions {
   duration?: number; difficulty?: string; mode?: ControlMode; label?: string;
   /** v0.3.18: spawn the Lettuce bot commander (default true; tests can turn it off). */
   bot?: boolean;
+  /** Random seed for AI choices (same seed = same match; tests use a fixed one). */
+  seed?: number;
 }
 
 export interface MatchResult {
@@ -92,6 +95,8 @@ export class Match {
   readonly player: Commander;
   /** The Lettuce bot commander (same Commander + AI + rules as the player), or null. */
   readonly bot: Commander | null;
+  /** Match random numbers (AI target picks). Seeded so a match can be replayed. */
+  readonly rand: () => number;
 
   // ---- the player's commander, exposed for the controls / UI / tests
   get mode(): ControlMode { return this.player.control; }
@@ -122,6 +127,7 @@ export class Match {
     this.difficulty = opts.difficulty || 'Normal';
     this.label = opts.label || 'QUICK / 1v1';
     this.timeLeft = this.duration;
+    this.rand = rng(opts.seed ?? ((Date.now() ^ (Math.random() * 0x7fffffff)) >>> 0));
 
     this.grid = new TileGrid(g.cols, g.rows);
     this.grid.fillStartSplit(CONFIG.tile.startHp);
@@ -252,6 +258,36 @@ export class Match {
     cand.sort((a, b) => a[0] - b[0]);
     for (let k = 0; k < cand.length; k++)
       if (this.clearShot(x, y, cand[k][1])) return cand[k][1];
+    return -1;
+  }
+
+  /**
+   * v0.3.19 front-line targeting: a RANDOM enemy tile within `maxTiles` that
+   * touches this team's colour (shares an edge with one of its tiles) and that
+   * a straight shot can reach. Spreads the fight along the whole front instead
+   * of everyone hammering the same nearest tile. -1 if none.
+   */
+  randomFrontTile(team: TeamId, x: number, y: number, maxTiles: number): number {
+    const g = CONFIG.grid, grid = this.grid, cols = grid.cols, rows = grid.rows, o = grid.owner;
+    const cx = (x - g.originX) / g.tile - 0.5, cy = (y - g.originY) / g.tile - 0.5;
+    const r0 = Math.max(0, Math.floor(cy - maxTiles)), r1 = Math.min(rows - 1, Math.ceil(cy + maxTiles));
+    const c0 = Math.max(0, Math.floor(cx - maxTiles)), c1 = Math.min(cols - 1, Math.ceil(cx + maxTiles));
+    const max2 = maxTiles * maxTiles, pool: number[] = [];
+    for (let r = r0; r <= r1; r++)
+      for (let c = c0; c <= c1; c++) {
+        const i = r * cols + c;
+        if (o[i] === team || this.locked[i]) continue;
+        if ((c - cx) ** 2 + (r - cy) ** 2 > max2) continue;
+        const touches = (c > 0 && o[i - 1] === team && !this.locked[i - 1]) || (c < cols - 1 && o[i + 1] === team && !this.locked[i + 1]) ||
+          (r > 0 && o[i - cols] === team && !this.locked[i - cols]) || (r < rows - 1 && o[i + cols] === team && !this.locked[i + cols]);
+        if (touches) pool.push(i);
+      }
+    // random picks until one can be hit (bases block shots)
+    for (let tries = 0; tries < 24 && pool.length; tries++) {
+      const k = Math.floor(this.rand() * pool.length), i = pool[k];
+      if (this.clearShot(x, y, i)) return i;
+      pool[k] = pool[pool.length - 1]; pool.pop();
+    }
     return -1;
   }
 
