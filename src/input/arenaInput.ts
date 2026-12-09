@@ -4,7 +4,7 @@
             (drag to aim, lift to fire), or the dev paint brush when on.
      Mouse: move = aim, left click = fire, wheel = zoom at cursor,
             right/middle drag = pan.
-     Keys:  WASD / arrows = walk, Space = fire, Shift = dash, + / − zoom,
+     Keys:  WASD / arrows = walk, Space = fire, R = reload, Shift = dash, + / − zoom,
             F or 0 = Fit, V = switch view, ` = dev menu.
    Only turns gestures into camera moves or callbacks; no game rules.
    ===================================================================== */
@@ -156,6 +156,7 @@ export class ArenaInput {
     if (MOVE_KEYS[k]) { e.preventDefault(); this.held.add(k); return; }
     if (e.key === ' ') { e.preventDefault(); if (!e.repeat) this.hooks.onKey(' '); return; }
     if (e.key === 'Shift') { if (!e.repeat) this.hooks.onKey('Shift'); return; }
+    if (k === 'r') { if (!e.repeat) this.hooks.onKey('r'); return; }
     if (['+', '=', '-', '_', 'f', 'F', '0', '`', 'v', 'V'].includes(e.key)) {
       e.preventDefault();
       this.hooks.onKey(e.key);

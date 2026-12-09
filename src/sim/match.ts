@@ -5,11 +5,12 @@
    Fixed timestep: the game always advances in identical 1/30 s steps,
    however fast the phone draws.
    ===================================================================== */
-import { CONFIG, TEAM, WEAPONS, type TeamId } from './config';
+import { CONFIG, TEAM, WEAPONS, type TeamId, type WeaponStats } from './config';
 import { TileGrid } from './grid';
 import { SpatialHash } from './spatial';
 import type { CollisionMode, Mover } from './movement';
 import { Commander } from './commander';
+import type { Weapon } from './weapon';
 import { advanceProjectile, traceShot, walkCells, type Impact, type Projectile, type TeamStats } from './combat';
 
 export type ControlMode = 'manual' | 'semi' | 'auto';
@@ -74,6 +75,7 @@ export class Match {
   };
   /** 1 = tile can't be painted (base footprints). Shots stop on it. */
   readonly locked: Uint8Array;
+  readonly lockedList: number[] = [];
   readonly projectiles: Projectile[] = [];
   readonly events: MatchEvent[] = [];
 
@@ -94,9 +96,12 @@ export class Match {
   set moveY(v: number) { this.player.moveY = v; }
   get aim(): { x: number; y: number } | null { return this.player.aim; }
   set aim(v: { x: number; y: number } | null) { this.player.aim = v; }
-  get reload(): number { return this.player.reload; }
-  set reload(v: number) { this.player.reload = v; }
-  get reloadTotal(): number { return this.player.reloadTotal; }
+  /** Seconds until the next shot is allowed (fire interval). */
+  get reload(): number { return this.player.weapon.cooldown; }
+  set reload(v: number) { this.player.weapon.cooldown = v; }
+  get weapon(): Weapon { return this.player.weapon; }
+  /** Manual: reload the magazine early. */
+  reloadMagazine(): boolean { return this.phase === 'running' && this.player.weapon.startReload(); }
   get moving(): boolean { return this.player.moving; }
   get mover(): Mover { return this.player.mover; }
   get autoTarget(): { x: number; y: number } | null { return this.player.autoTarget; }
@@ -132,7 +137,7 @@ export class Match {
       x: home.x,
       y: home.y - (home.h! / 2 + CONFIG.commander.rowsAboveBase) * g.tile,
       r: CONFIG.commander.radius,
-      hp: WEAPONS.sniper.hp, maxHp: WEAPONS.sniper.hp,
+      hp: WEAPONS.rifle.hp, maxHp: WEAPONS.rifle.hp,
       facing: 0
     });
 
@@ -140,10 +145,16 @@ export class Match {
     this.player.control = opts.mode || 'manual';
     this.commanders.push(this.player);
 
+    // Base footprints: protected, never owned, never painted, never scored.
     this.locked = new Uint8Array(this.grid.size);
     for (const b of CONFIG.bases)
       for (let r = b.row; r < b.row + b.h; r++)
-        for (let c = b.col; c < b.col + b.w; c++) this.locked[this.grid.index(c, r)] = 1;
+        for (let c = b.col; c < b.col + b.w; c++) {
+          const i = this.grid.index(c, r);
+          this.locked[i] = 1;
+          this.lockedList.push(i);
+          this.grid.setTile(i, TEAM.NEUTRAL, 0);
+        }
   }
 
   // ---------------------------------------------------------------- player
@@ -159,8 +170,8 @@ export class Match {
 
   /** Where the next shot would land along a direction (aim reticle). */
   predict(dirX: number, dirY: number): { x: number; y: number } {
-    const c = this.commander, len = Math.hypot(dirX, dirY) || 1;
-    return traceShot(c.x, c.y, dirX / len, dirY / len, c.team, this.stats[c.team].atk, this.grid, this.locked);
+    const c = this.commander, len = Math.hypot(dirX, dirY) || 1, w = this.player.weapon.stats;
+    return traceShot(c.x, c.y, dirX / len, dirY / len, c.team, this.shotAtk(c.team, w), this.grid, this.locked, w.range * CONFIG.grid.tile);
   }
 
   /** Is (x,y) within `tiles` tiles of this team's base footprint? */
@@ -275,13 +286,16 @@ export class Match {
     }
   }
 
-  /** Fire one sniper shot for a team (any commander). */
-  spawnShot(team: TeamId, x: number, y: number, dx: number, dy: number): void {
-    const s = this.stats[team];
+  /** Paint power of a weapon for a team: the weapon's ATK plus the team's ATK upgrades (team ATK starts at 1 = +0). */
+  shotAtk(team: TeamId, w: WeaponStats): number { return Math.max(0, w.atk + this.stats[team].atk - 1); }
+
+  /** Fire one shot of any weapon for a team. */
+  spawnShot(team: TeamId, x: number, y: number, dx: number, dy: number, w: WeaponStats = WEAPONS.rifle): void {
+    const atk = this.shotAtk(team, w);
     this.projectiles.push({
       team, x, y, dx, dy,
-      speed: CONFIG.sniper.projectileSpeed, power: s.atk, atk: s.atk,
-      traveled: 0, maxRange: CONFIG.sniper.maxRange, lastCell: -1, alive: true
+      speed: w.projectileSpeed, power: atk, atk, splash: w.splash,
+      traveled: 0, maxRange: w.range * CONFIG.grid.tile, lastCell: -1, alive: true
     });
     this.events.push({ type: 'shot', team, x, y, dx, dy });
   }
@@ -325,18 +339,34 @@ export class Match {
   }
 
   /** Whole-number percentages that always add up correctly. */
+  /**
+   * Tile totals that count for the score: PAINTABLE tiles only. The two 6x6
+   * base footprints are never owned or scored, so a team can reach 100%.
+   * (Running grid counts minus whatever sits on the 72 base tiles — cheap.)
+   */
+  scoreCounts(): { orange: number; lettuce: number; neutral: number; total: number } {
+    const c = this.grid.counts, o = this.grid.owner;
+    let lo = 0, ll = 0, ln = 0;
+    for (const i of this.lockedList) { const w = o[i]; if (w === TEAM.ORANGE) lo++; else if (w === TEAM.LETTUCE) ll++; else ln++; }
+    return {
+      orange: c[TEAM.ORANGE] - lo, lettuce: c[TEAM.LETTUCE] - ll, neutral: c[TEAM.NEUTRAL] - ln,
+      total: this.grid.size - this.lockedList.length
+    };
+  }
+
+  /** Whole-number percentages of the paintable tiles, always adding up correctly. */
   percents() {
-    const c = this.grid.counts, n = this.grid.size;
-    const orange = Math.round(c[TEAM.ORANGE] / n * 100);
-    const neutral = Math.round(c[TEAM.NEUTRAL] / n * 100);
-    const lettuce = c[TEAM.NEUTRAL] === 0 ? 100 - orange : Math.round(c[TEAM.LETTUCE] / n * 100);
+    const s = this.scoreCounts(), n = s.total;
+    const orange = Math.round(s.orange / n * 100);
+    const neutral = Math.round(s.neutral / n * 100);
+    const lettuce = s.neutral === 0 ? 100 - orange : Math.round(s.lettuce / n * 100);
     return { orange, lettuce, neutral };
   }
 
   end(reason: EndReason = 'time'): void {
     if (this.phase === 'ended') return;
     this.phase = 'ended';
-    const c = this.grid.counts, o = c[TEAM.ORANGE], l = c[TEAM.LETTUCE];
+    const sc = this.scoreCounts(), o = sc.orange, l = sc.lettuce;
     this.result = {
       reason, winner: o > l ? 'orange' : l > o ? 'lettuce' : 'draw',
       orangeTiles: o, lettuceTiles: l, ...this.percents(), elapsed: this.elapsed

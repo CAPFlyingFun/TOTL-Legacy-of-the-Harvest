@@ -27,6 +27,7 @@ export interface Projectile {
   speed: number;
   power: number;               // remaining ATK
   atk: number;                 // ATK it was fired with (for the splash)
+  splash: number;              // splash radius in tiles where it stops (1 = 3x3)
   traveled: number;
   maxRange: number;
   lastCell: number;            // tile index it was last in (-1 = none yet)
@@ -84,11 +85,12 @@ function hitTile(grid: TileGrid, i: number, team: TeamId, power: number, stats: 
   return { left: 0, flipped: false };
 }
 
-/** Splash the 8 tiles around (col,row): each takes the full ATK. */
-export function splash(grid: TileGrid, locked: Uint8Array, col: number, row: number, team: TeamId, atk: number, stats: TeamStats): number {
+/** Splash the tiles around (col,row) within `radius` tiles (1 = the 8 neighbours): each takes the full ATK. */
+export function splash(grid: TileGrid, locked: Uint8Array, col: number, row: number, team: TeamId, atk: number, stats: TeamStats, radius = 1): number {
   let flipped = 0;
-  for (let r = row - 1; r <= row + 1; r++)
-    for (let c = col - 1; c <= col + 1; c++) {
+  const R = Math.max(0, Math.floor(radius));
+  for (let r = row - R; r <= row + R; r++)
+    for (let c = col - R; c <= col + R; c++) {
       if ((c === col && r === row) || !grid.inBounds(c, r)) continue;
       const i = grid.index(c, r);
       if (locked[i]) continue;
@@ -127,7 +129,7 @@ export function advanceProjectile(p: Projectile, dist: number, grid: TileGrid, l
   if (stop) {
     const s = stop as { col: number; row: number };
     p.alive = false;
-    flipped += splash(grid, locked, s.col, s.row, p.team, p.atk, stats);
+    flipped += splash(grid, locked, s.col, s.row, p.team, p.atk, stats, p.splash);
     const c = cellCenter(s.col, s.row);
     p.x = c.x; p.y = c.y;
     return { x: c.x, y: c.y, col: s.col, row: s.row, team: p.team, flipped };
@@ -140,9 +142,8 @@ export function advanceProjectile(p: Projectile, dist: number, grid: TileGrid, l
  * Where would a shot from (x,y) in direction (dx,dy) stop right now?
  * Same rules as advanceProjectile but changes nothing (for the aim reticle).
  */
-export function traceShot(x: number, y: number, dx: number, dy: number, team: TeamId, atk: number, grid: TileGrid, locked: Uint8Array): { x: number; y: number } {
+export function traceShot(x: number, y: number, dx: number, dy: number, team: TeamId, atk: number, grid: TileGrid, locked: Uint8Array, range = 160 * CONFIG.grid.tile): { x: number; y: number } {
   let power = atk, stop: { col: number; row: number } | null = null, prev: { col: number; row: number } | null = null;
-  const range = CONFIG.sniper.maxRange;
   walkCells(x, y, x + dx * range, y + dy * range, (col, row) => {
     if (!grid.inBounds(col, row)) { stop = prev || cellAt(x, y); return false; }
     const i = grid.index(col, row);

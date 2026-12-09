@@ -2116,6 +2116,67 @@
    width: 84px;
    text-align: right
   }
+
+  /* ---- v0.3.13 (Claude): ammo counter (all control modes) ----
+     Rounds left / magazine with a bar; shows reload progress while reloading.
+     Manual: tap it to reload early. Same style as the clock pill. */
+  .ammo-hud {
+   position: absolute;
+   left: 50%;
+   bottom: 6px;
+   transform: translateX(-50%);
+   min-width: 112px;
+   min-height: 0;
+   padding: 4px 10px 6px;
+   display: grid;
+   gap: 3px;
+   justify-items: center;
+   font: 800 13px/1 inherit;
+   font-variant-numeric: tabular-nums;
+   color: #e5ffff;
+   background: #0b2539e6;
+   border: 1px solid #5ac8ec;
+   clip-path: var(--cut);
+   pointer-events: auto
+  }
+
+  .ammo-hud:disabled {
+   opacity: 1;
+   cursor: default
+  }
+
+  .ammo-hud b {
+   font-size: 16px;
+   color: #fff
+  }
+
+  .ammo-bar {
+   display: block;
+   width: 100%;
+   height: 4px;
+   background: #ffffff22;
+   border-radius: 2px;
+   overflow: hidden
+  }
+
+  .ammo-bar s {
+   display: block;
+   height: 100%;
+   width: 100%;
+   background: #8ee9ff;
+   text-decoration: none;
+   transition: width .12s linear
+  }
+
+  .ammo-hud.low b { color: #ffb94a }
+  .ammo-hud.reloading { color: #ffd59a; font-size: 11px }
+  .ammo-hud.reloading .ammo-bar s { background: #ffb94a }
+
+  @media (orientation:landscape) and (min-width:650px) {
+   .ammo-hud {
+    bottom: 40px
+   }
+  }
 </style>
 </head>
 
@@ -2133,7 +2194,7 @@
   <section id="home" class="screen home active">
    <div class="hero" role="img" aria-label="Team Orange versus Team Lettuce, futuristic arena artwork from approved concept"></div>
    <div class="home-menu"><button class="menu orange" data-go="campaign"><span class="mi">⚑</span><span class="mt"><strong>Campaign</strong><small>Battle through story operations</small></span><span class="arrow">›</span></button><button class="menu green" data-go="quick"><span class="mi">⚔</span><span class="mt"><strong>Quick Battle</strong><small>Jump into a territory battle</small></span><span class="arrow">›</span></button><button class="menu purple" data-go="upgrades"><span class="mi">⬡</span><span class="mt"><strong>Upgrades</strong><small>Research and strengthen your team</small></span><span class="arrow">›</span></button><button class="menu blue" data-go="settings"><span class="mi">⚙</span><span class="mt"><strong>Settings</strong><small>Customize your experience</small></span><span class="arrow">›</span></button></div>
-   <div class="foot">HD retro tactical · <span id="build-version">v0.3.12</span> · 3D arena</div>
+   <div class="foot">HD retro tactical · <span id="build-version">v0.3.13</span> · 3D arena</div>
   </section>
   <section id="campaign" class="screen">
    <header class="head"><button class="iconbtn" data-back aria-label="Back">‹</button>
@@ -2242,7 +2303,7 @@
      <div class="setting-page" data-setting-page="account">
       <div class="panel">
        <h2>⟳ App updates</h2>
-       <div class="setting-row"><span>Installed version</span><strong id="app-version">v0.3.12</strong></div>
+       <div class="setting-row"><span>Installed version</span><strong id="app-version">v0.3.13</strong></div>
        <p class="muted" id="update-status" role="status">Checks automatically when the app opens, when you come back to it, and every 30 minutes.</p><button class="primary cyan full" id="check-updates">Check for updates</button>
       </div>
       <div class="panel">

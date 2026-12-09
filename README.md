@@ -2,7 +2,7 @@
 
 A mobile territory battle game: Team Orange 🍊 vs Team Lettuce 🥬 paint a split arena. Built with TypeScript, Vite and Three.js inside ChatGPT's approved HD Retro Tactical UI. Installs as an offline PWA.
 
-**Version:** v0.3.12 (0.5 s / 0.3 s reload, AI skips tiles blocked by bases)
+**Version:** v0.3.13 (weapon system: Rapid Paint Rifle magazines, ammo HUD; bases excluded from scoring)
 
 ## Branches
 
@@ -29,6 +29,7 @@ npm run preview  # serve the production build (with offline support)
 | Walk | Joystick | WASD or arrow keys |
 | Aim | Drag one finger on the arena, or drag out of FIRE | Move the mouse |
 | Fire | Lift the finger, release FIRE, or tap FIRE | Left click or Space |
+| Reload early (Manual) | Tap the ammo counter | R |
 | Dash (Strict + Dash mode) | Double-tap the joystick | Shift |
 | Zoom / pan | Pinch with two fingers | Wheel; right or middle drag |
 
@@ -46,7 +47,7 @@ Color Collision (experiment): 🛠 Dev menu → Battle → Movement switches Off
 | --- | --- |
 | `index.html` | ChatGPT's UI shell markup and CSS |
 | `src/shell/shell.js` | ChatGPT's UI behaviour (menus, HUD, settings, research), kept as plain JavaScript |
-| `src/sim/` | Game rules and data. No page or Three.js code, so tests run them directly. `combat.ts` = shots painting tiles (ATK vs tile HP, splash); `movement.ts` = walking + Color Collision |
+| `src/sim/` | Game rules and data. No page or Three.js code, so tests run them directly. `combat.ts` = shots painting tiles (ATK vs tile HP, splash); `movement.ts` = walking + Color Collision; `weapon.ts` = magazines, fire interval, reload (any weapon) |
 | `src/render/` | Three.js battlefield: territory (one shader plane), room, models, camera rig, combat effects |
 | `src/input/` | Aiming, pinch zoom, panning, mouse wheel, keys |
 | `src/dev/` | Developer menu |

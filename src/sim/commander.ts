@@ -8,11 +8,11 @@
           semi   : player moves; AI picks targets, aims and fires
           auto   : AI moves, picks targets, aims, fires and retreats
      2. walk (Color Collision rules in movement.ts, arena edge, bases)
-     3. reload (faster near your own base)
-     4. fire if a shot was asked for and the sniper is ready
+     3. weapon timers (fire interval, faster near base; magazine reload)
+     4. fire if a shot was asked for and the weapon is ready
    ===================================================================== */
-import { CONFIG, WEAPONS, type TeamId } from './config';
-import { TUNING } from './tuning';
+import { CONFIG, type TeamId } from './config';
+import { Weapon } from './weapon';
 import { newMover, stepMover, tryDash, type Mover } from './movement';
 import { AIController } from './ai';
 import type { ControlMode, Entity, Match } from './match';
@@ -28,9 +28,8 @@ export class Commander {
   moveX = 0; moveY = 0;
   /** Player aim (unit vector) or null. Only used in Manual. */
   aim: Pt | null = null;
-  /** Seconds until the sniper can fire again (counts down faster near base). */
-  reload = 0;
-  reloadTotal = WEAPONS.sniper.fireEvery;
+  /** Rapid Paint Rifle: magazine, fire interval and reload (weapon.ts). */
+  readonly weapon = new Weapon('rifle');
   moving = false;
   /** What the AI is aiming at (Semi-Auto / Auto), for the aim line. */
   autoTarget: Pt | null = null;
@@ -46,7 +45,7 @@ export class Commander {
 
   /** Ask to fire in a direction (or the way you're facing). Runs next step. */
   fire(dirX?: number, dirY?: number): boolean {
-    if (this.reload > 0) return false;
+    if (!this.weapon.canFire()) return false;
     let x = dirX ?? 0, y = dirY ?? 0;
     if (dirX === undefined || Math.hypot(x, y) < 1e-6) {
       const f = this.entity.facing || 0;
@@ -95,24 +94,21 @@ export class Commander {
     else if (ai && t && Math.hypot(t.x - c.x, t.y - c.y) > 1) c.facing = Math.atan2(t.x - c.x, -(t.y - c.y));
     else if (this.moving) c.facing = Math.atan2(mx, -my);
 
-    // ---- 3) reload: faster near your own base
-    const atBase = m.nearBase(c.team, c.x, c.y, cc.baseReloadRangeTiles);
-    const full = WEAPONS.sniper.fireEvery;
-    this.reloadTotal = atBase ? Math.min(full, TUNING.reloadAtBase) : full;
-    if (m.instantReload) this.reload = 0;
-    else if (this.reload > 0) this.reload = Math.max(0, this.reload - dt * (full / this.reloadTotal));
+    // ---- 3) weapon timers: fire interval + magazine reload (auto-reload when empty)
+    const w = this.weapon;
+    w.tick(dt, m.instantReload);
 
     // ---- 4) AI pulls the trigger when ready
-    if (ai && t && this.reload <= 0 && !this.fireQueued) {
+    if (ai && t && w.canFire() && !this.fireQueued) {
       const dx = t.x - c.x, dy = t.y - c.y;
       this.fire(Math.hypot(dx, dy) > 1 ? dx : undefined, Math.hypot(dx, dy) > 1 ? dy : undefined);
     }
 
-    if (this.fireQueued && this.reload <= 0) {
+    if (this.fireQueued && w.canFire()) {
       const d = this.fireQueued;
       c.facing = Math.atan2(d.x, -d.y);
-      m.spawnShot(c.team, c.x, c.y, d.x, d.y);
-      this.reload = m.instantReload ? 0 : full;
+      m.spawnShot(c.team, c.x, c.y, d.x, d.y, w.stats);
+      w.consume(m.nearBase(c.team, c.x, c.y, cc.baseReloadRangeTiles), m.instantReload);
     }
     this.fireQueued = null;
   }

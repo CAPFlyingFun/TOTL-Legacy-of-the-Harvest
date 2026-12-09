@@ -74,7 +74,7 @@ describe('sniper shots paint territory (design doc ATK / tile HP)', () => {
   it('diagonal shots paint without skipping tiles', () => {
     const m = setup(1, 1);
     m.fire(1, 1); run(m, 1);
-    expect(m.grid.counts[TEAM.ORANGE]).toBeGreaterThan(CONFIG.grid.cols * CONFIG.grid.rows / 2);
+    expect(m.grid.counts[TEAM.ORANGE]).toBeGreaterThan(new Match().grid.counts[TEAM.ORANGE]);
     expect(m.grid.verifyCounts()).toBe(true);
   });
 
@@ -85,31 +85,33 @@ describe('sniper shots paint territory (design doc ATK / tile HP)', () => {
     const p = cellCenter(lb.col - 4, lb.row + 2);
     m.commander.x = p.x; m.commander.y = p.y;
     m.fire(1, 0); run(m, 1);
-    expect(own(m, lb.col, lb.row + 2)).toBe(TEAM.LETTUCE);
-    expect(own(m, lb.col + 5, lb.row + 2)).toBe(TEAM.LETTUCE);
+    expect(own(m, lb.col, lb.row + 2)).toBe(TEAM.NEUTRAL);        // base tiles are never owned
+    expect(own(m, lb.col + 5, lb.row + 2)).toBe(TEAM.NEUTRAL);
+    expect(own(m, lb.col + 6, lb.row + 2)).toBe(TEAM.LETTUCE);    // shot stopped at the base
     expect(own(m, lb.col - 1, lb.row + 2)).toBe(TEAM.ORANGE);
   });
 });
 
 describe('sniper reload', () => {
-  it('cannot fire again until reloaded (0.5 s away from base)', () => {
+  it('fire interval: 0.5 s between shots away from base', () => {
     const m = setup(1, 1);
     expect(m.fire(1, 0)).toBe(true); run(m, 0.1);
     expect(m.fire(1, 0)).toBe(false);
-    run(m, WEAPONS.sniper.fireEvery - 0.2);
+    run(m, WEAPONS.rifle.fireInterval - 0.2);
     expect(m.reload).toBeGreaterThan(0);
     run(m, 0.2);
     expect(m.fire(1, 0)).toBe(true);
   });
 
-  it('reloads in 0.3 s next to your own base', () => {
+  it('fire interval: 0.3 s next to your own base', () => {
     const m = new Match();
     const b = CONFIG.bases[0];
     const p = cellCenter(b.col + 2, b.row - 2);
     m.commander.x = p.x; m.commander.y = p.y;
     m.fire(0, -1); run(m, 0.05);
-    expect(m.reloadTotal).toBe(TUNING.reloadAtBase);
-    run(m, TUNING.reloadAtBase);
+    expect(m.reload).toBeGreaterThan(0.2);
+    expect(m.reload).toBeLessThanOrEqual(WEAPONS.rifle.fireIntervalAtBase);
+    run(m, WEAPONS.rifle.fireIntervalAtBase);
     expect(m.reload).toBe(0);
   });
 });
@@ -156,10 +158,10 @@ describe('commander movement', () => {
 });
 
 describe('control modes + AI controller', () => {
-  const HALF = CONFIG.grid.cols * CONFIG.grid.rows / 2;
-  it('reload defaults: 0.5 s, 0.3 s near base', () => {
-    expect(WEAPONS.sniper.fireEvery).toBe(0.5);
-    expect(TUNING.reloadAtBase).toBe(0.3);
+  const HALF = new Match().grid.counts[TEAM.ORANGE];
+  it('Rapid Paint Rifle defaults: ATK 1, 30 rounds, 0.5 s / 0.3 s, 5 s reload', () => {
+    const w = WEAPONS.rifle;
+    expect([w.atk, w.magazine, w.fireInterval, w.fireIntervalAtBase, w.reloadTime, w.splash]).toEqual([1, 30, 0.5, 0.3, 5, 1]);
   });
 
   it('Manual: never fires by itself', () => {
@@ -175,7 +177,7 @@ describe('control modes + AI controller', () => {
     expect(m.grid.ownerAt(t.col, t.row)).toBe(TEAM.LETTUCE);
     const a = m.grid.counts[TEAM.ORANGE];
     expect(a).toBeGreaterThan(HALF);
-    run(m, WEAPONS.sniper.fireEvery + 0.3);
+    run(m, WEAPONS.rifle.fireInterval + 0.3);
     expect(m.grid.counts[TEAM.ORANGE]).toBeGreaterThan(a);
   });
 
@@ -355,5 +357,122 @@ describe('Color Collision: Strict + Dash', () => {
     const x0 = m.commander.x;
     m.dash(); run(m, 0.4);
     expect(m.commander.x).toBeCloseTo(x0, 1);
+  });
+});
+
+describe('magazines (Rapid Paint Rifle)', () => {
+  const empty = (m: Match) => { for (let i = 0; i < 30; i++) { m.fire(0, -1); m.update(1 / 30); m.reload = 0; } };
+
+  it('each shot uses one round', () => {
+    const m = setup(1, 1);
+    expect(m.weapon.ammo).toBe(30);
+    m.fire(1, 0); run(m, 0.1);
+    expect(m.weapon.ammo).toBe(29);
+  });
+
+  it('empty magazine reloads automatically in 5 s and blocks firing meanwhile', () => {
+    const m = setup(1, 1);
+    empty(m);
+    expect(m.weapon.ammo).toBe(0);
+    expect(m.weapon.reloading).toBe(true);
+    expect(m.fire(1, 0)).toBe(false);
+    run(m, 4.8);
+    expect(m.weapon.reloading).toBe(true);
+    run(m, 0.3);
+    expect(m.weapon.reloading).toBe(false);
+    expect(m.weapon.ammo).toBe(30);
+    expect(m.fire(1, 0)).toBe(true);
+  });
+
+  it('auto-reloads in Semi-Auto and Auto too (same weapon rules)', () => {
+    for (const mode of ['semi', 'auto'] as const) {
+      const m = setup(1, 1); m.mode = mode; m.collisionMode = 'off';
+      run(m, 16);   // 30 shots x 0.5 s = 15 s
+      expect(m.weapon.reloading || m.weapon.ammo > 25).toBe(true);
+    }
+  });
+
+  it('Manual can reload early; a full magazine cannot', () => {
+    const m = setup(1, 1);
+    expect(m.reloadMagazine()).toBe(false);
+    m.fire(1, 0); run(m, 0.1);
+    expect(m.reloadMagazine()).toBe(true);
+    expect(m.fire(1, 0)).toBe(false);
+    run(m, 5.1);
+    expect(m.weapon.ammo).toBe(30);
+  });
+
+  it('you can still walk while reloading', () => {
+    const m = setup(1, 1);
+    empty(m);
+    const y0 = m.commander.y;
+    m.moveY = -1; run(m, 0.5);
+    expect(m.commander.y).toBeLessThan(y0 - 40);
+    expect(m.weapon.reloading).toBe(true);
+  });
+
+  it('switching control modes keeps ammo and reload progress', () => {
+    const m = setup(1, 1);
+    empty(m); run(m, 2);
+    const left = m.weapon.reloadLeft;
+    m.mode = 'semi'; m.mode = 'auto'; m.mode = 'manual';
+    expect(m.weapon.reloadLeft).toBeCloseTo(left, 5);
+    const m2 = setup(1, 1);
+    for (let i = 0; i < 5; i++) { m2.fire(0, -1); m2.update(1 / 30); m2.reload = 0; }
+    m2.mode = 'auto'; m2.mode = 'manual';
+    expect(m2.weapon.ammo).toBe(25);
+  });
+
+  it('standing at your base does not refill the magazine', () => {
+    const m = new Match();
+    const b = CONFIG.bases[0];
+    const p = cellCenter(b.col + 2, b.row - 2);
+    m.commander.x = p.x; m.commander.y = p.y;
+    for (let i = 0; i < 10; i++) { m.fire(0, -1); m.update(1 / 30); m.reload = 0; }
+    run(m, 3);
+    expect(m.weapon.ammo).toBe(20);
+  });
+
+  it('a bot commander uses the same magazine rules', () => {
+    const m = setup(1, 1);
+    const q = cellCenter(40, 60);
+    const e = { id: 'bot', kind: 'commander' as const, team: TEAM.LETTUCE as 2, x: q.x, y: q.y, r: 17, hp: 100, maxHp: 100, facing: 0 };
+    m.entities.push(e);
+    const bot = new Commander(e); bot.control = 'semi';
+    m.commanders.push(bot);
+    run(m, 16);
+    expect(bot.weapon.reloading || bot.weapon.ammo < 30).toBe(true);
+  });
+
+  it('splash radius comes from the weapon (2 = 5x5)', () => {
+    const m = setup(1, 1);
+    WEAPONS.rifle.splash = 2;
+    try { m.fire(1, 0); run(m, 1); } finally { WEAPONS.rifle.splash = 1; }
+    expect(own(m, 32, ROW + 2)).toBe(TEAM.ORANGE);
+    expect(own(m, 33, ROW)).toBe(TEAM.LETTUCE);
+  });
+});
+
+describe('scoring: bases are excluded', () => {
+  it('each 6x6 base footprint is unowned and not counted', () => {
+    const m = new Match();
+    const s = m.scoreCounts();
+    expect(s.total).toBe(CONFIG.grid.cols * CONFIG.grid.rows - 72);
+    expect(s.orange + s.lettuce + s.neutral).toBe(s.total);
+    expect(m.percents()).toEqual({ orange: 50, lettuce: 50, neutral: 0 });
+  });
+
+  it('a team can reach 100% of the paintable tiles', () => {
+    const m = new Match();
+    for (let i = 0; i < m.grid.size; i++) if (!m.locked[i]) m.grid.setTile(i, TEAM.ORANGE, 1);
+    expect(m.percents()).toEqual({ orange: 100, lettuce: 0, neutral: 0 });
+    m.end('dev');
+    expect(m.result!.orangeTiles).toBe(m.scoreCounts().total);
+  });
+
+  it('even if a dev tool paints a base, it still does not count', () => {
+    const m = new Match();
+    for (let i = 0; i < m.grid.size; i++) m.grid.setTile(i, TEAM.LETTUCE, 1);
+    expect(m.scoreCounts().lettuce).toBe(m.scoreCounts().total);
   });
 });

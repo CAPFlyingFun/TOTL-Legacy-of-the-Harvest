@@ -11,6 +11,17 @@ import { shell } from '../shell/shellApi';
 import type { Game } from '../game';
 import { simulateSafeAreas, readSafeAreas, measureAppHeight } from '../viewport';
 
+const RIFLE_ROWS: [keyof WeaponStats, string, number][] = [
+  ['atk', 'Paint ATK (team upgrades add on top)', 1],
+  ['magazine', 'Magazine (rounds)', 1],
+  ['fireInterval', 'Fire interval (s)', 0.05],
+  ['fireIntervalAtBase', 'Fire interval near base (s)', 0.05],
+  ['reloadTime', 'Magazine reload (s)', 0.25],
+  ['splash', 'Splash radius (tiles)', 1],
+  ['range', 'Range (tiles)', 1],
+  ['projectileSpeed', 'Shot speed', 50]
+];
+
 const UNLOCKS: [string, string, boolean?][] = [
   ['manual', 'Manual combat', true],
   ['assisted', 'Assisted targeting'],
@@ -54,7 +65,12 @@ export class DevMenu {
           <div class="notice" data-needs-match>Start a Quick Battle to use the battlefield tools.</div>
           <div class="panel" data-match-only><h2>Live readout</h2><div class="dev-stats" id="dev-live"></div></div>
           <div class="panel">
-            <h2>Tuning · reload + AI (saved on this device)</h2>
+            <h2>Rapid Paint Rifle (saved on this device)</h2>
+            <div class="dev-tune" id="dev-rifle"></div>
+            <p class="muted">Fire interval = wait between shots. Reload = refilling an empty magazine (also R / tap the ammo counter in Manual). Reserve ammo is unlimited. Every weapon has these stats in the Weapons tab.</p>
+          </div>
+          <div class="panel">
+            <h2>Tuning · AI (saved on this device)</h2>
             <div class="dev-tune" id="dev-tune"></div>
             <button class="full" id="dev-tune-reset">Reset to defaults</button>
             <p class="muted">Distances are in tiles. Semi-Auto and Auto use these; the bot will use the same AI later.</p>
@@ -123,7 +139,7 @@ export class DevMenu {
         <div class="dev-page" data-dev-page="weapons">
           <div class="panel"><h2>Weapon stats</h2><div class="dev-table-wrap"><table class="dev-table" id="dev-weapons"></table></div>
           <button class="full" id="dev-weapons-reset">Reset to design doc values</button></div>
-          <div class="notice">Saved on this device. Weapons go live in Step 4. "Fire every" is seconds between shots (0 = no firing).</div>
+          <div class="notice">Saved on this device. Other weapons go live in Step 4. Fire = seconds between shots; Mag = rounds per magazine (0 = no reload); Reload = seconds to refill; Splash/Range in tiles.</div>
         </div>
 
         <div class="dev-page" data-dev-page="view">
@@ -177,11 +193,10 @@ export class DevMenu {
       this.seg(this.$('#dev-collision'), v);
     };
     this.renderTuning();
+    this.renderRifle();
     this.$('#dev-tune-reset').onclick = () => {
       resetTuning();
-      WEAPONS.sniper.fireEvery = WEAPON_DEFAULTS.sniper.fireEvery;
-      saveWeaponOverride('sniper', 'fireEvery', WEAPON_DEFAULTS.sniper.fireEvery);
-      this.renderTuning(); this.renderWeapons();
+      this.renderTuning();
       shell().toast('Tuning reset');
     };
 
@@ -231,7 +246,7 @@ export class DevMenu {
     this.$('#dev-weapons-reset').onclick = () => {
       resetWeaponOverrides();
       for (const id in WEAPON_DEFAULTS) WEAPONS[id] = { ...WEAPON_DEFAULTS[id] };
-      this.renderWeapons();
+      this.renderWeapons(); this.renderRifle();
       shell().toast('Weapon stats reset');
     };
 
@@ -261,8 +276,6 @@ export class DevMenu {
 
   private renderTuning(): void {
     const rows: [string, string, number, number, number][] = [
-      ['reloadAway', 'Sniper reload (s)', 0.1, 10, 0.05],
-      ['reloadAtBase', 'Reload near base (s)', 0.1, 10, 0.05],
       ['detectRange', 'Enemy detection range', 1, 60, 1],
       ['threatRange', 'Threat range', 1, 40, 1],
       ['preferMin', 'Preferred distance min', 0, 40, 1],
@@ -270,7 +283,7 @@ export class DevMenu {
       ['advanceBeyond', 'Auto advances if farther than', 1, 60, 1],
       ['retargetEvery', 'Re-check targets every (s)', 0.05, 2, 0.05]
     ];
-    const val = (k: string) => k === 'reloadAway' ? WEAPONS.sniper.fireEvery : TUNING[k as keyof Tuning];
+    const val = (k: string) => TUNING[k as keyof Tuning];
     this.$('#dev-tune').innerHTML = rows.map(([k, label, min, max, step]) =>
       `<label class="setting-row"><span>${esc(label)}</span><input type="number" min="${min}" max="${max}" step="${step}" value="${esc(val(k))}" data-tune="${k}"></label>`).join('');
     this.$$('[data-tune]').forEach(el => {
@@ -278,17 +291,31 @@ export class DevMenu {
       inp.onchange = () => {
         const k = inp.dataset.tune!, v = Number(inp.value);
         if (!isFinite(v) || v < Number(inp.min) || v > Number(inp.max)) { inp.value = String(val(k)); return; }
-        if (k === 'reloadAway') { WEAPONS.sniper.fireEvery = v; saveWeaponOverride('sniper', 'fireEvery', v); this.renderWeapons(); }
-        else saveTuning(k as keyof Tuning, v);
+        saveTuning(k as keyof Tuning, v);
       };
     });
   }
 
+  /** Rapid Paint Rifle quick panel (Battle tab) — same numbers as the Weapons table. */
+  private renderRifle(): void {
+    this.$('#dev-rifle').innerHTML = RIFLE_ROWS.map(([k, label, step]) =>
+      `<label class="setting-row"><span>${esc(label)}</span><input type="number" min="0" step="${step}" value="${esc(WEAPONS.rifle[k])}" data-w="rifle" data-k="${k}"></label>`).join('');
+    this.bindWeaponInputs();
+  }
+
   private renderWeapons(): void {
-    const cols: [keyof WeaponStats, string][] = [['cost', 'Cost'], ['hp', 'HP'], ['damage', 'Dmg'], ['fireEvery', 'Fire every']];
+    const cols: [keyof WeaponStats, string][] = [
+      ['atk', 'ATK'], ['magazine', 'Mag'], ['fireInterval', 'Fire (s)'], ['fireIntervalAtBase', 'Base fire (s)'],
+      ['reloadTime', 'Reload (s)'], ['splash', 'Splash'], ['range', 'Range'], ['projectileSpeed', 'Shot speed'],
+      ['cost', 'Cost'], ['hp', 'HP'], ['damage', 'Dmg']];
+    const step = (k: string) => /fire|reload/i.test(k) ? 0.05 : 1;
     this.$('#dev-weapons').innerHTML = `<tr><th>Weapon</th>${cols.map(c => `<th>${c[1]}</th>`).join('')}</tr>` +
       Object.keys(WEAPONS).map(id => `<tr><td>${esc(WEAPONS[id].name)}</td>${cols.map(([k]) =>
-        `<td><input type="number" min="0" step="${k === 'fireEvery' ? 0.05 : 1}" value="${esc(WEAPONS[id][k])}" data-w="${id}" data-k="${k}"></td>`).join('')}</tr>`).join('');
+        `<td><input type="number" min="0" step="${step(k)}" value="${esc(WEAPONS[id][k])}" data-w="${id}" data-k="${k}"></td>`).join('')}</tr>`).join('');
+    this.bindWeaponInputs();
+  }
+
+  private bindWeaponInputs(): void {
     this.$$('[data-w]').forEach(el => {
       const inp = el as HTMLInputElement;
       inp.onchange = () => {
@@ -296,6 +323,7 @@ export class DevMenu {
         if (!isFinite(v) || v < 0) { inp.value = String(WEAPONS[id][k]); return; }
         (WEAPONS[id] as unknown as Record<string, number>)[k] = v;
         saveWeaponOverride(id, k, v);
+        this.$$(`[data-w="${id}"][data-k="${k}"]`).forEach(o => { if (o !== inp) (o as HTMLInputElement).value = String(v); });
       };
     });
   }
@@ -314,15 +342,17 @@ export class DevMenu {
       this.seg(this.$('#dev-hp-1'), String(m.stats[TEAM.ORANGE].tileHp));
       this.seg(this.$('#dev-hp-2'), String(m.stats[TEAM.LETTUCE].tileHp));
       this.$<HTMLInputElement>('#dev-instant').checked = m.instantReload;
-      const c = m.grid.counts, p = m.percents(), t = m.timeLeft;
+      const sc = m.scoreCounts(), p = m.percents(), t = m.timeLeft;
       this.$('#dev-live').innerHTML =
-        stat('Orange tiles', `${c[1].toLocaleString()} (${(c[1] / m.grid.size * 100).toFixed(2)}%)`) +
-        stat('Lettuce tiles', `${c[2].toLocaleString()} (${(c[2] / m.grid.size * 100).toFixed(2)}%)`) +
-        stat('Neutral tiles', c[0].toLocaleString()) + stat('HUD shows', `${p.orange}% – ${p.lettuce}%`) +
+        stat('Orange tiles', `${sc.orange.toLocaleString()} (${(sc.orange / sc.total * 100).toFixed(2)}%)`) +
+        stat('Lettuce tiles', `${sc.lettuce.toLocaleString()} (${(sc.lettuce / sc.total * 100).toFixed(2)}%)`) +
+        stat('Neutral tiles', sc.neutral.toLocaleString()) +
+        stat('Paintable tiles', `${sc.total.toLocaleString()} (bases excluded)`) + stat('HUD shows', `${p.orange}% – ${p.lettuce}%`) +
         stat('Time left', `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, '0')}`) +
         stat('🍊 ATK / tile HP', `${m.stats[1].atk} / ${m.stats[1].tileHp}`) +
         stat('🥬 tile HP', m.stats[2].tileHp) +
-        stat('Reload', m.reload > 0 ? m.reload.toFixed(1) + ' s' : 'ready') +
+        stat('Ammo', m.weapon.reloading ? `reloading ${m.weapon.reloadLeft.toFixed(1)} s` : `${m.weapon.ammo} / ${m.weapon.magazine}`) +
+        stat('Next shot', m.reload > 0 ? m.reload.toFixed(2) + ' s' : 'ready') +
         stat('Shots in flight', m.projectiles.length) +
         stat('Control', m.mode + (m.mode !== 'manual' ? ` · ${m.player.ai.kind || 'no target'}` : '')) +
         stat('AI state', m.mode === 'auto' ? `${m.player.ai.state} · front ${isFinite(m.player.ai.frontTiles) ? m.player.ai.frontTiles.toFixed(1) : '–'} tiles` : '–') +

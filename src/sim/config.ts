@@ -41,14 +41,7 @@ export const CONFIG = {
     rowsAboveBase: 4,
     radius: 17,
     speed: 120,               // world units per second (~8.6 tiles/s). Undecided value.
-    baseReloadRangeTiles: 2   // within 2 tiles of your base = faster reload
-  },
-
-  /** Player sniper (design doc "Player character and sniper"). Undecided values. */
-  sniper: {
-    // reload: away from base = WEAPONS.sniper.fireEvery (0.5 s), near base = TUNING.reloadAtBase (0.3 s)
-    projectileSpeed: 1400,    // world units per second
-    maxRange: 2200            // longer than the arena: effectively full range
+    baseReloadRangeTiles: 2   // within 2 tiles of your base = faster firing (fireIntervalAtBase)
   },
 
   /** Color Collision (experimental, v0.3.10). Switch modes in the dev menu. */
@@ -79,15 +72,32 @@ export const CONFIG = {
   }
 };
 
-/** Weapon stats (design doc). UNDECIDED values for tuning; live from Step 4. */
-export interface WeaponStats { name: string; cost: number; hp: number; damage: number; fireEvery: number }
+/**
+ * Weapon stats (v0.3.13 reusable weapon system). Every weapon — the player's
+ * Rapid Paint Rifle now; turrets, cannons, minions later — uses the same fields:
+ *   atk            paint power per shot (team ATK upgrades add on top)
+ *   magazine       rounds per magazine (0 = never needs reloading)
+ *   fireInterval   seconds between shots
+ *   fireIntervalAtBase  seconds between shots within 2 tiles of your base
+ *   reloadTime     seconds to reload an empty (or manually reloaded) magazine
+ *   splash         splash radius in tiles where a shot stops (1 = 3x3, 0 = none)
+ *   range          max shot distance in tiles
+ *   projectileSpeed  world units per second
+ * Reserve ammo is unlimited. Values for units other than the rifle are
+ * placeholders until Step 4. cost / hp / damage kept from the design doc.
+ */
+export interface WeaponStats {
+  name: string; cost: number; hp: number; damage: number;
+  atk: number; magazine: number; fireInterval: number; fireIntervalAtBase: number;
+  reloadTime: number; splash: number; range: number; projectileSpeed: number;
+}
 export const WEAPON_DEFAULTS: Record<string, WeaponStats> = {
-  sniper:     { name: 'Sniper (player)', cost: 0, hp: 100, damage: 60, fireEvery: 0.5 },
-  rapidGun:   { name: 'Rapid Gun',       cost: 3, hp: 80,  damage: 8,  fireEvery: 0.25 },
-  cannon:     { name: 'Cannon',          cost: 5, hp: 150, damage: 30, fireEvery: 3 },
-  buzzSaw:    { name: 'Buzz Saw',        cost: 4, hp: 60,  damage: 40, fireEvery: 0 },
-  minions:    { name: 'Minion Squad',    cost: 4, hp: 30,  damage: 6,  fireEvery: 0.5 },
-  shieldWall: { name: 'Shield Wall',     cost: 3, hp: 250, damage: 0,  fireEvery: 0 }
+  rifle:      { name: 'Rapid Paint Rifle (player)', cost: 0, hp: 100, damage: 60, atk: 1, magazine: 30, fireInterval: 0.5,  fireIntervalAtBase: 0.3,  reloadTime: 5, splash: 1, range: 160, projectileSpeed: 1400 },
+  rapidGun:   { name: 'Rapid Gun',    cost: 3, hp: 80,  damage: 8,  atk: 1, magazine: 20, fireInterval: 0.25, fireIntervalAtBase: 0.25, reloadTime: 3, splash: 0, range: 12, projectileSpeed: 1200 },
+  cannon:     { name: 'Cannon',       cost: 5, hp: 150, damage: 30, atk: 3, magazine: 1,  fireInterval: 3,    fireIntervalAtBase: 3,    reloadTime: 3, splash: 2, range: 18, projectileSpeed: 900 },
+  buzzSaw:    { name: 'Buzz Saw',     cost: 4, hp: 60,  damage: 40, atk: 2, magazine: 0,  fireInterval: 0,    fireIntervalAtBase: 0,    reloadTime: 0, splash: 0, range: 1,  projectileSpeed: 0 },
+  minions:    { name: 'Minion Squad', cost: 4, hp: 30,  damage: 6,  atk: 1, magazine: 10, fireInterval: 0.5,  fireIntervalAtBase: 0.5,  reloadTime: 4, splash: 0, range: 6,  projectileSpeed: 1000 },
+  shieldWall: { name: 'Shield Wall',  cost: 3, hp: 250, damage: 0,  atk: 0, magazine: 0,  fireInterval: 0,    fireIntervalAtBase: 0,    reloadTime: 0, splash: 0, range: 0,  projectileSpeed: 0 }
 };
 
 const WEAPON_KEY = 'tovl-weapon-overrides';

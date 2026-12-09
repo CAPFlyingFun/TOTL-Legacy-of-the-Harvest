@@ -1,10 +1,9 @@
 /* =====================================================================
    Balance values we're still testing (v0.3.11). Editable in the 🛠 dev
    menu → Battle → Tuning, saved on this device. Distances are in TILES.
-   The sniper's normal reload lives in WEAPONS.sniper.fireEvery (0.5 s).
+   Weapon numbers (fire interval, magazine, reload) live in WEAPONS (config.ts).
    ===================================================================== */
 export interface Tuning {
-  reloadAtBase: number;   // sniper reload within 2 tiles of your base (s)
   detectRange: number;    // AI: notices enemy tiles / units within this range
   threatRange: number;    // AI: enemy units this close are attacked first
   preferMin: number;      // AI: preferred distance from enemy territory (min)…
@@ -14,7 +13,6 @@ export interface Tuning {
 }
 
 export const TUNING_DEFAULTS: Tuning = {
-  reloadAtBase: 0.3,
   detectRange: 20,
   threatRange: 8,
   preferMin: 6,

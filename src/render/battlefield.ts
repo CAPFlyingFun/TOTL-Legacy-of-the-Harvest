@@ -7,7 +7,7 @@
    commander ~11. Showcase models add ~9 per model.
    ===================================================================== */
 import * as THREE from 'three';
-import { CONFIG, TEAM, WEAPONS } from '../sim/config';
+import { CONFIG, TEAM } from '../sim/config';
 import type { Match, Entity } from '../sim/match';
 import { CameraRig, type ViewMode } from './cameraRig';
 import { TerritoryLayer } from './territory';
@@ -189,7 +189,8 @@ export class Battlefield {
     this.effects.syncProjectiles(m.projectiles);
     const ready = m.reload <= 0;
     this.effects.setAim(this.aim ? c : null, this.aim ? m.predict(this.aim.x, this.aim.y) : null, c.team, ready);
-    this.effects.setReload(c.x, c.y, ready ? 1 : 1 - m.reload / WEAPONS.sniper.fireEvery, c.team, m.phase === 'running');
+    // ring under the commander fills while the magazine reloads
+    this.effects.setReload(c.x, c.y, m.weapon.reloadProgress, c.team, m.phase === 'running');
     this.effects.update(dt);
     if (this.hpBar && this.hpFill) {
       this.hpBar.position.set(c.x, 78, c.y);

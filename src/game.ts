@@ -7,7 +7,7 @@
      Game (this file)      starts matches, runs the frame loop, pushes
                            HUD snapshots, and serves the dev menu
    ===================================================================== */
-import { CONFIG, VERSION, TEAM, WEAPONS, type TeamId } from './sim/config';
+import { CONFIG, VERSION, TEAM, type TeamId } from './sim/config';
 import { Match, type ControlMode, type MatchOptions, type MatchResult } from './sim/match';
 import { Battlefield, type Quality } from './render/battlefield';
 import type { ViewMode } from './render/cameraRig';
@@ -301,15 +301,43 @@ export class Game {
   }
 
   /** Reload ring on the FIRE button (only touches the DOM when it changes). */
+  /** FIRE ring + ammo counter: only touch the DOM when something shown changed. */
   private updateFireButton(m: Match): void {
-    const btn = document.getElementById('fire');
-    if (!btn) return;
-    const p = m.reload > 0 ? 1 - m.reload / WEAPONS.sniper.fireEvery : 1;
-    const key = p.toFixed(2);
+    const w = m.weapon;
+    const p = w.reloadProgress;
+    const key = [p.toFixed(2), w.ammo, w.magazine, m.mode].join('|');
     if (key === this.fireUiKey) return;
     this.fireUiKey = key;
-    btn.style.setProperty('--reload', key);
-    btn.classList.toggle('reloading', p < 1);
+    const btn = document.getElementById('fire');
+    if (btn) {
+      btn.style.setProperty('--reload', p.toFixed(2));
+      btn.classList.toggle('reloading', w.reloading);
+    }
+    // ammo counter (all modes): rounds left / magazine, or reload progress
+    let hud = document.getElementById('ammo-hud');
+    if (!hud) {
+      hud = document.createElement('button');
+      hud.id = 'ammo-hud';
+      hud.className = 'ammo-hud';
+      hud.innerHTML = '<span class="ammo-text"></span><i class="ammo-bar"><s></s></i>';
+      hud.addEventListener('click', () => this.reloadMagazine());
+      document.getElementById('controls')?.appendChild(hud);
+    }
+    const text = hud.querySelector('.ammo-text') as HTMLElement, bar = hud.querySelector('.ammo-bar s') as HTMLElement;
+    if (w.unlimited) { text.textContent = '∞'; bar.style.width = '100%'; }
+    else if (w.reloading) { text.textContent = `RELOADING ${Math.round(p * 100)}%`; bar.style.width = (p * 100).toFixed(0) + '%'; }
+    else { text.innerHTML = `<b>${w.ammo}</b> / ${w.magazine}`; bar.style.width = (w.ammo / w.magazine * 100).toFixed(0) + '%'; }
+    hud.classList.toggle('reloading', w.reloading);
+    hud.classList.toggle('low', !w.reloading && !w.unlimited && w.ammo <= Math.ceil(w.magazine * 0.2));
+    hud.setAttribute('aria-label', w.reloading ? 'Reloading' : `Ammo ${w.ammo} of ${w.magazine}. Tap to reload.`);
+    (hud as HTMLButtonElement).disabled = m.mode !== 'manual';
+  }
+
+  /** Manual mode: reload early (R key or tap the ammo counter). */
+  reloadMagazine(): void {
+    const m = this.match;
+    if (!m || m.paused || m.mode !== 'manual') return;
+    if (m.reloadMagazine()) shell().setStatus('Reloading…');
   }
   openDev(): void { this.devOpener?.(); }
 
@@ -335,6 +363,7 @@ export class Game {
     else if (k === '`') this.openDev();
     else if (k === ' ') this.shoot(this.aimDir());
     else if (k === 'Shift') this.match?.dash();
+    else if (k === 'r' || k === 'R') this.reloadMagazine();
   }
 
   /* ---------------- developer paint brush ---------------- */
