@@ -218,7 +218,7 @@
     atk: {
      name: 'ATK',
      icon: '⚔',
-     desc: 'Research stronger paint-piercing options. Actual match ATK remains a separate upgrade.',
+     desc: 'Research stronger paint-piercing options. Global Paint ATK itself is bought above, between competitions.',
      cost: 320,
      max: 3
     },
@@ -528,8 +528,8 @@
     $('#timer').classList.toggle('overtime', !!s.overtime);
     $('#points').textContent = Math.floor(s.points);
     // v0.3.27: equipment slots in use beside the points cap (live engine only)
-    $('#energy-cap').innerHTML = 'MAX ' + s.cap + (s.slotCap ? ` <span class="slots" title="Equipment slots in use">▦ ${s.slots}/${s.slotCap}</span>` : '');
-    $('#energy-track').innerHTML = Array.from({
+    $('#energy-cap').innerHTML = 'MAX ' + s.cap + (s.slotCap ? ` <span class="slots" title="Equipment units deployed (capacity slots)">UNITS ${s.slots}/${s.slotCap}</span>` : '');
+    if (!real()) $('#energy-track').innerHTML = Array.from({ // v0.3.29: the live engine draws its own SVG bar
      length: 10
     }, (_, i) => { // v0.3.13: partly filled segment, e.g. 5/20 = 2.5 segments
      let f = Math.max(0, Math.min(1, s.points / s.cap * 10 - i));

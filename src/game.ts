@@ -18,6 +18,7 @@ import { shell } from './shell/shellApi';
 import { PerfMonitor } from './perf';
 import { Progression, opponentLoadout } from './progression/progression';
 import { Placement } from './ui/placement';
+import { EnergyBar } from './ui/energyBar';
 
 const VIEW_KEY = 'tovl-view';
 const COLLISION_KEY = 'tovl-collision';
@@ -25,13 +26,15 @@ const COLLISION_KEY = 'tovl-collision';
 const MODE_TEXT: Record<'manual' | 'semi' | 'auto', string> = {
   manual: 'Manual: you move, aim and fire.',
   semi: 'Semi-Auto: you move; your commander picks targets, aims and fires.',
-  auto: 'Auto: your commander moves, aims, fires and retreats by itself. You handle cards and upgrades.'
+  auto: 'Auto: your commander moves, aims, fires and retreats by itself. You deploy equipment with the cards.'
 };
 
 export class Game {
   match: Match | null = null;
   readonly field: Battlefield;
   readonly perf = new PerfMonitor();
+  /** v0.3.29: slanted SVG energy bar (smooth partial segments). */
+  private energyBar: EnergyBar | null = null;
   /** v0.3.27: equipment placement (cards → preview → place). */
   readonly placement: Placement;
   /** v0.3.26: permanent progression (⬢ coins, ATK / Tile HP levels, equipped handheld). */
@@ -190,6 +193,8 @@ export class Game {
       const cp = m.drawPos(m.commander);   // v0.3.23: follow the smoothly drawn spot (no camera judder)
       this.field.rig.follow(cp.x, cp.y, dt);   // (always follows while the 3D camera is turned)
       this.placement.update();
+      const et = document.getElementById('energy-track');
+      if (et) (this.energyBar ??= new EnergyBar(et)).update(m.points[TEAM.ORANGE], m.pointCap, dt);
       this.field.render(dt);
       this.pushHud(false);
       this.perf.frame(now, this.field.stats);
@@ -226,7 +231,8 @@ export class Game {
    *   manual: you move, aim and fire          → joystick + FIRE shown
    *   semi  : you move; it targets/aims/fires → joystick only
    *   auto  : it moves, aims, fires, retreats → no joystick / FIRE, more battlefield
-   * Cards and upgrades stay yours in every mode. The reload ring under the commander shows in every mode.
+   * Equipment cards stay yours in every mode (permanent upgrades are bought between competitions only).
+   * The reload ring under the commander shows in every mode.
    */
   setControlMode(mode: ControlMode): void {
     if (!this.match) return;
@@ -494,7 +500,7 @@ export class Game {
     const text = hud.querySelector('.ammo-text') as HTMLElement, bar = hud.querySelector('.ammo-bar s') as HTMLElement;
     if (w.unlimited) { text.textContent = '∞'; bar.style.width = '100%'; }
     else if (w.reloading) { text.textContent = `RELOADING ${w.reloadLeft.toFixed(1)}s`; bar.style.width = (p * 100).toFixed(0) + '%'; }
-    else { text.innerHTML = `<b>${w.ammo}</b> / ${w.magazine}`; bar.style.width = (w.ammo / w.magazine * 100).toFixed(0) + '%'; }
+    else { text.innerHTML = `<small class="ammo-weapon">${w.stats.short}</small> <b>${w.ammo}</b> / ${w.magazine}`; bar.style.width = (w.ammo / w.magazine * 100).toFixed(0) + '%'; }   // v0.3.29: weapon name too
     // colours scale with magazine size: yellow at 1/3 (6-10 of 30), red at 1/6 (1-5 of 30)
     const counting = !w.reloading && !w.unlimited;
     const crit = counting && w.ammo <= Math.max(1, Math.round(w.magazine / 6));

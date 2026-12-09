@@ -26,14 +26,28 @@ export function turnToward(from: number, to: number, dt: number, rate: number): 
   return from + d * (1 - Math.exp(-rate * dt));
 }
 
-/** Ammo ring look for any weapon: arc 0..1 and colour. */
-function ammoRing(w: Weapon): { arc: number; color: number } {
+/**
+ * v0.3.29 ground ring under a character: the TEAM colour, full, normally;
+ * while the magazine reloads the same ring fills clockwise in amber.
+ * (One ring only — the model's own team ring is off.)
+ */
+const TEAM_RING: Record<number, number> = { [TEAM.ORANGE]: 0xff9a3c, [TEAM.LETTUCE]: 0x8de04a };
+function groundRing(w: Weapon, team: number): { arc: number; color: number } {
   if (w.reloading) return { arc: w.reloadProgress, color: 0xffb94a };
-  if (w.unlimited) return { arc: 1, color: 0x8ee9ff };
-  const arc = w.ammo / w.magazine;
-  if (w.ammo <= Math.max(1, Math.round(w.magazine / 6))) return { arc, color: 0xff5a4a };
-  if (w.ammo <= Math.max(2, Math.round(w.magazine / 3))) return { arc, color: 0xffe14a };
-  return { arc, color: 0x8ee9ff };
+  return { arc: 1, color: TEAM_RING[team] ?? 0x8ee9ff };
+}
+
+/**
+ * v0.3.29 overhead AMMO bar (characters can't take damage, so no HP bar):
+ * full magazine = full bar; cyan, yellow at a third or less, red at a sixth
+ * or less (scales with the magazine size); empty while reloading.
+ */
+function ammoBar(w: Weapon): { frac: number; color: number } {
+  if (w.unlimited) return { frac: 1, color: 0x8ee9ff };
+  const frac = w.reloading ? 0 : w.ammo / w.magazine;
+  if (frac <= 1 / 6) return { frac, color: 0xff5a4a };
+  if (frac <= 1 / 3) return { frac, color: 0xffe14a };
+  return { frac, color: 0x8ee9ff };
 }
 
 /** Room coordinates (x, y) → Three.js world (x, 0, z). */
@@ -139,7 +153,7 @@ export class Battlefield {
     }
 
     const c = match.commander;
-    this.commander = this.models.createUnit('commander', c.team, { ring: true });
+    this.commander = this.models.createUnit('commander', c.team, { ring: false });   // v0.3.29: one ground ring (effects)
     this.matchLayer.add(this.commander);
     const bar = this.makeHpBar();
     this.hpBar = bar.group; this.hpFill = bar.fill;
@@ -149,8 +163,8 @@ export class Battlefield {
     this.others = [];
     for (const cm of match.commanders) {
       if (cm === match.player) continue;
-      const obj = this.models.createUnit('commander', cm.team, { ring: true });
-      const hb = this.makeHpBar(0xff7a6a);
+      const obj = this.models.createUnit('commander', cm.team, { ring: false });
+      const hb = this.makeHpBar();
       this.matchLayer.add(obj, hb.group);
       this.others.push({ cm, obj, bar: hb.group, fill: hb.fill, facing: cm.entity.facing || 0 });
     }
@@ -214,7 +228,7 @@ export class Battlefield {
 
     this.territory.sync();
     this.territory.setDetail(CONFIG.grid.tile * this.rig.scale);
-    this.equipmentView.sync(this.match.equipment.list, dt);
+    this.equipmentView.sync(this.match.equipment.list, dt, this.rig.camera.quaternion);
 
     const m = this.match, c = m.commander;
     // v0.3.23: draw where the commander is between sim steps (smooth at 60+ fps)
@@ -236,11 +250,11 @@ export class Battlefield {
     this.effects.syncProjectiles(m.projectiles);
     const ready = m.reload <= 0;
     this.effects.setAim(this.aim ? cp : null, this.aim ? m.predict(this.aim.x, this.aim.y) : null, c.team, ready);
-    // ammo rings: rounds left (cyan / yellow at a third / red at a sixth), amber while reloading
-    const mine = ammoRing(m.weapon);
+    // one ground ring per character: team colour, or amber reload progress (clockwise)
+    const mine = groundRing(m.weapon, c.team);
     this.effects.setAmmoRing(cp.x, cp.y, mine.arc, mine.color, m.phase === 'running');
     this.effects.setExtraAmmoRings(m.phase !== 'running' ? [] : this.others.map(o => {
-      const r = ammoRing(o.cm.weapon);
+      const r = groundRing(o.cm.weapon, o.cm.team);
       const op = m.drawPos(o.cm.entity);
       return { x: op.x, y: op.y, progress: r.arc, color: r.color };
     }));
@@ -248,7 +262,9 @@ export class Battlefield {
     if (this.hpBar && this.hpFill) {
       this.hpBar.position.set(cp.x, 78, cp.y);
       this.hpBar.quaternion.copy(this.rig.camera.quaternion); // always face the camera
-      this.hpFill.scale.x = Math.max(0.001, (c.hp || 0) / (c.maxHp || 1));
+      const a = ammoBar(m.weapon);   // v0.3.29: ammunition, not health
+      this.hpFill.scale.x = Math.max(0.001, a.frac);
+      (this.hpFill.material as THREE.MeshBasicMaterial).color.setHex(a.color);
     }
     // other commanders (the bot): same smoothing, model and HP bar
     for (const o of this.others) {
@@ -260,7 +276,9 @@ export class Battlefield {
       animateUnit(o.obj, this.clock);
       o.bar.position.set(ep.x, 78, ep.y);
       o.bar.quaternion.copy(this.rig.camera.quaternion);
-      o.fill.scale.x = Math.max(0.001, (e.hp || 0) / (e.maxHp || 1));
+      const a = ammoBar(o.cm.weapon);
+      o.fill.scale.x = Math.max(0.001, a.frac);
+      (o.fill.material as THREE.MeshBasicMaterial).color.setHex(a.color);
     }
     this.showcase?.children.forEach(u => animateUnit(u, this.clock));
 

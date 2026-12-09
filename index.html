@@ -1013,6 +1013,41 @@
    transform: skewX(-15deg)
   }
 
+  /* v0.3.29: SVG energy bar (src/ui/energyBar.ts) — real slanted segments */
+  .energy-track.svg {
+   transform: none;
+   display: block;
+   min-width: 0;
+   position: relative
+  }
+
+  .energy-svg {
+   display: block;
+   overflow: visible
+  }
+
+  .energy-back {
+   fill: #213b50;
+   stroke: #497082;
+   stroke-width: 1
+  }
+
+  .energy-fill {
+   fill: url(#energy-grad);
+   stroke: #7dfaff;
+   stroke-width: 1
+  }
+
+  .energy-fills {
+   filter: drop-shadow(0 0 3px #34d9fa)
+  }
+
+  .ammo-weapon {
+   font-size: 10px;
+   opacity: .8;
+   margin-right: 2px
+  }
+
   .energy-track i {
    flex: 1;
    background: #213b50;
@@ -2828,7 +2863,7 @@
    </div>
    <div id="team-view" class="hidden">
     <div class="team-list" id="team-list"></div>
-    <div class="notice" style="margin-top:10px">Permanent research is separate from in-match points, tile HP, ATK, and merge levels.</div>
+    <div class="notice" style="margin-top:10px">Permanent upgrades are bought between competitions and stay locked during a match. Battle energy and deployed equipment reset every match.</div>
    </div>
   </section>
   <section id="battle" class="screen battle-screen">

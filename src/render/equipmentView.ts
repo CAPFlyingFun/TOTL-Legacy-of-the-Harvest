@@ -22,6 +22,22 @@ const G = {
   wall: new THREE.BoxGeometry(1, 1, 1),
   ring: new THREE.RingGeometry(0.97, 1, 72),
   hpBack: new THREE.PlaneGeometry(1, 1),
+  // bar fill grows from its left edge
+  barFill: new THREE.PlaneGeometry(1, 1).translate(0.5, 0, 0),
+};
+/**
+ * v0.3.29 equipment indicators (equipment CAN take damage, characters can't):
+ *   every piece: an overhead HP bar (green → yellow at half → red at a quarter)
+ *   attackers (turret, cannon): a thin amber reload bar under it while reloading
+ * Small, fixed world size: they shrink with the battlefield when zoomed out.
+ */
+const BAR_W = 26, BAR_H = 3.2, BAR_Y = 40;
+const BAR = {
+  back: new THREE.MeshBasicMaterial({ color: 0x101c23, depthTest: false, transparent: true, opacity: 0.85 }),
+  hpHigh: new THREE.MeshBasicMaterial({ color: 0x7be25a, depthTest: false }),
+  hpMid: new THREE.MeshBasicMaterial({ color: 0xffd84a, depthTest: false }),
+  hpLow: new THREE.MeshBasicMaterial({ color: 0xff5a4a, depthTest: false }),
+  reload: new THREE.MeshBasicMaterial({ color: 0xffb94a, depthTest: false }),
 };
 G.barrel.rotateX(Math.PI / 2);   // points along -z (up the field) after the head turns
 
@@ -65,7 +81,7 @@ function build(kind: DeployKind, w: number, h: number, team: TeamId, ghost?: THR
 
 export class EquipmentView {
   readonly group = new THREE.Group();
-  private shown = new Map<number, { obj: THREE.Group; head: THREE.Object3D | null; facing: number }>();
+  private shown = new Map<number, { obj: THREE.Group; head: THREE.Object3D | null; facing: number; bar: THREE.Group; hp: THREE.Mesh; rl: THREE.Mesh | null; rlBack: THREE.Mesh | null }>();
   private ghost: THREE.Group | null = null;
   private ghostKey = '';
   private ring = new THREE.Mesh(G.ring, GHOST.ringOk);
@@ -78,7 +94,7 @@ export class EquipmentView {
   }
 
   /** Mirror the match's equipment list (adds / removes / turns turret heads). */
-  sync(list: readonly Equip[], dt: number): void {
+  sync(list: readonly Equip[], dt: number, camQ?: THREE.Quaternion): void {
     const alive = new Set<number>();
     for (const e of list) {
       alive.add(e.uid);
@@ -86,9 +102,34 @@ export class EquipmentView {
       if (!s) {
         const obj = build(e.kind, e.w, e.h, e.team);
         obj.position.set(e.x, 0, e.y);
-        this.group.add(obj);
-        s = { obj, head: obj.getObjectByName('head') ?? null, facing: e.facing };
+        // overhead indicators (billboarded below)
+        const bar = new THREE.Group();
+        const back = new THREE.Mesh(G.hpBack, BAR.back); back.scale.set(BAR_W + 1.5, BAR_H + 1.5, 1);
+        const hp = new THREE.Mesh(G.barFill, BAR.hpHigh); hp.scale.set(BAR_W, BAR_H, 1); hp.position.set(-BAR_W / 2, 0, 0.1);
+        back.renderOrder = 20; hp.renderOrder = 21;
+        bar.add(back, hp);
+        let rl: THREE.Mesh | null = null, rlBack: THREE.Mesh | null = null;
+        if (e.weapon) {
+          rlBack = new THREE.Mesh(G.hpBack, BAR.back); rlBack.scale.set(BAR_W + 1.5, 2.2, 1); rlBack.position.y = -BAR_H - 1;
+          rl = new THREE.Mesh(G.barFill, BAR.reload); rl.scale.set(BAR_W, 1.4, 1); rl.position.set(-BAR_W / 2, -BAR_H - 1, 0.1);
+          rlBack.renderOrder = 20; rl.renderOrder = 21;
+          bar.add(rlBack, rl);
+        }
+        bar.position.set(e.x, BAR_Y + (e.kind === 'shieldWall' ? -6 : 0), e.y);
+        this.group.add(obj, bar);
+        s = { obj, head: obj.getObjectByName('head') ?? null, facing: e.facing, bar, hp, rl, rlBack };
         this.shown.set(e.uid, s);
+      }
+      // HP bar
+      const f = Math.max(0, Math.min(1, e.hp / (e.maxHp || 1)));
+      s.hp.scale.x = Math.max(0.001, BAR_W * f);
+      s.hp.material = f <= 0.25 ? BAR.hpLow : f <= 0.5 ? BAR.hpMid : BAR.hpHigh;
+      if (camQ) s.bar.quaternion.copy(camQ);
+      // reload indicator: only while the magazine reloads
+      if (s.rl && s.rlBack && e.weapon) {
+        const on = e.weapon.reloading;
+        s.rl.visible = s.rlBack.visible = on;
+        if (on) s.rl.scale.x = Math.max(0.001, BAR_W * e.weapon.reloadProgress);
       }
       if (s.head) {
         let d = e.facing - s.facing; d = Math.atan2(Math.sin(d), Math.cos(d));
@@ -96,7 +137,7 @@ export class EquipmentView {
         s.head.rotation.y = -s.facing;
       }
     }
-    for (const [uid, s] of this.shown) if (!alive.has(uid)) { this.group.remove(s.obj); this.shown.delete(uid); }
+    for (const [uid, s] of this.shown) if (!alive.has(uid)) { this.group.remove(s.obj, s.bar); this.shown.delete(uid); }
   }
 
   /** Placement preview (null = hide). Range ring only for things that shoot. */
@@ -127,7 +168,7 @@ export class EquipmentView {
   }
 
   clear(): void {
-    for (const s of this.shown.values()) this.group.remove(s.obj);
+    for (const s of this.shown.values()) this.group.remove(s.obj, s.bar);
     this.shown.clear();
     this.setGhost(null);
   }
