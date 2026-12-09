@@ -27,6 +27,9 @@ export class CameraRig {
   /** Set whenever the picture needs redrawing. */
   changed = true;
 
+  /** Tactical view: ground seen along the bottom edge vs the top view (measured). */
+  private nearWidthRatio = 0.8;
+  private nearDownRatio = 0.7;
   private ray = new THREE.Raycaster();
   private ndc = new THREE.Vector2();
 
@@ -52,7 +55,12 @@ export class CameraRig {
     this.apply();
   }
 
-  setMode(mode: ViewMode): void { this.mode = mode; this.apply(); }
+  setMode(mode: ViewMode): void {
+    this.mode = mode;
+    this.apply();
+    // tactical: make sure the full grid width is visible along the bottom edge
+    if (mode === 'tactical' && this.zoom > 1.001) { this.fitNearEdge(CONFIG.grid.cols * CONFIG.grid.tile + 16); this.clamp(); this.apply(); }
+  }
 
   /** Push the shared state into the active Three.js camera. */
   apply(): void {
@@ -74,6 +82,13 @@ export class CameraRig {
       p.near = Math.max(1, dist * 0.05);
       p.far = dist * 6 + 4000;
       p.updateProjectionMatrix();
+      p.updateMatrixWorld();
+      // measure how much ground the bottom edge shows (depends only on angle + aspect)
+      const a = this.screenToGround(0, this.viewH), b = this.screenToGround(this.viewW, this.viewH);
+      if (a && b) {
+        this.nearWidthRatio = (b.x - a.x) / (halfW * 2);
+        this.nearDownRatio = (a.z - this.cz) / halfH;
+      }
     }
     this.changed = true;
   }
@@ -121,7 +136,11 @@ export class CameraRig {
     this.apply();
   }
 
-  /** Zoom until the territory grid's width fills the screen, centred on (tx, tz). */
+  /**
+   * Zoom until the territory grid's width fills the screen, centred on (tx, tz).
+   * Tactical view: the near (bottom) edge of the screen sees less ground, so
+   * zoom out until the whole grid width fits there too (v0.3.14).
+   */
   fitGridWidth(tx: number, tz: number): void {
     const g = CONFIG.grid, pad = CONFIG.camera.padding * 2;
     const gridW = g.cols * g.tile + 16;
@@ -130,6 +149,20 @@ export class CameraRig {
     this.following = true;
     this.clamp();
     this.apply();
+    if (this.mode === 'tactical') this.fitNearEdge(gridW);
+  }
+
+  /** Tactical: zoom out until the ground across the bottom of the screen is at least `width` wide. */
+  private fitNearEdge(width: number): void {
+    for (let n = 0; n < 4; n++) {
+      const a = this.screenToGround(0, this.viewH - 1), b = this.screenToGround(this.viewW, this.viewH - 1);
+      if (!a || !b) return;
+      const seen = b.x - a.x;
+      if (seen >= width - 1) return;
+      this.zoom = THREE.MathUtils.clamp(this.zoom * seen / width, 1, this.maxZoom);
+      this.clamp();
+      this.apply();
+    }
   }
 
   /** Glide toward a target (the commander) when zoomed in and following. */
@@ -143,13 +176,31 @@ export class CameraRig {
     this.apply();
   }
 
-  /** Keep the room on screen (uses the top-view extents for both views). */
+  /**
+   * Keep the camera on the room (v0.3.14 rules):
+   *  • top view: as before, plus enough extra at the bottom that the last
+   *    rows can sit above the joystick / FIRE / ammo counter
+   *  • tactical view: the near (bottom) edge of the screen shows less ground
+   *    than the top view, so limits use the real visible ground there. If
+   *    the whole grid width fits along the bottom edge, stay centred on it;
+   *    otherwise you can pan to either side edge. The last row can also
+   *    be brought above the bottom controls.
+   */
   clamp(): void {
     const s = this.scale, halfW = this.viewW / 2 / s, halfH = this.viewH / 2 / s;
-    const pad = CONFIG.camera.padding / s;
-    if (this.worldW + pad * 2 <= halfW * 2) this.cx = this.worldW / 2;
-    else this.cx = THREE.MathUtils.clamp(this.cx, halfW - pad, this.worldW + pad - halfW);
-    if (this.worldH + pad * 2 <= halfH * 2) this.cz = this.worldH / 2;
-    else this.cz = THREE.MathUtils.clamp(this.cz, halfH - pad, this.worldH + pad - halfH);
+    const pad = CONFIG.camera.padding / s, g = CONFIG.grid;
+    const gl = g.originX, gr = g.originX + g.cols * g.tile, gt = g.originY, gb = g.originY + g.rows * g.tile;
+    const hud = halfH * 2 * 0.16; // bottom controls cover roughly this much of the screen
+    if (this.mode === 'top') {
+      if (this.worldW + pad * 2 <= halfW * 2) this.cx = this.worldW / 2;
+      else this.cx = THREE.MathUtils.clamp(this.cx, halfW - pad, this.worldW + pad - halfW);
+      if (this.worldH + pad * 2 <= halfH * 2) this.cz = this.worldH / 2;
+      else this.cz = THREE.MathUtils.clamp(this.cz, halfH - pad, Math.max(this.worldH + pad - halfH, gb + hud - halfH));
+      return;
+    }
+    const nearHalfW = halfW * this.nearWidthRatio, nearDown = halfH * this.nearDownRatio;
+    if (gr - gl + 16 <= nearHalfW * 2) this.cx = (gl + gr) / 2;
+    else this.cx = THREE.MathUtils.clamp(this.cx, gl - 8 + nearHalfW, gr + 8 - nearHalfW);
+    this.cz = THREE.MathUtils.clamp(this.cz, gt, gb + hud * this.nearDownRatio - nearDown);
   }
 }

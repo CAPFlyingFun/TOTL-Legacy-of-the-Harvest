@@ -9,7 +9,7 @@
    ===================================================================== */
 import { CONFIG, VERSION, TEAM, type TeamId } from './sim/config';
 import { Match, type ControlMode, type MatchOptions, type MatchResult } from './sim/match';
-import { Battlefield, type Quality } from './render/battlefield';
+import { Battlefield, turnToward, type Quality } from './render/battlefield';
 import type { ViewMode } from './render/cameraRig';
 import { ArenaInput } from './input/arenaInput';
 import { COLLISION_MODES, type CollisionMode } from './sim/movement';
@@ -46,6 +46,8 @@ export class Game {
   collisionMode: CollisionMode = CONFIG.collision.defaultMode;
   private moveState = '';
   private lastJoyTap = 0;
+  private shownAim: { x: number; y: number } | null = null;
+  private frameDt = 1 / 60;
   readonly hudEditor = new HudEditor({ ensureControls: () => this.ensureAmmoHud(), onClose: s => this.hudClosed(s) });
   private hudPreview = false;
 
@@ -141,6 +143,7 @@ export class Game {
     this.last = now;
     if (this.isActive() && shell().currentScreen() === 'battle' && !document.hidden) {
       const m = this.match!;
+      this.frameDt = dt;
       this.applyControls(m);
       m.update(dt);
       this.updateFireButton(m);
@@ -221,7 +224,14 @@ export class Game {
       const c = m.commander, dx = m.autoTarget.x - c.x, dy = m.autoTarget.y - c.y, len = Math.hypot(dx, dy);
       if (len > 1e-3) shown = { x: dx / len, y: dy / len };
     }
-    this.field.aim = shown;
+    // v0.3.14: the aim line swings smoothly (slight lerp) instead of snapping
+    if (!shown) this.shownAim = null;
+    else if (!this.shownAim) this.shownAim = shown;
+    else {
+      const a = turnToward(Math.atan2(this.shownAim.y, this.shownAim.x), Math.atan2(shown.y, shown.x), this.frameDt, 14);
+      this.shownAim = { x: Math.cos(a), y: Math.sin(a) };
+    }
+    this.field.aim = this.shownAim;
   }
 
   /** Unit aim direction in room coords, or null when not aiming. */

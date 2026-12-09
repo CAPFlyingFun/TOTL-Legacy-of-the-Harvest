@@ -8,13 +8,20 @@
    ===================================================================== */
 import * as THREE from 'three';
 import { CONFIG, TEAM } from '../sim/config';
-import type { Match, Entity } from '../sim/match';
+import type { Match } from '../sim/match';
 import { CameraRig, type ViewMode } from './cameraRig';
 import { TerritoryLayer } from './territory';
 import { buildRoom } from './room';
 import { ModelLibrary, animateUnit, type UnitKind } from './models';
 import { CombatEffects } from './effects';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
+
+/** Rotate angle `from` toward `to` along the short way, easing at `rate` per second. */
+export function turnToward(from: number, to: number, dt: number, rate: number): number {
+  let d = to - from;
+  d = Math.atan2(Math.sin(d), Math.cos(d));
+  return from + d * (1 - Math.exp(-rate * dt));
+}
 
 /** Room coordinates (x, y) → Three.js world (x, 0, z). */
 const toWorld = (x: number, y: number, h = 0) => new THREE.Vector3(x, h, y);
@@ -38,6 +45,7 @@ export class Battlefield {
   private showcase: THREE.Group | null = null;
   private brush: THREE.Mesh;
   private clock = 0;
+  private shownFacing: number | null = null;
   private quality: Quality = 'High';
   stats = { drawCalls: 0, triangles: 0, frameMs: 0 };
 
@@ -102,6 +110,7 @@ export class Battlefield {
     this.territory.setGrid(match ? match.grid : null);
     this.matchLayer.clear();
     this.commander = null;
+    this.shownFacing = null;
     this.effects.clear();
     if (!match) return;
 
@@ -161,11 +170,6 @@ export class Battlefield {
     this.rig.changed = true;
   }
 
-  private placeUnit(obj: THREE.Object3D, e: Entity): void {
-    obj.position.set(e.x, 0, e.y);
-    obj.rotation.y = Math.PI - (e.facing || 0); // facing 0 = up the field (-Z)
-  }
-
   /** Draw one frame. dt in seconds. */
   render(dt: number): void {
     if (!this.match || !this.resize()) return;
@@ -177,7 +181,11 @@ export class Battlefield {
 
     const m = this.match, c = m.commander;
     if (this.commander) {
-      this.placeUnit(this.commander, c);
+      // v0.3.14: turn smoothly instead of snapping (quick left/right target
+      // switches were dizzying). Visual only; shots still go exactly where aimed.
+      this.shownFacing = turnToward(this.shownFacing ?? (c.facing || 0), c.facing || 0, dt, 12);
+      this.commander.position.set(c.x, 0, c.y);
+      this.commander.rotation.y = Math.PI - this.shownFacing;
       this.commander.userData.walk = m.moving;
       animateUnit(this.commander, this.clock);
     }

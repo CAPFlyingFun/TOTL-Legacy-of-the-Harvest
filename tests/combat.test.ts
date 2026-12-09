@@ -476,3 +476,28 @@ describe('scoring: bases are excluded', () => {
     expect(m.scoreCounts().lettuce).toBe(m.scoreCounts().total);
   });
 });
+
+describe('Auto never stalls (v0.3.14 fix)', () => {
+  it('keeps shooting for a whole 7-minute match, even after nearby tiles hide behind the base', () => {
+    const m = new Match({ mode: 'auto' });
+    let t = 0, last = 0, gap = 0, prev = m.weapon.ammo;
+    for (let i = 0; i < 420 * 30 && m.phase === 'running'; i++) {
+      m.update(1 / 30); t += 1 / 30;
+      if (m.weapon.ammo < prev) { gap = Math.max(gap, t - last); last = t; }
+      prev = m.weapon.ammo;
+    }
+    expect(gap).toBeLessThan(WEAPONS.rifle.reloadTime + 2);   // only reload pauses
+    expect(m.percents().orange).toBeGreaterThan(75);
+  });
+
+  it('walks toward ground it can hit when everything close is behind a base', () => {
+    const m = setup(1, 1); m.mode = 'auto';
+    const lb = CONFIG.bases[1];
+    for (let r = 0; r < CONFIG.grid.rows; r++) for (let c = 0; c < CONFIG.grid.cols; c++) m.grid.setCell(c, r, TEAM.ORANGE, 1);
+    for (let r = lb.row; r < lb.row + lb.h; r++) m.grid.setCell(lb.col + lb.w, r, TEAM.LETTUCE, 1); // hidden behind the base
+    for (let r = 40; r < 44; r++) for (let c = 40; c < 44; c++) m.grid.setCell(c, r, TEAM.LETTUCE, 1); // far away, in the open
+    const p = cellCenter(lb.col - 3, lb.row + 3); m.commander.x = p.x; m.commander.y = p.y;
+    run(m, 20);
+    expect(m.grid.ownerAt(41, 41)).toBe(TEAM.ORANGE);
+  });
+});

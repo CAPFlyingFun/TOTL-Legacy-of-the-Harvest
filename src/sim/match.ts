@@ -228,7 +228,7 @@ export class Match {
         if (d <= max2) cand.push([d, i]);
       }
     cand.sort((a, b) => a[0] - b[0]);
-    for (let k = 0; k < cand.length && k < 60; k++)
+    for (let k = 0; k < cand.length; k++)
       if (this.clearShot(x, y, cand[k][1])) return cand[k][1];
     return -1;
   }

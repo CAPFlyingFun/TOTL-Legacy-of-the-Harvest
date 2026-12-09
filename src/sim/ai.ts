@@ -41,9 +41,12 @@ export class AIController {
   private targetTile = -1;
   private targetUnit: Entity | null = null;
   private timer = 0;
+  /** Auto: a reachable enemy tile farther than detection range to walk toward. */
+  private far: { x: number; y: number } | null = null;
+  private farTimer = 0;
   private move: Pt = { x: 0, y: 0 };
 
-  reset(): void { this.target = null; this.kind = null; this.targetTile = -1; this.targetUnit = null; this.timer = 0; this.state = 'hold'; this.move = { x: 0, y: 0 }; }
+  reset(): void { this.far = null; this.farTimer = 0; this.target = null; this.kind = null; this.targetTile = -1; this.targetUnit = null; this.timer = 0; this.state = 'hold'; this.move = { x: 0, y: 0 }; }
 
   think(m: Match, me: Commander, dt: number, canMove: boolean): AIOutput {
     this.timer -= dt;
@@ -98,8 +101,19 @@ export class AIController {
       //    block shots, so tiles behind/under a base are skipped), without
       //    needless switching
       const inRange = this.frontTiles <= TUNING.detectRange ? m.nearestReachableEnemyTile(me.team, c.x, c.y, TUNING.detectRange) : -1;
-      if (inRange < 0) { this.kind = null; this.target = null; this.targetTile = -1; }
-      else {
+      if (inRange < 0) {
+        this.kind = null; this.target = null; this.targetTile = -1;
+        // v0.3.14 fix: nothing shootable nearby (e.g. every close tile hides
+        // behind a base) → find the nearest reachable tile anywhere so Auto
+        // walks to it instead of standing still. Checked once a second.
+        this.farTimer -= TUNING.retargetEvery;
+        if (this.farTimer <= 0 || !this.far) {
+          this.farTimer = 1;
+          const i = m.nearestReachableEnemyTile(me.team, c.x, c.y, 200);
+          this.far = i >= 0 ? m.tileCenter(i) : null;
+        }
+      } else this.far = null;
+      if (inRange >= 0) {
         const keep = this.kind === 'tile' && this.targetTile >= 0 && m.grid.owner[this.targetTile] !== me.team &&
           !m.locked[this.targetTile] && m.clearShot(c.x, c.y, this.targetTile);
         if (keep) {
@@ -110,8 +124,11 @@ export class AIController {
     }
 
     // movement (only used in full Auto)
-    const D = this.frontTiles;
+    // distance to the ground we can actually shoot (falls back to the nearest enemy tile)
+    const D = this.kind === 'tile' && this.target ? Math.hypot(this.target.x - c.x, this.target.y - c.y) / T
+      : this.far ? Math.hypot(this.far.x - c.x, this.far.y - c.y) / T : this.frontTiles;
     if (this.state === 'retreat') this.state = 'hold';
+    if (!this.kind && frontPt) this.state = 'advance';   // nothing to shoot here: go find something
     if (D > TUNING.advanceBeyond) this.state = 'advance';
     else if (this.state === 'advance' && D <= TUNING.preferMax) this.state = 'hold';
     if (D < TUNING.preferMin) this.state = 'back';
@@ -119,8 +136,8 @@ export class AIController {
     const tooCloseUnit = threat && td < TUNING.preferMin * T;
 
     if (tooCloseUnit) this.setMove(c.x - threat!.x, c.y - threat!.y);
-    else if (this.state === 'advance' && (this.target || frontPt)) {
-      const goal = this.kind === 'tile' && this.target ? this.target : frontPt!;
+    else if (this.state === 'advance' && (this.target || this.far || frontPt)) {
+      const goal = this.kind === 'tile' && this.target ? this.target : this.far ?? frontPt!;
       this.setMove(goal.x - c.x, goal.y - c.y);
     }
     else if (this.state === 'back' && frontPt) this.setMove(c.x - frontPt.x, c.y - frontPt.y);
