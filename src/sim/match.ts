@@ -98,6 +98,11 @@ export class Match {
   readonly player: Commander;
   /** The Lettuce bot commander (same Commander + AI + rules as the player), or null. */
   readonly bot: Commander | null;
+  /**
+   * v0.3.24: shots that flipped tiles in the last 10 s (where, which team
+   * shot, when). The coach reads it to see what the enemy just took.
+   */
+  readonly flips: { x: number; y: number; team: TeamId; t: number }[] = [];
   /** Match random numbers (AI target picks). Seeded so a match can be replayed. */
   readonly rand: () => number;
 
@@ -371,10 +376,14 @@ export class Match {
   private stepProjectiles(dt: number): void {
     for (const p of this.projectiles) {
       const hit = advanceProjectile(p, p.speed * dt, this.grid, this.locked, this.stats[p.team]);
-      if (hit) this.events.push({ type: 'impact', ...hit });
+      if (hit) {
+        this.events.push({ type: 'impact', ...hit });
+        if (hit.flipped > 0) this.flips.push({ x: hit.x, y: hit.y, team: hit.team, t: this.elapsed });
+      }
     }
     for (let i = this.projectiles.length - 1; i >= 0; i--) if (!this.projectiles[i].alive) this.projectiles.splice(i, 1);
     if (this.events.length > 200) this.events.splice(0, this.events.length - 200);
+    while (this.flips.length && this.elapsed - this.flips[0].t > 10) this.flips.shift();
   }
 
   private add(e: Entity): Entity { this.entities.push(e); this.spatial.insert(e); return e; }

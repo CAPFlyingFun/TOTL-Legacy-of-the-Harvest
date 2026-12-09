@@ -29,14 +29,15 @@ import type { Entity, Match } from './match';
 import type { Commander } from './commander';
 import { PatternState, pickByPattern } from './patterns';
 import { Perlin } from './noise';
+import { Coach } from './plays';
 
 /** v0.3.23 Perlin: how fast the walking sway and aim wobble change (cycles-ish per second). */
 const SWAY_SPEED = 0.35, WOBBLE_SPEED = 0.6;
 
 /** v0.3.24 brain: what it's doing is only dropped for an option scoring at least this ratio of it, plus this margin. */
 const SWITCH_RATIO = 1.3, SWITCH_MARGIN = 8;
-type MoveChoice = 'hold' | 'advance' | 'back' | 'roam';
-const MOVE_CHOICES: MoveChoice[] = ['hold', 'advance', 'back', 'roam'];
+type MoveChoice = 'hold' | 'advance' | 'back' | 'roam' | 'play';
+const MOVE_CHOICES: MoveChoice[] = ['hold', 'advance', 'back', 'roam', 'play'];
 /** v0.3.22: no progress toward a walking goal for this long = give the goal up. */
 const STUCK_SECONDS = 3;
 
@@ -50,12 +51,16 @@ export class AIController {
   kind: TargetKind = null;
   /** Distance to the nearest enemy tile, in tiles (for the dev readout). */
   frontTiles = Infinity;
-  state: 'hold' | 'advance' | 'back' | 'retreat' | 'roam' = 'hold';
+  state: 'hold' | 'advance' | 'back' | 'retreat' | 'roam' | 'play' = 'hold';
+  /** v0.3.24: the coach calling plays (plays.ts). */
+  readonly coach = new Coach();
+  private stuckAt = -999;
+  private playSeen = -1;
   private targetTile = -1;
   private targetUnit: Entity | null = null;
   private timer = 0;
   /** v0.3.24: the last movement scores (dev readout). */
-  scores: Record<MoveChoice, number> = { hold: 0, advance: 0, back: 0, roam: 0 };
+  scores: Record<MoveChoice, number> = { hold: 0, advance: 0, back: 0, roam: 0, play: 0 };
 
   private bestDist = Infinity;
   private stuckSince = 0;
@@ -72,11 +77,12 @@ export class AIController {
   /** v0.3.23: this brain's own smooth-random source (seeded from the match). */
   private noise: Perlin | null = null;
 
-  reset(): void { this.noise = null; this.resetRest(); }
+  reset(): void { this.noise = null; this.coach.reset(); this.resetRest(); }
   private resetRest(): void { this.roamTile = -1; this.roamGoal = null; this.far = null; this.farTimer = 0; this.target = null; this.kind = null; this.targetTile = -1; this.targetUnit = null; this.timer = 0; this.state = 'hold'; this.move = { x: 0, y: 0 }; }
 
   think(m: Match, me: Commander, dt: number, canMove: boolean): AIOutput {
     this.paint.tick(m, dt);
+    this.coach.tick(m, me, dt, m.elapsed - this.stuckAt < 4);
     this.timer -= dt;
     if (this.timer <= 0 || !this.valid(m, me)) {
       this.timer = TUNING.retargetEvery;
@@ -150,12 +156,16 @@ export class AIController {
       //    until it's painted; then pick a RANDOM enemy tile in range that
       //    touches our colour and can be hit. Falls back to the nearest
       //    reachable tile if nothing in range touches our colour.
-      const keepCur = this.kind === 'tile' && this.targetTile >= 0 && m.grid.owner[this.targetTile] !== me.team &&
+      // a new play was called: pick a fresh target for it
+      const newPlay = this.coach.since !== this.playSeen;
+      this.playSeen = this.coach.since;
+      const call = this.coach.call;
+      const keepCur = !newPlay && this.kind === 'tile' && this.targetTile >= 0 && m.grid.owner[this.targetTile] !== me.team &&
         !m.locked[this.targetTile] && m.clearShot(c.x, c.y, this.targetTile) &&
         Math.hypot(m.tileCenter(this.targetTile).x - c.x, m.tileCenter(this.targetTile).y - c.y) / T <= TUNING.detectRange;
       let inRange = keepCur ? this.targetTile : -1;
       if (inRange < 0 && this.frontTiles <= TUNING.detectRange) {
-        inRange = pickByPattern(m, this.paint, me.team, c.x, c.y, TUNING.detectRange);
+        inRange = pickByPattern(m, this.paint, me.team, c.x, c.y, TUNING.detectRange, call.focus);
         if (inRange < 0) inRange = m.nearestReachableEnemyTile(me.team, c.x, c.y, TUNING.detectRange);
       }
       // Full Auto also roams: sometimes it picks a front-line spot ANYWHERE on the
@@ -197,36 +207,44 @@ export class AIController {
     // scores itself 0–100; the best one wins, but what it's already doing is
     // HELD TO (commitment): it only switches when another option clearly beats
     // it (SWITCH_RATIO x its score + SWITCH_MARGIN), or in an emergency.
-    const sc: Record<MoveChoice, number> = { hold: 0, advance: 0, back: 0, roam: 0 };
+    const sc: Record<MoveChoice, number> = { hold: 0, advance: 0, back: 0, roam: 0, play: 0 };
     const near = Math.min(D, this.frontTiles);   // backing off is about the CLOSEST enemy ground
+    // the called play can dare closer (fast break, press) or keep extra room (prevent defense)
+    const call = this.coach.call, goal = call.goal;
+    const minD = Math.max(1, Math.min(TUNING.preferMax - 1, TUNING.preferMin + call.backOff));
+    const goalD = goal ? Math.hypot(goal.x - c.x, goal.y - c.y) / T : 0;
     sc.hold = this.kind ? 30 : 5;                                     // something to shoot: stay and shoot it
     if (!this.kind && (frontPt || this.far)) sc.advance = 50;         // nothing to shoot here: go find something
     if (D > TUNING.advanceBeyond) sc.advance = Math.max(sc.advance, 40 + (D - TUNING.advanceBeyond) * 3);
     else if (prevState === 'advance' && D > TUNING.preferMax) sc.advance = Math.max(sc.advance, 35);   // finish the walk in
-    if (near < TUNING.preferMin) sc.back = 60 + (TUNING.preferMin - near) * 10;
-    else if (prevState === 'back' && near < Math.min(TUNING.preferMin + 2, TUNING.preferMax)) sc.back = 40;   // a little extra room
+    if (near < minD) sc.back = 60 + (minD - near) * 10;
+    else if (prevState === 'back' && near < Math.min(minD + 2, TUNING.preferMax)) sc.back = 40;   // a little extra room
     if (this.roamGoal) sc.roam = 55;
+    // the play wants us over there: walk until it's within shooting distance
+    // (preferMax), then stop and paint — never all the way onto the front edge
+    if (goal && goalD > TUNING.preferMax + 3) sc.play = 52;
+    else if (goal && prevState === 'play' && goalD > TUNING.preferMax) sc.play = 40;   // finish getting there
     let best: MoveChoice = 'hold';
     for (const k of MOVE_CHOICES) if (sc[k] > sc[best]) best = k;
     let st: typeof this.state = best;
     if (prevState !== 'retreat') {
       const cur = prevState as MoveChoice, curScore = sc[cur];
-      const emergency = best === 'back' && near < TUNING.preferMin - 2;
+      const emergency = best === 'back' && near < minD - 2;
       if (curScore > 0 && !emergency && sc[best] < curScore * SWITCH_RATIO + SWITCH_MARGIN) st = cur;   // held to
     }
     if (st === 'back' && this.roamGoal) { this.roamTile = -1; this.roamGoal = null; }   // backing off ends a roam
     this.scores = sc;
     // walking but not getting anywhere (e.g. a base in the way)? give up that
     // goal after a few seconds instead of pushing against it all match (v0.3.22)
-    const moving = st === 'roam' || st === 'advance';
+    const moving = st === 'roam' || st === 'advance' || st === 'play';
     if (moving) {
-      const goal = st === 'roam' ? this.roamGoal : (this.far ?? this.target ?? frontPt);
-      const dist = goal ? Math.hypot(goal.x - c.x, goal.y - c.y) : 0;
+      const g = st === 'roam' ? this.roamGoal : st === 'play' ? goal : (this.far ?? this.target ?? frontPt);
+      const dist = g ? Math.hypot(g.x - c.x, g.y - c.y) : 0;
       if (dist < this.bestDist - T) { this.bestDist = dist; this.stuckSince = m.elapsed; }
       else if (m.elapsed - this.stuckSince > STUCK_SECONDS) {
         this.roamTile = -1; this.roamGoal = null; this.far = null; this.farTimer = 0;
         this.bestDist = Infinity; this.stuckSince = m.elapsed;
-        st = 'hold';
+        st = 'hold'; this.stuckAt = m.elapsed;   // (the coach hears about it: cut-through)
       }
     } else { this.bestDist = Infinity; this.stuckSince = m.elapsed; }
     this.state = st;
@@ -238,6 +256,7 @@ export class AIController {
       this.setMove(goal.x - c.x, goal.y - c.y);
     }
     else if (this.state === 'roam' && this.roamGoal) this.setMove(this.roamGoal.x - c.x, this.roamGoal.y - c.y);
+    else if (this.state === 'play' && goal) this.setMove(goal.x - c.x, goal.y - c.y);
     else if (this.state === 'back' && frontPt) this.setMove(c.x - frontPt.x, c.y - frontPt.y);
     else this.move = { x: 0, y: 0 };
   }

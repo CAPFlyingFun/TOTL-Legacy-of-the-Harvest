@@ -75,20 +75,24 @@ const cellOf = (m: Match, i: number) => ({ c: i % m.grid.cols, r: (i / m.grid.co
  * Pick the next target tile for this pattern from the front line within
  * `range` tiles of (x,y). Returns -1 if nothing can be hit.
  */
-export function pickByPattern(m: Match, st: PatternState, team: TeamId, x: number, y: number, range: number): number {
-  const i = pickInner(m, st, team, x, y, range);
+export function pickByPattern(m: Match, st: PatternState, team: TeamId, x: number, y: number, range: number,
+  focus: { x: number; y: number } | null = null): number {
+  const i = pickInner(m, st, team, x, y, range, focus);
   if (i >= 0) st.last = cellOf(m, i);
   return i;
 }
 
-function pickInner(m: Match, st: PatternState, team: TeamId, x: number, y: number, range: number): number {
+function pickInner(m: Match, st: PatternState, team: TeamId, x: number, y: number, range: number,
+  focus: { x: number; y: number } | null): number {
   let pool = m.frontTiles(team, x, y, range);
   if (!pool.length) return -1;
   // v0.3.22: work the NEAREST stretch of the front (the closest third of the
   // front tiles in range, at least 8) instead of anywhere within range — less
-  // running back and forth across the map.
+  // running back and forth across the map. v0.3.24: nearest to the called
+  // PLAY's focus point when there is one (plays.ts).
   {
-    const g0 = CONFIG.grid, cx = (x - g0.originX) / g0.tile - 0.5, cy = (y - g0.originY) / g0.tile - 0.5;
+    const f = focus ?? { x, y };
+    const g0 = CONFIG.grid, cx = (f.x - g0.originX) / g0.tile - 0.5, cy = (f.y - g0.originY) / g0.tile - 0.5;
     const dd = (j: number) => { const p = cellOf(m, j); return (p.c - cx) ** 2 + (p.r - cy) ** 2; };
     pool.sort((a, b) => dd(a) - dd(b));
     pool = pool.slice(0, Math.max(8, Math.ceil(pool.length * NEAREST_SHARE)));

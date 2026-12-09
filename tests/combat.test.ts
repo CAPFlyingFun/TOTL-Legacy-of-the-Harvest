@@ -704,3 +704,85 @@ describe('lerp + Perlin (v0.3.23)', () => {
     TUNING.smoothDraw = 1;
   });
 });
+
+describe('the playbook (v0.3.24)', () => {
+  /** AI vs AI match a little way in, with the coach ready to re-read the game. */
+  function aiMatch(seconds = 3) {
+    const m = new Match({ mode: 'auto', seed: 11 });
+    run(m, seconds);
+    return m;
+  }
+  const recall = (m: Match) => { m.player.ai.coach.since = -99; (m.player.ai.coach as any).timer = 0; m.update(1 / 30); return m.player.ai.coach.play; };
+
+  it('fast break 🏀: called the moment the enemy starts a reload', () => {
+    const m = aiMatch();
+    const bw = m.bot!.weapon; bw.ammo = 0; bw.reloadLeft = 4;
+    m.bot!.entity.x = m.player.entity.x + 20 * CONFIG.grid.tile; m.bot!.entity.y = m.player.entity.y - 10 * CONFIG.grid.tile;   // within 40 tiles
+    m.player.weapon.ammo = 30;
+    expect(recall(m)).toBe('fastbreak');
+    const call = m.player.ai.coach.call;
+    expect(call.backOff).toBeLessThan(0);   // dares closer
+  });
+
+  it('press ⏩ when behind late, prevent defense ⏱️ when ahead late', () => {
+    const m = aiMatch();
+    m.timeLeft = m.duration * 0.2;
+    // Lettuce way ahead
+    for (let i = 0; i < m.grid.size; i++) if (!m.locked[i] && (i % m.grid.cols) > 25) m.grid.setTile(i, TEAM.LETTUCE, 1);
+    expect(recall(m)).toBe('press');
+    for (let i = 0; i < m.grid.size; i++) if (!m.locked[i] && (i % m.grid.cols) < 35) m.grid.setTile(i, TEAM.ORANGE, 1);
+    m.player.ai.coach.play = 'standard';
+    expect(recall(m)).toBe('prevent');
+    expect(m.player.ai.coach.call.backOff).toBeGreaterThan(0);   // keeps extra room
+  });
+
+  it('zone defense 🧱 when the enemy is stealing tiles near our base', () => {
+    const m = aiMatch();
+    const home = m.baseOf(TEAM.ORANGE);
+    for (let k = 0; k < 8; k++) m.flips.push({ x: home.x + 60 + k * 14, y: home.y - 80, team: TEAM.LETTUCE, t: m.elapsed });
+    // (enough for zone, not for man-to-man)
+    expect(recall(m)).toBe('zone');
+    const f = m.player.ai.coach.call.focus!;
+    expect(Math.hypot(f.x - home.x, f.y - home.y) / CONFIG.grid.tile).toBeLessThan(25);
+  });
+
+  it('flank 🏈 when the enemy commander is right there', () => {
+    const m = aiMatch();
+    const e = m.bot!.entity, c = m.player.entity;
+    e.x = c.x + 8 * CONFIG.grid.tile; e.y = c.y;
+    const p = recall(m);
+    expect(p).toBe('flank');
+    const g = m.player.ai.coach.call.goal!;
+    expect(Math.hypot(g.x - e.x, g.y - e.y)).toBeGreaterThan(Math.hypot(c.x - e.x, c.y - e.y));   // away from them
+  });
+
+  it('commitment: a play is held for a while instead of flip-flopping', () => {
+    const m = aiMatch();
+    const coach = m.player.ai.coach;
+    coach.play = 'man'; coach.since = m.elapsed;
+    // man-to-man still makes sense (they've been taking tiles, far from our base),
+    // so standard (30) can't take over a fresh play straight away
+    const far = m.baseOf(TEAM.LETTUCE);
+    for (let k = 0; k < 10; k++) m.flips.push({ x: far.x - 200 - k * 14, y: far.y + 200, team: TEAM.LETTUCE, t: m.elapsed });
+    for (let k = 0; k < 20; k++) m.update(1 / 30);
+    expect(['man', 'fastbreak']).toContain(coach.play);
+  });
+
+  it('a locked play stays (dev menu / tests)', () => {
+    const m = aiMatch();
+    m.player.ai.coach.lock = 'cut';
+    run(m, 2);
+    expect(m.player.ai.coach.play).toBe('cut');
+  });
+
+  it('the coach beats "standard only" over a few full matches', () => {
+    let coach = 0, std = 0;
+    for (let s = 1; s <= 3; s++) {
+      const m = new Match({ mode: 'auto', seed: 500 + s });
+      m.bot!.ai.coach.lock = 'standard';
+      while (m.phase === 'running') m.update(1 / 30);
+      if (m.result!.winner === 'orange') coach++; else std++;
+    }
+    expect(coach).toBeGreaterThanOrEqual(2);
+  });
+});

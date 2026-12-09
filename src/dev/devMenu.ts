@@ -7,6 +7,7 @@ import { CONFIG, TEAM, VERSION, WEAPONS, WEAPON_DEFAULTS, saveWeaponOverride, re
 import { Scenarios } from '../sim/scenarios';
 import type { CollisionMode } from '../sim/movement';
 import type { PaintPattern } from '../sim/patterns';
+import { PLAYS, PLAY_INFO, type Play } from '../sim/plays';
 import { TUNING, saveTuning, resetTuning, type Tuning } from '../sim/tuning';
 import { shell } from '../shell/shellApi';
 import type { Game } from '../game';
@@ -72,7 +73,9 @@ export class DevMenu {
               <button data-v="auto" class="on">Auto</button><button data-v="semi">Semi (stands still)</button><button data-v="manual">Idle</button></div></div>
             <div class="setting-row"><span>Painting pattern (both)</span><div class="seg" id="dev-pattern">
               <button data-v="mixed" class="on">Mixed</button><button data-v="loose">Loose</button><button data-v="runs">Runs</button><button data-v="stripes">Stripes</button><button data-v="rings">Rings</button><button data-v="drift">Drift</button></div></div>
-            <p class="muted">Same commander, rifle, magazine, movement rules and AI as yours. Put yourself in Auto to watch AI vs AI. Mixed = each side switches pattern at random about once a minute.</p>
+            <div class="setting-row"><span>Play (both) 🏈🏀</span><div class="seg" id="dev-play">
+              <button data-v="coach" class="on">Coach calls</button>${PLAYS.map(p => `<button data-v="${p}">${PLAY_INFO[p].emoji} ${esc(PLAY_INFO[p].name)}</button>`).join('')}</div></div>
+            <p class="muted">Same commander, rifle, magazine, movement rules and AI as yours. Put yourself in Auto to watch AI vs AI. Mixed = each side switches pattern at random about once a minute. Coach calls = each side's coach picks plays from the game situation; pick one play to lock both sides to it.</p>
           </div>
           <div class="panel">
             <h2>Rapid Paint Rifle (saved on this device)</h2>
@@ -215,6 +218,13 @@ export class DevMenu {
       if (!v || !m?.bot) return;
       m.bot.control = v; m.bot.moveX = m.bot.moveY = 0;
       this.seg(this.$('#dev-bot'), v);
+    };
+
+    this.$('#dev-play').onclick = e => {
+      const v = (e.target as HTMLElement).dataset.v, m = g.match;
+      if (!v || !m) return;
+      for (const c of m.commanders) c.ai.coach.lock = v === 'coach' ? null : v as Play;
+      this.seg(this.$('#dev-play'), v);
     };
 
     this.$('#dev-pattern').onclick = e => {
@@ -386,6 +396,7 @@ export class DevMenu {
         stat('Next shot', m.reload > 0 ? m.reload.toFixed(2) + ' s' : 'ready') +
         stat('Last wait', m.weapon.lastInterval.toFixed(2) + ' s') +
         stat('Shots in flight', m.projectiles.length) +
+        stat('Plays', m.commanders.map(c => (c.team === 1 ? '🍊 ' : '🥬 ') + PLAY_INFO[c.ai.coach.play].emoji + ' ' + PLAY_INFO[c.ai.coach.play].name + (c.ai.coach.lock ? ' (locked)' : ` (${Math.round(m.elapsed - c.ai.coach.since)}s)`)).join(' · ')) +
         stat('Patterns', m.commanders.map(c => (c.team === 1 ? '🍊 ' : '🥬 ') + c.ai.paint.pattern + (c.ai.paint.lock ? '' : ` (${Math.ceil(c.ai.paint.timer)}s)`)).join(' · ')) +
         (m.bot ? stat('🥬 Bot', `${m.bot.control} · ${m.bot.ai.state} · ${m.bot.weapon.reloading ? 'reloading' : m.bot.weapon.ammo + '/' + m.bot.weapon.magazine}`) : '') +
         stat('Control', m.mode + (m.mode !== 'manual' ? ` · ${m.player.ai.kind || 'no target'}` : '')) +
