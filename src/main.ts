@@ -8,6 +8,9 @@ import './shell/shell.js';
 import { Game } from './game';
 import { DevMenu } from './dev/devMenu';
 import { setupPwa } from './pwa/pwa';
+import { setupViewport } from './viewport';
+
+setupViewport(); // real screen height + safe areas, before anything is laid out
 
 // No page zoom anywhere: block Safari's pinch gesture on the page itself.
 // (Pinch zoom inside the arena is handled by the engine, so it still works.)

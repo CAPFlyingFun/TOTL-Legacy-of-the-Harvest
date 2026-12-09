@@ -1553,11 +1553,26 @@
    display: none
   }
 
-  /* ---- v0.3.2 (Claude): app-like screen on phones ----
-     The page itself never scrolls, bounces or zooms. Tall menus scroll
-     inside .app; the battle screen is locked to the screen size. */
-  html,
-  body {
+  /* ---- v0.3.3 (Claude): full-screen layout on every device ----
+     Two layers:
+       1. BACKGROUND: html + body paint the theme colour edge to edge,
+          including under the status bar, notch and home indicator.
+          No black anywhere.
+       2. CONTENT: .app is exactly the real screen height (--app-h, measured
+          in src/viewport.ts) and pads itself by the safe areas, so buttons
+          never sit under the notch, status bar or home indicator.
+     Safe areas are CSS variables so tests and the dev menu can simulate
+     a notch on any screen. The page never scrolls, bounces or zooms. */
+  :root {
+   --sat: env(safe-area-inset-top, 0px);
+   --sar: env(safe-area-inset-right, 0px);
+   --sab: env(safe-area-inset-bottom, 0px);
+   --sal: env(safe-area-inset-left, 0px);
+   --app-h: 100dvh
+  }
+
+  html {
+   background: #07111d;
    height: 100%;
    overflow: hidden;
    overscroll-behavior: none
@@ -1565,8 +1580,14 @@
 
   body {
    position: fixed;
-   inset: 0;
-   width: 100%
+   top: 0;
+   left: 0;
+   right: 0;
+   height: var(--app-h);
+   min-height: 0;
+   overflow: hidden;
+   overscroll-behavior: none;
+   background: radial-gradient(ellipse at 50% 0, #213c56, #07111d 68%) #07111d
   }
 
   /* Every tap is a plain tap: disables iOS double-tap zoom without delaying taps */
@@ -1575,8 +1596,9 @@
   }
 
   .app {
-   height: 100%;
+   height: var(--app-h);
    min-height: 0;
+   padding: calc(var(--sat) + 8px) calc(var(--sar) + 10px) calc(var(--sab) + 8px) calc(var(--sal) + 10px);
    overflow-x: hidden;
    overflow-y: auto;
    overscroll-behavior: contain;
@@ -1585,6 +1607,18 @@
 
   .app.in-battle {
    overflow: hidden
+  }
+
+  /* Battle screen fills whatever height is left; the arena takes the slack */
+  .battle-screen.active,
+  .app.in-battle .battle-screen.active {
+   height: auto;
+   flex: 1 1 auto;
+   min-height: 0
+  }
+
+  .toast {
+   bottom: calc(var(--sab) + 12px)
   }
 
   /* ---- Engine additions (Claude): live 3D canvas ---- */
@@ -1726,6 +1760,79 @@
   #dev-panel {
    z-index: 30
   }
+  /* ---- v0.3.3 (Claude): battle layout by screen type ----
+     Phone portrait   : column (HUD, arena, energy, cards, buttons) — shell default
+     Phone landscape  : side panel — shell's (max-height:500px) rules
+     Tablet portrait  : column like phones, with bigger cards and buttons
+     Tablet/PC landscape: side panel, wider on big screens */
+  @media (min-width:650px) and (orientation:portrait) {
+   .battle-body {
+    flex-direction: column
+   }
+
+   .battle-controls {
+    width: auto;
+    display: grid;
+    gap: 8px
+   }
+
+   .deck {
+    grid-template-columns: repeat(5, minmax(0, 1fr))
+   }
+
+   .card-unit {
+    min-height: 104px
+   }
+
+   .card-unit img {
+    height: 62px
+   }
+
+   .card-unit strong {
+    font-size: 12px
+   }
+
+   .battle-buttons {
+    flex-wrap: nowrap
+   }
+
+   .battle-buttons button {
+    flex: 1;
+    min-height: 44px;
+    font-size: 13px
+   }
+
+   .app.in-battle {
+    max-width: 900px
+   }
+  }
+
+  @media (min-width:1200px) and (orientation:landscape) {
+   .app.in-battle {
+    max-width: 1600px
+   }
+
+   .battle-controls {
+    width: 300px
+   }
+
+   .card-unit {
+    min-height: 110px
+   }
+
+   .card-unit img {
+    height: 66px
+   }
+
+   .card-unit strong {
+    font-size: 12px
+   }
+
+   .battle-buttons button {
+    min-height: 42px;
+    font-size: 12px
+   }
+  }
  </style>
 </head>
 
@@ -1743,7 +1850,7 @@
   <section id="home" class="screen home active">
    <div class="hero" role="img" aria-label="Team Orange versus Team Lettuce, futuristic arena artwork from approved concept"></div>
    <div class="home-menu"><button class="menu orange" data-go="campaign"><span class="mi">⚑</span><span class="mt"><strong>Campaign</strong><small>Battle through story operations</small></span><span class="arrow">›</span></button><button class="menu green" data-go="quick"><span class="mi">⚔</span><span class="mt"><strong>Quick Battle</strong><small>Jump into a territory battle</small></span><span class="arrow">›</span></button><button class="menu purple" data-go="upgrades"><span class="mi">⬡</span><span class="mt"><strong>Upgrades</strong><small>Research and strengthen your team</small></span><span class="arrow">›</span></button><button class="menu blue" data-go="settings"><span class="mi">⚙</span><span class="mt"><strong>Settings</strong><small>Customize your experience</small></span><span class="arrow">›</span></button></div>
-   <div class="foot">HD retro tactical · <span id="build-version">v0.3.2</span> · 3D arena</div>
+   <div class="foot">HD retro tactical · <span id="build-version">v0.3.3</span> · 3D arena</div>
   </section>
   <section id="campaign" class="screen">
    <header class="head"><button class="iconbtn" data-back aria-label="Back">‹</button>

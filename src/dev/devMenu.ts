@@ -7,6 +7,7 @@ import { CONFIG, VERSION, WEAPONS, WEAPON_DEFAULTS, saveWeaponOverride, resetWea
 import { Scenarios } from '../sim/scenarios';
 import { shell } from '../shell/shellApi';
 import type { Game } from '../game';
+import { simulateSafeAreas, readSafeAreas, measureAppHeight } from '../viewport';
 
 const UNLOCKS: [string, string, boolean?][] = [
   ['manual', 'Manual combat', true],
@@ -108,6 +109,12 @@ export class DevMenu {
             <label class="setting-row"><span>Model showcase (all 6 GLB models)</span><input class="switch" type="checkbox" id="dev-showcase"></label>
             <label class="setting-row"><span>Performance overlay</span><input class="switch" type="checkbox" id="dev-perf"></label>
           </div>
+          <div class="panel">
+            <h2>Screen &amp; safe areas</h2>
+            <div class="setting-row"><span>Simulate notch</span><div class="seg" id="dev-safe">
+              <button data-v="off" class="on">Real</button><button data-v="portrait">iPhone ▯</button><button data-v="landscape">iPhone ▭</button></div></div>
+            <p class="muted">Pretends this screen has an iPhone notch and home bar, to check layouts on PC.</p>
+          </div>
           <div class="panel"><h2>Performance &amp; build</h2><div class="dev-stats" id="dev-info"></div></div>
         </div>
       </div>`;
@@ -179,6 +186,12 @@ export class DevMenu {
     };
     this.$<HTMLInputElement>('#dev-showcase').onchange = e => g.field.setShowcase((e.target as HTMLInputElement).checked);
     this.$<HTMLInputElement>('#dev-perf').onchange = e => g.perf.setOverlay((e.target as HTMLInputElement).checked);
+    this.$('#dev-safe').onclick = e => {
+      const v = (e.target as HTMLElement).dataset.v; if (!v) return;
+      simulateSafeAreas(v === 'portrait' ? { top: 59, right: 0, bottom: 34, left: 0 }
+        : v === 'landscape' ? { top: 0, right: 59, bottom: 21, left: 59 } : null);
+      this.seg(this.$('#dev-safe'), v);
+    };
   }
 
   private renderUnlocks(): void {
@@ -238,6 +251,8 @@ export class DevMenu {
       stat('Triangles', perf.triangles.toLocaleString()) + (mem !== null ? stat('JS memory', mem + ' MB') : '') +
       stat('Pixel ratio', g.field.renderer.getPixelRatio()) +
       stat('Quality', String(shell().getSettings().quality || 'High')) +
+      stat('Screen', `${innerWidth} × ${innerHeight} (app ${measureAppHeight()})`) +
+      stat('Safe areas', readSafeAreas()) +
       stat('Arena box', `${Math.round(rig.viewW)} × ${Math.round(rig.viewH)}`) +
       stat('Zoom', `${rig.zoom.toFixed(2)}× (max ${rig.maxZoom.toFixed(2)}×)`) +
       stat('Tile on screen', (CONFIG.grid.tile * rig.scale).toFixed(1) + ' px') +
