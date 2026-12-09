@@ -9,6 +9,9 @@ export interface ShellProgress {
   settings: Record<string, unknown>;
 }
 
+/** v0.3.26: the competition reward shown on the Battle Report. */
+export interface ShellReward { coins: number; outcome: 'win' | 'loss' | 'draw'; prize: number; note: string; wallet: number }
+
 export interface ShellApi {
   navigate(page: string): void;
   back(): void;
@@ -25,7 +28,7 @@ export interface ShellApi {
   modal(title: string, text: string, actions: [string, () => void, boolean?][]): void;
   getQuickSetup(): { difficulty: string; duration: number; mode: 'manual' | 'semi' | 'auto' };
   beginRealBattle(opts: { label?: string }): void;
-  showResults(r: { title: string; orange: number; lettuce: number; reason: string }): void;
+  showResults(r: { title: string; orange: number; lettuce: number; reason: string; reward?: ShellReward }): void;
   updateProgress(fn: (save: ShellProgress) => void): void;
 }
 

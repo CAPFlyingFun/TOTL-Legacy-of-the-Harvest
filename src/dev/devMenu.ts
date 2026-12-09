@@ -3,6 +3,8 @@
    Open: 🛠 on the arena, Settings → Developer, pause menu, or ` key.
    Tabs: Battle · Progress · Unlocks · Weapons · View (3D + performance)
    ===================================================================== */
+import { loadOpponent, saveOpponent } from '../progression/progression';
+import { EQUIPMENT_CATEGORIES, equipmentIn, type EquipmentCategory } from '../sim/config';
 import { CONFIG, TEAM, VERSION, WEAPONS, WEAPON_DEFAULTS, STARTING_WEAPON, saveWeaponOverride, resetWeaponOverrides, type TeamId, type WeaponStats } from '../sim/config';
 import { Scenarios } from '../sim/scenarios';
 import type { CollisionMode } from '../sim/movement';
@@ -12,6 +14,8 @@ import { TUNING, saveTuning, resetTuning, type Tuning } from '../sim/tuning';
 import { shell } from '../shell/shellApi';
 import type { Game } from '../game';
 import { simulateSafeAreas, readSafeAreas, measureAppHeight } from '../viewport';
+
+const LEVEL_BTNS = [1, 2, 3, 5, 10].map(n => `<button data-v="${n}">${n}</button>`).join('');
 
 const GUN_ROWS: [keyof WeaponStats, string, number][] = [
   ['atk', 'Paint ATK (team upgrades add on top)', 1],
@@ -94,8 +98,17 @@ export class DevMenu {
               <button data-v="off">Off</button><button data-v="soft">Soft 40%</button><button data-v="strict">Strict</button><button data-v="dash">Strict + Dash</button></div>
             <p class="muted">Off: walk anywhere. Soft: enemy ground = 40% speed. Strict: enemy tiles are walls; paint a path wide enough for your body. If enemy paint lands under you, you get 2 s to walk off, then you're stuck until you shoot the ground under you. Dash: double-tap the joystick (Shift on PC), 5 s cooldown. Same rules for the bot later.</p>
           </div>
+          <div class="panel">
+            <h2>Starting stats · locked when a competition begins</h2>
+            <div class="setting-row"><span>🍊 Your Paint ATK level (permanent)</span><div class="seg" id="dev-p-atk">${LEVEL_BTNS}</div></div>
+            <div class="setting-row"><span>🍊 Your Tile HP level (permanent)</span><div class="seg" id="dev-p-hp">${LEVEL_BTNS}</div></div>
+            <div class="setting-row"><span>🥬 Opponent Paint ATK level</span><div class="seg" id="dev-o-atk">${LEVEL_BTNS}</div></div>
+            <div class="setting-row"><span>🥬 Opponent Tile HP level</span><div class="seg" id="dev-o-hp">${LEVEL_BTNS}</div></div>
+            <div class="dev-grid"><button id="dev-coins">+1,000 ⬢</button><button id="dev-prog-reset">Reset progression</button></div>
+            <p class="muted">Used from the NEXT competition (the running one keeps what it started with). Your levels are the same ones bought on the Upgrades screen; ⬢ <span id="dev-wallet">0</span>.</p>
+          </div>
           <div class="panel" data-match-only>
-            <h2>Combat (ATK vs tile HP)</h2>
+            <h2>Mid-match override (testing only — breaks the lock)</h2>
             <div class="setting-row"><span>🍊 ATK</span><div class="seg" id="dev-atk">
               <button data-v="1" class="on">1</button><button data-v="2">2</button><button data-v="3">3</button><button data-v="5">5</button><button data-v="10">10</button></div></div>
             <div class="setting-row"><span>🥬 tile HP</span><div class="seg" id="dev-hp-2">
@@ -103,7 +116,7 @@ export class DevMenu {
             <div class="setting-row"><span>🍊 tile HP</span><div class="seg" id="dev-hp-1">
               <button data-v="1" class="on">1</button><button data-v="2">2</button><button data-v="3">3</button><button data-v="5">5</button><button data-v="10">10</button></div></div>
             <label class="setting-row"><span>Instant reload</span><input type="checkbox" id="dev-instant"></label>
-            <p class="muted">Tile HP changes apply to that team's existing tiles too. A shot loses each enemy tile's HP from its ATK as it flips it; when it runs out it splashes the 8 tiles around it.</p>
+            <p class="muted">For testing only: real competitions never change stats mid-match. Tile HP changes apply to that team's existing tiles too. A shot loses each enemy tile's HP from its ATK as it flips it and stops when its power runs out.</p>
           </div>
           <div class="panel" data-match-only>
             <h2>Battlefield situations</h2>
@@ -150,9 +163,12 @@ export class DevMenu {
         </div>
 
         <div class="dev-page" data-dev-page="weapons">
-          <div class="panel"><h2>Weapon stats</h2><div class="dev-table-wrap"><table class="dev-table" id="dev-weapons"></table></div>
-          <button class="full" id="dev-weapons-reset">Reset to design doc values</button></div>
-          <div class="notice">Saved on this device. Other weapons go live in Step 4. Fire = seconds between shots; Mag = rounds per magazine (0 = no reload); Reload = seconds to refill; Splash/Range in tiles.</div>
+          <div class="panel"><h2>Equipment database</h2>
+            <div class="seg" id="dev-eq-cat"></div>
+            <div class="dev-eq-list" id="dev-eq-list"></div>
+            <div id="dev-eq-editor"></div>
+            <button class="full" id="dev-weapons-reset">Reset all equipment to default values</button></div>
+          <div class="notice">Saved on this device. Live = in the game now · Card = has a battle card, works in Phase 4 · Future = planned, not built. Fire interval is fixed per weapon (never upgraded). Damage / HP are equipment-vs-equipment stats for later.</div>
         </div>
 
         <div class="dev-page" data-dev-page="view">
@@ -281,8 +297,31 @@ export class DevMenu {
       resetWeaponOverrides();
       for (const id in WEAPON_DEFAULTS) WEAPONS[id] = { ...WEAPON_DEFAULTS[id] };
       this.renderWeapons(); this.renderRifle();
-      shell().toast('Weapon stats reset');
+      shell().toast('Equipment reset to defaults');
     };
+    this.$('#dev-eq-cat').onclick = e => {
+      const v = (e.target as HTMLElement).dataset.v as EquipmentCategory | undefined; if (!v) return;
+      this.eqCat = v; this.eqId = equipmentIn(v)[0]; this.renderWeapons();
+    };
+    this.$('#dev-eq-list').onclick = e => {
+      const v = (e.target as HTMLElement).closest<HTMLElement>('[data-eq]')?.dataset.eq; if (!v) return;
+      this.eqId = v; this.renderWeapons();
+    };
+
+    // v0.3.26 starting stats (permanent progression + opponent setup)
+    const prog = g.progress;
+    const lvSeg = (sel: string, get: () => number, set: (n: number) => void) => {
+      this.$(sel).onclick = e => {
+        const v = (e.target as HTMLElement).dataset.v; if (!v) return;
+        set(Number(v)); this.seg(this.$(sel), String(get()));
+      };
+    };
+    lvSeg('#dev-p-atk', () => prog.state.levels.paintAtk, n => prog.devSetLevel('paintAtk', n));
+    lvSeg('#dev-p-hp', () => prog.state.levels.tileHp, n => prog.devSetLevel('tileHp', n));
+    lvSeg('#dev-o-atk', () => loadOpponent().paintAtkLevel, n => saveOpponent({ ...loadOpponent(), paintAtkLevel: n }));
+    lvSeg('#dev-o-hp', () => loadOpponent().tileHpLevel, n => saveOpponent({ ...loadOpponent(), tileHpLevel: n }));
+    this.$('#dev-coins').onclick = () => { prog.devAddCoins(1000); this.refresh(); };
+    this.$('#dev-prog-reset').onclick = () => { prog.devReset(); this.refresh(); shell().toast('Progression reset (level 1, 0 ⬢)'); };
 
     this.$('#dev-view').onclick = e => {
       const v = (e.target as HTMLElement).dataset.v as 'top' | 'tactical' | undefined; if (!v) return;
@@ -347,15 +386,32 @@ export class DevMenu {
     this.bindWeaponInputs();
   }
 
+  /**
+   * v0.3.26 equipment editor: pick a category (Handheld / Movable / Fixed),
+   * pick one item, edit its numbers in a phone-friendly list (no wide table).
+   */
+  private eqCat: EquipmentCategory = 'handheld';
+  private eqId = STARTING_WEAPON;
   private renderWeapons(): void {
-    const cols: [keyof WeaponStats, string][] = [
-      ['atk', 'ATK'], ['magazine', 'Mag'], ['fireInterval', 'Fire (s)'], ['fireIntervalAtBase', 'Base fire (s)'], ['fireJitter', 'Spread'],
-      ['reloadTime', 'Reload (s)'], ['splash', 'Splash'], ['range', 'Range'], ['projectileSpeed', 'Shot speed'],
-      ['cost', 'Cost'], ['hp', 'HP'], ['damage', 'Dmg']];
-    const step = (k: string) => /fire|reload|jitter/i.test(k) ? 0.05 : 1;
-    this.$('#dev-weapons').innerHTML = `<tr><th>Weapon</th>${cols.map(c => `<th>${c[1]}</th>`).join('')}</tr>` +
-      Object.keys(WEAPONS).map(id => `<tr><td>${esc(WEAPONS[id].name)}</td>${cols.map(([k]) =>
-        `<td><input type="number" min="0" step="${step(k)}" value="${esc(WEAPONS[id][k])}" data-w="${id}" data-k="${k}"></td>`).join('')}</tr>`).join('');
+    const STATUS: Record<string, string> = { live: 'Live', card: 'Card', future: 'Future' };
+    this.$('#dev-eq-cat').innerHTML = EQUIPMENT_CATEGORIES.map(c =>
+      `<button data-v="${c.id}" class="${c.id === this.eqCat ? 'on' : ''}">${esc(c.name)} · ${equipmentIn(c.id).length}</button>`).join('');
+    const ids = equipmentIn(this.eqCat);
+    if (!ids.includes(this.eqId)) this.eqId = ids[0];
+    this.$('#dev-eq-list').innerHTML = ids.map(id => {
+      const w = WEAPONS[id];
+      return `<button data-eq="${id}" class="${id === this.eqId ? 'on' : ''}"><strong>${esc(w.name)}</strong><small class="st-${w.status}">${STATUS[w.status]}${w.attacks ? '' : ' · support'}</small></button>`;
+    }).join('');
+    const w = WEAPONS[this.eqId];
+    const rows: [keyof WeaponStats, string, number][] = [
+      ['atk', 'Paint ATK (base; Global ATK level adds level − 1)', 1], ['magazine', 'Magazine (rounds, 0 = no reload)', 1],
+      ['fireInterval', 'Fire interval (s, fixed)', 0.05], ['fireIntervalAtBase', 'Fire interval near base (s)', 0.05],
+      ['fireJitter', 'Fire interval random spread', 0.05], ['reloadTime', 'Magazine reload (s)', 0.25],
+      ['splash', 'Splash radius (tiles)', 1], ['range', 'Effective range (tiles)', 1], ['projectileSpeed', 'Shot speed', 50],
+      ['cost', 'Deploy cost (battle points)', 1], ['damage', 'Equipment damage (later)', 1], ['hp', 'Equipment HP (later)', 1]];
+    this.$('#dev-eq-editor').innerHTML = `<h3 class="dev-eq-title">${esc(w.name)} <small>${esc(w.category)} · ${STATUS[w.status]}${w.attacks ? '' : ' · support (never attacks)'}</small></h3>` +
+      rows.map(([k, label, step]) =>
+        `<label class="setting-row"><span>${esc(label)}</span><input type="number" min="0" step="${step}" value="${esc(w[k])}" data-w="${this.eqId}" data-k="${k}"></label>`).join('');
     this.bindWeaponInputs();
   }
 
@@ -380,6 +436,11 @@ export class DevMenu {
     this.$$('[data-dev-page]').forEach(p => p.classList.toggle('active', p.dataset.devPage === this.tab));
     this.$$('[data-match-only]').forEach(el => el.classList.toggle('hidden', !live));
     this.$$('[data-needs-match]').forEach(el => el.classList.toggle('hidden', live));
+    // v0.3.26 starting stats
+    const pg = g.progress.state, op = loadOpponent();
+    this.seg(this.$('#dev-p-atk'), String(pg.levels.paintAtk)); this.seg(this.$('#dev-p-hp'), String(pg.levels.tileHp));
+    this.seg(this.$('#dev-o-atk'), String(op.paintAtkLevel)); this.seg(this.$('#dev-o-hp'), String(op.tileHpLevel));
+    this.$('#dev-wallet').textContent = pg.coins.toLocaleString();
 
     if (live && m) {
       this.seg(this.$('#dev-atk'), String(m.stats[TEAM.ORANGE].atk));
@@ -394,6 +455,8 @@ export class DevMenu {
         stat('Neutral tiles', sc.neutral.toLocaleString()) +
         stat('Paintable tiles', `${sc.total.toLocaleString()} (bases excluded)`) + stat('HUD shows', `${p.orange}% – ${p.lettuce}%`) +
         stat('Time left', `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, '0')}`) +
+        stat('Battle points', `🍊 ${m.points[1].toFixed(1)} (+${m.pointIncome(1).toFixed(1)}/s) · 🥬 ${m.points[2].toFixed(1)} (+${m.pointIncome(2).toFixed(1)}/s)`) +
+        stat('Locked levels', `🍊 ATK ${m.loadouts[1].paintAtkLevel} · HP ${m.loadouts[1].tileHpLevel} · 🥬 ATK ${m.loadouts[2].paintAtkLevel} · HP ${m.loadouts[2].tileHpLevel}`) +
         stat('🍊 ATK / tile HP', `${m.stats[1].atk} / ${m.stats[1].tileHp}`) +
         stat('🥬 tile HP', m.stats[2].tileHp) +
         stat('Ammo', m.weapon.reloading ? `reloading ${m.weapon.reloadLeft.toFixed(1)} s` : `${m.weapon.ammo} / ${m.weapon.magazine}`) +

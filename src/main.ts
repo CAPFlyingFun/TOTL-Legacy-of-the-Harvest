@@ -9,6 +9,7 @@ import { Game } from './game';
 import { DevMenu } from './dev/devMenu';
 import { setupPwa } from './pwa/pwa';
 import { setupViewport } from './viewport';
+import { UpgradesPanel } from './ui/upgradesPanel';
 
 setupViewport(); // real screen height + safe areas, before anything is laid out
 
@@ -21,6 +22,7 @@ const game = new Game();
 const dev = new DevMenu(game);
 game.setDevOpener(() => dev.open());
 game.loadAssets();
+new UpgradesPanel(game.progress);   // v0.3.26: real permanent upgrades on the Upgrades screen
 setupPwa();
 
 // Handy in the browser console while testing: TOVL.game.match.grid.counts

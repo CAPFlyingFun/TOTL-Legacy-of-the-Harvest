@@ -286,7 +286,7 @@
    });
    const cards = [{
     id: 'soldier',
-    name: 'Rapid Gun Turret',
+    name: 'Rapid Turret',
     cost: 3,
     type: 'turret',
     img: 'assets/ui/card-rapid-gun.webp'
@@ -978,12 +978,17 @@
      title,
      orange,
      lettuce,
-     reason
+     reason,
+     reward
     }) {
      save.xp += 40;
-     save.gems += 60;
+     if (reward) save.coins = reward.wallet; // v0.3.26: real ⬢ coins (paid by the engine)
      persist();
      profile();
+     // v0.3.26: competition reward instead of the demo credits
+     $('#result-reward').textContent = reward ? `+${fmt(reward.coins)} ⬢` : '—';
+     $('#result-reward-note').textContent = reward ? reward.note : '';
+     $('#result-wallet').textContent = reward ? `${fmt(reward.wallet)} ⬢` : '—';
      $('#result-title').textContent = reason === 'time' ? title : title + (reason === 'surrender' ? ' · ended early' : ' · dev end');
      $('#result-score').textContent = `${Number(orange).toFixed(1)}% – ${Number(lettuce).toFixed(1)}%`;
      $('#results .head small').textContent = 'Live engine · v' + __APP_VERSION__;

@@ -27,8 +27,25 @@ export const CONFIG = {
 
   tile: { startHp: 1 },
 
-  /** Step 1 only DISPLAYS points. Income starts in Step 3. */
-  points: { start: 5, cap: 20 },
+  /**
+   * Phase 3 battle points (v0.3.26): reset every match, spent to deploy
+   * equipment in Phase 4. Income = baseIncome + bonusPer10 for every FULL 10
+   * percentage points of territory above 50% (60% → +0.1/s, 70% → +0.2/s).
+   */
+  points: { start: 5, cap: 20, baseIncome: 1, bonusPer10: 0.1 },
+
+  /**
+   * Competition rewards and permanent upgrades (v0.3.26). Upgrades are bought
+   * BETWEEN competitions with ⬢ coins won in competitions — never during one.
+   *   winner gets 100% of the prize; loser gets loserBase (10%) + loserPerTerritory
+   *   (10%) of their final territory share; a draw pays both the loser formula
+   *   upgrade cost to go from level L to L+1 = costs[L-1]
+   */
+  rewards: { prize: 1000, loserBase: 0.10, loserPerTerritory: 0.10 },
+  upgrades: {
+    paintAtk: { name: 'Global Paint ATK', max: 10, costs: [300, 450, 650, 900, 1200, 1550, 1950, 2400, 2900] },
+    tileHp:   { name: 'Global Tile HP',   max: 10, costs: [300, 450, 650, 900, 1200, 1550, 1950, 2400, 2900] }
+  },
 
   /** Bases: 6 x 6 tiles (v0.3.0) to match the square base artwork.
       col/row = top-left tile of the footprint. */
@@ -76,48 +93,86 @@ export const CONFIG = {
 };
 
 /**
- * Weapon stats (v0.3.13 reusable weapon system). Every weapon — the player's
- * the handheld Rapid Gun now; turrets, cannons, minions later — uses the same fields:
- *   atk            paint power per shot (team ATK upgrades add on top)
+ * EQUIPMENT DATABASE (v0.3.26; started as the v0.3.13 weapon system).
+ * Characters are separate from what they carry: every commander equips ONE
+ * handheld weapon (all start with the Rapid Gun). Three categories:
+ *   handheld  carried by a character   (Rapid Gun, Rifle, Scatter Gun, Mini Gun, Paint Launcher)
+ *   movable   deployed units that move (Scout, Buzz Saw, Minion Squad, Potato Tank, Supply Drone, Repair Robot)
+ *   fixed     deployed, stays put       (Rapid Turret, Cannon, Shield Wall, Paint Reversal Shield, Supply Station)
+ * status: live   = in the game now
+ *         card   = has a battle card, not working yet (Phase 4 deploys it)
+ *         future = in the database for later, not built
+ * Every item uses the same fields:
+ *   atk            paint power per shot (Global Paint ATK level adds on top: base + level - 1)
  *   magazine       rounds per magazine (0 = never needs reloading)
- *   fireInterval   seconds between shots
+ *   fireInterval   seconds between shots — FIXED per weapon, never upgraded
  *   fireIntervalAtBase  seconds between shots within 2 tiles of your base
- *   fireJitter     random spread of each wait between shots (0.5 = ±50% in 11 even steps,
- *                  so 0.5 s becomes one of 0.25, 0.30 … 0.75 s; 0 = always exact)
+ *   fireJitter     random spread of each wait (0.5 = ±50% in 11 even steps; 0 = always exact)
  *   reloadTime     seconds to reload an empty (or manually reloaded) magazine
  *   splash         splash radius in tiles where a shot stops (1 = 3x3, 0 = none)
- *   range          max shot distance in tiles
+ *   range          effective shot distance in tiles
  *   projectileSpeed  world units per second
- * Reserve ammo is unlimited. Values for units other than the handheld Rapid Gun are
- * placeholders until Step 4. cost / hp / damage kept from the design doc.
+ *   attacks        false = support equipment that never paints / attacks
+ *   damage / hp    equipment-vs-equipment damage and the item's own HP — separate
+ *                  stats for later (players themselves never take damage)
+ *   cost           battle points to deploy (movable / fixed; Phase 4)
+ * Numbers for anything not live are placeholders.
  */
+export type EquipmentCategory = 'handheld' | 'movable' | 'fixed';
+export type EquipmentStatus = 'live' | 'card' | 'future';
+export const EQUIPMENT_CATEGORIES: { id: EquipmentCategory; name: string }[] = [
+  { id: 'handheld', name: 'Handheld' }, { id: 'movable', name: 'Movable' }, { id: 'fixed', name: 'Fixed' }
+];
 export interface WeaponStats {
-  name: string; cost: number; hp: number; damage: number;
+  name: string;
+  /** Short label for cards and the HUD. */
+  short: string;
+  category: EquipmentCategory;
+  status: EquipmentStatus;
+  attacks: boolean;
+  cost: number; hp: number; damage: number;
   atk: number; magazine: number; fireInterval: number; fireIntervalAtBase: number;
   reloadTime: number; splash: number; range: number; projectileSpeed: number;
   fireJitter: number;
-  /** In the weapon database for later, but not built / usable yet. */
-  future?: boolean;
 }
+/** Shorthand for the table below. */
+const eq = (name: string, short: string, category: EquipmentCategory, status: EquipmentStatus, attacks: boolean,
+  n: Pick<WeaponStats, 'cost' | 'hp' | 'damage' | 'atk' | 'magazine' | 'fireInterval' | 'fireIntervalAtBase' | 'reloadTime' | 'splash' | 'range' | 'projectileSpeed' | 'fireJitter'>): WeaponStats =>
+  ({ name, short, category, status, attacks, ...n });
+const SUPPORT = { atk: 0, magazine: 0, fireInterval: 0, fireIntervalAtBase: 0, reloadTime: 0, splash: 0, range: 0, projectileSpeed: 0, fireJitter: 0 };
+
 export const WEAPON_DEFAULTS: Record<string, WeaponStats> = {
-  // v0.3.25 STARTING WEAPON — the handheld Rapid Gun every commander carries.
-  // One steady, recognizable rate (0.25 s everywhere, no jitter); each hit
-  // paints ONE tile by ATK vs tile HP (no splash — splash is for specialized
-  // weapons like the cannon); 60-ball magazine, 5 s reload; effective range
-  // 20 tiles (experiment, adjustable in 🛠). ATK and tile HP can be upgraded
-  // in battle; the firing rate never changes.
-  rapidGun:       { name: 'Rapid Gun (handheld)', cost: 0, hp: 100, damage: 60, atk: 1, magazine: 60, fireInterval: 0.25, fireIntervalAtBase: 0.25, reloadTime: 5, splash: 0, range: 20, projectileSpeed: 1400, fireJitter: 0 },
-  // the deployable card (a turret you place), NOT the handheld gun
-  rapidGunTurret: { name: 'Rapid Gun Turret (deployable)', cost: 3, hp: 80, damage: 8, atk: 1, magazine: 20, fireInterval: 0.25, fireIntervalAtBase: 0.25, reloadTime: 3, splash: 0, range: 12, projectileSpeed: 1200, fireJitter: 0 },
-  cannon:     { name: 'Cannon',       cost: 5, hp: 150, damage: 30, atk: 3, magazine: 1,  fireInterval: 3,    fireIntervalAtBase: 3,    reloadTime: 3, splash: 2, range: 18, projectileSpeed: 900, fireJitter: 0 },
-  buzzSaw:    { name: 'Buzz Saw',     cost: 4, hp: 60,  damage: 40, atk: 2, magazine: 0,  fireInterval: 0,    fireIntervalAtBase: 0,    reloadTime: 0, splash: 0, range: 1,  projectileSpeed: 0, fireJitter: 0 },
-  minions:    { name: 'Minion Squad', cost: 4, hp: 30,  damage: 6,  atk: 1, magazine: 10, fireInterval: 0.5,  fireIntervalAtBase: 0.5,  reloadTime: 4, splash: 0, range: 6,  projectileSpeed: 1000, fireJitter: 0 },
-  // FUTURE weapon database entry — not built / not usable yet (placeholder numbers)
-  rifle:      { name: 'Rifle (future, not built)', cost: 0, hp: 100, damage: 60, atk: 1, magazine: 30, fireInterval: 0.5, fireIntervalAtBase: 0.5, reloadTime: 5, splash: 0, range: 40, projectileSpeed: 1600, fireJitter: 0, future: true },
-  shieldWall: { name: 'Shield Wall',  cost: 3, hp: 250, damage: 0,  atk: 0, magazine: 0,  fireInterval: 0,    fireIntervalAtBase: 0,    reloadTime: 0, splash: 0, range: 0,  projectileSpeed: 0, fireJitter: 0 }
+  /* ---------------- handheld ---------------- */
+  // STARTING WEAPON (v0.3.25): one steady rate (0.25 s everywhere, no jitter);
+  // each hit paints ONE tile by ATK vs tile HP (no splash); 60-ball magazine,
+  // 5 s reload; effective range 20 tiles (experiment, adjustable in 🛠).
+  rapidGun:       eq('Rapid Gun', 'Rapid Gun', 'handheld', 'live', true, { cost: 0, hp: 100, damage: 60, atk: 1, magazine: 60, fireInterval: 0.25, fireIntervalAtBase: 0.25, reloadTime: 5, splash: 0, range: 20, projectileSpeed: 1400, fireJitter: 0 }),
+  rifle:          eq('Rifle', 'Rifle', 'handheld', 'future', true, { cost: 0, hp: 100, damage: 60, atk: 1, magazine: 30, fireInterval: 0.5, fireIntervalAtBase: 0.5, reloadTime: 5, splash: 0, range: 40, projectileSpeed: 1600, fireJitter: 0 }),
+  scatterGun:     eq('Scatter Gun', 'Scatter Gun', 'handheld', 'future', true, { cost: 0, hp: 100, damage: 60, atk: 1, magazine: 12, fireInterval: 0.8, fireIntervalAtBase: 0.8, reloadTime: 5, splash: 0, range: 10, projectileSpeed: 1200, fireJitter: 0 }),
+  miniGun:        eq('Mini Gun', 'Mini Gun', 'handheld', 'future', true, { cost: 0, hp: 100, damage: 60, atk: 1, magazine: 150, fireInterval: 0.1, fireIntervalAtBase: 0.1, reloadTime: 7, splash: 0, range: 16, projectileSpeed: 1400, fireJitter: 0 }),
+  paintLauncher:  eq('Paint Launcher', 'Launcher', 'handheld', 'future', true, { cost: 0, hp: 100, damage: 60, atk: 2, magazine: 4, fireInterval: 1.5, fireIntervalAtBase: 1.5, reloadTime: 6, splash: 1, range: 25, projectileSpeed: 900, fireJitter: 0 }),
+  /* ---------------- movable (deployed units) ---------------- */
+  scout:          eq('Scout', 'Scout', 'movable', 'card', false, { cost: 2, hp: 50, damage: 0, ...SUPPORT }),
+  buzzSaw:        eq('Buzz Saw', 'Buzz Saw', 'movable', 'future', true, { cost: 4, hp: 60, damage: 40, atk: 2, magazine: 0, fireInterval: 0, fireIntervalAtBase: 0, reloadTime: 0, splash: 0, range: 1, projectileSpeed: 0, fireJitter: 0 }),
+  minions:        eq('Minion Squad', 'Minions', 'movable', 'future', true, { cost: 4, hp: 30, damage: 6, atk: 1, magazine: 10, fireInterval: 0.5, fireIntervalAtBase: 0.5, reloadTime: 4, splash: 0, range: 6, projectileSpeed: 1000, fireJitter: 0 }),
+  potatoTank:     eq('Potato Tank', 'Potato Tank', 'movable', 'future', true, { cost: 6, hp: 200, damage: 25, atk: 2, magazine: 8, fireInterval: 1, fireIntervalAtBase: 1, reloadTime: 5, splash: 1, range: 14, projectileSpeed: 1000, fireJitter: 0 }),
+  supplyDrone:    eq('Supply Drone', 'Supply Drone', 'movable', 'future', false, { cost: 3, hp: 40, damage: 0, ...SUPPORT }),
+  repairRobot:    eq('Repair Robot', 'Repair Bot', 'movable', 'future', false, { cost: 3, hp: 60, damage: 0, ...SUPPORT }),
+  /* ---------------- fixed (deployed, stays put) ---------------- */
+  // the deployable card (a turret you place), NOT the handheld Rapid Gun
+  rapidGunTurret: eq('Rapid Gun Turret', 'Rapid Turret', 'fixed', 'card', true, { cost: 3, hp: 80, damage: 8, atk: 1, magazine: 20, fireInterval: 0.25, fireIntervalAtBase: 0.25, reloadTime: 3, splash: 0, range: 12, projectileSpeed: 1200, fireJitter: 0 }),
+  cannon:         eq('Cannon', 'Cannon', 'fixed', 'card', true, { cost: 5, hp: 150, damage: 30, atk: 3, magazine: 1, fireInterval: 3, fireIntervalAtBase: 3, reloadTime: 3, splash: 2, range: 18, projectileSpeed: 900, fireJitter: 0 }),
+  shieldWall:     eq('Shield Wall', 'Shield Wall', 'fixed', 'card', false, { cost: 3, hp: 250, damage: 0, ...SUPPORT }),
+  paintReversalShield: eq('Paint Reversal Shield', 'Reversal Shield', 'fixed', 'future', false, { cost: 5, hp: 120, damage: 0, ...SUPPORT }),
+  supplyStation:  eq('Supply Station', 'Supply Station', 'fixed', 'future', false, { cost: 4, hp: 150, damage: 0, ...SUPPORT })
 };
 
-/** The weapon every commander carries. */
+/** All equipment of one category, in database order. */
+export function equipmentIn(cat: EquipmentCategory): string[] {
+  return Object.keys(WEAPON_DEFAULTS).filter(id => WEAPON_DEFAULTS[id].category === cat);
+}
+
+/** The handheld weapon every commander starts with. */
 export const STARTING_WEAPON = 'rapidGun';
 
 const WEAPON_KEY = 'tovl-weapon-overrides';

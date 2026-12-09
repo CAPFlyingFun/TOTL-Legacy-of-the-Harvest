@@ -14,6 +14,7 @@ import { Commander } from './commander';
 import type { Weapon } from './weapon';
 import { advanceProjectile, traceShot, walkCells, type Impact, type Projectile, type TeamStats } from './combat';
 import { TUNING } from './tuning';
+import type { Loadout } from '../progression/progression';
 
 export type ControlMode = 'manual' | 'semi' | 'auto';
 export type EndReason = 'time' | 'surrender' | 'dev';
@@ -38,6 +39,14 @@ export interface MatchOptions {
   bot?: boolean;
   /** Random seed for AI choices (same seed = same match; tests use a fixed one). */
   seed?: number;
+  /**
+   * v0.3.26: what each side brings into this competition (permanent upgrade
+   * levels + equipped handheld weapon). Copied and LOCKED when the match is
+   * created — nothing changes them until it ends. Missing = level 1, Rapid Gun.
+   */
+  loadouts?: Partial<Record<TeamId, Loadout>>;
+  /** Competition id (rewards are paid once per id). */
+  id?: string;
 }
 
 export interface MatchResult {
@@ -80,6 +89,9 @@ export class Match {
   readonly commander: Entity;
 
   /** Per-team ATK and the HP new tiles get. Step 3 upgrades change these. */
+  /** v0.3.26: this competition's id and both sides' LOCKED loadouts. */
+  readonly id: string;
+  readonly loadouts: Readonly<Record<number, Loadout>>;
   readonly stats: Record<number, TeamStats> = {
     [TEAM.ORANGE]: { ...CONFIG.teamStart }, [TEAM.LETTUCE]: { ...CONFIG.teamStart }
   };
@@ -142,6 +154,24 @@ export class Match {
     this.grid = new TileGrid(g.cols, g.rows);
     this.grid.fillStartSplit(CONFIG.tile.startHp);
 
+    // v0.3.26: lock both sides' permanent stats for the whole competition.
+    // Paint ATK level and Tile HP level come from upgrades bought BETWEEN
+    // matches; effective paint ATK = weapon base ATK + level − 1 (shotAtk),
+    // and every friendly tile starts with (and every capture gets) the team's
+    // Tile HP level.
+    this.id = opts.id ?? `m-${Date.now().toString(36)}-${Math.floor(Math.random() * 1e6).toString(36)}`;
+    const lo = (t: TeamId): Loadout => Object.freeze({
+      paintAtkLevel: 1, tileHpLevel: 1, handheld: STARTING_WEAPON, baseIncome: CONFIG.points.baseIncome,
+      ...(opts.loadouts?.[t] ?? {})
+    });
+    this.loadouts = Object.freeze({ [TEAM.ORANGE]: lo(TEAM.ORANGE), [TEAM.LETTUCE]: lo(TEAM.LETTUCE) });
+    for (const t of [TEAM.ORANGE, TEAM.LETTUCE] as TeamId[]) {
+      this.stats[t].atk = this.loadouts[t].paintAtkLevel;
+      this.stats[t].tileHp = this.loadouts[t].tileHpLevel;
+      if (this.stats[t].tileHp !== CONFIG.tile.startHp)
+        for (let i = 0; i < this.grid.size; i++) if (this.grid.owner[i] === t) this.grid.setTile(i, t, this.stats[t].tileHp);
+    }
+
     this.points = { [TEAM.ORANGE]: CONFIG.points.start, [TEAM.LETTUCE]: CONFIG.points.start };
     this.pointCap = CONFIG.points.cap;
 
@@ -163,7 +193,7 @@ export class Match {
       facing: 0
     });
 
-    this.player = new Commander(this.commander);
+    this.player = new Commander(this.commander, this.loadouts[TEAM.ORANGE].handheld);
     this.player.control = opts.mode || 'manual';
     this.commanders.push(this.player);
 
@@ -179,7 +209,7 @@ export class Match {
         hp: WEAPONS[STARTING_WEAPON].hp, maxHp: WEAPONS[STARTING_WEAPON].hp,
         facing: 0
       });
-      this.bot = new Commander(e);
+      this.bot = new Commander(e, this.loadouts[TEAM.LETTUCE].handheld);
       this.bot.control = 'auto';
       this.commanders.push(this.bot);
     } else this.bot = null;
@@ -430,8 +460,24 @@ export class Match {
     for (const cm of cs) { cm.entity.px = cm.entity.x; cm.entity.py = cm.entity.y; }
     for (let k = 0; k < n; k++) cs[(first + k) % n].step(this, dt);
     this.stepProjectiles(dt);
+    this.earnPoints(dt);
     this.timeLeft = Math.max(0, this.timeLeft - dt);
     if (this.timeLeft <= 0) this.end('time');
+  }
+
+  /**
+   * v0.3.26 battle points: each side earns its base income (1/s) plus
+   * bonusPer10 (0.1/s) for every FULL 10 percentage points of territory above
+   * 50%, up to the cap (20). Reset every match; spent on deploys in Phase 4.
+   */
+  pointIncome(team: TeamId): number {
+    const p = this.percents(), mine = team === TEAM.ORANGE ? p.orange : p.lettuce;
+    const steps = Math.max(0, Math.floor((mine - 50) / 10 + 1e-9));
+    return this.loadouts[team].baseIncome + steps * CONFIG.points.bonusPer10;
+  }
+  private earnPoints(dt: number): void {
+    for (const t of [TEAM.ORANGE, TEAM.LETTUCE] as TeamId[])
+      this.points[t] = Math.min(this.pointCap, this.points[t] + this.pointIncome(t) * dt);
   }
 
   /** Whole-number percentages that always add up correctly. */

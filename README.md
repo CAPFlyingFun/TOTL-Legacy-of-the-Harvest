@@ -2,7 +2,7 @@
 
 A mobile territory battle game: Team Orange 🍊 vs Team Lettuce 🥬 paint a split arena. Built with TypeScript, Vite and Three.js inside ChatGPT's approved HD Retro Tactical UI. Installs as an offline PWA.
 
-**Version:** v0.3.25 (starting weapon = handheld Rapid Gun: one tile per hit, 0.25 s steady, 60 balls, 20-tile range; AI tactical avoidance; AI paints corridors wide enough to walk)
+**Version:** v0.3.26 (Phase 3: battle-point economy, competition rewards, permanent upgrades bought between matches, three-category equipment database)
 
 ## Branches
 
@@ -73,3 +73,12 @@ Color Collision (experiment): 🛠 Dev menu → Battle → Movement switches Off
 - Models are loaded once and cloned, so all copies share geometry and materials.
 - No shadow maps: units use soft blob shadows.
 - Pixel ratio follows Settings → Graphics → Quality (Low 1×, Medium 1.5×, High 2×, Ultra up to 3×).
+
+## Progression and economy (v0.3.26)
+
+- **Equipment database** (`src/sim/config.ts`): three categories — handheld (Rapid Gun, Rifle, Scatter Gun, Mini Gun, Paint Launcher), movable (Scout, Buzz Saw, Minion Squad, Potato Tank, Supply Drone, Repair Robot) and fixed (Rapid Turret, Cannon, Shield Wall, Paint Reversal Shield, Supply Station). Status live / card / future; support gear never attacks; equipment damage and HP are separate stats for later. Characters are separate from their equipped handheld weapon; everyone starts with the Rapid Gun. Dev menu → Weapons edits one item at a time by category.
+- **Permanent upgrades** (`src/progression/progression.ts`, Upgrades screen): Global Paint ATK and Global Tile HP, levels 1–10, bought with ⬢ coins BETWEEN competitions (locked during one). Effective paint ATK = weapon base ATK + level − 1; all friendly tiles start with, and captured tiles get, the Tile HP level. Saved in this browser. Costs in `CONFIG.upgrades`.
+- **Locked loadouts:** a match copies and freezes both sides' levels and equipped weapon when it starts. The AI opponent uses the same rules; its starting levels are set in 🛠 → Battle → Starting stats.
+- **Battle points:** start 5, cap 20, 1/s plus 0.1/s per full 10 points of territory above 50%, reset every match (spent on deploys in Phase 4).
+- **Rewards:** winner 100% of the prize (⬢ 1,000), the other side 10% + 10% of its final territory (a draw pays both that); paid once per completed competition, none for an early end. In `CONFIG.rewards`.
+

@@ -29,8 +29,12 @@ export class Commander {
   moveX = 0; moveY = 0;
   /** Player aim (unit vector) or null. Only used in Manual. */
   aim: Pt | null = null;
-  /** The handheld Rapid Gun: magazine, fire interval and reload (weapon.ts). */
-  readonly weapon = new Weapon(STARTING_WEAPON);
+  /**
+   * The equipped HANDHELD weapon (v0.3.26: chosen by the loadout, separate
+   * from the character; everyone starts with the Rapid Gun): magazine, fire
+   * interval and reload (weapon.ts).
+   */
+  readonly weapon: Weapon;
   moving = false;
   /** What the AI is aiming at (Semi-Auto / Auto), for the aim line. */
   autoTarget: Pt | null = null;
@@ -43,7 +47,8 @@ export class Commander {
   private fireQueued: Pt | null = null;
   private dashQueued = false;
 
-  constructor(readonly entity: Entity) {
+  constructor(readonly entity: Entity, handheld: string = STARTING_WEAPON) {
+    this.weapon = new Weapon(handheld);
     this.mover = newMover(entity.x, entity.y, entity.r, entity.team);
   }
 

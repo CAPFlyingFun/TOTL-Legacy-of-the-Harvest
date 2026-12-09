@@ -16,6 +16,7 @@ import { COLLISION_MODES, type CollisionMode } from './sim/movement';
 import { HudEditor } from './ui/hudEditor';
 import { shell } from './shell/shellApi';
 import { PerfMonitor } from './perf';
+import { Progression, opponentLoadout } from './progression/progression';
 
 const VIEW_KEY = 'tovl-view';
 const COLLISION_KEY = 'tovl-collision';
@@ -30,6 +31,8 @@ export class Game {
   match: Match | null = null;
   readonly field: Battlefield;
   readonly perf = new PerfMonitor();
+  /** v0.3.26: permanent progression (⬢ coins, ATK / Tile HP levels, equipped handheld). */
+  readonly progress = new Progression();
   view: ViewMode = 'top';
   devBrush = { on: false, team: TEAM.ORANGE as TeamId, size: 3 };
   private last = performance.now();
@@ -87,6 +90,9 @@ export class Game {
     } catch { /* no storage */ }
 
     shell().registerEngine(this);
+    // v0.3.26: the wallet on the home screen shows your real ⬢ coins
+    const syncWallet = () => shell().updateProgress(s => { s.coins = this.progress.state.coins; });
+    syncWallet(); this.progress.onChange(syncWallet);
     const v = document.getElementById('build-version');
     if (v) v.textContent = 'v' + VERSION;
     requestAnimationFrame(t => this.loop(t));
@@ -108,7 +114,9 @@ export class Game {
   }
 
   start(opts: MatchOptions): void {
-    this.match = new Match(opts);
+    // v0.3.26: lock both sides' loadouts now — what you start with is what you finish with
+    this.match = new Match({ ...opts, loadouts: { [TEAM.ORANGE]: this.progress.lockLoadout(), [TEAM.LETTUCE]: opponentLoadout() } });
+    this.progress.inCompetition = true;
     this.touchAim = this.mouseAim = null; this.fireDrag = null; this.fireUiKey = ''; this.moveState = '';
     this.heldAim = null; this.stick = null; this.stickCenter = null; this.field.rig.setYaw(0);
     this.match.collisionMode = this.collisionMode;
@@ -138,7 +146,15 @@ export class Game {
 
   private finish(r: MatchResult): void {
     const title = r.winner === 'orange' ? 'Victory' : r.winner === 'lettuce' ? 'Defeat' : 'Draw';
-    shell().showResults({ title, orange: r.orange, lettuce: r.lettuce, reason: r.reason });
+    this.progress.inCompetition = false;
+    // v0.3.26: competition reward, paid once and only for a completed match
+    const prize = CONFIG.rewards.prize, coins = this.progress.award(this.match!.id, r, prize);
+    const outcome = r.winner === 'orange' ? 'win' : r.winner === 'draw' ? 'draw' : 'loss';
+    const note = r.reason !== 'time' ? 'No reward: the competition ended early'
+      : outcome === 'win' ? `Winner: 100% of the ⬢ ${prize.toLocaleString()} prize`
+      : `${outcome === 'draw' ? 'Draw' : 'Participation'}: 10% + 10% of your ${r.orange.toFixed(1)}% territory`;
+    shell().showResults({ title, orange: r.orange, lettuce: r.lettuce, reason: r.reason,
+      reward: { coins, outcome, prize, note, wallet: this.progress.state.coins } });
     shell().emit('engine-match-end', r);
   }
 
@@ -179,7 +195,7 @@ export class Game {
   render(): void { /* the frame loop draws every frame */ }
   pause(v: boolean): void { if (this.match) { this.match.paused = v; this.last = performance.now(); this.pushHud(true); } }
   end(reason: 'surrender' | 'dev' = 'surrender'): void { this.match?.end(reason); }
-  abandon(): void { this.match = null; this.field.setMatch(null); }
+  abandon(): void { this.match = null; this.field.setMatch(null); this.progress.inCompetition = false; }
   zoomIn(): void { this.field.rig.zoomCenter(CONFIG.camera.buttonStep); }
   zoomOut(): void { this.field.rig.zoomCenter(1 / CONFIG.camera.buttonStep); }
   fit(): void { this.field.rig.fit(); }
