@@ -1,6 +1,6 @@
 /* Vite build config.
    base './' = all paths relative, so the same build works on GitHub Pages
-   (https://capflyingfun.github.io/Team-Orange-vs-Team-Lettuce/) and locally. */
+   (https://capflyingfun.github.io/TOTL-Legacy-of-the-Harvest/) and locally. */
 import { defineConfig } from 'vite';
 import { VitePWA } from 'vite-plugin-pwa';
 import { readFileSync, writeFileSync, mkdirSync } from 'node:fs';
@@ -24,7 +24,7 @@ export default defineConfig({
       registerType: 'prompt',          // we show our own "update ready" dialog
       injectRegister: false,           // registered in src/pwa/pwa.ts
       manifest: {
-        name: 'Team Orange vs Team Lettuce',
+        name: 'Team Orange vs Team Lettuce: Legacy of the Harvest',
         short_name: 'Orange vs Lettuce',
         description: 'Territory battle: paint the arena orange or lettuce green.',
         start_url: './',
