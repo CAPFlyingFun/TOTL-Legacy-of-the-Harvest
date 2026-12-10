@@ -25,6 +25,8 @@ import { automation } from './ui/automationSettings';
 import { showBattleDetails } from './ui/battleReport';
 
 const VIEW_KEY = 'tovl-view';
+/** v0.3.32: camera follow mode (auto / on / off). */
+const FOLLOW_KEY = 'tovl-follow';
 const COLLISION_KEY = 'tovl-collision';
 /** Control mode descriptions (status line always matches the active mode). */
 const MODE_TEXT: Record<'manual' | 'semi' | 'auto', string> = {
@@ -120,6 +122,7 @@ export class Game {
       toast: t => shell().toast(t),
       changed: () => this.pushHud(true)
     });
+    this.bindFollowButton();
     shell().registerEngine(this);
     // v0.3.26: the wallet on the home screen shows your real ⬢ coins
     const syncWallet = () => shell().updateProgress(s => { s.coins = this.progress.state.coins; });
@@ -207,6 +210,10 @@ export class Game {
       const s = shell().getSettings();
       this.field.setColorblind(!!s.colorblind);
       this.field.setQuality((s.quality as Quality) || 'High');
+      // v0.3.32 Auto follow: handling equipment (card drag, planning, tapping a
+      // piece, its panel open) pauses following; it resumes 3 s after the last press
+      if (this.placement.active || this.equipPress || this.equipPanel.open) this.field.rig.holdFollow();
+      this.updateFollowButton();
       const cp = m.drawPos(m.commander);   // v0.3.23: follow the smoothly drawn spot (no camera judder)
       this.field.rig.follow(cp.x, cp.y, dt);   // (always follows while the 3D camera is turned)
       this.placement.update();
@@ -610,6 +617,31 @@ export class Game {
     this.updateViewButton();
     shell().setStatus(v === 'top' ? 'Top-down view.' : 'Tactical 3D view.');
   }
+  /** v0.3.32: the ◎ camera follow button cycles Auto → On → Off (saved on this device). */
+  private bindFollowButton(): void {
+    const rig = this.field.rig;
+    try { const v = localStorage.getItem(FOLLOW_KEY); if (v === 'on' || v === 'off' || v === 'auto') rig.followMode = v; } catch { /* ignore */ }
+    const b = document.getElementById('follow-toggle');
+    b?.addEventListener('click', () => {
+      rig.followMode = rig.followMode === 'auto' ? 'on' : rig.followMode === 'on' ? 'off' : 'auto';
+      try { localStorage.setItem(FOLLOW_KEY, rig.followMode); } catch { /* ignore */ }
+      shell().setStatus(rig.followMode === 'auto' ? 'Camera follow: Auto — pauses while you handle equipment, back 3 s after your last press.'
+        : rig.followMode === 'on' ? 'Camera follow: On — always follows your character.' : 'Camera follow: Off — the camera stays where you put it.');
+      this.updateFollowButton();
+    });
+    this.updateFollowButton();
+  }
+  private followShown = '';
+  private updateFollowButton(): void {
+    const rig = this.field.rig, held = rig.followHeld, key = rig.followMode + held;
+    if (key === this.followShown) return;
+    this.followShown = key;
+    const b = document.getElementById('follow-toggle');
+    if (!b) return;
+    b.textContent = rig.followMode === 'auto' ? (held ? '◎ Auto ⏸' : '◎ Auto') : rig.followMode === 'on' ? '◎ On' : '◎ Off';
+    b.className = rig.followMode + (held ? ' held' : '');
+  }
+
   private updateViewButton(): void {
     const b = document.getElementById('view-toggle');
     if (b) b.textContent = this.view === 'top' ? '3D' : '2D';

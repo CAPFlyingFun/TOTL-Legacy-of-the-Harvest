@@ -12,6 +12,11 @@
 import * as THREE from 'three';
 import { CONFIG } from '../sim/config';
 
+/** v0.3.32: camera follow modes (see CameraRig.followMode). */
+export type FollowMode = 'on' | 'off' | 'auto';
+/** Auto follow picks up again this long after your last press on equipment or the camera (ms). */
+export const FOLLOW_RESUME_MS = 3000;
+
 export type ViewMode = 'top' | 'tactical';
 
 export class CameraRig {
@@ -24,6 +29,17 @@ export class CameraRig {
   maxZoom = 2.5;
   cx: number; cz: number;
   following = true;
+  /**
+   * v0.3.32 camera follow mode (the ◎ button on the battlefield):
+   *   on   — always follows your character, even after you pan
+   *   off  — never follows; the camera stays where you put it
+   *   auto — follows, but pauses while you handle equipment (card drag,
+   *          planning, tapping a piece, its panel) or move the camera, and
+   *          picks up again FOLLOW_RESUME_MS after the last press
+   */
+  followMode: FollowMode = 'auto';
+  /** performance.now() until which Auto doesn't follow. */
+  private holdUntil = 0;
   /** Tactical view yaw (radians, 0 = looking up the field). v0.3.15 Manual orbit. */
   yaw = 0;
   yawTarget = 0;
@@ -157,6 +173,7 @@ export class CameraRig {
     this.cx += a.x - b.x;
     this.cz += a.z - b.z;
     this.following = false;
+    this.holdFollow();
     this.clamp();
     this.apply();
   }
@@ -198,9 +215,20 @@ export class CameraRig {
     }
   }
 
+  /** v0.3.32: Auto mode — don't follow until FOLLOW_RESUME_MS after now (called on every press). */
+  holdFollow(ms = FOLLOW_RESUME_MS): void { this.holdUntil = Math.max(this.holdUntil, performance.now() + ms); }
+  /** Is Auto paused right now (for the button's look)? */
+  get followHeld(): boolean { return this.followMode === 'auto' && performance.now() < this.holdUntil; }
+
   /** Glide toward a target (the commander) when zoomed in and following (always, while the camera is turned). */
   follow(tx: number, tz: number, dt: number): void {
     const turned = this.mode === 'tactical' && (Math.abs(this.yaw) > 1e-3 || Math.abs(this.yawTarget) > 1e-3);
+    // v0.3.32 follow modes (see followMode)
+    if (this.followMode === 'off') return;
+    if (this.followMode === 'auto') {
+      if (performance.now() < this.holdUntil) return;
+      this.following = true;          // Auto always comes back after the pause
+    } else this.following = true;     // On: always
     if (!this.following && !turned) return;
     if (this.zoom <= 1.001 && !turned) return;
     const k = 1 - Math.exp(-CONFIG.camera.followSpeed * dt);

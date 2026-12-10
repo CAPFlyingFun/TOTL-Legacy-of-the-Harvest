@@ -156,6 +156,7 @@ export class ArenaInput {
     this.rig.pan(g.mx, g.my, mx, my);
     this.rig.zoomAt(dist / g.dist, mx, my);
     this.rig.following = false;
+    this.rig.holdFollow();
     g.dist = dist; g.mx = mx; g.my = my;
     this.hooks.onCamera();
   }
@@ -167,6 +168,7 @@ export class ArenaInput {
     const factor = e.ctrlKey ? Math.exp(-e.deltaY * 0.01) : (e.deltaY < 0 ? step : 1 / step);
     this.rig.zoomAt(factor, p.x, p.y);
     this.rig.following = false;
+    this.rig.holdFollow();
     this.hooks.onCamera();
   }
 

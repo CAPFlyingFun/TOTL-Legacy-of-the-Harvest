@@ -912,6 +912,11 @@
    font-size: 10px;
    min-height: 30px
   }
+  /* v0.3.32 camera follow button: On / Auto / Off; dimmed while Auto is paused */
+  #follow-toggle { white-space: nowrap }
+  #follow-toggle.on { border-color: #38d9fa; color: #bff3ff }
+  #follow-toggle.off { opacity: .7; text-decoration: line-through }
+  #follow-toggle.held { color: #ffd84a }
 
   .controls {
    position: absolute;
@@ -2823,7 +2828,7 @@
   <section id="home" class="screen home active">
    <div class="hero" role="img" aria-label="Team Orange versus Team Lettuce, futuristic arena artwork from approved concept"></div>
    <div class="home-menu"><button class="menu orange" data-go="campaign"><span class="mi">⚑</span><span class="mt"><strong>Campaign</strong><small>Battle through story operations</small></span><span class="arrow">›</span></button><button class="menu green" data-go="quick"><span class="mi">⚔</span><span class="mt"><strong>Quick Battle</strong><small>Jump into a territory battle</small></span><span class="arrow">›</span></button><button class="menu purple" data-go="upgrades"><span class="mi">⬡</span><span class="mt"><strong>Upgrades</strong><small>Research and strengthen your team</small></span><span class="arrow">›</span></button><button class="menu blue" data-go="settings"><span class="mi">⚙</span><span class="mt"><strong>Settings</strong><small>Customize your experience</small></span><span class="arrow">›</span></button></div>
-   <div class="foot">HD retro tactical · <span id="build-version">v0.3.31</span> · 3D arena</div>
+   <div class="foot">HD retro tactical · <span id="build-version">v0.3.32</span> · 3D arena</div>
   </section>
   <section id="campaign" class="screen">
    <header class="head"><button class="iconbtn" data-back aria-label="Back">‹</button>
@@ -2945,7 +2950,7 @@
      <div class="setting-page" data-setting-page="account">
       <div class="panel">
        <h2>⟳ App updates</h2>
-       <div class="setting-row"><span>Installed version</span><strong id="app-version">v0.3.31</strong></div>
+       <div class="setting-row"><span>Installed version</span><strong id="app-version">v0.3.32</strong></div>
        <p class="muted" id="update-status" role="status">Checks automatically when the app opens, when you come back to it, and every 30 minutes.</p><button class="primary cyan full" id="check-updates">Check for updates</button>
       </div>
       <div class="panel">
@@ -2995,7 +3000,7 @@
    <div class="battle-meta"><span class="pill" id="battle-mission">DEMO / 1v1</span><span class="clock" id="timer">◷ 2:10</span><span class="pill" id="battle-mode">AUTO</span></div>
    <div class="battle-body">
     <div class="arena-wrap" id="arena-wrap"><canvas id="arena" class="arena" aria-label="Interactive mock territory arena"></canvas><canvas id="arena3d" class="arena3d" aria-label="Live 3D battlefield"></canvas><img class="arena-ref" src="assets/ui/arena-concept.webp" alt="Static arena art cropped from the approved design"><span class="arena-label" id="arena-label">MOCK BATTLE · NO AI</span>
-     <div class="map-tools"><button id="art-toggle" title="Toggle reference artwork">Art</button><button id="zoom-out" title="Zoom out" aria-label="Zoom out">－</button><button id="zoom" title="Zoom in" aria-label="Zoom in">＋</button><button id="fit" title="Fit arena">Fit</button><button id="view-toggle" class="hidden" title="Switch top-down / tactical view">3D</button><button id="dev-open" title="Developer menu" aria-label="Developer menu">🛠</button></div>
+     <div class="map-tools"><button id="art-toggle" title="Toggle reference artwork">Art</button><button id="zoom-out" title="Zoom out" aria-label="Zoom out">－</button><button id="zoom" title="Zoom in" aria-label="Zoom in">＋</button><button id="fit" title="Fit arena">Fit</button><button id="follow-toggle" title="Camera follow: Auto pauses while you place or tap equipment and resumes 3 s after your last press · On always · Off never" aria-label="Camera follow">◎ Auto</button><button id="view-toggle" class="hidden" title="Switch top-down / tactical view">3D</button><button id="dev-open" title="Developer menu" aria-label="Developer menu">🛠</button></div>
      <div class="controls" id="controls">
       <div class="joy" id="joystick" role="group" aria-label="Demo movement joystick">
        <div class="stick" id="stick"></div>
