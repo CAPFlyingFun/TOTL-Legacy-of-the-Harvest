@@ -11,6 +11,7 @@ import * as THREE from 'three';
 import { CONFIG, TEAM, type TeamId } from '../sim/config';
 import type { Equip, DeployKind, EquipEvent } from '../sim/equipment';
 import { visual } from '../ui/visualSettings';
+import { headParts, headOutline } from '../sim/hitShapes';
 
 const T = () => CONFIG.grid.tile;
 
@@ -61,8 +62,8 @@ const GHOST = {
   ringBad: new THREE.MeshBasicMaterial({ color: 0xff4a4a, transparent: true, opacity: 0.75, side: THREE.DoubleSide, depthWrite: false }),
 };
 
-/** Build one piece (real or ghost). */
-function build(kind: DeployKind, w: number, h: number, team: TeamId, ghost?: THREE.Material): THREE.Group {
+/** Build one piece (real or ghost). Exported for the hit-shape test (tests/hitShapes.test.ts). */
+export function build(kind: DeployKind, w: number, h: number, team: TeamId, ghost?: THREE.Material): THREE.Group {
   const g = new THREE.Group(), t = T(), m = MATS[team];
   const pick = (real: THREE.Material) => ghost ?? real;
   if (kind === 'rapidGunTurret') {
@@ -159,6 +160,37 @@ export class EquipmentView {
     list.length = 0;
   }
 
+  /**
+   * v0.3.43 dev: draw what shots and bodies actually hit — each unit's floor
+   * tiles (cyan) and its turning head / barrel shapes (yellow), on the ground.
+   */
+  showOutlines = false;
+  private outline: THREE.LineSegments | null = null;
+  private drawOutlines(list: readonly Equip[]): void {
+    if (!this.showOutlines) { if (this.outline) this.outline.visible = false; return; }
+    if (!this.outline) {
+      const geo = new THREE.BufferGeometry();
+      this.outline = new THREE.LineSegments(geo, new THREE.LineBasicMaterial({ vertexColors: true, depthTest: false, transparent: true }));
+      this.outline.renderOrder = 30; this.outline.frustumCulled = false;
+      this.group.add(this.outline);
+    }
+    const pos: number[] = [], col: number[] = [], g = CONFIG.grid, y = 1.5;
+    const loop = (pts: { x: number; y: number }[], r: number, gg: number, b: number) => {
+      for (let i = 0; i < pts.length; i++) {
+        const a = pts[i], c = pts[(i + 1) % pts.length];
+        pos.push(a.x, y, a.y, c.x, y, c.y); col.push(r, gg, b, r, gg, b);
+      }
+    };
+    for (const e of list) {
+      const l = g.originX + e.col * g.tile, t = g.originY + e.row * g.tile, r = l + e.w * g.tile, b = t + e.h * g.tile;
+      loop([{ x: l, y: t }, { x: r, y: t }, { x: r, y: b }, { x: l, y: b }], 0.2, 0.9, 1);
+      for (const pts of headOutline(e)) loop(pts, 1, 0.85, 0.1);
+    }
+    this.outline.geometry.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    this.outline.geometry.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+    this.outline.visible = true;
+  }
+
   /** Mirror the match's equipment list (adds / removes / turns turret heads). */
   sync(list: readonly Equip[], dt: number, _camQ?: THREE.Quaternion): void {
     const alive = new Set<number>();
@@ -174,6 +206,14 @@ export class EquipmentView {
         const fh = e.kind === 'shieldWall' ? 26 : e.kind === 'cannon' ? 30 : 26;
         flashMesh.scale.set(e.w * T() * 1.08, fh, e.h * T() * 1.08); flashMesh.position.set(e.x, fh / 2, e.y);
         flashMesh.visible = false; flashMesh.renderOrder = 15;
+        // v0.3.43: the flash also covers the turning head / barrel (the same shapes shots now hit)
+        const headObj = obj.getObjectByName('head');
+        if (headObj) for (const p of headParts(e.kind, e.w, e.h)) {
+          const hm = new THREE.Mesh(G.pad, flashMat);
+          hm.scale.set(p.x1 - p.x0 + 2, 16, p.z1 - p.z0 + 2); hm.position.set((p.x0 + p.x1) / 2, 2, (p.z0 + p.z1) / 2);
+          hm.renderOrder = 15; hm.name = 'headFlash'; headObj.add(hm);
+        }
+        obj.traverse(o => { if (o.name === 'headFlash') o.visible = false; });
         this.group.add(obj, flashMesh);
         s = { obj, head: obj.getObjectByName('head') ?? null, facing: e.facing, flashMesh, flashMat, flash: 0 };
         this.shown.set(e.uid, s);
@@ -189,9 +229,11 @@ export class EquipmentView {
         const f = Math.max(0, s.flash / FLASH_TIME);
         const k = 1 + f * 0.1; s.obj.scale.set(k, 2 - k, k);
         s.flashMesh.visible = true; s.flashMat.opacity = 0.75 * f;
+        s.head?.traverse(o => { if (o.name === 'headFlash') o.visible = true; });
       } else {
         if (s.flash > 0) s.flash = 0;
         if (s.obj.scale.x !== 1) s.obj.scale.set(1, 1, 1);
+        if (s.flashMesh.visible) s.head?.traverse(o => { if (o.name === 'headFlash') o.visible = false; });
         s.flashMesh.visible = false;
       }
       if (e.uid === this.selUid) {
@@ -201,6 +243,7 @@ export class EquipmentView {
       }
     }
     if (!this.selUid || !alive.has(this.selUid)) this.sel.visible = false;
+    this.drawOutlines(list);
     for (const [uid, s] of this.shown) if (!alive.has(uid)) { this.group.remove(s.obj, s.flashMesh); s.flashMat.dispose(); this.shown.delete(uid); }
     // shutdown effects
     for (let i = this.fx.length - 1; i >= 0; i--) {

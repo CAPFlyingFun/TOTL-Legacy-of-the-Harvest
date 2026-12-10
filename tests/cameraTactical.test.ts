@@ -11,11 +11,18 @@ function phoneRig() {
 }
 
 describe('tactical camera (v0.3.33)', () => {
-  it('maximum zoom is double the old limit (about 9.88x on the iPhone 15 Plus; was 4.94x)', () => {
+  it('maximum zoom is 4x the original limit (v0.3.43: about 19.8x on the iPhone 15 Plus; v0.3.33 9.88x, before 4.94x)', () => {
     const r = phoneRig();
     const old = CONFIG.camera.maxTileScreenPx / (CONFIG.grid.tile * r.fitScale);
     expect(old).toBeCloseTo(4.94, 1);
-    expect(r.maxZoom).toBeCloseTo(old * 2, 6);
+    expect(r.maxZoom).toBeCloseTo(old * 4, 6);
+  });
+
+  it('the whole new zoom range really zooms in 3D (camera stays above its minimum distance)', () => {
+    const r = phoneRig(); r.mode = 'tactical';
+    r.zoom = r.maxZoom; r.cx = 500; r.cz = 900; r.apply();
+    const d = Math.hypot(r.persp.position.x - r.cx, r.persp.position.y, r.persp.position.z - r.cz);
+    expect(d).toBeGreaterThan(CONFIG.camera.minCameraDistance);
   });
 
   it('tilt is limited between low third-person and straight overhead', () => {

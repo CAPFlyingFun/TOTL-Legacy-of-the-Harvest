@@ -105,6 +105,8 @@ export class DevMenu {
             <div class="setting-row"><span>🍊 Your Tile HP level (permanent)</span><div class="seg" id="dev-p-hp">${LEVEL_BTNS}</div></div>
             <div class="setting-row"><span>🥬 Opponent Paint ATK level</span><div class="seg" id="dev-o-atk">${LEVEL_BTNS}</div></div>
             <div class="setting-row"><span>🥬 Opponent Tile HP level</span><div class="seg" id="dev-o-hp">${LEVEL_BTNS}</div></div>
+            <div class="setting-row"><span>🍊 Your unit slots (v0.3.43)</span><div class="seg" id="dev-p-slots"><button data-v="2">2</button><button data-v="3">3</button><button data-v="4">4</button><button data-v="5">5 · all</button></div></div>
+            <label class="setting-row"><span>🥬 Bot gets as many unit slots as you (off = all 5)</span><input class="switch" type="checkbox" id="dev-bot-slots"></label>
             <div class="dev-grid"><button id="dev-coins">+1,000 ⬢</button><button id="dev-prog-reset">Reset progression</button></div>
             <p class="muted">Used from the NEXT competition (the running one keeps what it started with). Your levels are the same ones bought on the Upgrades screen; ⬢ <span id="dev-wallet">0</span>.</p>
           </div>
@@ -124,6 +126,7 @@ export class DevMenu {
             <label class="setting-row"><span>🍊 AI manages your equipment (deploy + retire, this match; Settings → Controls has them apart)</span><input class="switch" type="checkbox" id="dev-autodeploy"></label>
             <label class="setting-row"><span>🥬 Bot deploys equipment</span><input class="switch" type="checkbox" id="dev-botdeploy"></label>
             <div class="dev-grid" data-match-only><button id="dev-retire">Retire my newest equipment</button><button id="dev-retire-bot">Retire bot's newest</button></div>
+            <label class="setting-row"><span>Show hit outlines (v0.3.43: floor tiles cyan, turning head / barrel yellow)</span><input class="switch" type="checkbox" id="dev-outlines"></label>
             <p class="muted">Capacity, rules and Capture Energy apply right away (this device only, reset on reload). Turret / Cannon / Shield Wall numbers are in the Weapons tab → Fixed. <span id="dev-energy"></span> <span id="dev-eq-ai"></span></p>
           </div>
           <div class="panel" data-match-only>
@@ -360,6 +363,9 @@ export class DevMenu {
       if (mine.length) { m.equipment.retire(mine[mine.length - 1].uid); shell().toast('Retired: slot freed'); }
     };
     this.$('#dev-retire').onclick = () => retire(TEAM.ORANGE);
+    const ol = this.$<HTMLInputElement>('#dev-outlines');
+    ol.checked = g.field.equipmentView.showOutlines;
+    ol.onchange = () => { g.field.equipmentView.showOutlines = ol.checked; };
     this.$('#dev-retire-bot').onclick = () => retire(TEAM.LETTUCE);
 
     // v0.3.26 starting stats (permanent progression + opponent setup)
@@ -374,6 +380,10 @@ export class DevMenu {
     lvSeg('#dev-p-hp', () => prog.state.levels.tileHp, n => prog.devSetLevel('tileHp', n));
     lvSeg('#dev-o-atk', () => loadOpponent().paintAtkLevel, n => saveOpponent({ ...loadOpponent(), paintAtkLevel: n }));
     lvSeg('#dev-o-hp', () => loadOpponent().tileHpLevel, n => saveOpponent({ ...loadOpponent(), tileHpLevel: n }));
+    lvSeg('#dev-p-slots', () => prog.state.unitSlots, n => prog.devSetUnitSlots(n));
+    const bs = this.$<HTMLInputElement>('#dev-bot-slots');
+    bs.checked = CONFIG.unitSlots.botMatchesPlayer;
+    bs.onchange = () => { CONFIG.unitSlots.botMatchesPlayer = bs.checked; shell().toast(bs.checked ? 'Bot: same unit slots as you (next battle)' : 'Bot: all 5 unit slots (next battle)'); };
     this.$('#dev-coins').onclick = () => { prog.devAddCoins(1000); this.refresh(); };
     this.$('#dev-prog-reset').onclick = () => { prog.devReset(); this.refresh(); shell().toast('Progression reset (level 1, 0 ⬢)'); };
 
@@ -516,7 +526,7 @@ export class DevMenu {
 
     // v0.3.26 starting stats
     const pg = g.progress.state, op = loadOpponent();
-    this.seg(this.$('#dev-p-atk'), String(pg.levels.paintAtk)); this.seg(this.$('#dev-p-hp'), String(pg.levels.tileHp));
+    this.seg(this.$('#dev-p-atk'), String(pg.levels.paintAtk)); this.seg(this.$('#dev-p-hp'), String(pg.levels.tileHp)); this.seg(this.$('#dev-p-slots'), String(pg.unitSlots));
     this.seg(this.$('#dev-o-atk'), String(op.paintAtkLevel)); this.seg(this.$('#dev-o-hp'), String(op.tileHpLevel));
     this.$('#dev-wallet').textContent = pg.coins.toLocaleString();
 

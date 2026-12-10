@@ -12,7 +12,8 @@ import { rng } from './scenarios';
 import type { CollisionMode, Mover } from './movement';
 import { Commander } from './commander';
 import type { Weapon } from './weapon';
-import { advanceProjectile, traceShot, walkCells, type Impact, type Projectile, type TeamStats } from './combat';
+import { advanceProjectile, traceShot, walkCells, cellAt, type Impact, type Projectile, type TeamStats } from './combat';
+import { segmentHitsHead, reach } from './hitShapes';
 import { TUNING } from './tuning';
 import type { Loadout } from '../progression/progression';
 import { EquipmentSystem } from './equipment';
@@ -118,6 +119,8 @@ export class Match {
   /** v0.3.26: this competition's id and both sides' LOCKED loadouts. */
   readonly id: string;
   readonly loadouts: Readonly<Record<number, Loadout>>;
+  /** v0.3.43: is this unit in the team's loadout for this battle? (no list = every unit) */
+  hasUnit(team: TeamId, kind: string): boolean { const u = this.loadouts[team]?.units; return !u || u.includes(kind); }
   readonly stats: Record<number, TeamStats> = {
     [TEAM.ORANGE]: { ...CONFIG.teamStart }, [TEAM.LETTUCE]: { ...CONFIG.teamStart }
   };
@@ -508,12 +511,42 @@ export class Match {
     this.events.push({ type: 'shot', team, x, y, dx, dy });
   }
 
+  /**
+   * v0.3.43: the first enemy unit HEAD (turret head / barrel, cannon carriage /
+   * barrel) a shot moving `step` units would touch, or null.
+   */
+  private headHit(p: Projectile, step: number): { uid: number; d: number; x: number; y: number } | null {
+    if (step <= 0) return null;
+    const bx = p.x + p.dx * step, by = p.y + p.dy * step, pad = 1.5;
+    let best: { uid: number; d: number; x: number; y: number } | null = null;
+    for (const e of this.equipment.list) {
+      if (e.team === p.team || !e.weapon) continue;
+      const r = reach(e) + step + pad;
+      if (Math.abs(e.x - p.x) > r || Math.abs(e.y - p.y) > r) continue;
+      const t = segmentHitsHead(e, p.x, p.y, bx, by, pad);
+      if (t === null) continue;
+      const d = t * step;
+      if (!best || d < best.d) best = { uid: e.uid, d, x: p.x + p.dx * d, y: p.y + p.dy * d };
+    }
+    return best;
+  }
+
   private stepProjectiles(dt: number): void {
     const eq = this.equipment;
     // an OPPOSING piece of equipment on the tile stops the shot (friendly gear lets it through)
     const hitEquip = (i: number, p: Projectile) => (eq.teamAt[i] && eq.teamAt[i] !== p.team ? eq.occupied[i] : 0);
     for (const p of this.projectiles) {
-      const hit = advanceProjectile(p, p.speed * dt, this.grid, this.locked, this.stats[p.team], hitEquip);
+      // v0.3.43: a straight shot stops where it touches an enemy unit's turning
+      // head / barrel (src/sim/hitShapes.ts) — those stick out past its tiles
+      const step = Math.min(p.speed * dt, p.maxRange - p.traveled);
+      const head = p.lob ? null : this.headHit(p, step);
+      let hit = advanceProjectile(p, head ? head.d : p.speed * dt, this.grid, this.locked, this.stats[p.team], hitEquip);
+      if (!hit && head && p.alive) {
+        // reached the head first: the shot is used up there and the unit takes its damage
+        const c = cellAt(head.x, head.y);
+        p.alive = false; p.power = 0; p.x = head.x; p.y = head.y;
+        hit = { x: head.x, y: head.y, col: c.col, row: c.row, team: p.team, flipped: 0, hitEquip: head.uid, src: p.src, splash: 0, damage: p.damage, by: p.by ?? -1, cracked: 0 };
+      }
       if (hit) {
         this.events.push({ type: 'impact', ...hit });
         if (hit.flipped > 0) this.flips.push({ x: hit.x, y: hit.y, team: hit.team, t: this.elapsed });

@@ -2035,6 +2035,30 @@
      full-screen layer is made the real screen height instead (src/viewport.ts) */
   #splash, #menu-bg, .app:before, .dialog-back { bottom: auto; height: var(--app-h, 100%) }
 
+
+  /* ---- v0.3.43 loadout (Upgrades screen) ---- */
+  .loadout { margin: 12px 0 4px; padding: 10px; border: 1px solid #355877; border-radius: 8px; background: #0b1a2b99 }
+  .lo-title { font-size: 15px; text-transform: uppercase; letter-spacing: .06em; font-style: italic }
+  .lo-slots { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 6px; margin: 8px 0 10px }
+  .lo-slot { aspect-ratio: 1; border-radius: 8px; border: 1px solid #456985; background: #10243a; display: grid; place-items: center; align-content: center; gap: 2px; padding: 4px; min-width: 0; color: var(--ink) }
+  .lo-slot img { width: 100%; height: 62%; object-fit: contain }
+  .lo-slot span { font-size: 10px; font-weight: 800; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100% }
+  .lo-slot.filled { border-color: var(--cyan); box-shadow: inset 0 0 0 1px #38d9fa55 }
+  .lo-slot.empty { border-style: dashed; color: #9fc3df }
+  .lo-slot.locked { opacity: .65 }
+  .lo-slot b { font-size: 20px }
+  .lo-units { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px }
+  .lo-unit { display: grid; grid-template-columns: 44px 1fr; grid-template-rows: auto auto auto; column-gap: 8px; text-align: left; padding: 6px; border-radius: 8px; min-width: 0 }
+  .lo-unit img { grid-row: 1 / span 3; width: 44px; height: 44px; object-fit: contain }
+  .lo-unit .lo-name { font-weight: 850; font-size: 13px }
+  .lo-unit small { color: var(--muted); font-size: 11px }
+  .lo-unit em { font-style: normal; font-size: 11px; font-weight: 800; color: #9fe3ff }
+  .lo-unit.in { border-color: var(--green); background: #1b3a1fcc }
+  .lo-unit.in em { color: #b8f27a }
+  .lo-note { display: block; margin-top: 8px; color: var(--muted) }
+  .card-unit.lock small.short { display: block; font-size: 10px; color: #ffd27a; margin-top: 2px }
+  .card-unit.lock.empty span { color: #9fc3df }
+
   /* Every tap is a plain tap: disables iOS double-tap zoom without delaying taps */
   * {
    touch-action: manipulation

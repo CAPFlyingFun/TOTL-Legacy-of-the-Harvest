@@ -27,6 +27,7 @@ import { CONFIG, TEAM, type TeamId, type WeaponStats } from './config';
 import { Weapon } from './weapon';
 import type { Match } from './match';
 import { ShotShare, wantUnits, unitsWhenNothingToPaint } from './shotShare';
+import { pushOutOfHead } from './hitShapes';
 
 /** Equipment kinds that can be deployed (v0.3.29: + Cannon). */
 export const DEPLOYABLE = ['rapidGunTurret', 'shieldWall', 'cannon'] as const;
@@ -147,6 +148,7 @@ export class EquipmentSystem {
    */
   placeError(team: TeamId, kind: DeployKind, col: number, row: number, rot = 0, ignoreCost = false, quick = false): string | null {
     const m = this.m, s: WeaponStats = this.defs[kind], { w, h } = footprint(kind, rot, this.defs), grid = m.grid;
+    if (!m.hasUnit(team, kind)) return 'Not in your loadout';   // v0.3.43
     if (!ignoreCost) {
       // v0.3.31: energy and slots are told apart
       if (m.points[team] < s.cost) return `Not enough energy (needs ϟ${s.cost})`;
@@ -323,6 +325,8 @@ export class EquipmentSystem {
         if (ox) c.x = ox < 0 ? l - c.r : r + c.r; else c.y = oy < 0 ? t - c.r : b + c.r;
       } else { c.x = nx + dx / d * c.r; c.y = ny + dy / d * c.r; }
     }
+    // v0.3.43: and out of the turning head / barrel that sticks out past the tiles
+    for (const e of this.list) if (e.weapon && Math.abs(c.x - e.x) < 60 && Math.abs(c.y - e.y) < 60) pushOutOfHead(e, c);
   }
 
   /** Is a world point inside (or within `pad` of) any equipment? */

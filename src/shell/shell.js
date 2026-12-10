@@ -553,14 +553,26 @@
     const costOf = c => (s.cards && s.cards[c.id]) || { cost: c.cost, slots: 1 };
     const free = s.slotCap ? s.slotCap - s.slots : 99;
     const short = c => { const k = costOf(c); return [s.points < k.cost ? 'no-energy' : '', free < k.slots ? 'no-slots' : ''].filter(Boolean).join(' '); };
-    const deckKey = cards.map(c => (s.selected === c.id ? 'S' : '') + short(c) + JSON.stringify(costOf(c))).join('|');
+    // v0.3.43: the game sends its loadout (s.deck) and unit slots — only those cards show, then a
+    // 🔒 for each slot still to buy (with its price) up to 5; the demo shell shows every card as before
+    const shown = s.deck ? s.deck.map(id => cards.find(c => c.id === id)).filter(Boolean) : cards;
+    const lockBtns = s.unitSlots
+      ? Array.from({ length: s.unitSlots.max - shown.length }, (_, i) => {
+          const owned = shown.length + i < s.unitSlots.owned;
+          const price = owned ? null : s.unitSlots.prices[shown.length + i - s.unitSlots.owned];
+          return owned
+            ? '<button class="card-unit lock empty" disabled><span>＋</span><strong>Empty slot</strong><small class="short">Loadout</small></button>'
+            : `<button class="card-unit lock" disabled><span>🔒</span><strong>Locked</strong>${price ? `<small class="short">⬢ ${price.toLocaleString()}</small>` : ''}</button>`;
+        }).join('')
+      : '<button class="card-unit lock" disabled><span>🔒</span><strong>Locked</strong></button>';
+    const deckKey = shown.map(c => (s.selected === c.id ? 'S' : '') + short(c) + JSON.stringify(costOf(c))).join('|') + '#' + lockBtns.length + JSON.stringify(s.unitSlots || 0);
     if (deckKey !== lastDeckKey || !$('#deck').children.length) {
      lastDeckKey = deckKey;
-     $('#deck').innerHTML = cards.map(c => {
+     $('#deck').innerHTML = shown.map(c => {
       const k = costOf(c), why = short(c);
       const tip = why ? (why.includes('no-energy') && why.includes('no-slots') ? 'Not enough energy or slots' : why.includes('no-energy') ? 'Not enough energy' : 'Not enough slots') : '';
       return `<button class="card-unit ${s.selected===c.id?'selected':''} ${why ? 'unaffordable ' + why : ''}" data-card="${c.id}" aria-pressed="${s.selected===c.id}" ${tip ? `title="${tip}"` : ''}><img src="${c.img}" alt=""><strong class="${c.name.length > 12 ? 'two-line' : ''}">${c.name}</strong><span class="costs"><em class="c-en" aria-label="Energy ${k.cost}">ϟ${k.cost}</em><em class="c-sl" aria-label="Slots ${k.slots}">▦${k.slots}</em></span>${tip ? `<small class="short">${tip.replace('Not enough ', 'Need ')}</small>` : ''}</button>`;
-     }).join('') + '<button class="card-unit lock" disabled><span>🔒</span><strong>Locked</strong></button>';
+     }).join('') + lockBtns;
      $$('[data-card]').forEach(b => b.onclick = () => real() ? engine.onCardSelect(b.dataset.card) : DemoEngine.select(b.dataset.card));
     }
     if (!real()) $('#battle-status').textContent = s.selected ? `Tap owned territory to place ${cards.find(c=>c.id===s.selected).name}.` : 'Mock battle · move, aim, select and place.';

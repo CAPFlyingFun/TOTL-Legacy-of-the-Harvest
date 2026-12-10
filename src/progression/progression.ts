@@ -31,6 +31,9 @@ export interface Progress {
   handheld: string;
   /** Matches already paid out (most recent ids), so a reward can't be paid twice. */
   rewarded: string[];
+  /** v0.3.43: unit slots owned (2 → 5) and the units in them, in order. */
+  unitSlots: number;
+  loadout: string[];
 }
 
 /** Everything a side brings into a competition — locked when it starts. */
@@ -40,7 +43,14 @@ export interface Loadout {
   readonly handheld: string;
   /** Battle-point income per second before the territory bonus (future upgrade). */
   readonly baseIncome: number;
+  /** v0.3.43: the unit cards brought into this battle (equipment kinds). Missing = every unit (tests, old saves). */
+  readonly units?: readonly string[];
 }
+
+/** v0.3.43: every unit that can go in a loadout, in card order (Scout is listed but not deployable yet). */
+export const LOADOUT_UNITS = ['rapidGunTurret', 'shieldWall', 'cannon', 'scout'] as const;
+/** Units that actually work in battle today. */
+export const READY_UNITS: readonly string[] = ['rapidGunTurret', 'shieldWall', 'cannon'];
 
 export interface Storage { get(): string | null; set(v: string): void }
 
@@ -51,7 +61,7 @@ const browserStorage: Storage = {
 };
 
 export function freshProgress(): Progress {
-  return { coins: 0, levels: { paintAtk: 1, tileHp: 1 }, handheld: STARTING_WEAPON, rewarded: [] };
+  return { coins: 0, levels: { paintAtk: 1, tileHp: 1 }, handheld: STARTING_WEAPON, rewarded: [], unitSlots: CONFIG.unitSlots.start, loadout: [...CONFIG.unitSlots.defaultLoadout] };
 }
 
 export class Progression {
@@ -72,11 +82,14 @@ export class Progression {
       const lv = (v: unknown, id: UpgradeId) =>
         Math.max(1, Math.min(CONFIG.upgrades[id].max, Math.floor(Number(v) || 1)));
       const hand = typeof s.handheld === 'string' && isEquippableHandheld(s.handheld) ? s.handheld : STARTING_WEAPON;
+      const slots = Math.max(CONFIG.unitSlots.start, Math.min(CONFIG.unitSlots.max, Math.floor(Number(s.unitSlots) || CONFIG.unitSlots.start)));
       return {
         coins: Math.max(0, Math.floor(Number(s.coins) || 0)),
         levels: { paintAtk: lv(s.levels?.paintAtk, 'paintAtk'), tileHp: lv(s.levels?.tileHp, 'tileHp') },
         handheld: hand,
-        rewarded: Array.isArray(s.rewarded) ? s.rewarded.filter((x: unknown) => typeof x === 'string').slice(-50) : []
+        rewarded: Array.isArray(s.rewarded) ? s.rewarded.filter((x: unknown) => typeof x === 'string').slice(-50) : [],
+        unitSlots: slots,
+        loadout: cleanLoadout(s.loadout, slots)
       };
     } catch { return base; }
   }
@@ -119,6 +132,46 @@ export class Progression {
     return true;
   }
 
+  /* ---------------- v0.3.43 unit slots + loadout ---------------- */
+
+  /** ⬢ price of the next unit slot, or null when all are owned. */
+  nextSlotCost(): number | null {
+    const i = this.state.unitSlots - CONFIG.unitSlots.start;
+    return this.state.unitSlots >= CONFIG.unitSlots.max ? null : CONFIG.unitSlots.costs[i] ?? null;
+  }
+  /** Why the next unit slot can't be bought right now (null = it can). */
+  slotBlocker(): string | null {
+    const cost = this.nextSlotCost();
+    if (cost === null) return 'All slots unlocked';
+    if (this.inCompetition) return 'Locked during a competition';
+    if (this.state.coins < cost) return 'Not enough ⬢';
+    return null;
+  }
+  buySlot(): boolean {
+    if (this.slotBlocker()) return false;
+    this.state.coins -= this.nextSlotCost()!;
+    this.state.unitSlots++;
+    this.save();
+    return true;
+  }
+  /** Why `kind` can't be added to the loadout right now (null = it can). */
+  loadoutBlocker(kind: string): string | null {
+    if (this.inCompetition) return 'Locked during a competition';
+    if (!READY_UNITS.includes(kind)) return 'Coming soon';
+    if (this.state.loadout.includes(kind)) return null;
+    if (this.state.loadout.length >= this.state.unitSlots) return 'All slots full';
+    return null;
+  }
+  /** Add a unit to the loadout, or take it out if it's already in (between competitions). */
+  toggleLoadout(kind: string): boolean {
+    if (this.inCompetition) return false;
+    const lo = this.state.loadout, at = lo.indexOf(kind);
+    if (at >= 0) { lo.splice(at, 1); this.save(); return true; }
+    if (this.loadoutBlocker(kind)) return false;
+    lo.push(kind); this.save();
+    return true;
+  }
+
   /* ---------------- competitions ---------------- */
 
   /** A locked copy of the player's loadout for a competition that starts now. */
@@ -127,7 +180,8 @@ export class Progression {
       paintAtkLevel: this.state.levels.paintAtk,
       tileHpLevel: this.state.levels.tileHp,
       handheld: this.state.handheld,
-      baseIncome: CONFIG.points.baseIncome
+      baseIncome: CONFIG.points.baseIncome,
+      units: Object.freeze([...this.state.loadout])
     });
   }
 
@@ -150,6 +204,12 @@ export class Progression {
     this.state.levels[id] = Math.max(1, Math.min(CONFIG.upgrades[id].max, Math.floor(lv))); this.save();
   }
   devReset(): void { this.state = freshProgress(); this.save(); }
+  /** v0.3.43 dev: own every unit slot (or go back to the start). */
+  devSetUnitSlots(n: number): void {
+    this.state.unitSlots = Math.max(CONFIG.unitSlots.start, Math.min(CONFIG.unitSlots.max, Math.floor(n)));
+    this.state.loadout = cleanLoadout(this.state.loadout, this.state.unitSlots);
+    this.save();
+  }
 }
 
 /**
@@ -191,6 +251,20 @@ export function loadOpponent(): OpponentSetup {
 export function saveOpponent(o: OpponentSetup): void {
   try { globalThis.localStorage?.setItem(OPP_KEY, JSON.stringify(o)); } catch { /* ignore */ }
 }
-export function opponentLoadout(o: OpponentSetup = loadOpponent()): Loadout {
-  return Object.freeze({ paintAtkLevel: o.paintAtkLevel, tileHpLevel: o.tileHpLevel, handheld: STARTING_WEAPON, baseIncome: CONFIG.points.baseIncome });
+export function opponentLoadout(o: OpponentSetup = loadOpponent(), slots: number = CONFIG.unitSlots.max): Loadout {
+  return Object.freeze({ paintAtkLevel: o.paintAtkLevel, tileHpLevel: o.tileHpLevel, handheld: STARTING_WEAPON, baseIncome: CONFIG.points.baseIncome,
+    units: Object.freeze(botUnits(slots)) });
+}
+
+/** v0.3.43: the bot's units for this many slots (its own picks, in CONFIG.unitSlots.botOrder). */
+export function botUnits(slots: number): string[] {
+  return CONFIG.unitSlots.botOrder.slice(0, Math.max(0, slots));
+}
+
+/** A saved loadout made valid: known units, no repeats, no more than the slots owned. */
+export function cleanLoadout(v: unknown, slots: number): string[] {
+  if (!Array.isArray(v)) return [...CONFIG.unitSlots.defaultLoadout].slice(0, slots);
+  const out: string[] = [];
+  for (const k of v) if (typeof k === 'string' && (LOADOUT_UNITS as readonly string[]).includes(k) && !out.includes(k)) out.push(k);
+  return out.slice(0, slots);
 }

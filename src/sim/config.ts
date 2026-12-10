@@ -81,6 +81,15 @@ export const CONFIG = {
    * maxOvertime seconds with nobody there, the match is a draw.
    */
   rules: { winPct: 51, overtime: true, maxOvertime: 60 },
+  /**
+   * v0.3.43 unit slots + loadout: how many unit cards you bring into a battle.
+   * You start with 2 and buy the 3rd / 4th / 5th with ⬢ between competitions;
+   * you choose which units fill them on the Upgrades screen (Loadout).
+   * In Quick Battle the bot gets as many slots as you (botMatchesPlayer) and
+   * picks its own units in botOrder.
+   */
+  unitSlots: { start: 2, max: 5, costs: [1200, 2000, 5000], defaultLoadout: ['rapidGunTurret', 'shieldWall'], botOrder: ['rapidGunTurret', 'shieldWall', 'cannon', 'scout'], botMatchesPlayer: true },
+
   upgrades: {
     paintAtk: { name: 'Global Paint ATK', max: 10, costs: [300, 450, 650, 900, 1200, 1550, 1950, 2400, 2900] },
     tileHp:   { name: 'Global Tile HP',   max: 10, costs: [300, 450, 650, 900, 1200, 1550, 1950, 2400, 2900] }
@@ -129,7 +138,7 @@ export const CONFIG = {
     /** Manual + 3D: how fast the camera turns to face your aim (per second). */
     orbitSpeed: 4,
     /** v0.3.33: the closest zoom is this many times the old limit (2 = double). */
-    zoomBoost: 2,
+    zoomBoost: 4,   // v0.3.43: doubled again (v0.3.33: 2)
     /** v0.3.33 tactical tilt range (degrees above the ground): low = close third-person, 89 = straight down. */
     minPitchDeg: 14,
     maxPitchDeg: 89,

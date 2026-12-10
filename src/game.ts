@@ -151,7 +151,7 @@ export class Game {
   start(opts: MatchOptions): void {
     this.equipPanel?.close();
     // v0.3.26: lock both sides' loadouts now — what you start with is what you finish with
-    this.match = new Match({ ...opts, loadouts: { [TEAM.ORANGE]: this.progress.lockLoadout(), [TEAM.LETTUCE]: opponentLoadout() } });
+    this.match = new Match({ ...opts, loadouts: { [TEAM.ORANGE]: this.progress.lockLoadout(), [TEAM.LETTUCE]: opponentLoadout(undefined, CONFIG.unitSlots.botMatchesPlayer ? this.progress.state.unitSlots : CONFIG.unitSlots.max) } });   // v0.3.43: the bot brings as many units as you
     this.progress.inCompetition = true;
     this.touchAim = this.mouseAim = null; this.fireDrag = null; this.fireUiKey = ''; this.moveState = '';
     this.heldAim = null; this.stick = null; this.stickCenter = null; this.field.rig.setYaw(0);
@@ -243,8 +243,14 @@ export class Game {
     // v0.3.31: each card's energy and slot cost from this match's (locked) equipment table
     const cards: Record<string, { cost: number; slots: number }> = {};
     for (const [card, kind] of Object.entries(CARD_KINDS)) { const d = m.defs[kind]; if (d) cards[card] = { cost: d.cost, slots: d.slots }; }
-    const s = { ...m.snapshot(), selected: this.placement.card, cards };
-    const key = [s.time, s.orange, s.lettuce, Math.floor(s.points), s.mode, s.paused, s.slots, s.slotCap, s.deployed, s.overtime, s.selected,
+    // v0.3.43: the card row shows this battle's loadout (card ids), then a lock per slot not owned yet
+    const kindToCard = Object.fromEntries(Object.entries(CARD_KINDS).map(([c, k]) => [k, c]));
+    const units = m.loadouts[TEAM.ORANGE].units;
+    const deck = units ? units.map(k => kindToCard[k]).filter(Boolean) : undefined;
+    const st = this.progress.state;
+    const slotsInfo = { owned: st.unitSlots, max: CONFIG.unitSlots.max, prices: CONFIG.unitSlots.costs.slice(st.unitSlots - CONFIG.unitSlots.start) };
+    const s = { ...m.snapshot(), selected: this.placement.card, cards, deck, unitSlots: slotsInfo };
+    const key = [s.time, (deck || []).join(','), st.unitSlots, s.orange, s.lettuce, Math.floor(s.points), s.mode, s.paused, s.slots, s.slotCap, s.deployed, s.overtime, s.selected,
       Object.values(cards).map(c => c.cost + ':' + c.slots).join(',')].join('|');
     if (!force && key === this.hudKey) return;
     this.hudKey = key;
