@@ -16,6 +16,10 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { CONFIG, TEAM, type TeamId } from '../sim/config';
 
+/** v0.3.44 base canopy: the floor's height (characters step up onto it) and the roof's underside. */
+export const BASE_FLOOR_H = 14;
+export const BASE_ROOF_Y = 100;   // floor + John (~67) + headroom
+
 export type UnitKind = 'commander' | 'infantry' | 'buzz-saw';
 const TEAM_NAME: Record<number, string> = { [TEAM.ORANGE]: 'orange', [TEAM.LETTUCE]: 'lettuce' };
 
@@ -155,10 +159,17 @@ export class ModelLibrary {
   }
 
   /** Procedural 6 x 6 base: plinth + approved base art on top + corner pylons. */
+  /**
+   * v0.3.44: the base is a CANOPY — the raised floor and corner pillars as
+   * before, the pillars now reach up to a roof (BASE_ROOF_Y) high enough for
+   * a character standing on the floor (BASE_FLOOR_H) to walk underneath.
+   * The roof carries the team badge on top (seen from above) and is named
+   * 'roof' so the battlefield can fade it when your character is under it.
+   */
   createBase(team: TeamId, w: number, h: number): THREE.Group {
     const g = new THREE.Group();
     g.name = `${TEAM_NAME[team]}-base`;
-    const sx = w * CONFIG.grid.tile, sz = h * CONFIG.grid.tile, height = 14;
+    const sx = w * CONFIG.grid.tile, sz = h * CONFIG.grid.tile, height = BASE_FLOOR_H;
 
     const plinth = new THREE.Mesh(
       new THREE.BoxGeometry(sx, height, sz),
@@ -177,18 +188,45 @@ export class ModelLibrary {
     g.add(top);
 
     // Corner pylons with glowing caps (one geometry + one material each, reused)
-    const pylonGeo = new THREE.BoxGeometry(11, 22, 11);
+    // v0.3.44: they now reach the roof (was 22 tall); the glow cap sits where it was, a second at the top
+    const pylonH = BASE_ROOF_Y - height;
+    const pylonGeo = new THREE.BoxGeometry(11, pylonH, 11);
     const capGeo = new THREE.BoxGeometry(12, 4, 12);
     const pylonMat = new THREE.MeshStandardMaterial({ color: 0x1b2a38, roughness: 0.5, metalness: 0.5 });
     const capMat = new THREE.MeshBasicMaterial({ color: TEAM_COLORS[team].glow });
     for (const [cx, cz] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) {
       const px = cx * (sx / 2 - 7), pz = cz * (sz / 2 - 7);
       const pylon = new THREE.Mesh(pylonGeo, pylonMat);
-      pylon.position.set(px, height + 11, pz);
+      pylon.position.set(px, height + pylonH / 2, pz);
       const cap = new THREE.Mesh(capGeo, capMat);
       cap.position.set(px, height + 24, pz);
-      g.add(pylon, cap);
+      const capTop = new THREE.Mesh(capGeo, capMat);
+      capTop.position.set(px, BASE_ROOF_Y - 2, pz);
+      g.add(pylon, cap, capTop);
     }
+
+    // the roof: a dark slab with a glowing team-colour rim and the badge on top
+    const roof = new THREE.Group();
+    roof.name = 'roof';
+    const slabMat = new THREE.MeshStandardMaterial({ color: 0x24384a, roughness: 0.55, metalness: 0.45, transparent: true });
+    const slab = new THREE.Mesh(new THREE.BoxGeometry(sx + 6, 5, sz + 6), slabMat);
+    slab.position.y = BASE_ROOF_Y + 2.5;
+    const rimMat = new THREE.MeshBasicMaterial({ color: TEAM_COLORS[team].glow, transparent: true });
+    const rimGeoX = new THREE.BoxGeometry(sx + 8, 2, 2), rimGeoZ = new THREE.BoxGeometry(2, 2, sz + 8);
+    for (const s of [-1, 1]) {
+      const a = new THREE.Mesh(rimGeoX, rimMat); a.position.set(0, BASE_ROOF_Y + 1, s * (sz / 2 + 4));
+      const b = new THREE.Mesh(rimGeoZ, rimMat); b.position.set(s * (sx / 2 + 4), BASE_ROOF_Y + 1, 0);
+      roof.add(a, b);
+    }
+    const badge = new THREE.Mesh(
+      new THREE.PlaneGeometry(sx * 1.02, sz * 1.02).rotateX(-Math.PI / 2),
+      tex ? new THREE.MeshBasicMaterial({ map: tex, transparent: true, alphaTest: 0.08 })
+          : new THREE.MeshBasicMaterial({ color: TEAM_COLORS[team].main, transparent: true })
+    );
+    badge.position.y = BASE_ROOF_Y + 5.3;
+    roof.add(slab, badge);
+    roof.userData.mats = [slabMat, rimMat, badge.material];
+    g.add(roof);
     return g;
   }
 }

@@ -186,7 +186,9 @@ export class EquipmentSystem {
     if (this.trapCache.size > 400) this.trapCache.clear();
     const grid = this.m.grid, cols = grid.cols, rows = grid.rows, n = grid.size;
     const solid = new Uint8Array(n);
-    for (let i = 0; i < n; i++) solid[i] = this.m.locked[i] || this.occupied[i] ? 1 : 0;
+    // v0.3.44: bases aren't walls here — a team walks under its own base (it starts there), and a
+    // base never encloses ground the other team needs; only equipment can trap
+    for (let i = 0; i < n; i++) solid[i] = this.occupied[i] ? 1 : 0;
     for (let r = row; r < row + h; r++) for (let c = col; c < col + w; c++) if (grid.inBounds(c, r)) solid[grid.index(c, r)] = 1;
     const walk = new Uint8Array(n);
     let total = 0;

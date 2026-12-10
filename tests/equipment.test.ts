@@ -30,6 +30,11 @@ describe('placing fixed equipment (Phase 4A)', () => {
   it('cannot be placed on top of a character (either team)', () => {
     const m = new Match({ mode: 'auto', seed: 1 }); m.points[TEAM.ORANGE] = 20; m.points[TEAM.LETTUCE] = 20;
     const T = CONFIG.grid.tile, g = CONFIG.grid, me = m.commander;
+    // (v0.3.44 characters start inside their base: step out in front of it first)
+    for (const c of [m.player, m.bot!]) {
+      const b = m.baseOf(c.entity.team), dir = b.y > g.originY + g.rows * T / 2 ? -1 : 1;
+      c.entity.y = c.mover.y = b.y + dir * (b.h! / 2 + CONFIG.commander.rowsAboveBase) * T;
+    }
     const col = Math.floor((me.x - g.originX) / T), row = Math.floor((me.y - g.originY) / T);
     expect(m.equipment.placeError(TEAM.ORANGE, 'rapidGunTurret', col - 1, row - 1)).toBe('A character is standing there');
     expect(m.equipment.placeError(TEAM.ORANGE, 'shieldWall', col - 1, row)).toBe('A character is standing there');

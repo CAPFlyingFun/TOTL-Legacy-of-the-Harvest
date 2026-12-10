@@ -12,13 +12,13 @@
 import * as THREE from 'three';
 import { CONFIG, TEAM, type TeamId } from '../sim/config';
 import { traceShot, type Projectile } from '../sim/combat';
-import type { Match } from '../sim/match';
+import type { Match, Entity } from '../sim/match';
 import type { Commander } from '../sim/commander';
 import type { Weapon } from '../sim/weapon';
 import { CameraRig, type ViewMode } from './cameraRig';
 import { TerritoryLayer } from './territory';
 import { buildRoom } from './room';
-import { ModelLibrary, animateUnit, type UnitKind } from './models';
+import { ModelLibrary, animateUnit, BASE_FLOOR_H, type UnitKind } from './models';
 import { CombatEffects, type ShotLook } from './effects';
 import { EquipmentView } from './equipmentView';
 import { HumanUnits } from './humanUnits';
@@ -150,6 +150,31 @@ export class Battlefield {
   setColorblind(on: boolean): void { this.territory.setColorblind(on); }
   setView(mode: ViewMode): void { this.rig.setMode(mode); }
 
+  /* ---- v0.3.44 base canopy: step up onto the floor, fade the roof over your character ---- */
+  private baseRoofs: { b: Entity; roof: THREE.Object3D; op: number }[] = [];
+  private lifts = new Map<Entity, number>();
+  /** Is (x, y) on this base's floor? */
+  private onBase(b: Entity, x: number, y: number): boolean {
+    const g = CONFIG.grid, l = g.originX + b.col! * g.tile, t = g.originY + b.row! * g.tile;
+    return x >= l && x <= l + b.w! * g.tile && y >= t && y <= t + b.h! * g.tile;
+  }
+  /** How high a character stands (0 on the ground, the floor's height on a base) — eased so it steps up, not snaps. */
+  private liftOf(e: Entity, x: number, y: number, dt: number): number {
+    const want = this.match && this.match.bases.some(b => this.onBase(b, x, y)) ? BASE_FLOOR_H : 0;
+    const was = this.lifts.get(e) ?? want;
+    const now = was + (want - was) * Math.min(1, dt * 14);
+    this.lifts.set(e, now);
+    return now;
+  }
+  /** Roofs go see-through while your character is under them (so you can see yourself). */
+  private fadeRoofs(px: number, py: number, dt: number): void {
+    for (const r of this.baseRoofs) {
+      const want = this.onBase(r.b, px, py) ? 0.22 : 1;
+      r.op += (want - r.op) * Math.min(1, dt * 8);
+      for (const mat of r.roof.userData.mats as THREE.Material[]) { mat.opacity = r.op; mat.depthWrite = r.op > 0.99; }
+    }
+  }
+
   /** Build 3D objects for a new match (bases + commander). */
   setMatch(match: Match | null): void {
     this.match = match;
@@ -163,10 +188,14 @@ export class Battlefield {
     this.overlay.setMatch(match);
     if (!match) { this.humans.setMatch(null, this.matchLayer); return; }
 
+    this.baseRoofs = [];
+    this.lifts.clear();
     for (const b of match.bases) {
       const base = this.models.createBase(b.team, b.w!, b.h!);
       base.position.copy(toWorld(b.x, b.y));
       this.matchLayer.add(base);
+      const roof = base.getObjectByName('roof');
+      if (roof) this.baseRoofs.push({ b, roof, op: 1 });
     }
 
     const c = match.commander;
@@ -280,7 +309,7 @@ export class Battlefield {
       // v0.3.14: turn smoothly instead of snapping (quick left/right target
       // switches were dizzying). Visual only; shots still go exactly where aimed.
       this.shownFacing = turnToward(this.shownFacing ?? (c.facing || 0), c.facing || 0, dt, 12);
-      this.commander.position.set(cp.x, 0, cp.y);
+      this.commander.position.set(cp.x, this.liftOf(c, cp.x, cp.y, dt), cp.y);
       this.commander.rotation.y = Math.PI - this.shownFacing;
       this.commander.userData.walk = m.moving;
       animateUnit(this.commander, this.clock);
@@ -296,15 +325,17 @@ export class Battlefield {
     this.effects.setAim(this.aim ? cp : null, this.aim ? m.predict(this.aim.x, this.aim.y) : null, c.team, ready);
     // one ground ring per character: team colour, or amber reload progress (clockwise)
     const mine = groundRing(m.weapon, c.team);
-    this.effects.setAmmoRing(cp.x, cp.y, mine.arc, mine.color, m.phase === 'running');
+    const myLift = this.lifts.get(c) ?? 0;
+    this.effects.setAmmoRing(cp.x, cp.y, mine.arc, mine.color, m.phase === 'running', myLift);
     this.effects.setExtraAmmoRings(m.phase !== 'running' ? [] : this.others.map(o => {
       const r = groundRing(o.cm.weapon, o.cm.team);
       const op = m.drawPos(o.cm.entity);
-      return { x: op.x, y: op.y, progress: r.arc, color: r.color };
+      return { x: op.x, y: op.y, progress: r.arc, color: r.color, h: this.lifts.get(o.cm.entity) ?? 0 };
     }));
+    this.fadeRoofs(cp.x, cp.y, dt);
     this.effects.update(dt);
     if (this.hpBar && this.hpFill) {
-      this.hpBar.position.set(cp.x, 78, cp.y);
+      this.hpBar.position.set(cp.x, 78 + myLift, cp.y);
       this.hpBar.quaternion.copy(this.rig.camera.quaternion); // always face the camera
       const a = ammoBar(m.weapon);   // v0.3.29: ammunition, not health
       this.hpFill.scale.x = Math.max(0.001, a.frac);
@@ -314,11 +345,12 @@ export class Battlefield {
     for (const o of this.others) {
       const e = o.cm.entity, ep = m.drawPos(e);
       o.facing = turnToward(o.facing, e.facing || 0, dt, 12);
-      o.obj.position.set(ep.x, 0, ep.y);
+      const lift = this.liftOf(e, ep.x, ep.y, dt);
+      o.obj.position.set(ep.x, lift, ep.y);
       o.obj.rotation.y = Math.PI - o.facing;
       o.obj.userData.walk = o.cm.moving;
       animateUnit(o.obj, this.clock);
-      o.bar.position.set(ep.x, 78, ep.y);
+      o.bar.position.set(ep.x, 78 + lift, ep.y);
       o.bar.quaternion.copy(this.rig.camera.quaternion);
       const a = ammoBar(o.cm.weapon);
       o.fill.scale.x = Math.max(0.001, a.frac);
@@ -327,7 +359,7 @@ export class Battlefield {
     this.showcase?.children.forEach(u => animateUnit(u, this.clock));
 
     // v0.3.30: the human characters (when on and loaded) take the robots' place
-    this.humans.sync(dt, this.rig.camera, this.rig.viewW, this.rig.viewH);
+    this.humans.sync(dt, this.rig.camera, this.rig.viewW, this.rig.viewH, cm => this.lifts.get(cm.entity) ?? 0);
     const robots = !this.humans.active;
     if (this.commander) this.commander.visible = robots;
     for (const o of this.others) o.obj.visible = robots;

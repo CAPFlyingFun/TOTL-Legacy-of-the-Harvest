@@ -258,8 +258,9 @@ export class Match {
     const home = this.bases.find(b => b.team === TEAM.ORANGE)!;
     this.commander = this.add({
       id: 'commander', kind: 'commander', team: TEAM.ORANGE,
+      // v0.3.44: start in the middle of your own base, under its roof
       x: home.x,
-      y: home.y - (home.h! / 2 + CONFIG.commander.rowsAboveBase) * g.tile,
+      y: home.y,
       r: CONFIG.commander.radius,
       facing: 0
     });
@@ -273,9 +274,9 @@ export class Match {
       const lh = this.bases.find(b => b.team === TEAM.LETTUCE)!;
       const e = this.add({
         id: 'bot', kind: 'commander', team: TEAM.LETTUCE,
+        // v0.3.44: the bot starts in the middle of its base too
         x: lh.x,
-        // spawn on the side of the base facing the middle of the map
-        y: lh.y + (lh.y < g.originY + g.rows * g.tile / 2 ? 1 : -1) * (lh.h! / 2 + CONFIG.commander.rowsAboveBase) * g.tile,
+        y: lh.y,
         r: CONFIG.commander.radius,
         facing: 0
       });
@@ -290,7 +291,7 @@ export class Match {
       for (let r = b.row; r < b.row + b.h; r++)
         for (let c = b.col; c < b.col + b.w; c++) {
           const i = this.grid.index(c, r);
-          this.locked[i] = 1;
+          this.locked[i] = b.team;   // v0.3.44: which team's base (its own team walks and shoots through it)
           this.lockedList.push(i);
           this.grid.setTile(i, TEAM.NEUTRAL, 0);
         }
@@ -419,7 +420,7 @@ export class Match {
       // v0.3.29: any OPPOSING equipment stops the shot (the tile under it can't be painted either)
       if (team && sh && sh[j] && sh[j] !== team) { ok = false; return false; }
       if (j === i) return false;
-      if (this.locked[j]) { ok = false; return false; }
+      if (this.locked[j] && this.locked[j] !== team) { ok = false; return false; }   // v0.3.44: own base lets shots out
       return true;
     });
     return ok;
@@ -439,7 +440,7 @@ export class Match {
       const j = grid.index(col, row);
       if (targetUid && eq.occupied[j] === targetUid) return false;   // reached the gear we want
       if (j === i) return false;
-      if (this.locked[j]) { ok = false; return false; }
+      if (this.locked[j] && this.locked[j] !== team) { ok = false; return false; }   // v0.3.44: own base lets shots out
       if (eq.teamAt[j] && eq.teamAt[j] !== team) { ok = false; return false; }
       if (!lob && !first && grid.owner[j] !== team) {
         power -= grid.hp[j];
@@ -463,7 +464,7 @@ export class Match {
 
   baseOf(team: TeamId): Entity { return this.bases.find(b => b.team === team)!; }
 
-  /** Keep a unit on the grid and out of both bases (circle vs box push-out). */
+  /** Keep a unit on the grid and out of the ENEMY base (circle vs box push-out) — v0.3.44: its own base is a canopy it walks under. */
   keepInArena(c: Entity): void {
     const g = CONFIG.grid;
     const minX = g.originX + c.r, maxX = g.originX + g.cols * g.tile - c.r;
@@ -473,6 +474,7 @@ export class Match {
     // v0.3.29: fixed equipment blocks walking (slide along it)
     this.equipment?.pushOut(c);
     for (const b of this.bases) {
+      if (b.team === c.team) continue;
       const l = g.originX + b.col! * g.tile, t = g.originY + b.row! * g.tile;
       const r = l + b.w! * g.tile, bt = t + b.h! * g.tile;
       const nx = Math.max(l, Math.min(c.x, r)), ny = Math.max(t, Math.min(c.y, bt));

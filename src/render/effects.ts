@@ -189,7 +189,7 @@ export class CombatEffects {
 
   /** v0.3.22: ammo rings for the other commanders (the Lettuce bot), same look. */
   private extraRings: THREE.Mesh[] = [];
-  setExtraAmmoRings(items: { x: number; y: number; progress: number; color: number }[]): void {
+  setExtraAmmoRings(items: { x: number; y: number; progress: number; color: number; h?: number }[]): void {
     while (this.extraRings.length < items.length) {
       const mat = this.reloadMat.clone();
       mat.uniforms = { progress: { value: 1 }, color: { value: new THREE.Color(0x8ee9ff) } };
@@ -203,17 +203,17 @@ export class CombatEffects {
       mesh.visible = !!it;
       if (!it) return;
       const mat = mesh.material as THREE.ShaderMaterial;
-      mesh.position.set(it.x, 1.5, it.y);
+      mesh.position.set(it.x, 1.5 + (it.h ?? 0), it.y);
       mat.uniforms.progress.value = Math.max(0, Math.min(1, it.progress));
       mat.uniforms.color.value.setHex(it.color);
     });
   }
 
   /** Ammo ring around the commander: arc 0..1 in the given colour (always shown during a match). */
-  setAmmoRing(x: number, y: number, progress: number, color: number, show: boolean): void {
+  setAmmoRing(x: number, y: number, progress: number, color: number, show: boolean, h = 0): void {
     this.reloadRing.visible = show;
     if (!show) return;
-    this.reloadRing.position.set(x, 1.5, y);
+    this.reloadRing.position.set(x, 1.5 + h, y);   // h: v0.3.44, standing on a base floor
     this.reloadMat.uniforms.progress.value = Math.max(0, Math.min(1, progress));
     this.reloadMat.uniforms.color.value.setHex(color);
   }

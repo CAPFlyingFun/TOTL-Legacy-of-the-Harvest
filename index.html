@@ -5,6 +5,7 @@
  <meta charset="utf-8">
  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
  <meta name="theme-color" content="#081522">
+ <script>/* v0.3.44: came back from installing an update? start black (src/pwa/splash.ts) */try{if(sessionStorage.getItem('tovl-splash')!==null)document.documentElement.classList.add('sp-from-update')}catch(e){}</script>
  <link rel="preload" as="image" href="assets/splash/splash-portrait.webp" media="(orientation: portrait)">
  <link rel="preload" as="image" href="assets/splash/splash-landscape.webp" media="(orientation: landscape)">
  <link rel="preload" as="image" href="assets/splash/splash-frame.webp">
@@ -50,6 +51,14 @@
    transition: opacity .35s ease
   }
   #splash.gone { opacity: 0; pointer-events: none }
+  /* v0.3.44 fade: a black cover fades in at 4 s, an update installs at black, then it fades away */
+  #splash .sp-black { position: absolute; inset: 0; background: #000; opacity: 0; pointer-events: none; z-index: 5 }
+  #splash.sp-blackout { background: transparent }
+  #splash.sp-blackout .sp-art, #splash.sp-blackout .sp-load, #splash.sp-blackout .sp-ver { display: none }
+  /* just updated (set by the inline script before anything is drawn): start black */
+  html.sp-from-update #splash { background: #000 }
+  html.sp-from-update #splash .sp-art, html.sp-from-update #splash .sp-load, html.sp-from-update #splash .sp-ver { display: none }
+  html.sp-from-update #splash .sp-black { opacity: 1 }
   #splash .sp-art {
    position: absolute; inset: 0; background: #0b1f3a url(assets/splash/splash-portrait.webp) 50% 0% / cover no-repeat
   }
@@ -2946,7 +2955,8 @@
  <div id="splash" aria-live="polite">
   <div class="sp-art"></div>
   <div class="sp-load"><div class="sp-bar"><i id="sp-fill"></i></div><b class="sp-t1" id="sp-text">Loading…</b><span class="sp-t2" id="sp-sub">Loading game systems… 0%</span></div>
-  <div class="sp-ver" id="sp-ver">v0.3.43</div>
+  <div class="sp-black" id="sp-black"></div>
+  <div class="sp-ver" id="sp-ver">v0.3.44</div>
  </div>
  <main class="app" id="app">
   <header class="top" id="top">
@@ -2961,7 +2971,7 @@
   <section id="home" class="screen home active">
    <div class="hero" role="img" aria-label="Team Orange versus Team Lettuce, futuristic arena artwork from approved concept"></div>
    <div class="home-menu"><button class="menu orange" data-go="campaign"><span class="mi">⚑</span><span class="mt"><strong>Campaign</strong><small>Battle through story operations</small></span><span class="arrow">›</span></button><button class="menu green" data-go="quick"><span class="mi">⚔</span><span class="mt"><strong>Quick Battle</strong><small>Jump into a territory battle</small></span><span class="arrow">›</span></button><button class="menu purple" data-go="upgrades"><span class="mi">⬡</span><span class="mt"><strong>Upgrades</strong><small>Research and strengthen your team</small></span><span class="arrow">›</span></button><button class="menu blue" data-go="settings"><span class="mi">⚙</span><span class="mt"><strong>Settings</strong><small>Customize your experience</small></span><span class="arrow">›</span></button></div>
-   <div class="foot">HD retro tactical · <span id="build-version">v0.3.43</span> · 3D arena</div>
+   <div class="foot">HD retro tactical · <span id="build-version">v0.3.44</span> · 3D arena</div>
   </section>
   <section id="campaign" class="screen">
    <header class="head"><button class="iconbtn" data-back aria-label="Back">‹</button>
@@ -3100,7 +3110,7 @@
      <div class="setting-page" data-setting-page="account">
       <div class="panel">
        <h2>⟳ App updates</h2>
-       <div class="setting-row"><span>Installed version</span><strong id="app-version">v0.3.43</strong></div>
+       <div class="setting-row"><span>Installed version</span><strong id="app-version">v0.3.44</strong></div>
        <p class="muted" id="update-status" role="status">Checks automatically when the app opens, when you come back to it, and every 30 minutes.</p><button class="primary cyan full" id="check-updates">Check for updates</button>
       </div>
       <div class="panel">

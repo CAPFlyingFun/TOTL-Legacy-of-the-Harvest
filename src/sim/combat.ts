@@ -140,7 +140,7 @@ export function advanceProjectile(p: Projectile, dist: number, grid: TileGrid, l
   walkCells(p.x, p.y, nx, ny, (col, row) => {
     const i = grid.inBounds(col, row) ? grid.index(col, row) : -1;
     if (i === p.lastCell) return true;                        // already handled this tile
-    if (i < 0 || locked[i]) { stop = prev || cellAt(p.x, p.y); return false; } // wall or base
+    if (i < 0 || (locked[i] && locked[i] !== p.team)) { stop = prev || cellAt(p.x, p.y); return false; } // wall or ENEMY base (v0.3.44: own base lets shots out)
     // v0.3.29: OPPOSING equipment (shield walls, turrets, cannons) stops the shot
     // and takes its equipment damage; the shot is used up (one hit, never twice).
     // Friendly equipment lets friendly shots through.
@@ -185,7 +185,7 @@ export function traceShot(x: number, y: number, dx: number, dy: number, team: Te
   walkCells(x, y, x + dx * range, y + dy * range, (col, row) => {
     if (!grid.inBounds(col, row)) { stop = prev || cellAt(x, y); return false; }
     const i = grid.index(col, row);
-    if (locked[i]) { stop = prev || cellAt(x, y); return false; }
+    if (locked[i] && locked[i] !== team) { stop = prev || cellAt(x, y); return false; }   // v0.3.44: own base lets shots out
     if (equipTeam && equipTeam[i] && equipTeam[i] !== team) { stop = { col, row }; return false; }   // enemy equipment
     prev = { col, row };
     if (grid.owner[i] !== team) {

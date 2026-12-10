@@ -114,7 +114,7 @@ export class HumanUnits {
   }
 
   /** Each frame: every human to where its commander is drawn, aiming where it aims. */
-  sync(dt: number, camera: THREE.Camera, viewW: number, viewH: number): void {
+  sync(dt: number, camera: THREE.Camera, viewW: number, viewH: number, liftOf?: (cm: Commander) => number): void {
     const m = this.match;
     if (!this.active || !m) return;
     for (const e of this.entries) {
@@ -128,6 +128,7 @@ export class HumanUnits {
         reload: w.reloading ? w.reloadProgress : null,
         pixelsPerMetre: pixelsPerMetre(p.x, p.y, camera, viewW, viewH),
       });
+      if (liftOf) e.ch.root.position.y = liftOf(cm);   // v0.3.44: standing on a base floor
     }
   }
 }

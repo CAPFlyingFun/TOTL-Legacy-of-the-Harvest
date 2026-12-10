@@ -144,13 +144,37 @@ describe('commander movement', () => {
     m2.moveX = 1; run(m2, 0.5);
     expect(m2.commander.x - q.x).toBeCloseTo(CONFIG.commander.speed * 0.5 * CONFIG.collision.softSpeedMult, 0);
   });
-  it('cannot walk through a base', () => {
+  it('cannot walk into the ENEMY base (v0.3.44)', () => {
     const m = new Match({ bot: false });
-    const b = m.bases[0];
-    m.commander.x = b.x; m.commander.y = b.y - 120;
-    m.moveY = 1; run(m, 3);
+    const b = m.bases.find(x => x.team === TEAM.LETTUCE)!;
+    for (let i = 0; i < m.grid.size; i++) m.grid.setTile(i, TEAM.ORANGE, 1);   // nothing slows the walk
+    m.commander.x = m.player.mover.x = b.x; m.commander.y = m.player.mover.y = b.y + 120;
+    m.moveY = -1; run(m, 3);
+    const bottom = CONFIG.grid.originY + (b.row! + b.h!) * CONFIG.grid.tile;
+    expect(m.commander.y).toBeGreaterThanOrEqual(bottom + m.commander.r - 0.01);
+  });
+
+  it('starts in the middle of its own base and walks out and back in under the roof (v0.3.44)', () => {
+    const m = new Match({ bot: false });
+    const b = m.bases.find(x => x.team === TEAM.ORANGE)!;
+    expect(m.commander.x).toBeCloseTo(b.x); expect(m.commander.y).toBeCloseTo(b.y);
+    m.moveY = -1; run(m, 1.2); m.moveY = 0;
     const top = CONFIG.grid.originY + b.row! * CONFIG.grid.tile;
-    expect(m.commander.y).toBeLessThanOrEqual(top - m.commander.r + 0.01);
+    expect(m.commander.y).toBeLessThan(top);            // walked out
+    m.moveY = 1; run(m, 1.5); m.moveY = 0;
+    expect(m.commander.y).toBeGreaterThan(top);         // and back in
+  });
+
+  it('shots fly out of your own base but stop at the enemy base (v0.3.44)', () => {
+    const m = new Match({ bot: false });
+    const ob = m.bases.find(x => x.team === TEAM.ORANGE)!, lb = m.bases.find(x => x.team === TEAM.LETTUCE)!;
+    const out = m.tileCenter(m.grid.index(ob.col! + 3, ob.row! - 4));
+    const inside = m.grid.index(ob.col! + 3, ob.row! + 3);
+    expect(m.clearShot(ob.x, ob.y + 20, m.grid.index(ob.col! + 3, ob.row! - 4), TEAM.ORANGE)).toBe(true);
+    expect(m.clearShot(ob.x, ob.y + 20, m.grid.index(ob.col! + 3, ob.row! - 4), TEAM.LETTUCE)).toBe(false);
+    const behind = m.grid.index(lb.col! + 3, lb.row! - 1);
+    expect(m.clearShot(lb.x, lb.y + 120, behind, TEAM.ORANGE)).toBe(false);   // the enemy base is cover
+    void out; void inside;
   });
 
   it('stays inside the grid', () => {
@@ -623,7 +647,7 @@ describe('painting patterns (v0.3.21)', () => {
         const i = pickByPattern(m, st, TEAM.ORANGE, m.commander.x, m.commander.y, 20);
         expect(i, p).toBeGreaterThanOrEqual(0);
         expect(m.grid.owner[i]).toBe(TEAM.LETTUCE);
-        expect(m.clearShot(m.commander.x, m.commander.y, i)).toBe(true);
+        expect(m.clearShot(m.commander.x, m.commander.y, i, TEAM.ORANGE)).toBe(true);   // (v0.3.44: from inside its own base)
         const c = i % m.grid.cols, r = (i / m.grid.cols) | 0;
         if (last && p !== 'loose') expect(Math.max(Math.abs(c - last[0]), Math.abs(r - last[1])), p).toBeGreaterThan(2);
         last = [c, r];
