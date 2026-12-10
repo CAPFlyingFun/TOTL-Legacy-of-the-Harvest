@@ -8,7 +8,8 @@
 
      checking     slow, CHECK_RATE %/s, while we ask the server whether a
                   newer version exists
-     latest       no update (or offline): ramps up fast and opens the menu
+     latest       no update (or offline): fills evenly to 100 % by MIN_MS
+                  (4 s, so the art gets its moment), then opens the menu
      downloading  an update was found: DOWNLOAD_RATE %/s, but holds at
                   HOLD_AT % until the new files are really in
      installing   new files are in: save the bar, switch to the new version
@@ -31,6 +32,7 @@ const DOWNLOAD_RATE = 30;    // %/s while an update downloads
 const HOLD_AT = 90;          // never show more than this until the update is in
 const FAST_RATE = 160;       // %/s when ramping up to 100 %
 const TIMEOUT_MS = 8000;     // give up waiting for the server after this long
+const MIN_MS = 4000;         // v0.3.39: the splash shows at least this long (it fills evenly to 100 % by then)
 const UPDATING_MS = 3000;    // the "Updating…" screen
 const STATE_KEY = 'tovl-splash';   // sessionStorage: survives the update reload only
 
@@ -115,7 +117,11 @@ function frame(now: number): void {
     case 'downloading': p = Math.min(HOLD_AT, p + DOWNLOAD_RATE * dt); break;
     case 'installing': break;                                   // holds while it switches
     case 'updating': p = Math.min(100, (now - startedAt) / UPDATING_MS * 100); break;
-    default: p = Math.min(100, p + FAST_RATE * dt);             // latest · finishing · timeout
+    default: {                                                  // latest · finishing · timeout
+      // fill evenly so it reaches 100 % at MIN_MS — or fast if that's already passed
+      const left = (MIN_MS - elapsed()) / 1000;
+      p = Math.min(100, p + (left > dt ? (100 - p) / left : FAST_RATE) * dt);
+    }
   }
   draw();
   if (p >= 100) {
