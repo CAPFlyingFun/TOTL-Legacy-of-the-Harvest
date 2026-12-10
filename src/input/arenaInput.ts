@@ -27,6 +27,9 @@ export interface InputHooks {
   onStick(phase: 'down' | 'move' | 'up', p: { x: number; y: number }): void;
 }
 
+/** v0.3.35: how far (px) two fingers slide together before a pinch becomes a pan. */
+const SLIDE_PX = 24;
+
 const MOVE_KEYS: Record<string, [number, number]> = {
   w: [0, -1], arrowup: [0, -1], s: [0, 1], arrowdown: [0, 1],
   a: [-1, 0], arrowleft: [-1, 0], d: [1, 0], arrowright: [1, 0]
@@ -36,7 +39,7 @@ type Pt = { x: number; y: number };
 
 export class ArenaInput {
   private pointers = new Map<number, Pt>();
-  private gesture: { dist: number; mx: number; my: number } | null = null;
+  private gesture: { dist: number; mx: number; my: number; sx: number; sy: number; panning: boolean } | null = null;
   private mousePan: { id: number; x: number; y: number } | null = null;
   private brushing = false;
   private aiming: number | null = null;
@@ -161,7 +164,8 @@ export class ArenaInput {
 
   private startGesture(): void {
     const [a, b] = [...this.pointers.values()];
-    this.gesture = { dist: Math.hypot(b.x - a.x, b.y - a.y) || 1, mx: (a.x + b.x) / 2, my: (a.y + b.y) / 2 };
+    const mx = (a.x + b.x) / 2, my = (a.y + b.y) / 2;
+    this.gesture = { dist: Math.hypot(b.x - a.x, b.y - a.y) || 1, mx, my, sx: mx, sy: my, panning: !this.rig.following };
   }
 
   /** Pan by how far the finger midpoint moved, zoom by how much they spread. */
@@ -169,13 +173,13 @@ export class ArenaInput {
     const [a, b] = [...this.pointers.values()];
     const dist = Math.hypot(b.x - a.x, b.y - a.y) || 1, mx = (a.x + b.x) / 2, my = (a.y + b.y) / 2;
     const g = this.gesture!;
-    // v0.3.33: Follow On keeps the camera on the followed character — the pinch
-    // only zooms (toward it); otherwise pan with the fingers and zoom toward
-    // the point between them
-    if (this.rig.followMode === 'on') this.rig.zoomBy(dist / g.dist);
+    // v0.3.35: while following, a pinch only zooms (around your character);
+    // once the point between the fingers slides SLIDE_PX from where the pinch
+    // began it's a pan — that disconnects the follow. Not following: pan +
+    // zoom toward the fingers.
+    if (!g.panning && Math.hypot(mx - g.sx, my - g.sy) > SLIDE_PX) g.panning = true;
+    if (!g.panning) this.rig.zoomBy(dist / g.dist);
     else { this.rig.pan(g.mx, g.my, mx, my); this.rig.zoomAt(dist / g.dist, mx, my); }
-    this.rig.following = false;
-    this.rig.holdFollow();
     g.dist = dist; g.mx = mx; g.my = my;
     this.hooks.onCamera();
   }
@@ -185,9 +189,8 @@ export class ArenaInput {
     e.preventDefault();
     const p = this.local(e), step = CONFIG.camera.wheelStep;
     const factor = e.ctrlKey ? Math.exp(-e.deltaY * 0.01) : (e.deltaY < 0 ? step : 1 / step);
-    this.rig.zoomAt(factor, p.x, p.y);
-    this.rig.following = false;
-    this.rig.holdFollow();
+    // v0.3.35: zooming keeps the follow (around your character when following)
+    if (this.rig.following) this.rig.zoomBy(factor); else this.rig.zoomAt(factor, p.x, p.y);
     this.hooks.onCamera();
   }
 

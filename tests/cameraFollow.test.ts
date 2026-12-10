@@ -1,47 +1,54 @@
-import { describe, it, expect, vi, afterEach } from 'vitest';
-import { CameraRig, FOLLOW_RESUME_MS } from '../src/render/cameraRig';
+import { describe, it, expect } from 'vitest';
+import { CameraRig } from '../src/render/cameraRig';
 
-/** v0.3.32 camera follow modes: On always, Off never, Auto pauses 3 s after each press. */
-afterEach(() => vi.useRealTimers());
-
+/**
+ * v0.3.35 camera follow: follows your character by default; sliding the
+ * camera or Fit disconnects it, the Follow button (resumeFollow) reconnects.
+ * Zooming and turning / tilting keep it connected. No timers.
+ */
 function rig() {
-  vi.useFakeTimers({ toFake: ['performance'] });
   const r = new CameraRig(1000, 2000);
   r.zoom = 2;                         // following only matters when zoomed in
+  r.apply();
   return r;
 }
 const step = (r: CameraRig, n = 60) => { for (let i = 0; i < n; i++) r.follow(100, 100, 1 / 30); };
 
-describe('camera follow modes (v0.3.32)', () => {
-  it('Auto is the default and follows when nothing is pressed', () => {
+describe('camera follow (v0.3.35)', () => {
+  it('follows your character by default', () => {
     const r = rig();
-    expect(r.followMode).toBe('auto');
+    expect(r.following).toBe(true);
     const x0 = r.cx; step(r);
     expect(r.cx).toBeLessThan(x0 - 50);
   });
 
-  it('Auto: a press pauses following, it resumes 3 s after the LAST press', () => {
+  it('sliding the camera disconnects it — and it stays put (no 3 s snap back)', () => {
     const r = rig();
-    r.holdFollow();
-    const x0 = r.cx; step(r);
-    expect(r.cx).toBe(x0);
-    vi.advanceTimersByTime(2000); r.holdFollow();          // pressed again: the 3 s start over
-    vi.advanceTimersByTime(FOLLOW_RESUME_MS - 100); step(r, 5);
-    expect(r.cx).toBe(x0);
-    vi.advanceTimersByTime(200); step(r);
-    expect(r.cx).toBeLessThan(x0 - 50);
+    r.pan(500, 500, 400, 450);
+    expect(r.following).toBe(false);
+    const x0 = r.cx, z0 = r.cz; step(r, 600);          // 20 s of frames
+    expect(r.cx).toBe(x0); expect(r.cz).toBe(z0);
   });
 
-  it('On: always follows, even right after a pan/press', () => {
-    const r = rig(); r.followMode = 'on';
-    r.following = false; r.holdFollow();
-    const x0 = r.cx; step(r);
-    expect(r.cx).toBeLessThan(x0 - 50);
+  it('Fit disconnects it', () => {
+    const r = rig();
+    r.fit();
+    expect(r.following).toBe(false);
   });
 
-  it('Off: never follows', () => {
-    const r = rig(); r.followMode = 'off';
-    const x0 = r.cx; vi.advanceTimersByTime(10_000); step(r);
+  it('zooming and turning / tilting keep following', () => {
+    const r = rig(); r.mode = 'tactical';
+    r.zoomBy(1.5); r.zoomCenter(1.2); r.setYaw(0.8); r.setPitch(30);
+    expect(r.following).toBe(true);
+  });
+
+  it('the Follow button reconnects and the camera glides back', () => {
+    const r = rig();
+    r.detach();
+    const x0 = r.cx; step(r);
     expect(r.cx).toBe(x0);
+    r.resumeFollow();
+    step(r);
+    expect(r.cx).toBeLessThan(x0 - 50);
   });
 });

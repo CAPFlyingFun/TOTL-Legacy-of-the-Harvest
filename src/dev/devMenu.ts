@@ -571,7 +571,7 @@ export class DevMenu {
       stat('Arena box', `${Math.round(rig.viewW)} × ${Math.round(rig.viewH)}`) +
       stat('Zoom', `${rig.zoom.toFixed(2)}× (max ${rig.maxZoom.toFixed(2)}×)`) +
       stat('Tile on screen', (CONFIG.grid.tile * rig.scale).toFixed(1) + ' px') +
-      stat('Camera follow', rig.followMode + (rig.followHeld ? ' (paused)' : '')) +
+      stat('Camera follow', rig.following ? 'following' : 'disconnected') +
       stat('Models', g.field.models.failed.length ? 'fallback: ' + g.field.models.failed.join(', ') : g.field.models.ready ? 'all loaded' : 'loading…');
   }
 

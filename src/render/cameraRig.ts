@@ -12,10 +12,6 @@
 import * as THREE from 'three';
 import { CONFIG } from '../sim/config';
 
-/** v0.3.32: camera follow modes (see CameraRig.followMode). */
-export type FollowMode = 'on' | 'off' | 'auto';
-/** Auto follow picks up again this long after your last press on equipment or the camera (ms). */
-export const FOLLOW_RESUME_MS = 3000;
 
 export type ViewMode = 'top' | 'tactical';
 
@@ -28,18 +24,13 @@ export class CameraRig {
   zoom = 1;
   maxZoom = 2.5;
   cx: number; cz: number;
-  following = true;
   /**
-   * v0.3.32 camera follow mode (the ◎ button on the battlefield):
-   *   on   — always follows your character, even after you pan
-   *   off  — never follows; the camera stays where you put it
-   *   auto — follows, but pauses while you handle equipment (card drag,
-   *          planning, tapping a piece, its panel) or move the camera, and
-   *          picks up again FOLLOW_RESUME_MS after the last press
+   * v0.3.35 camera follow: on by default — the camera follows your character.
+   * Sliding the camera, dragging a card / unit or Fit disconnects it (detach);
+   * the battlefield's Follow button reconnects it (resumeFollow). Zooming and
+   * turning / tilting the 3D view keep it connected (they work around you).
    */
-  followMode: FollowMode = 'auto';
-  /** performance.now() until which Auto doesn't follow. */
-  private holdUntil = 0;
+  following = true;
   /** Tactical view yaw (radians, 0 = looking up the field). v0.3.15 Manual orbit; v0.3.33 full 360°. */
   yaw = 0;
   /**
@@ -234,8 +225,7 @@ export class CameraRig {
     }
     this.cx += dx;
     this.cz += dz;
-    this.following = false;
-    this.holdFollow();
+    this.detach();
     this.clamp();
     this.apply();
   }
@@ -244,7 +234,7 @@ export class CameraRig {
     this.zoom = 1;
     this.cx = this.worldW / 2;
     this.cz = this.worldH / 2;
-    this.following = true;
+    this.detach();   // v0.3.35: the whole arena — Follow brings you back to your character
     // v0.3.33: the useful full-arena view — straight up the field at the standard tilt
     this.yaw = this.yawTarget = 0;
     this.pitch = CONFIG.camera.tacticalPitchDeg;
@@ -280,21 +270,15 @@ export class CameraRig {
     }
   }
 
-  /** v0.3.32: Auto mode — don't follow until FOLLOW_RESUME_MS after now (called on every press). */
-  holdFollow(ms = FOLLOW_RESUME_MS): void { this.holdUntil = Math.max(this.holdUntil, performance.now() + ms); }
-  /** Is Auto paused right now (for the button's look)? */
-  get followHeld(): boolean { return this.followMode === 'auto' && performance.now() < this.holdUntil; }
+  /** v0.3.35: stop following (you moved the camera or grabbed a unit) — the Follow button appears. */
+  detach(): void { this.following = false; }
+  /** v0.3.35: the Follow button — glide back to your character and keep following. */
+  resumeFollow(): void { this.following = true; }
 
-  /** Glide toward a target (the commander) when zoomed in and following (always, while the camera is turned). */
+  /** Glide toward a target (the commander) while following. */
   follow(tx: number, tz: number, dt: number): void {
     const turned = this.mode === 'tactical' && (Math.abs(this.yaw) > 1e-3 || Math.abs(this.yawTarget) > 1e-3);
-    // v0.3.32 follow modes (see followMode)
-    if (this.followMode === 'off') return;
-    if (this.followMode === 'auto') {
-      if (performance.now() < this.holdUntil) return;
-      this.following = true;          // Auto always comes back after the pause
-    } else this.following = true;     // On: always
-    if (!this.following && !turned) return;
+    if (!this.following) return;
     if (this.zoom <= 1.001 && !turned) return;
     const k = 1 - Math.exp(-CONFIG.camera.followSpeed * dt);
     const nx = this.cx + (tx - this.cx) * k, nz = this.cz + (tz - this.cz) * k;

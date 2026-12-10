@@ -26,7 +26,6 @@ import { showBattleDetails } from './ui/battleReport';
 
 const VIEW_KEY = 'tovl-view';
 /** v0.3.32: camera follow mode (auto / on / off). */
-const FOLLOW_KEY = 'tovl-follow';
 /** v0.3.33: the remembered 3D camera turn / tilt / zoom. */
 const CAM3D_KEY = 'tovl-cam3d';
 const COLLISION_KEY = 'tovl-collision';
@@ -185,6 +184,7 @@ export class Game {
       if (this.view === 'tactical') { rig.zoom = Math.min(rig.maxZoom, Math.max(1, cam.zoom)); rig.cx = c.x; rig.cz = c.y; rig.clamp(); rig.apply(); }
       this.camSaved = JSON.stringify(cam);
     }
+    rig.following = true;   // v0.3.35: every match starts following your character
   }
 
   private finish(r: MatchResult): void {
@@ -217,12 +217,12 @@ export class Game {
       const s = shell().getSettings();
       this.field.setColorblind(!!s.colorblind);
       this.field.setQuality((s.quality as Quality) || 'High');
-      // v0.3.32 Auto follow: handling equipment (card drag, planning, tapping a
-      // piece, its panel open) pauses following; it resumes 3 s after the last press
-      if (this.placement.active || this.equipPress || this.equipPanel.open) this.field.rig.holdFollow();
+      // v0.3.35: dragging a card / moving a unit disconnects the follow (the
+      // Follow button brings it back); just tapping a unit to open its panel doesn't
+      if (this.placement.active || this.equipPress?.moved) this.field.rig.detach();
       this.updateFollowButton();
       const cp = m.drawPos(m.commander);   // v0.3.23: follow the smoothly drawn spot (no camera judder)
-      this.field.rig.follow(cp.x, cp.y, dt);   // (always follows while the 3D camera is turned)
+      this.field.rig.follow(cp.x, cp.y, dt);
       this.placement.update();
       this.equipPanel.update(dt);
       this.field.equipmentView.setSelected(this.equipPanel.shownUid);
@@ -662,29 +662,22 @@ export class Game {
     this.updateViewButton();
     shell().setStatus(v === 'top' ? 'Top-down view.' : 'Tactical 3D view.');
   }
-  /** v0.3.32: the ◎ camera follow button cycles Auto → On → Off (saved on this device). */
+  /** v0.3.35: the Follow button — only shown while the camera isn't following your character. */
   private bindFollowButton(): void {
-    const rig = this.field.rig;
-    try { const v = localStorage.getItem(FOLLOW_KEY); if (v === 'on' || v === 'off' || v === 'auto') rig.followMode = v; } catch { /* ignore */ }
-    const b = document.getElementById('follow-toggle');
-    b?.addEventListener('click', () => {
-      rig.followMode = rig.followMode === 'auto' ? 'on' : rig.followMode === 'on' ? 'off' : 'auto';
-      try { localStorage.setItem(FOLLOW_KEY, rig.followMode); } catch { /* ignore */ }
-      shell().setStatus(rig.followMode === 'auto' ? 'Camera follow: Auto — pauses while you handle equipment, back 3 s after your last press.'
-        : rig.followMode === 'on' ? 'Camera follow: On — always follows your character.' : 'Camera follow: Off — the camera stays where you put it.');
+    try { localStorage.removeItem('tovl-follow'); } catch { /* ignore */ }   // the old On/Off/Auto setting
+    document.getElementById('follow-toggle')?.addEventListener('click', () => {
+      this.field.rig.resumeFollow();
       this.updateFollowButton();
+      shell().setStatus('Following your character.');
     });
     this.updateFollowButton();
   }
-  private followShown = '';
+  private followShown: boolean | null = null;
   private updateFollowButton(): void {
-    const rig = this.field.rig, held = rig.followHeld, key = rig.followMode + held;
-    if (key === this.followShown) return;
-    this.followShown = key;
-    const b = document.getElementById('follow-toggle');
-    if (!b) return;
-    b.textContent = rig.followMode === 'auto' ? (held ? '◎ Auto ⏸' : '◎ Auto') : rig.followMode === 'on' ? '◎ On' : '◎ Off';
-    b.className = rig.followMode + (held ? ' held' : '');
+    const show = !this.field.rig.following;
+    if (show === this.followShown) return;
+    this.followShown = show;
+    document.getElementById('follow-toggle')?.classList.toggle('hidden', !show);
   }
 
   private updateViewButton(): void {
