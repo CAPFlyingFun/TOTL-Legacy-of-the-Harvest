@@ -4,14 +4,20 @@
    readable over orange and green at any zoom). VISUAL ONLY: it reads
    events the simulation already produces and never changes the game.
 
-   EQUIPMENT HP BARS
-     One per deployed piece, above it: dark outlined track, green → yellow
-     at 50 % → red at 25 %, a thin amber reload bar under it while it
-     reloads. Never narrower than MIN_BAR_PX on screen however far you
-     zoom out. Shows "HP 62/80" when selected or hit in the last 2.5 s.
-     Visibility follows Settings → Combat feedback (always · damaged or
-     selected · selected only · off). Characters have NO health bar (they
-     can't be hurt); their ammo bar and reload ring stay in the 3D scene.
+   EQUIPMENT HP BARS (v0.3.46, Option D)
+     One compact bar per deployed piece, anchored to the piece in the world
+     and placed just above the top of its WHOLE model on screen (turning
+     head and barrel included), so it never covers its own model. Dark
+     outlined track, green > 50 % · yellow 26–50 % · red ≤ 25 %, a small
+     heart and the % centred inside when readable. Three detail tiers
+     (indicatorDetail.ts) by how big a tile looks there, with hysteresis;
+     every bar in a tier has identical dimensions. Crowded bars are
+     staggered (selected / recently hit first), then simplified, and only
+     hidden when almost fully covered; they come back when it clears.
+     Bars never sit under the arena's toolbar / labels: near the top edge a
+     bar moves just BELOW its piece instead. Nearer bars draw over farther
+     ones. Ammo / reload now lives in the floor ring (indicatorRings.ts).
+     Characters have NO bars (they can't be hurt).
 
    CUMULATIVE FLOATING NUMBERS (like a combo counter)
      A number is created by the first event and UPDATED by every matching
@@ -34,6 +40,7 @@ import { CONFIG, TEAM } from '../sim/config';
 import type { Equip, EquipEvent } from '../sim/equipment';
 import type { Match, MatchEvent } from '../sim/match';
 import { visual } from '../ui/visualSettings';
+import { BAR, BAR_NORMAL_PCT, NUMBER_SCALE, TierMemory, overlapFrac, type Rect, type Tier } from './indicatorDetail';
 
 type Kind = 'damage' | 'energy' | 'tile' | 'disabled';
 
@@ -52,13 +59,31 @@ interface Counter {
   lift: number;
 }
 
-interface Bar { el: HTMLDivElement; fill: HTMLElement; rl: HTMLElement; label: HTMLElement; uid: number; lastHit: number; used: boolean }
+interface Bar {
+  el: HTMLDivElement; fill: HTMLElement; pct: HTMLElement; heart: HTMLElement; track: HTMLElement;
+  uid: number; lastHit: number; used: boolean;
+  /** last applied look (so styles are only written when something changes) */
+  look: string; fillKey: string;
+  /** stagger level, time it could have dropped a level, smoothed screen y */
+  level: number; calm: number; sy: number; soff: number; fresh: boolean;
+}
 
-/** Smallest an HP bar gets on screen (px), however far you zoom out. */
-const MIN_BAR_PX = 34;
-const MAX_BAR_PX = 70;
-/** "HP 62/80" stays up this long after a hit (s). */
-const HP_TEXT_AFTER_HIT = 2.5;
+/** What the battlefield adds each frame (v0.3.46). All optional so tests can skip it. */
+export interface OverlayFrame {
+  /** Size of one arena tile on screen (CSS px) at a world spot. */
+  tilePx?: (x: number, h: number, y: number) => number;
+  /** A piece's model extent: horizontal radius (head / barrel turning included) and top height. */
+  bounds?: (e: Equip) => { r: number; top: number };
+  /** Screen rectangles (overlay coords) no bar may sit under: toolbar, labels. */
+  safe?: Rect[];
+  /** Overlay size (bars are kept inside it). */
+  width?: number; height?: number;
+}
+
+/** A bar counts as "recently hit" (drawn with priority) this long (s). */
+const RECENT_HIT = 2.5;
+/** Gap between a model's top and its bar (px). */
+const GAP = 3;
 const POOL_MAX = 48;
 
 export type Project = (x: number, h: number, y: number) => { x: number; y: number } | null;
@@ -71,6 +96,10 @@ export class CombatOverlay {
   private barPool: Bar[] = [];
   private clock = 0;
   private match: Match | null = null;
+  private tiers = new TierMemory();
+  private numTiers = new TierMemory();
+  /** v0.3.46: where each piece's bar ended up this frame (for its numbers) */
+  private barTop = new Map<number, { x: number; y: number }>();
   /** Counters created since the overlay was made (tests / the perf readout). */
   created = 0;
 
@@ -111,11 +140,11 @@ export class CombatOverlay {
         if (!visual.damage || ev.amount <= 0) continue;
         const m = this.match;
         this.bump(`d${e.uid}`, 'damage', ev.amount, e.x, this.barHeight(e), e.y,
-          () => (m && !e.gone ? { x: e.x, y: e.y } : null), 16);   // above the bar's "HP n/max" text
+          () => (m && !e.gone ? { x: e.x, y: e.y } : null), 0);   // v0.3.46: right on top of its bar
       } else if (ev.type === 'down') {
         const d = this.live.get(`d${e.uid}`); if (d) d.follow = null;      // its final number stays put
         const en = this.live.get(`e${e.uid}`); if (en) en.follow = null;
-        if (e.gone?.reason === 'destroyed') this.bump(`x${e.uid}`, 'disabled', 0, e.x, this.barHeight(e), e.y, null, 36);
+        if (e.gone?.reason === 'destroyed') this.bump(`x${e.uid}`, 'disabled', 0, e.x, this.barHeight(e), e.y, null, 18);
       }
     }
   }
@@ -130,10 +159,10 @@ export class CombatOverlay {
         if (ev.src) {
           const e = m.equipment.get(ev.src);
           if (!e) continue;
-          this.bump(`e${e.uid}`, 'energy', ev.amount, e.x, this.barHeight(e), e.y, () => (e.gone ? null : { x: e.x, y: e.y }), 36);
+          this.bump(`e${e.uid}`, 'energy', ev.amount, e.x, this.barHeight(e), e.y, () => (e.gone ? null : { x: e.x, y: e.y }), 18);
         } else if (ev.by >= 0 && m.commanders[ev.by]) {
           const c = m.commanders[ev.by].entity;
-          this.bump(`c${ev.by}`, 'energy', ev.amount, c.x, 46, c.y, () => ({ x: c.x, y: c.y }), 8);
+          this.bump(`c${ev.by}`, 'energy', ev.amount, c.x, 72, c.y, () => ({ x: c.x, y: c.y }), 8);
         }
       } else if (ev.type === 'impact' && ev.cracked > 0) {
         if (!visual.tiles || (!visual.opponent && ev.team !== TEAM.ORANGE)) continue;
@@ -191,10 +220,13 @@ export class CombatOverlay {
    * Move everything to where its piece / character is on screen.
    * `ox/oy` = the canvas's offset inside the overlay's parent.
    */
-  update(dt: number, project: Project, ox: number, oy: number, selectedUid: number): void {
+  update(dt: number, project: Project, ox: number, oy: number, selectedUid: number, f: OverlayFrame = {}): void {
     this.clock += dt;
+    // bars first: numbers then sit on top of their piece's bar
+    this.updateBars(dt, project, ox, oy, selectedUid, f);
     const m = this.match;
     const scale = visual.textSize, linger = visual.linger, fade = visual.fade;
+    const seenNum = new Set<string>();
     // ---- floating numbers
     for (const c of this.live.values()) {
       c.idle += dt;
@@ -202,47 +234,149 @@ export class CombatOverlay {
       const life = c.kind === 'disabled' ? linger + 0.4 : linger;
       if (c.idle >= life + fade) { this.live.delete(c.key); this.release(c.el); continue; }
       if (c.follow) { const p = c.follow(); if (p) { c.x = p.x; c.y = p.y; } else c.follow = null; }
-      const s = project(c.x, c.h, c.y);
-      if (!s) { c.el.style.opacity = '0'; continue; }
-      const k = c.idle > life ? 1 - (c.idle - life) / fade : 1;
-      c.el.style.opacity = k.toFixed(2);
-      const sz = scale * (1 + c.pulse * 0.25);
-      c.el.style.transform = `translate(${(ox + s.x).toFixed(1)}px, ${(oy + s.y - 14 - c.lift * scale).toFixed(1)}px) translate(-50%, -100%) scale(${sz.toFixed(2)})`;
+      // v0.3.46: smaller when zoomed out, so a number never dwarfs the bars and rings around it
+      let k = 1;
+      if (f.tilePx && visual.adaptive) { seenNum.add(c.key); k = NUMBER_SCALE[this.numTiers.get(c.key, f.tilePx(c.x, c.h, c.y))]; }
+      const uid = c.key[0] === 'd' || c.key[0] === 'e' || c.key[0] === 'x' ? Number(c.key.slice(1)) : NaN;
+      const top = Number.isFinite(uid) ? this.barTop.get(uid) : undefined;
+      let sx: number, sy: number;
+      if (top) { sx = top.x; sy = top.y - 2; }
+      else { const s = project(c.x, c.h, c.y); if (!s) { c.el.style.opacity = '0'; continue; } sx = ox + s.x; sy = oy + s.y - 14 * k; }
+      const fa = c.idle > life ? 1 - (c.idle - life) / fade : 1;
+      c.el.style.opacity = fa.toFixed(2);
+      const sz = scale * k * (1 + c.pulse * 0.25);
+      c.el.style.transform = `translate(${sx.toFixed(1)}px, ${(sy - c.lift * scale * k).toFixed(1)}px) translate(-50%, -100%) scale(${sz.toFixed(2)})`;
     }
-    // ---- equipment HP bars
+    if (f.tilePx) this.numTiers.forget(seenNum as Set<string | number>);
+    void m;
+  }
+
+  /** v0.3.46 Option D HP bars: tiers, model bounds, stagger, safe areas. */
+  private updateBars(dt: number, project: Project, ox: number, oy: number, selectedUid: number, f: OverlayFrame): void {
+    const m = this.match;
+    this.barTop.clear();
     const seen = new Set<number>();
     if (m && visual.hpBars !== 'off') {
+      const items: { b: Bar; e: Equip; cx: number; top: number; bottom: number; left: number; right: number; w: number; h: number; prio: number; depth: number; tier: Tier; simple: boolean }[] = [];
       for (const e of m.equipment.list) {
+        if (e.gone) continue;
         const sel = e.uid === selectedUid, damaged = e.hp < e.maxHp;
         if (visual.hpBars === 'selected' && !sel) continue;
         if (visual.hpBars === 'damaged' && !sel && !damaged) continue;
-        const top = project(e.x, this.barHeight(e), e.y);
-        if (!top) continue;
-        // on-screen width of the footprint → bar width (with a minimum)
-        const g = CONFIG.grid, half = e.w * g.tile / 2;
-        const l = project(e.x - half, this.barHeight(e), e.y), r = project(e.x + half, this.barHeight(e), e.y);
-        const px = l && r ? Math.hypot(r.x - l.x, r.y - l.y) : MIN_BAR_PX;
-        const w = Math.max(MIN_BAR_PX, Math.min(MAX_BAR_PX, px * 0.9));
+        if (!visual.oppIndicators && e.team !== TEAM.ORANGE && !sel) continue;
+        // the whole model's extent on screen (head / barrel at any angle)
+        const bd = f.bounds ? f.bounds(e) : { r: e.w * CONFIG.grid.tile / 2, top: this.barHeight(e) };
+        let minY = Infinity, maxY = -Infinity, minX = Infinity, maxX = -Infinity, n = 0;
+        for (let a = 0; a < 8; a++) {
+          const dx = Math.sin(a * Math.PI / 4) * bd.r, dy = Math.cos(a * Math.PI / 4) * bd.r;
+          for (const h of [0, bd.top]) {
+            const s = project(e.x + dx, h, e.y + dy);
+            if (!s) continue;
+            n++; if (s.y < minY) minY = s.y; if (s.y > maxY) maxY = s.y; if (s.x < minX) minX = s.x; if (s.x > maxX) maxX = s.x;
+          }
+        }
+        const c = project(e.x, bd.top, e.y);
+        if (!c || !n) continue;
+        const tile = f.tilePx ? f.tilePx(e.x, bd.top, e.y) : 12;
+        const tier: Tier = visual.adaptive ? this.tiers.get(e.uid, tile) : 1;
         let b = this.bars.get(e.uid);
         if (!b) { b = this.bar(e.uid); this.bars.set(e.uid, b); b.lastHit = e.lastHit >= 0 && m.elapsed - e.lastHit < 0.2 ? this.clock : -99; }
         seen.add(e.uid);
-        const f = Math.max(0, Math.min(1, e.hp / (e.maxHp || 1)));
-        b.fill.style.width = `${(f * 100).toFixed(1)}%`;
-        b.fill.className = f <= 0.25 ? 'hpf low' : f <= 0.5 ? 'hpf mid' : 'hpf';
-        const wpn = e.weapon;
-        const rl = !!wpn && wpn.reloading;
-        b.rl.hidden = !rl;
-        if (rl) (b.rl.firstElementChild as HTMLElement).style.width = `${(wpn!.reloadProgress * 100).toFixed(1)}%`;
-        const showText = sel || this.clock - b.lastHit < HP_TEXT_AFTER_HIT;
-        b.label.hidden = !showText;
-        if (showText) b.label.textContent = `${Math.ceil(e.hp)}/${e.maxHp}`;
-        b.el.classList.toggle('enemy', e.team !== TEAM.ORANGE);
-        b.el.classList.toggle('sel', sel);
-        b.el.style.width = `${w.toFixed(0)}px`;
-        b.el.style.transform = `translate(${(ox + top.x).toFixed(1)}px, ${(oy + top.y).toFixed(1)}px) translate(-50%, -100%)`;
+        const recent = this.clock - b.lastHit < RECENT_HIT;
+        const dim = this.dims(tier);
+        const sizeK = visual.indicatorSize;
+        const w = (dim.w + (dim.heart ? dim.heart + 2 : 0)) * sizeK, h = Math.max(dim.h, dim.heart) * sizeK;
+        items.push({ b, e, cx: ox + c.x, top: oy + minY, bottom: oy + maxY, left: ox + minX, right: ox + maxX, w, h, prio: sel ? 2 : recent ? 1 : 0, depth: c.y, tier, simple: false });
+      }
+      // priority first, then nearer the camera (lower on screen) first
+      items.sort((a, b) => b.prio - a.prio || b.depth - a.depth);
+      const placed: Rect[] = [];
+      const safe = f.safe ?? [];
+      const W = f.width ?? Infinity;
+      let z = items.length + 10;
+      for (const it of items) {
+        const b = it.b, step = it.h + 2;
+        // above the model; flipped just below it when the top spot is under the toolbar / off the top
+        const aboveY = it.top - GAP - it.h;
+        const hitsSafe = (y: number) => y < 0 || safe.some(r => overlapFrac({ x: it.cx - it.w / 2, y, w: it.w, h: it.h }, r) > 0);
+        const below = hitsSafe(aboveY);
+        const yAt = (lvl: number) => below ? it.bottom + GAP + lvl * step : aboveY - lvl * step;
+        const rectAt = (lvl: number): Rect => ({ x: it.cx - it.w / 2, y: yAt(lvl), w: it.w, h: it.h });
+        const cover = (r: Rect) => placed.reduce((s, p) => s + overlapFrac(r, p), 0);
+        // other pieces' models (their middle part) are soft obstacles: a bar prefers not to sit on a neighbour
+        const models = items.filter(o => o !== it).map(o => ({ x: o.left + (o.right - o.left) * 0.15, y: o.top + (o.bottom - o.top) * 0.15, w: (o.right - o.left) * 0.7, h: (o.bottom - o.top) * 0.7 }));
+        const onModel = (r: Rect) => models.some(q => overlapFrac(r, q) > 0.25);
+        const okAt = (l: number) => cover(rectAt(l)) === 0 && !(!below && hitsSafe(yAt(l)));
+        let lvl = -1;
+        for (let l = 0; l <= 2; l++) if (okAt(l) && !onModel(rectAt(l))) { lvl = l; break; }
+        if (lvl < 0) for (let l = 0; l <= 2; l++) if (okAt(l)) { lvl = l; break; }
+        // calm down: only drop to a lower level after it has been free for a moment (no jitter)
+        if (lvl >= 0 && lvl < b.level) { b.calm += dt; if (b.calm < 0.35 && cover(rectAt(b.level)) === 0) lvl = b.level; else b.calm = 0; }
+        else b.calm = 0;
+        let hide = false;
+        if (lvl < 0) {
+          // crowded: keep the least-covered spot, simplify; hide only when nearly fully covered
+          let best = 0, bc = Infinity;
+          for (let l = 0; l <= 2; l++) { const c = cover(rectAt(l)); if (c < bc) { bc = c; best = l; } }
+          lvl = best; it.simple = it.prio === 0;
+          hide = it.prio === 0 && bc > 0.7;
+        }
+        b.level = lvl;
+        const r = rectAt(lvl);
+        // keep inside the arena sideways
+        if (r.x < 2) r.x = 2; if (r.x + r.w > W - 2) r.x = W - 2 - r.w;
+        // the piece itself is under the toolbar: its bar would be too, so it waits until it's clear
+        if (safe.some(q => overlapFrac(r, q) > 0)) hide = true;
+        if (!hide) placed.push(r);
+        // only the STAGGER offset glides (no lag behind the piece when the camera moves); snaps while paused
+        const off = r.y - rectAt(0).y;
+        b.soff = b.fresh || dt <= 0 ? off : b.soff + (off - b.soff) * Math.min(1, dt * 16);
+        b.fresh = false;
+        b.sy = rectAt(0).y + b.soff;
+        this.paint(b, it.e, it.tier, it.simple, it.e.uid === selectedUid);
+        b.el.style.opacity = hide ? '0' : '1';
+        b.el.style.zIndex = String(z--);
+        b.el.style.transform = `translate(${r.x.toFixed(1)}px, ${b.sy.toFixed(1)}px)`;
+        if (!hide) this.barTop.set(it.e.uid, { x: r.x + r.w / 2, y: Math.min(b.sy, below ? it.top : b.sy) });
       }
     }
     for (const [uid, b] of this.bars) if (!seen.has(uid)) { b.el.hidden = true; b.used = false; this.bars.delete(uid); this.barPool.push(b); }
+    this.tiers.forget(seen as Set<string | number>);
+  }
+
+  private dims(tier: Tier): { w: number; h: number; border: number; radius: number; heart: number; font: number } {
+    if (visual.hpPct === 'always' && tier === 1) return BAR_NORMAL_PCT;
+    return BAR[tier];
+  }
+
+  /** Write the bar's look (only what changed). */
+  private paint(b: Bar, e: Equip, tier: Tier, simple: boolean, sel: boolean): void {
+    const d = this.dims(tier), k = visual.indicatorSize;
+    const showPct = !simple && d.font > 0 && visual.hpPct !== 'off' && (tier === 2 || visual.hpPct === 'always');
+    const showHeart = !simple && d.heart > 0;
+    const look = `${tier}|${k}|${showPct}|${showHeart}|${sel}|${e.team}`;
+    if (b.look !== look) {
+      b.look = look;
+      b.track.style.width = `${(d.w * k).toFixed(1)}px`;
+      b.track.style.height = `${(d.h * k).toFixed(1)}px`;
+      b.track.style.borderWidth = `${d.border}px`;
+      b.track.style.borderRadius = `${d.radius}px`;
+      b.heart.style.display = showHeart ? '' : 'none';   // (an <svg> has no .hidden)
+      if (showHeart) { b.heart.style.width = b.heart.style.height = `${(d.heart * k).toFixed(1)}px`; }
+      b.pct.hidden = !showPct;
+      if (showPct) b.pct.style.fontSize = `${(d.font * k).toFixed(1)}px`;
+      b.el.classList.toggle('enemy', e.team !== TEAM.ORANGE);
+      b.el.classList.toggle('sel', sel);
+    }
+    const f = Math.max(0, Math.min(1, e.hp / (e.maxHp || 1)));
+    const pctTxt = `${Math.round(f * 100)}%`;
+    const fk = `${pctTxt}|${showPct}`;
+    if (b.fillKey !== fk) {
+      b.fillKey = fk;
+      b.fill.style.width = `${(f * 100).toFixed(1)}%`;
+      b.fill.className = f <= 0.25 ? 'hpf low' : f <= 0.5 ? 'hpf mid' : 'hpf';
+      if (showPct) b.pct.textContent = pctTxt;
+    }
   }
 
   private bar(uid: number): Bar {
@@ -250,12 +384,19 @@ export class CombatOverlay {
     if (!b) {
       const el = document.createElement('div');
       el.className = 'eqbar';
-      el.innerHTML = '<span class="hpl"></span><div class="hpt"><i class="hpf"></i></div><div class="rlt"><i></i></div>';
+      el.innerHTML = '<svg class="hph" viewBox="0 0 10 10" aria-hidden="true"><path d="M5 9 1.2 5.3A2.3 2.3 0 0 1 5 2.3a2.3 2.3 0 0 1 3.8 3Z"/></svg><div class="hpt"><i class="hpf"></i><b class="hpp"></b></div>';
       this.root.appendChild(el);
-      b = { el, fill: el.querySelector('.hpf') as HTMLElement, rl: el.querySelector('.rlt') as HTMLElement, label: el.querySelector('.hpl') as HTMLElement, uid, lastHit: -99, used: true };
+      b = { el, fill: el.querySelector('.hpf') as HTMLElement, pct: el.querySelector('.hpp') as HTMLElement, heart: el.querySelector('.hph') as unknown as HTMLElement,
+        track: el.querySelector('.hpt') as HTMLElement, uid, lastHit: -99, used: true, look: '', fillKey: '', level: 0, calm: 0, sy: 0, soff: 0, fresh: true };
     }
-    b.uid = uid; b.used = true; b.lastHit = -99; b.el.hidden = false;
+    b.uid = uid; b.used = true; b.lastHit = -99; b.el.hidden = false; b.level = 0; b.calm = 0; b.soff = 0; b.fresh = true; b.look = ''; b.fillKey = '';
     return b;
+  }
+
+  /** Test read-back: bar tier / staggering level / hidden, by piece uid. */
+  barState(uid: number): { tier: string; level: number; hidden: boolean; w: string; h: string; y: number; pct: boolean } | null {
+    const b = this.bars.get(uid);
+    return b ? { tier: b.look.split('|')[0], level: b.level, hidden: b.el.style.opacity === '0', w: b.track.style.width, h: b.track.style.height, y: b.sy, pct: !b.pct.hidden } : null;
   }
 }
 

@@ -9,6 +9,12 @@
      Enemy gear:     the same read-only facts (no buttons but Close).
    The numbers refresh a few times a second while it's open. If the piece is
    destroyed or retired while you look, the panel says so and keeps its stats.
+   v0.3.46: also opens for a COMPETITOR (tap a character in Semi / Auto):
+   name, team, weapon, ammo, reload, Paint ATK, unit damage — read-only and
+   never any HP (competitors can't be hurt). Ammo and reload are no longer
+   repeated, Paint ATK (tiles) and Unit damage (equipment) are told apart,
+   "Kills" is now "Disabled", the panel has a team-colour accent, and it
+   moves to the bottom of the arena when the selected thing is under it.
    ===================================================================== */
 import { TEAM, type TeamId } from '../sim/config';
 import { TARGET_MODES, type Equip, type TargetMode } from '../sim/equipment';
@@ -22,6 +28,8 @@ const CATEGORY: Record<string, string> = { handheld: 'Handheld', movable: 'Movab
 
 export interface EquipPanelHost {
   match(): Match | null;
+  /** v0.3.46: a competitor's display name (Mary / John …). */
+  competitorName?(index: number): string;
   status(text: string): void;
   toast(text: string): void;
   changed(): void;
@@ -30,6 +38,10 @@ export interface EquipPanelHost {
 export class EquipPanel {
   private el: HTMLElement | null = null;
   private uid = 0;
+  /** v0.3.46: the competitor shown (index in match.commanders), -1 = equipment / none. */
+  private comp = -1;
+  /** v0.3.46: placed (top / bottom) since it opened */
+  private placed = false;
   private confirmUntil = 0;
   private refresh = 0;
   /** When it opened: the click that a finger's tap fires right after must not press a button under it. */
@@ -73,16 +85,41 @@ export class EquipPanel {
   }
 
   get open(): boolean { return !!this.el && !this.el.hidden; }
-  get shownUid(): number { return this.open ? this.uid : 0; }
+  get shownUid(): number { return this.open && this.comp < 0 ? this.uid : 0; }
+  /** v0.3.46: the competitor shown (-1 = none). */
+  get shownComp(): number { return this.open ? this.comp : -1; }
 
   show(e: Equip): void {
     if (!this.el) return;
-    this.uid = e.uid; this.confirmUntil = 0; this.openedAt = performance.now();
+    this.uid = e.uid; this.comp = -1; this.placed = false; this.confirmUntil = 0; this.openedAt = performance.now();
     this.el.hidden = false;
     this.render(true);
   }
 
-  close(): void { if (this.el) this.el.hidden = true; this.uid = 0; }
+  /** v0.3.46: show a competitor (read-only, no HP). */
+  showCompetitor(index: number): void {
+    if (!this.el) return;
+    this.uid = 0; this.comp = index; this.placed = false; this.confirmUntil = 0; this.openedAt = performance.now();
+    this.el.hidden = false;
+    this.render(true);
+  }
+
+  close(): void { if (this.el) this.el.hidden = true; this.uid = 0; this.comp = -1; }
+
+  /**
+   * v0.3.46: keep the selected thing visible — when its spot on screen (y, px
+   * from the arena's top) would be under the panel, the panel moves to the bottom.
+   */
+  avoid(y: number | null, arenaH: number): void {
+    if (!this.el || !this.open || y === null) return;
+    const low = this.el.classList.contains('low');
+    // the panel goes to the half the selected thing is NOT in (decided at once when it opens,
+    // then with a margin so it doesn't hop while the thing moves near the middle)
+    const mid = (48 + arenaH) / 2, margin = this.placed ? 28 : 0;
+    if (!low && y < mid - margin) this.el.classList.add('low');
+    else if (low && y > mid + margin) this.el.classList.remove('low');
+    this.placed = true;
+  }
 
   /** Called every frame; redraws ~6 times a second. */
   update(dt: number): void {
@@ -119,16 +156,43 @@ export class EquipPanel {
     this.close();
   }
 
+  /** v0.3.46: a competitor — read-only facts, never HP. */
+  private renderCompetitor(full: boolean): void {
+    const m = this.host.match(), el = this.el, cm = m?.commanders[this.comp];
+    if (!m || !el || !cm) { this.close(); return; }
+    const q = <T extends HTMLElement>(sel: string) => el.querySelector(sel) as T;
+    const w = cm.weapon, s = w.stats, mine = cm.team === TEAM.ORANGE;
+    el.classList.toggle('enemy', !mine); el.classList.remove('gone'); el.classList.add('competitor');
+    el.classList.toggle('team-o', mine); el.classList.toggle('team-l', !mine);
+    if (full) {
+      q<HTMLImageElement>('.eqp-img').hidden = true;
+      q('.eqp-hp').hidden = true;   // competitors can't be hurt: no HP at all
+      q('.eqp-name').textContent = this.host.competitorName?.(this.comp) ?? (mine ? 'You' : 'Opponent');
+      q('.eqp-modes').hidden = true;
+      q<HTMLButtonElement>('[data-eqp="retire"]').hidden = true;
+    }
+    q('.eqp-cat').textContent = `${cm === m.player ? 'You · ' : ''}Competitor · ${teamName(cm.team)}`;
+    const total = Math.max(1, m.grid.counts[TEAM.ORANGE] + m.grid.counts[TEAM.LETTUCE]);
+    const rows: [string, string][] = [['Weapon', s.name], ...weaponRows(w, s), ['Range', `${s.range} tiles`],
+      ['Team tiles', String(m.painted[cm.team])], ['Team share', `${(m.grid.counts[cm.team] / total * 100).toFixed(1)}%`]];
+    q('.eqp-stats').innerHTML = rows.map(([k, v]) => `<div><dt>${k}</dt><dd>${v}</dd></div>`).join('');
+  }
+
   private name(e: Equip): string { return this.host.match()?.defs[e.kind]?.short ?? e.kind; }
 
   private render(full: boolean): void {
+    if (this.comp >= 0) { this.renderCompetitor(full); return; }
     const m = this.host.match(), e = this.equip(), el = this.el;
     if (!m || !e || !el) { this.close(); return; }
     const s = m.defs[e.kind], mine = e.team === TEAM.ORANGE, live = !e.gone;
     const q = <T extends HTMLElement>(sel: string) => el.querySelector(sel) as T;
     el.classList.toggle('enemy', !mine);
     el.classList.toggle('gone', !live);
+    el.classList.toggle('team-o', e.team === TEAM.ORANGE); el.classList.toggle('team-l', e.team !== TEAM.ORANGE);
+    el.classList.remove('competitor');
     if (full) {
+      q<HTMLImageElement>('.eqp-img').hidden = false;
+      q('.eqp-hp').hidden = false;
       q<HTMLImageElement>('.eqp-img').src = (import.meta.env.BASE_URL || './') + IMG[e.kind];
       q('.eqp-name').textContent = s.name;
     }
@@ -137,11 +201,10 @@ export class EquipPanel {
     const bar = q('.eqp-hp i');
     bar.style.width = `${hpPct * 100}%`;
     bar.className = hpPct <= 0.25 ? 'low' : hpPct <= 0.5 ? 'mid' : '';
-    q('.eqp-hp span').textContent = live ? `HP ${Math.ceil(e.hp)} / ${e.maxHp}` : e.gone!.reason === 'destroyed' ? 'Destroyed' : 'Retired';
+    q('.eqp-hp span').textContent = live ? `HP ${Math.ceil(e.hp)} / ${e.maxHp} · ${Math.round(hpPct * 100)}%` : e.gone!.reason === 'destroyed' ? 'Destroyed' : 'Retired';
     const w = e.weapon, rows: [string, string][] = [];
     if (w) {
-      rows.push(['Ammo', w.reloading ? `Reloading ${Math.ceil(w.reloadLeft * 10) / 10}s` : `${w.ammo} / ${w.magazine}`]);
-      rows.push(['Reload', `${s.reloadTime}s`]);
+      rows.push(...weaponRows(w, s));
       // v0.3.43 role: what share of its shots may go at enemy units (shotShare.ts)
       const lim = Math.round(unitLimit(e.mode, s.unitShare) * 100);
       rows.push(['Role', lim <= 0 ? 'Painter' : lim >= 100 ? 'Hunter' : `Hybrid ${lim}%`]);
@@ -151,8 +214,8 @@ export class EquipPanel {
     if (w) {
       rows.push(['Tiles', String(e.st.tiles)]);
       rows.push(['Energy', `+${e.st.energy.toFixed(1)} ϟ`]);
-      rows.push(['Damage', String(Math.round(e.st.damage))]);
-      rows.push(['Kills', String(e.st.kills)]);
+      rows.push(['Damage dealt', String(Math.round(e.st.damage))]);
+      rows.push(['Disabled', String(e.st.kills)]);   // units it shut down (a non-lethal sport)
     } else rows.push(['Absorbed', String(Math.round(e.st.taken))]);
     rows.push(['Active', clock(e.st.time)]);
     q('.eqp-stats').innerHTML = rows.map(([k, v]) => `<div><dt>${k}</dt><dd>${v}</dd></div>`).join('');
@@ -171,6 +234,16 @@ export class EquipPanel {
     ret.textContent = asking ? 'Confirm retire (no refund)' : 'Retire';
     ret.classList.toggle('asking', asking);
   }
+}
+
+/** v0.3.46: ammo + reload without repeating each other; Paint ATK (tiles) vs Unit damage (equipment). */
+function weaponRows(w: { ammo: number; magazine: number; unlimited: boolean; reloading: boolean; reloadProgress: number; reloadLeft: number }, s: { reloadTime: number; atk: number; damage: number }): [string, string][] {
+  return [
+    ['Ammo', w.unlimited ? '∞' : `${w.reloading ? 0 : w.ammo} / ${w.magazine}`],
+    ['Reload', w.reloading ? `${Math.round(w.reloadProgress * 100)}% · ${w.reloadLeft.toFixed(1)}s left` : `Ready · ${s.reloadTime}s`],
+    ['Paint ATK', `${s.atk} / shot`],
+    ['Unit damage', `${s.damage} / hit`],
+  ];
 }
 
 function teamName(t: TeamId): string { return t === TEAM.ORANGE ? 'Team Orange' : 'Team Lettuce'; }

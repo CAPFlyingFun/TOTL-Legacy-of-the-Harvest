@@ -14,8 +14,17 @@
      fade       fade-out time, seconds                          (default 0.3)
      hpBars     equipment HP bars: always · damaged (or selected) ·
                 selected · off                                  (default always)
+   v0.3.46 (Option D indicators):
+     rings      ammo / reload rings on the floor                (default ON)
+     hpPct      the % inside HP bars: auto (when readable) ·
+                always · off                                    (default auto)
+     adaptive   detail follows how big things look on screen;
+                off = always the normal size                    (default ON)
+     oppIndicators  the opponent's HP bars and ammo rings       (default ON)
+     indicatorSize  HP bar size, 0.8–1.4 ×                      (default 1)
    ===================================================================== */
 export type HpBarMode = 'always' | 'damaged' | 'selected' | 'off';
+export type HpPctMode = 'auto' | 'always' | 'off';
 
 export interface VisualSettings {
   damage: boolean;
@@ -27,12 +36,18 @@ export interface VisualSettings {
   linger: number;
   fade: number;
   hpBars: HpBarMode;
+  rings: boolean;
+  hpPct: HpPctMode;
+  adaptive: boolean;
+  oppIndicators: boolean;
+  indicatorSize: number;
 }
 
 const KEY = 'tovl-visual';
 export const VISUAL_DEFAULTS: Readonly<VisualSettings> = Object.freeze({
   damage: true, energy: true, tiles: false, opponent: true, flashes: true,
-  textSize: 1, linger: 1, fade: 0.3, hpBars: 'always'
+  textSize: 1, linger: 1, fade: 0.3, hpBars: 'always',
+  rings: true, hpPct: 'auto', adaptive: true, oppIndicators: true, indicatorSize: 1
 });
 
 const clamp = (v: unknown, lo: number, hi: number, d: number) => { const n = Number(v); return Number.isFinite(n) ? Math.max(lo, Math.min(hi, n)) : d; };
@@ -51,7 +66,10 @@ function load(): VisualSettings {
       damage: b(s.damage, d.damage), energy: b(s.energy, d.energy), tiles: b(s.tiles, d.tiles),
       opponent: b(s.opponent, d.opponent), flashes: b(s.flashes, d.flashes),
       textSize: clamp(s.textSize, 0.7, 1.6, d.textSize), linger: clamp(s.linger, 0.3, 3, d.linger), fade: clamp(s.fade, 0.1, 1.5, d.fade),
-      hpBars: (['always', 'damaged', 'selected', 'off'] as const).includes(s.hpBars as HpBarMode) ? s.hpBars as HpBarMode : d.hpBars
+      hpBars: (['always', 'damaged', 'selected', 'off'] as const).includes(s.hpBars as HpBarMode) ? s.hpBars as HpBarMode : d.hpBars,
+      rings: b(s.rings, d.rings), adaptive: b(s.adaptive, d.adaptive), oppIndicators: b(s.oppIndicators, d.oppIndicators),
+      hpPct: (['auto', 'always', 'off'] as const).includes(s.hpPct as HpPctMode) ? s.hpPct as HpPctMode : d.hpPct,
+      indicatorSize: clamp(s.indicatorSize, 0.8, 1.4, d.indicatorSize)
     };
   } catch { return d; }
 }
@@ -74,7 +92,7 @@ export function bindVisualPanel(root: ParentNode = document): void {
       if (el instanceof HTMLInputElement && el.type === 'checkbox') el.checked = !!v;
       else el.value = String(v);
       const out = el.parentElement?.querySelector('output');
-      if (out) out.textContent = k === 'textSize' ? `${Math.round(Number(v) * 100)}%` : `${Number(v).toFixed(1)} s`;
+      if (out) out.textContent = k === 'textSize' || k === 'indicatorSize' ? `${Math.round(Number(v) * 100)}%` : `${Number(v).toFixed(1)} s`;
     }
   };
   for (const el of els) {
@@ -82,7 +100,7 @@ export function bindVisualPanel(root: ParentNode = document): void {
       const k = el.dataset.visual as keyof VisualSettings;
       const rec = visual as unknown as Record<string, unknown>;
       if (el instanceof HTMLInputElement && el.type === 'checkbox') rec[k] = el.checked;
-      else if (k === 'hpBars') rec[k] = el.value;
+      else if (k === 'hpBars' || k === 'hpPct') rec[k] = el.value;
       else rec[k] = Number(el.value);
       saveVisual(); show();
     });

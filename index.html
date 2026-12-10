@@ -1308,18 +1308,17 @@
   .cfx-disabled { color: #ff9a2e; font-size: 14px; letter-spacing: .08em }
   .cfx-repair { color: #6dff7a }
   .cfx-blocked { color: #b9c2cc }
-  .eqbar { display: grid; gap: 2px; justify-items: center }
-  .eqbar .hpl { font: 800 10px/1 system-ui, sans-serif; color: #fff; -webkit-text-stroke: 2.5px #000; paint-order: stroke fill; margin-bottom: 1px }
-  .eqbar .hpl[hidden] { display: none }
-  .eqbar .hpt { width: 100%; height: 7px; background: #0b1218; border: 1.5px solid #000; border-radius: 3px; box-shadow: 0 0 0 1px #ffffff55, 0 1px 3px #000c; overflow: hidden }
-  .eqbar.enemy .hpt { box-shadow: 0 0 0 1px #ff8a6a77, 0 1px 3px #000c }
-  .eqbar.sel .hpt { box-shadow: 0 0 0 1.5px #6ff0ff, 0 1px 3px #000c }
-  .eqbar .hpf { display: block; height: 100%; background: #5fe04a; transition: width .12s }
+  /* v0.3.46 Option D HP bars: identical per detail tier (sizes set by combatOverlay.ts), heart + % centred */
+  .eqbar { display: flex; align-items: center; gap: 2px; transition: opacity .18s }
+  .eqbar .hph { flex: none; fill: #ff4d5e; stroke: #000; stroke-width: .9px; filter: drop-shadow(0 0 .5px #000) }
+  .eqbar .hph[hidden], .eqbar .hpp[hidden] { display: none }
+  .eqbar .hpt { position: relative; flex: none; box-sizing: border-box; background: #0b1218; border: 1px solid #000; border-radius: 2px; box-shadow: 0 0 0 .5px #ffffff66, 0 1px 2px #000a; transition: width .2s, height .2s }
+  .eqbar.enemy .hpt { box-shadow: 0 0 0 .5px #ff8a6aaa, 0 1px 2px #000a }
+  .eqbar.sel .hpt { box-shadow: 0 0 0 1px #ffffff, 0 1px 2px #000a }
+  .eqbar .hpf { position: absolute; left: 0; top: 0; bottom: 0; display: block; background: #5fe04a; border-radius: 1px; transition: width .12s }
   .eqbar .hpf.mid { background: #ffd23a }
   .eqbar .hpf.low { background: #ff4436 }
-  .eqbar .rlt { width: 80%; height: 3px; background: #0b1218; border: 1px solid #000; border-radius: 2px; overflow: hidden }
-  .eqbar .rlt[hidden] { display: none }
-  .eqbar .rlt i { display: block; height: 100%; background: #ffb94a }
+  .eqbar .hpp { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; font: 800 8px/1 system-ui, sans-serif; letter-spacing: .2px; color: #fff; -webkit-text-stroke: 2px #000; paint-order: stroke fill; pointer-events: none }
 
   /* v0.3.31: energy (ϟ cyan) and slot (▦ violet) costs on every card + the toolbar */
   .card-unit .costs { display: flex; gap: 3px; justify-content: center }
@@ -1345,7 +1344,7 @@
    right: max(8px, var(--sar, 0px));
    top: 56px;
    width: min(300px, calc(100% - 16px));
-   max-height: calc(100% - 72px);
+   max-height: max(220px, calc(50% - 64px));   /* v0.3.46: never more than about half the arena, so the selected thing stays visible (scrolls inside) */
    overflow-y: auto;
    z-index: 7;
    padding: 10px;
@@ -1358,6 +1357,15 @@
    touch-action: manipulation
   }
   .eq-panel[hidden] { display: none }
+  /* v0.3.46: team-colour accent; moves to the bottom when the selected thing would be under it */
+  .eq-panel.team-o { border-top: 3px solid #ff8a1e }
+  .eq-panel.team-l { border-top: 3px solid #76d13a }
+  .eq-panel.low { top: auto; bottom: 8px }
+  /* the stats list scrolls when the panel is capped; title, HP, role buttons and Retire / Close always stay visible */
+  .eq-panel:not([hidden]) { display: flex; flex-direction: column; overflow: hidden }
+  .eq-panel > * { flex: none }
+  .eq-panel > .eqp-stats { flex: 1 1 auto; min-height: 44px; overflow-y: auto; overscroll-behavior: contain }
+  .eq-panel .eqp-img[hidden], .eq-panel .eqp-hp[hidden], .eq-panel .eqp-modes[hidden] { display: none }
   .eq-panel.enemy { border-color: #ff7a5a; box-shadow: 0 0 16px #ff7a5a44 }
   .eqp-head { display: flex; align-items: center; gap: 10px; min-width: 0 }
   .eqp-img { width: 54px; height: 43px; object-fit: cover; border-radius: 8px; border: 1px solid #456985; flex: 0 0 auto }
@@ -2995,7 +3003,7 @@
   <div class="sp-art"></div>
   <div class="sp-load"><div class="sp-bar"><i id="sp-fill"></i></div><b class="sp-t1" id="sp-text">Loading…</b><span class="sp-t2" id="sp-sub">Loading game systems… 0%</span></div>
   <div class="sp-black" id="sp-black"></div>
-  <div class="sp-ver" id="sp-ver">v0.3.45</div>
+  <div class="sp-ver" id="sp-ver">v0.3.46</div>
  </div>
  <main class="app" id="app">
   <header class="top" id="top">
@@ -3010,7 +3018,7 @@
   <section id="home" class="screen home active">
    <div class="hero" role="img" aria-label="Team Orange versus Team Lettuce, futuristic arena artwork from approved concept"></div>
    <div class="home-menu"><button class="menu orange" data-go="campaign"><span class="mi">⚑</span><span class="mt"><strong>Campaign</strong><small>Battle through story operations</small></span><span class="arrow">›</span></button><button class="menu green" data-go="quick"><span class="mi">⚔</span><span class="mt"><strong>Quick Battle</strong><small>Jump into a territory battle</small></span><span class="arrow">›</span></button><button class="menu purple" data-go="upgrades"><span class="mi">⬡</span><span class="mt"><strong>Upgrades</strong><small>Research and strengthen your team</small></span><span class="arrow">›</span></button><button class="menu blue" data-go="settings"><span class="mi">⚙</span><span class="mt"><strong>Settings</strong><small>Customize your experience</small></span><span class="arrow">›</span></button></div>
-   <div class="foot">HD retro tactical · <span id="build-version">v0.3.45</span> · 3D arena</div>
+   <div class="foot">HD retro tactical · <span id="build-version">v0.3.46</span> · 3D arena</div>
   </section>
   <section id="campaign" class="screen">
    <header class="head"><button class="iconbtn" data-back aria-label="Back">‹</button>
@@ -3124,6 +3132,11 @@
        <label class="setting-row"><span>Opponent's numbers <small class="muted">their energy / tile damage</small></span><input class="switch" type="checkbox" data-visual="opponent"></label>
        <label class="setting-row"><span>Equipment hit flashes</span><input class="switch" type="checkbox" data-visual="flashes"></label>
        <label class="setting-row"><span>Equipment HP bars</span><select data-visual="hpBars"><option value="always">Always visible</option><option value="damaged">When damaged or selected</option><option value="selected">Selected equipment only</option><option value="off">Off</option></select></label>
+       <label class="setting-row"><span>HP percentages <small class="muted">inside the bar</small></span><select data-visual="hpPct"><option value="auto">Auto (when readable)</option><option value="always">Always</option><option value="off">Off</option></select></label>
+       <label class="setting-row"><span>Ammo / reload rings <small class="muted">on the floor</small></span><input class="switch" type="checkbox" data-visual="rings"></label>
+       <label class="setting-row"><span>Opponent's HP bars and rings</span><input class="switch" type="checkbox" data-visual="oppIndicators"></label>
+       <label class="setting-row"><span>Adaptive detail <small class="muted">by zoom</small></span><input class="switch" type="checkbox" data-visual="adaptive"></label>
+       <label class="setting-row"><span>HP bar size</span><input type="range" min="0.8" max="1.4" step="0.1" data-visual="indicatorSize"><output></output></label>
        <label class="setting-row"><span>Floating text size</span><input type="range" min="0.7" max="1.6" step="0.1" data-visual="textSize"><output></output></label>
        <label class="setting-row"><span>Number stays after the last hit</span><input type="range" min="0.3" max="3" step="0.1" data-visual="linger"><output></output></label>
        <label class="setting-row"><span>Fade-out time</span><input type="range" min="0.1" max="1.5" step="0.1" data-visual="fade"><output></output></label>
@@ -3154,7 +3167,7 @@
      <div class="setting-page" data-setting-page="account">
       <div class="panel">
        <h2>⟳ App updates</h2>
-       <div class="setting-row"><span>Installed version</span><strong id="app-version">v0.3.45</strong></div>
+       <div class="setting-row"><span>Installed version</span><strong id="app-version">v0.3.46</strong></div>
        <p class="muted" id="update-status" role="status">Checks automatically when the app opens, when you come back to it, and every 30 minutes.</p><button class="primary cyan full" id="check-updates">Check for updates</button>
       </div>
       <div class="panel">

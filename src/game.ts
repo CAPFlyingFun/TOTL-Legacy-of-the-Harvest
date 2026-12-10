@@ -48,6 +48,8 @@ export class Game {
   /** v0.3.29: tap a deployed piece → its management panel. */
   readonly equipPanel: EquipPanel;
   private equipPress: { uid: number; x: number; y: number; moved: boolean } | null = null;
+  /** v0.3.46: a tap on empty ground while a panel is open (closes it if it stays a tap). */
+  private groundTap: { x: number; y: number; moved: boolean } | null = null;
   /** v0.3.26: permanent progression (⬢ coins, ATK / Tile HP levels, equipped handheld). */
   readonly progress = new Progression();
   view: ViewMode = 'top';
@@ -123,6 +125,7 @@ export class Game {
     });
     this.equipPanel = new EquipPanel({
       match: () => this.match,
+      competitorName: i => this.competitorName(i),
       status: t => shell().setStatus(t),
       toast: t => shell().toast(t),
       changed: () => this.pushHud(true)
@@ -299,6 +302,8 @@ export class Game {
       this.equipPanel.update(dt);
       this.field.equipmentView.setSelected(this.equipPanel.shownUid);
       this.field.selectedUid = this.equipPanel.shownUid;
+      this.field.selectedComp = this.equipPanel.shownComp;   // v0.3.46
+      this.equipPanel.avoid(this.selectedScreenY(), this.field.canvas.clientHeight);
       const et = document.getElementById('energy-track');
       if (et) (this.energyBar ??= new EnergyBar(et)).update(m.points[TEAM.ORANGE], m.pointCap, dt);
       this.field.render(dt);
@@ -554,6 +559,13 @@ export class Game {
 
   /** One finger on the arena: drag to aim, lift to fire. Mouse: hover aims, click fires. */
   private arenaAim(w: { x: number; y: number } | null, phase: 'down' | 'move' | 'up' | 'cancel', mouse: boolean, sp?: { x: number; y: number }): void {
+    // v0.3.46: a tap on empty ground closes an open info panel (the tap still does its normal job)
+    if (phase === 'down') this.groundTap = this.equipPanel.open && sp ? { x: sp.x, y: sp.y, moved: false } : null;
+    else if (this.groundTap) {
+      const g = this.groundTap;
+      if (phase === 'move') { if (sp && Math.hypot(sp.x - g.x, sp.y - g.y) > 12) g.moved = true; }
+      else { if (phase === 'up' && !g.moved) this.equipPanel.close(); this.groundTap = null; }
+    }
     if (mouse) {
       if (w) { this.mouseAim = w; this.mouseMovedAt = performance.now(); }
       if (phase === 'down') { if (this.onCommander(sp)) this.reloadMagazine(); else this.shoot(this.aimDir()); }
@@ -808,11 +820,17 @@ export class Game {
     return best;
   }
 
-  /** A tap (not a drag) on deployed equipment opens its panel; the press never aims or walks. */
+  /**
+   * A tap (not a drag) on deployed equipment opens its panel; the press never aims or walks.
+   * v0.3.46: in Semi / Auto a tap on a competitor opens theirs (in Manual a tap
+   * aims, so competitors aren't tappable there). A tap on empty ground closes
+   * an open panel (the tap still does whatever it normally does).
+   */
   private equipTap(w: { x: number; y: number } | null, phase: 'down' | 'move' | 'up' | 'cancel', sp?: { x: number; y: number }): boolean {
     if (phase === 'down') {
-      const uid = this.equipUnder(w);
-      if (!uid) return false;
+      let uid = this.equipUnder(w);
+      if (!uid) { const ci = this.competitorUnder(sp); if (ci >= 0) uid = -(ci + 1); }
+      if (!uid) return false;   // empty ground: arenaAim sees it (and closes an open panel on a tap)
       this.equipPress = { uid, x: sp?.x ?? 0, y: sp?.y ?? 0, moved: false };
       return true;
     }
@@ -820,9 +838,49 @@ export class Game {
     if (!p) return false;
     if (phase === 'move') { if (sp && Math.hypot(sp.x - p.x, sp.y - p.y) > 12) p.moved = true; return true; }
     this.equipPress = null;
+    if (phase !== 'up' || p.moved) return true;
+    if (p.uid < 0) { const ci = -p.uid - 1; if (this.match?.commanders[ci]) this.equipPanel.showCompetitor(ci); return true; }
     const e = this.match?.equipment.get(p.uid);
-    if (phase === 'up' && !p.moved && e && !e.gone) this.equipPanel.show(e);
+    if (e && !e.gone) this.equipPanel.show(e);
     return true;
+  }
+
+  /** v0.3.46: which competitor a screen tap landed on (feet to head, like onCommander), or -1. Not in Manual (taps aim there). */
+  private competitorUnder(sp: { x: number; y: number } | null | undefined): number {
+    const m = this.match;
+    if (!m || !sp || m.mode === 'manual' || this.devBrush.on || this.placement.active) return -1;
+    let best = -1, bd = Infinity;
+    m.commanders.forEach((cm, i) => {
+      const dp = m.drawPos(cm.entity);
+      const feet = this.field.toScreen(dp.x, 0, dp.y), head = this.field.toScreen(dp.x, 64, dp.y);
+      if (!feet || !head) return;
+      const vx = head.x - feet.x, vy = head.y - feet.y, len2 = vx * vx + vy * vy || 1;
+      const t = Math.max(0, Math.min(1, ((sp.x - feet.x) * vx + (sp.y - feet.y) * vy) / len2));
+      const d = Math.hypot(sp.x - (feet.x + vx * t), sp.y - (feet.y + vy * t));
+      const radiusPx = Math.max(22, cm.entity.r * this.field.rig.scale * 1.3);
+      if (d <= radiusPx && d < bd) { bd = d; best = i; }
+    });
+    return best;
+  }
+
+  /** v0.3.46: Mary / John (or Commander when the robots are shown). */
+  private competitorName(i: number): string {
+    const m = this.match, cm = m?.commanders[i];
+    if (!m || !cm) return 'Competitor';
+    const hs = this.field.humans.settings;
+    if (!hs.on) return cm === m.player ? 'Your commander' : 'Opponent commander';
+    const who = cm === m.player ? hs.player.character : hs.opponent.character;
+    return who.charAt(0).toUpperCase() + who.slice(1);
+  }
+
+  /** v0.3.46: where the inspected thing is on screen (px from the arena's top), for keeping the panel off it. */
+  private selectedScreenY(): number | null {
+    const m = this.match;
+    if (!m) return null;
+    const uid = this.equipPanel.shownUid, ci = this.equipPanel.shownComp;
+    if (uid) { const e = m.equipment.get(uid); const s = e ? this.field.toScreen(e.x, 20, e.y) : null; return s ? s.y : null; }
+    if (ci >= 0 && m.commanders[ci]) { const dp = m.drawPos(m.commanders[ci].entity); const s = this.field.toScreen(dp.x, 30, dp.y); return s ? s.y : null; }
+    return null;
   }
 
   private brush(w: { x: number; y: number } | null, phase: 'down' | 'move' | 'up'): boolean {

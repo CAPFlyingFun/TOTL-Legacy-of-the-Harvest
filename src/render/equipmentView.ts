@@ -38,6 +38,7 @@ const G = {
  * shutdown effect.
  */
 const FLASH_TIME = 0.18;
+const BOUNDS = new Map<string, { r: number; top: number }>();
 G.barrel.rotateX(Math.PI / 2);   // points along -z (up the field) after the head turns
 G.cannonBarrel.rotateX(Math.PI / 2); G.cannonMuzzle.rotateX(Math.PI / 2); G.hub.rotateZ(Math.PI / 2);
 const SEL_MAT = new THREE.MeshBasicMaterial({ color: 0x6ff0ff, transparent: true, opacity: 0.9, side: THREE.DoubleSide, depthWrite: false });
@@ -134,6 +135,29 @@ export class EquipmentView {
     if (!mz) return null;
     s!.obj.updateMatrixWorld();
     return mz.getWorldPosition(out);
+  }
+
+  /** v0.3.46: the old cyan selection ring is replaced by the dashed white floor ring (indicatorRings). */
+  showSelRing = false;
+
+  /**
+   * v0.3.46: a piece's whole model extent — horizontal radius with the head /
+   * barrel turned ANY way, and the top height — for placing its HP bar so it
+   * never covers its own model. Measured once per kind and size.
+   */
+  boundsOf(kind: DeployKind, w: number, h: number): { r: number; top: number } {
+    const key = `${kind}:${w}x${h}`;
+    let b = BOUNDS.get(key);
+    if (!b) {
+      const g = build(kind, w, h, TEAM.ORANGE);
+      g.updateMatrixWorld(true);
+      const box = new THREE.Box3().setFromObject(g);
+      let r = 0;
+      for (const x of [box.min.x, box.max.x]) for (const z of [box.min.z, box.max.z]) r = Math.max(r, Math.hypot(x, z));
+      b = { r, top: box.max.y };
+      BOUNDS.set(key, b);
+    }
+    return b;
   }
 
   /** v0.3.29: highlight the piece whose panel is open (0 = none). */
@@ -236,7 +260,7 @@ export class EquipmentView {
         if (s.flashMesh.visible) s.head?.traverse(o => { if (o.name === 'headFlash') o.visible = false; });
         s.flashMesh.visible = false;
       }
-      if (e.uid === this.selUid) {
+      if (e.uid === this.selUid && this.showSelRing) {
         this.sel.visible = true;
         this.sel.position.set(e.x, 1.2, e.y);
         this.sel.scale.setScalar((Math.max(e.w, e.h) / 2 + 0.9) * T());

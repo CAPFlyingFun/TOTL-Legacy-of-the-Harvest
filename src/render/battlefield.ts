@@ -14,7 +14,6 @@ import { CONFIG, TEAM, type TeamId } from '../sim/config';
 import { traceShot, type Projectile } from '../sim/combat';
 import type { Match, Entity } from '../sim/match';
 import type { Commander } from '../sim/commander';
-import type { Weapon } from '../sim/weapon';
 import { CameraRig, type ViewMode } from './cameraRig';
 import { TerritoryLayer } from './territory';
 import { buildRoom } from './room';
@@ -23,6 +22,9 @@ import { CombatEffects, type ShotLook } from './effects';
 import { EquipmentView } from './equipmentView';
 import { HumanUnits } from './humanUnits';
 import { CombatOverlay } from './combatOverlay';
+import { IndicatorRings, ammoRingColor, ammoRingProgress } from './indicatorRings';
+import { RING_PX, TierMemory, type Rect } from './indicatorDetail';
+import { visual } from '../ui/visualSettings';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 
 const SCRATCH = new THREE.Vector3();
@@ -35,29 +37,13 @@ export function turnToward(from: number, to: number, dt: number, rate: number): 
   return from + d * (1 - Math.exp(-rate * dt));
 }
 
-/**
- * v0.3.29 ground ring under a character: the TEAM colour, full, normally;
- * while the magazine reloads the same ring fills clockwise in amber.
- * (One ring only — the model's own team ring is off.)
+/*
+ * v0.3.46 (Option D): characters no longer have an overhead ammo bar or a
+ * team-coloured ground ring. Every shooter (characters, turrets, cannons)
+ * gets ONE ammo / reload ring on the floor (indicatorRings.ts), equipment
+ * gets one compact HP bar (combatOverlay.ts).
  */
-const TEAM_RING: Record<number, number> = { [TEAM.ORANGE]: 0xff9a3c, [TEAM.LETTUCE]: 0x8de04a };
-function groundRing(w: Weapon, team: number): { arc: number; color: number } {
-  if (w.reloading) return { arc: w.reloadProgress, color: 0xffb94a };
-  return { arc: 1, color: TEAM_RING[team] ?? 0x8ee9ff };
-}
-
-/**
- * v0.3.29 overhead AMMO bar (characters can't take damage, so no HP bar):
- * full magazine = full bar; cyan, yellow at a third or less, red at a sixth
- * or less (scales with the magazine size); empty while reloading.
- */
-function ammoBar(w: Weapon): { frac: number; color: number } {
-  if (w.unlimited) return { frac: 1, color: 0x8ee9ff };
-  const frac = w.reloading ? 0 : w.ammo / w.magazine;
-  if (frac <= 1 / 6) return { frac, color: 0xff5a4a };
-  if (frac <= 1 / 3) return { frac, color: 0xffe14a };
-  return { frac, color: 0x8ee9ff };
-}
+const CHAR_RING_R = 22;   // world units, around the feet
 
 /** Room coordinates (x, y) → Three.js world (x, 0, z). */
 const toWorld = (x: number, y: number, h = 0) => new THREE.Vector3(x, h, y);
@@ -79,13 +65,20 @@ export class Battlefield {
   readonly overlay: CombatOverlay;
   /** The equipment whose panel is open (its bar shows HP numbers). */
   selectedUid = 0;
+  /** v0.3.46: the competitor whose panel is open (index in match.commanders, -1 = none). */
+  selectedComp = -1;
+  /** v0.3.46: ammo / reload rings on the floor (one draw call). */
+  readonly rings = new IndicatorRings();
+  private ringTiers = new TierMemory();
+  private safeRects: Rect[] = [];
+  private safeAge = -1e9;
+  private right = new THREE.Vector3();
+  private tp = new THREE.Vector3();
   /** Aim to show this frame (set by the game), in room coords. */
   aim: { x: number; y: number } | null = null;
   private match: Match | null = null;
   private matchLayer = new THREE.Group();
   private commander: THREE.Group | null = null;
-  private hpBar: THREE.Group | null = null;
-  private hpFill: THREE.Mesh | null = null;
   private showcase: THREE.Group | null = null;
   private brush: THREE.Mesh;
   private clock = 0;
@@ -118,7 +111,7 @@ export class Battlefield {
     this.scene.add(sun, sun.target);
     sun.target.position.set(room.width / 2, 0, room.height / 2);
 
-    this.scene.add(buildRoom(), this.territory.mesh, this.matchLayer, this.effects.group, this.equipmentView.group);
+    this.scene.add(buildRoom(), this.territory.mesh, this.matchLayer, this.effects.group, this.equipmentView.group, this.rings.mesh);
 
     // Dev paint-brush outline
     this.brush = new THREE.Mesh(
@@ -201,17 +194,15 @@ export class Battlefield {
     const c = match.commander;
     this.commander = this.models.createUnit('commander', c.team, { ring: false });   // v0.3.29: one ground ring (effects)
     this.matchLayer.add(this.commander);
-    const bar = this.makeHpBar();
-    this.hpBar = bar.group; this.hpFill = bar.fill;
-    this.matchLayer.add(this.hpBar);
+    // v0.3.46: no overhead bar on characters
 
     // v0.3.18: every other commander (the Lettuce bot) gets its own model + HP bar
     this.others = [];
     for (const cm of match.commanders) {
       if (cm === match.player) continue;
       const obj = this.models.createUnit('commander', cm.team, { ring: false });
-      const hb = this.makeHpBar();
-      this.matchLayer.add(obj, hb.group);
+      const hb = this.makeHpBar();   // kept off the scene (v0.3.46)
+      this.matchLayer.add(obj);
       this.others.push({ cm, obj, bar: hb.group, fill: hb.fill, facing: cm.entity.facing || 0 });
     }
     if (this.showcase) this.matchLayer.add(this.showcase);
@@ -284,6 +275,71 @@ export class Battlefield {
     return { ox, oy, oh, sx, sy, end };
   }
 
+  /**
+   * v0.3.46: how big one arena tile looks on screen (CSS px) at a world spot,
+   * measured along the camera's own right-hand direction (works at any yaw,
+   * tilt, zoom and in 2D). Decides each indicator's detail tier.
+   */
+  tilePx(x: number, h: number, y: number): number {
+    this.right.setFromMatrixColumn(this.rig.camera.matrixWorld, 0).normalize();
+    const T = CONFIG.grid.tile;
+    const a = this.toScreen(x, h, y);
+    this.tp.set(x, h, y).addScaledVector(this.right, T);
+    const b = this.toScreen(this.tp.x, this.tp.y, this.tp.z);
+    return a && b ? Math.hypot(b.x - a.x, b.y - a.y) : 0;
+  }
+
+  /** v0.3.46: arena toolbar and labels (overlay coords) — bars never sit under them. Re-measured twice a second. */
+  private safeAreas(_dt: number): Rect[] {
+    const now = performance.now();   // real time: the toolbar can change while the match is paused
+    if (now - this.safeAge < 500) return this.safeRects;
+    this.safeAge = now;
+    const wrap = this.overlay.root.parentElement;
+    if (!wrap || typeof wrap.querySelectorAll !== 'function') return this.safeRects = [];
+    const w = wrap.getBoundingClientRect(), out: Rect[] = [];
+    for (const el of Array.from(wrap.querySelectorAll<HTMLElement>('.map-tools button, #arena-label'))) {
+      const r = el.getBoundingClientRect();
+      if (!r.width || !r.height) continue;
+      out.push({ x: r.left - w.left - 2, y: r.top - w.top - 2, w: r.width + 4, h: r.height + 4 });
+    }
+    return this.safeRects = out;
+  }
+
+  /** v0.3.46: one floor ring per shooter + the dashed ring on the selected thing. */
+  private updateRings(_dt: number): void {
+    const m = this.match, R = this.rings;
+    R.begin();
+    if (!m || m.phase !== 'running') { R.end(); return; }
+    const T = CONFIG.grid.tile, keep = new Set<string | number>();
+    const tierAt = (key: string | number, x: number, h: number, y: number) => {
+      const px = this.tilePx(x, h, y);
+      keep.add(key);
+      return { tier: visual.adaptive ? this.ringTiers.get(key, px) : 1, ppu: Math.max(1e-3, px / T) };
+    };
+    for (const e of m.equipment.list) {
+      if (e.gone) continue;
+      const sel = e.uid === this.selectedUid;
+      const r = Math.max(e.w, e.h) * T / 2 * Math.SQRT2 + 3;   // just outside the footprint's corners
+      const { tier, ppu } = tierAt(e.uid, e.x, 0, e.y);
+      if (e.weapon && visual.rings && (visual.oppIndicators || e.team === TEAM.ORANGE || sel)) {
+        const a = ammoRingProgress(e.weapon);
+        R.add({ x: e.x, y: e.y, h: 0, r, progress: a.progress, color: ammoRingColor(a.progress, a.reloading), strokePx: RING_PX[tier], pxPerUnit: ppu });
+      }
+      if (sel) R.add({ x: e.x, y: e.y, h: 0, r: r + (RING_PX[tier] + 5) / ppu, progress: 1, color: 0xffffff, strokePx: 1.8, pxPerUnit: ppu, dashed: true });
+    }
+    m.commanders.forEach((cm, i) => {
+      const en = cm.entity, dp = m.drawPos(en), h = this.lifts.get(en) ?? 0;
+      const { tier, ppu } = tierAt(`c${i}`, dp.x, h, dp.y);
+      if (visual.rings && (visual.oppIndicators || cm.team === TEAM.ORANGE || this.selectedComp === i)) {
+        const a = ammoRingProgress(cm.weapon);
+        R.add({ x: dp.x, y: dp.y, h, r: CHAR_RING_R, progress: a.progress, color: ammoRingColor(a.progress, a.reloading), strokePx: RING_PX[tier] + 0.4, pxPerUnit: ppu });
+      }
+      if (this.selectedComp === i) R.add({ x: dp.x, y: dp.y, h, r: CHAR_RING_R + (RING_PX[tier] + 5) / ppu, progress: 1, color: 0xffffff, strokePx: 1.8, pxPerUnit: ppu, dashed: true });
+    });
+    this.ringTiers.forget(keep);
+    R.end();
+  }
+
   toScreen(x: number, h: number, y: number): { x: number; y: number } | null {
     const v = SCRATCH.set(x, h, y).project(this.rig.camera);   // v0.3.31: no allocation (called for every bar / number each frame)
     if (v.z > 1) return null;
@@ -323,24 +379,11 @@ export class Battlefield {
     this.effects.syncProjectiles(m.projectiles, p => this.shotLook(p));
     const ready = m.reload <= 0;
     this.effects.setAim(this.aim ? cp : null, this.aim ? m.predict(this.aim.x, this.aim.y) : null, c.team, ready);
-    // one ground ring per character: team colour, or amber reload progress (clockwise)
-    const mine = groundRing(m.weapon, c.team);
-    const myLift = this.lifts.get(c) ?? 0;
-    this.effects.setAmmoRing(cp.x, cp.y, mine.arc, mine.color, m.phase === 'running', myLift);
-    this.effects.setExtraAmmoRings(m.phase !== 'running' ? [] : this.others.map(o => {
-      const r = groundRing(o.cm.weapon, o.cm.team);
-      const op = m.drawPos(o.cm.entity);
-      return { x: op.x, y: op.y, progress: r.arc, color: r.color, h: this.lifts.get(o.cm.entity) ?? 0 };
-    }));
+    // v0.3.46: the old shader rings are replaced by the floor rings below
+    this.effects.setAmmoRing(cp.x, cp.y, 0, 0, false);
+    this.effects.setExtraAmmoRings([]);
     this.fadeRoofs(cp.x, cp.y, dt);
     this.effects.update(dt);
-    if (this.hpBar && this.hpFill) {
-      this.hpBar.position.set(cp.x, 78 + myLift, cp.y);
-      this.hpBar.quaternion.copy(this.rig.camera.quaternion); // always face the camera
-      const a = ammoBar(m.weapon);   // v0.3.29: ammunition, not health
-      this.hpFill.scale.x = Math.max(0.001, a.frac);
-      (this.hpFill.material as THREE.MeshBasicMaterial).color.setHex(a.color);
-    }
     // other commanders (the bot): same smoothing, model and HP bar
     for (const o of this.others) {
       const e = o.cm.entity, ep = m.drawPos(e);
@@ -350,11 +393,6 @@ export class Battlefield {
       o.obj.rotation.y = Math.PI - o.facing;
       o.obj.userData.walk = o.cm.moving;
       animateUnit(o.obj, this.clock);
-      o.bar.position.set(ep.x, 78 + lift, ep.y);
-      o.bar.quaternion.copy(this.rig.camera.quaternion);
-      const a = ammoBar(o.cm.weapon);
-      o.fill.scale.x = Math.max(0.001, a.frac);
-      (o.fill.material as THREE.MeshBasicMaterial).color.setHex(a.color);
     }
     this.showcase?.children.forEach(u => animateUnit(u, this.clock));
 
@@ -364,9 +402,16 @@ export class Battlefield {
     if (this.commander) this.commander.visible = robots;
     for (const o of this.others) o.obj.visible = robots;
 
+    this.updateRings(dt);
     this.renderer.render(this.scene, this.rig.camera);
+    const wrap = this.overlay.root;
     this.overlay.update(this.match.paused ? 0 : dt, (x, h, y) =>   // frozen while paused
-       this.toScreen(x, h, y), this.canvas.offsetLeft, this.canvas.offsetTop, this.selectedUid);
+       this.toScreen(x, h, y), this.canvas.offsetLeft, this.canvas.offsetTop, this.selectedUid, {
+      tilePx: (x, h, y) => this.tilePx(x, h, y),
+      bounds: e => this.equipmentView.boundsOf(e.kind, e.w, e.h),
+      safe: this.safeAreas(dt),
+      width: wrap.clientWidth || this.rig.viewW, height: wrap.clientHeight || this.rig.viewH
+    });
     this.rig.changed = false;
     this.stats.drawCalls = this.renderer.info.render.calls;
     this.stats.triangles = this.renderer.info.render.triangles;
