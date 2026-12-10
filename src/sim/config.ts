@@ -66,12 +66,13 @@ export const CONFIG = {
 
   /**
    * v0.3.29 Phase 4B.2 targeting modes: what automatic shooters pick.
-   *   paint     — enemy tiles only (shots still stop on enemy gear in the way)
-   *   equipment — enemy equipment first, paint when none is in reach
-   *   balanced  — default: equipment that is close or attacking, otherwise paint
+   *   paint     — "Paint": enemy tiles only (shots still stop on enemy gear in the way)
+   *   equipment — "Hunt": enemy equipment first, paint when none is in reach
+   *   balanced  — "Auto" (default): the unit type's role — v0.3.43 shot share
+   *               (WeaponStats.unitShare, src/sim/shotShare.ts)
    * holdSeconds: a pick isn't changed for this long (no flip-flopping).
    */
-  targeting: { defaultMode: 'balanced' as 'paint' | 'equipment' | 'balanced', balancedNear: 0.7, holdSeconds: 2 },
+  targeting: { defaultMode: 'balanced' as 'paint' | 'equipment' | 'balanced', balancedNear: 0.7, holdSeconds: 2, coachSwitches: false },
 
   /**
    * v0.3.27 competition rule (to review — configurable for testing):
@@ -188,11 +189,17 @@ export interface WeaponStats {
    * paints only where it lands (+ splash) — enemy equipment and bases still stop it.
    */
   lob: number;
+  /**
+   * v0.3.43 role: % of its shots an automatic shooter may spend on enemy
+   * units (0 = Painter, 30 = Hybrid, 100 = Hunter); the rest paint tiles.
+   * See src/sim/shotShare.ts.
+   */
+  unitShare: number;
 }
 /** Shorthand for the table below. */
 const eq = (name: string, short: string, category: EquipmentCategory, status: EquipmentStatus, attacks: boolean,
-  n: Pick<WeaponStats, 'cost' | 'hp' | 'damage' | 'atk' | 'magazine' | 'fireInterval' | 'fireIntervalAtBase' | 'reloadTime' | 'splash' | 'range' | 'projectileSpeed' | 'fireJitter'> & Partial<Pick<WeaponStats, 'slots' | 'footW' | 'footH' | 'lob'>>): WeaponStats =>
-  ({ name, short, category, status, attacks, slots: category === 'handheld' ? 0 : 1, footW: 1, footH: 1, lob: 0, ...n });
+  n: Pick<WeaponStats, 'cost' | 'hp' | 'damage' | 'atk' | 'magazine' | 'fireInterval' | 'fireIntervalAtBase' | 'reloadTime' | 'splash' | 'range' | 'projectileSpeed' | 'fireJitter'> & Partial<Pick<WeaponStats, 'slots' | 'footW' | 'footH' | 'lob' | 'unitShare'>>): WeaponStats =>
+  ({ name, short, category, status, attacks, slots: category === 'handheld' ? 0 : 1, footW: 1, footH: 1, lob: 0, unitShare: attacks ? 30 : 0, ...n });
 const SUPPORT = { atk: 0, magazine: 0, fireInterval: 0, fireIntervalAtBase: 0, reloadTime: 0, splash: 0, range: 0, projectileSpeed: 0, fireJitter: 0 };
 
 export const WEAPON_DEFAULTS: Record<string, WeaponStats> = {
@@ -207,8 +214,8 @@ export const WEAPON_DEFAULTS: Record<string, WeaponStats> = {
   paintLauncher:  eq('Paint Launcher', 'Launcher', 'handheld', 'future', true, { cost: 0, hp: 100, damage: 60, atk: 2, magazine: 4, fireInterval: 1.5, fireIntervalAtBase: 1.5, reloadTime: 6, splash: 1, range: 25, projectileSpeed: 900, fireJitter: 0 }),
   /* ---------------- movable (deployed units) ---------------- */
   scout:          eq('Scout', 'Scout', 'movable', 'card', false, { cost: 2, hp: 50, damage: 0, ...SUPPORT }),
-  buzzSaw:        eq('Buzz Saw', 'Buzz Saw', 'movable', 'future', true, { cost: 4, hp: 60, damage: 40, atk: 2, magazine: 0, fireInterval: 0, fireIntervalAtBase: 0, reloadTime: 0, splash: 0, range: 1, projectileSpeed: 0, fireJitter: 0 }),
-  minions:        eq('Minion Squad', 'Minions', 'movable', 'future', true, { cost: 4, hp: 30, damage: 6, atk: 1, magazine: 10, fireInterval: 0.5, fireIntervalAtBase: 0.5, reloadTime: 4, splash: 0, range: 6, projectileSpeed: 1000, fireJitter: 0 }),
+  buzzSaw:        eq('Buzz Saw', 'Buzz Saw', 'movable', 'future', true, { cost: 4, hp: 60, damage: 40, atk: 2, magazine: 0, fireInterval: 0, fireIntervalAtBase: 0, reloadTime: 0, splash: 0, range: 1, projectileSpeed: 0, fireJitter: 0, unitShare: 100 }),
+  minions:        eq('Minion Squad', 'Minions', 'movable', 'future', true, { cost: 4, hp: 30, damage: 6, atk: 1, magazine: 10, fireInterval: 0.5, fireIntervalAtBase: 0.5, reloadTime: 4, splash: 0, range: 6, projectileSpeed: 1000, fireJitter: 0, unitShare: 0 }),
   potatoTank:     eq('Potato Tank', 'Potato Tank', 'movable', 'future', true, { cost: 6, hp: 200, damage: 25, atk: 2, magazine: 8, fireInterval: 1, fireIntervalAtBase: 1, reloadTime: 5, splash: 1, range: 14, projectileSpeed: 1000, fireJitter: 0 }),
   supplyDrone:    eq('Supply Drone', 'Supply Drone', 'movable', 'future', false, { cost: 3, hp: 40, damage: 0, ...SUPPORT }),
   repairRobot:    eq('Repair Robot', 'Repair Bot', 'movable', 'future', false, { cost: 3, hp: 60, damage: 0, ...SUPPORT }),
@@ -219,7 +226,7 @@ export const WEAPON_DEFAULTS: Record<string, WeaponStats> = {
   rapidGunTurret: eq('Rapid Gun Turret', 'Rapid Turret', 'fixed', 'live', true, { cost: 3, hp: 80, damage: 2, atk: 1, magazine: 20, fireInterval: 0.25, fireIntervalAtBase: 0.25, reloadTime: 3, splash: 0, range: 12, projectileSpeed: 1200, fireJitter: 0, slots: 1, footW: 2, footH: 2 }),
   // v0.3.29 Phase 4B.3: lobs a shell that lands on its aim point: ATK 3 on
   // every tile of the 3x3 blast, 30 damage to each enemy gear it touches.
-  cannon:         eq('Cannon', 'Cannon', 'fixed', 'live', true, { cost: 5, hp: 150, damage: 30, atk: 3, magazine: 6, fireInterval: 3, fireIntervalAtBase: 3, reloadTime: 8, splash: 1, range: 25, projectileSpeed: 700, fireJitter: 0, slots: 2, footW: 3, footH: 3, lob: 1 }),
+  cannon:         eq('Cannon', 'Cannon', 'fixed', 'live', true, { cost: 5, hp: 150, damage: 30, atk: 3, magazine: 6, fireInterval: 3, fireIntervalAtBase: 3, reloadTime: 8, splash: 1, range: 25, projectileSpeed: 700, fireJitter: 0, slots: 2, footW: 3, footH: 3, lob: 1, unitShare: 10 }),
   // v0.3.27 Phase 4A — LIVE: 3 x 1 wall (rotatable) that blocks opposing shots; never attacks
   shieldWall:     eq('Shield Wall', 'Shield Wall', 'fixed', 'live', false, { cost: 3, hp: 250, damage: 0, ...SUPPORT, slots: 1, footW: 3, footH: 1 }),
   paintReversalShield: eq('Paint Reversal Shield', 'Reversal Shield', 'fixed', 'future', false, { cost: 5, hp: 120, damage: 0, ...SUPPORT }),

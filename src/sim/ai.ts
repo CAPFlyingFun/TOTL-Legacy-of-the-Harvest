@@ -32,6 +32,7 @@
        every enemy tile its body would touch on the way (a 3-tile-wide lane).
    Cheap: one bounded tile scan every 0.2 s, no pathfinding.
    ===================================================================== */
+import { ShotShare, wantUnits, unitsWhenNothingToPaint } from './shotShare';
 import { CONFIG } from './config';
 import { TUNING } from './tuning';
 import type { Entity, Match } from './match';
@@ -85,6 +86,10 @@ export class AIController {
   targetUid = 0;
   /** Seconds before the paint/equipment choice may change again (no flip-flopping). */
   private modeHold = 0;
+  /** v0.3.43: recent shots at units vs tiles (keeps the role's share). */
+  readonly share = new ShotShare();
+  /** Remember one shot the player fired at what the AI aimed for. */
+  recordShot(): void { this.share.record(this.kind === 'equip'); }
   private timer = 0;
   /** v0.3.24: the last movement scores (dev readout). */
   scores: Record<MoveChoice, number> = { hold: 0, advance: 0, back: 0, roam: 0, play: 0, avoid: 0 };
@@ -188,7 +193,8 @@ export class AIController {
     //    The paint ↔ equipment choice is held for a moment so it doesn't flip-flop.
     const ws = me.weapon.stats;
     const mayPick = this.kind === 'equip' || this.modeHold <= 0;
-    const eqT = mayPick ? m.equipment.pickEquipTarget(me.team, c.x, c.y, ws, m.shotAtk(me.team, ws), me.targetMode) : null;
+    // v0.3.43: a unit only while this player's role allows (shot share, shotShare.ts)
+    const eqT = mayPick && wantUnits(me.targetMode, ws.unitShare, this.share) ? m.equipment.pickEquipTarget(me.team, c.x, c.y, ws, m.shotAtk(me.team, ws), 'equipment') : null;
     if (eqT) {
       if (this.kind !== 'equip') this.modeHold = CONFIG.targeting.holdSeconds;
       this.kind = 'equip'; this.targetUid = eqT.e.uid; this.targetTile = eqT.tile; this.target = m.tileCenter(eqT.tile);
@@ -226,7 +232,10 @@ export class AIController {
           this.roamGoal = rp;          // walk there; keep shooting whatever is in range meanwhile
         } else { inRange = this.roamTile; this.roamTile = -1; this.roamGoal = null; }
       } else { this.roamTile = -1; this.roamGoal = null; }
-      if (inRange < 0) {
+      // v0.3.43: nothing it can paint in reach — a Hybrid / Hunter shoots a unit rather than stand idle
+      const fb = inRange < 0 && unitsWhenNothingToPaint(me.targetMode, ws.unitShare) ? m.equipment.pickEquipTarget(me.team, c.x, c.y, ws, m.shotAtk(me.team, ws), 'equipment') : null;
+      if (fb) { this.kind = 'equip'; this.targetUid = fb.e.uid; this.targetTile = fb.tile; this.target = m.tileCenter(fb.tile); this.far = null; }
+      else if (inRange < 0) {
         this.kind = null; this.target = null; this.targetTile = -1;
         // v0.3.14 fix: nothing shootable nearby (e.g. every close tile hides
         // behind a base) → find the nearest reachable tile anywhere so Auto

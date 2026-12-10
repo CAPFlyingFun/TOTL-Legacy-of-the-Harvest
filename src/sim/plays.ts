@@ -105,6 +105,10 @@ export class Coach {
    * Held for at least MODE_MIN_SECONDS so it never flip-flops.
    */
   private pickMode(m: Match, me: Commander): void {
+    // v0.3.43: the coach no longer flips modes — every shooter keeps its own
+    // role (Auto = its type's shot share, src/sim/shotShare.ts). The old call
+    // is kept below, switched off by CONFIG.targeting.coachSwitches.
+    if (!CONFIG.targeting.coachSwitches) { this.mode = 'balanced'; return; }
     if (m.elapsed - this.modeSince < MODE_MIN_SECONDS) return;
     const foes = m.equipment.list.filter(e => e.team !== me.team && e.weapon).length;
     const p = m.exactPercents(), mine = me.team === TEAM.ORANGE ? p.orange : p.lettuce;

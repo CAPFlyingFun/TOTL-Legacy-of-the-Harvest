@@ -4,7 +4,7 @@
      Your own gear:  picture, name, category, HP, ammo / reload, targeting
                      mode, slots, tiles captured, Capture Energy earned,
                      damage dealt, kills, time active — and the buttons
-                     Paint · Equipment · Balanced · Retire (asks to confirm,
+                     Paint · Hunt · Auto (v0.3.43 roles) · Retire (asks to confirm,
                      no refund) · Close.
      Enemy gear:     the same read-only facts (no buttons but Close).
    The numbers refresh a few times a second while it's open. If the piece is
@@ -12,6 +12,7 @@
    ===================================================================== */
 import { TEAM, type TeamId } from '../sim/config';
 import { TARGET_MODES, type Equip, type TargetMode } from '../sim/equipment';
+import { unitLimit } from '../sim/shotShare';
 import type { Match } from '../sim/match';
 
 const IMG: Record<string, string> = {
@@ -141,7 +142,10 @@ export class EquipPanel {
     if (w) {
       rows.push(['Ammo', w.reloading ? `Reloading ${Math.ceil(w.reloadLeft * 10) / 10}s` : `${w.ammo} / ${w.magazine}`]);
       rows.push(['Reload', `${s.reloadTime}s`]);
-      rows.push(['Mode', TARGET_MODES.find(t => t.id === e.mode)!.name]);
+      // v0.3.43 role: what share of its shots may go at enemy units (shotShare.ts)
+      const lim = Math.round(unitLimit(e.mode, s.unitShare) * 100);
+      rows.push(['Role', lim <= 0 ? 'Painter' : lim >= 100 ? 'Hunter' : `Hybrid ${lim}%`]);
+      if (e.share.shots) rows.push(['At units', `${Math.round(e.share.frac * 100)}% (last ${e.share.shots})`]);
     } else rows.push(['Role', 'Blocker']);
     rows.push(['Slots', String(e.slots)]);
     if (w) {
@@ -155,6 +159,7 @@ export class EquipPanel {
     const modes = q('.eqp-modes');
     modes.hidden = !mine || !w;
     for (const b of Array.from(modes.querySelectorAll<HTMLButtonElement>('button'))) {
+      if (b.dataset.mode === 'balanced') b.textContent = `Auto (${Math.round(s.unitShare)}%)`;   // its type's role
       b.classList.toggle('on', b.dataset.mode === e.mode);
       b.setAttribute('aria-pressed', String(b.dataset.mode === e.mode));
       b.disabled = !live;

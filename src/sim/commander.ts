@@ -169,6 +169,7 @@ export class Commander {
     if (ai && t && inReach && w.canFire() && !this.fireQueued) {
       const dx = t.x - c.x, dy = t.y - c.y;
       this.fire(Math.hypot(dx, dy) > 1 ? dx : undefined, Math.hypot(dx, dy) > 1 ? dy : undefined);
+      this.ai.recordShot();   // v0.3.43: counts toward the player's shot share
     }
 
     if (this.fireQueued && w.canFire()) {

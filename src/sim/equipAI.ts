@@ -62,7 +62,7 @@ export class EquipmentAI {
     this.timer -= dt;
     if (this.timer > 0) return;
     this.timer = THINK_EVERY;
-    if (deploy) this.setModes(m);
+    if (deploy && CONFIG.targeting.coachSwitches) this.setModes(m);   // v0.3.43: off — units keep their roles
     const near = this.points(m) >= m.pointCap - 1;   // about to waste income: spend
     if (retire && this.tryRetire(m, deploy)) return;
     if (!deploy) return;

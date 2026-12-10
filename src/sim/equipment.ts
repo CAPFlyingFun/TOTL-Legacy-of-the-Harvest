@@ -26,6 +26,7 @@
 import { CONFIG, TEAM, type TeamId, type WeaponStats } from './config';
 import { Weapon } from './weapon';
 import type { Match } from './match';
+import { ShotShare, wantUnits, unitsWhenNothingToPaint } from './shotShare';
 
 /** Equipment kinds that can be deployed (v0.3.29: + Cannon). */
 export const DEPLOYABLE = ['rapidGunTurret', 'shieldWall', 'cannon'] as const;
@@ -34,7 +35,8 @@ export const isDeployable = (k: string): k is DeployKind => (DEPLOYABLE as reado
 
 export type TargetMode = 'paint' | 'equipment' | 'balanced';
 export const TARGET_MODES: { id: TargetMode; name: string }[] = [
-  { id: 'paint', name: 'Paint' }, { id: 'equipment', name: 'Equipment' }, { id: 'balanced', name: 'Balanced' }
+  // v0.3.43 labels: Paint (Painter) · Hunt (Hunter) · Auto (the unit type's role, shotShare.ts)
+  { id: 'paint', name: 'Paint' }, { id: 'equipment', name: 'Hunt' }, { id: 'balanced', name: 'Auto' }
 ];
 
 /** What one piece of equipment has done (kept after it's gone). */
@@ -73,6 +75,8 @@ export interface Equip {
   /** Seconds the current kind of target (paint / equipment) is held for. */
   hold: number;
   mode: TargetMode;
+  /** v0.3.43: its recent shots at units vs tiles (keeps its role's share). */
+  share: ShotShare;
   st: EquipStats;
   /** Seconds since its last tile or damage (AI retires idle gear). */
   idle: number;
@@ -236,7 +240,7 @@ export class EquipmentSystem {
       hp: s.hp, maxHp: s.hp, slots: s.slots,
       weapon: s.attacks ? new Weapon(kind, this.defs) : null,
       facing: team === TEAM.ORANGE ? 0 : Math.PI, target: -1, targetUid: 0, retarget: 0, hold: 0,
-      mode: CONFIG.targeting.defaultMode,
+      mode: CONFIG.targeting.defaultMode, share: new ShotShare(),
       st: { tiles: 0, energy: 0, damage: 0, taken: 0, kills: 0, shots: 0, time: 0 },
       idle: 0, born: m.elapsed, lastHit: -1
     };
@@ -383,11 +387,15 @@ export class EquipmentSystem {
           Math.hypot(m.tileCenter(e.target).x - e.x, m.tileCenter(e.target).y - e.y) > (s.range + 0.5) * T;
         if (!bad && s.lob && e.retarget <= 0) bad = this.blastValue(e.team, e.target) < 3;   // the blast area got painted
       }
-      if (bad || e.retarget <= 0) {
+      // v0.3.43: aiming at a unit but already over its share → rethink right now
+      const over = !!e.targetUid && !wantUnits(e.mode, s.unitShare, e.share);
+      if (bad || e.retarget <= 0 || over) {
         e.retarget = 0.5;
-        // equipment first (by mode), unless we're holding a paint pick
+        // v0.3.43: a unit only while its role's shot share allows (shotShare.ts);
+        // otherwise paint. Paint ↔ unit switches are held a moment (no flip-flop).
         const canSwitch = bad || e.hold <= 0;
-        const eqT = canSwitch || e.targetUid ? this.pickEquipTarget(e.team, e.x, e.y, s, atk, e.mode) : null;
+        const units = wantUnits(e.mode, s.unitShare, e.share);
+        const eqT = units && (canSwitch || e.targetUid) ? this.pickEquipTarget(e.team, e.x, e.y, s, atk, 'equipment') : null;
         if (eqT && (eqT.e.uid !== e.targetUid || bad)) {
           if (!e.targetUid) e.hold = CONFIG.targeting.holdSeconds;
           e.targetUid = eqT.e.uid; e.target = eqT.tile;
@@ -396,6 +404,11 @@ export class EquipmentSystem {
           if (e.targetUid) e.hold = CONFIG.targeting.holdSeconds;
           e.targetUid = 0;
           e.target = s.lob ? this.pickBlastTile(e, s) : m.nearestReachableEnemyTile(e.team, e.x, e.y, s.range);
+          // nothing it can paint: a Hybrid / Hunter shoots a unit rather than stand idle
+          if (e.target < 0 && unitsWhenNothingToPaint(e.mode, s.unitShare)) {
+            const f = this.pickEquipTarget(e.team, e.x, e.y, s, atk, 'equipment');
+            if (f) { e.targetUid = f.e.uid; e.target = f.tile; }
+          }
         }
       }
       if (e.target < 0) continue;
@@ -404,6 +417,7 @@ export class EquipmentSystem {
       if (w.canFire()) {
         m.spawnShot(e.team, e.x, e.y, dx, dy, s, e.uid, s.lob ? Math.hypot(dx, dy) : 0);
         e.st.shots++;
+        e.share.record(!!e.targetUid);
         w.consume(false, m.instantReload, m.rand);
       }
     }

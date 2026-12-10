@@ -26,7 +26,8 @@ const GUN_ROWS: [keyof WeaponStats, string, number][] = [
   ['reloadTime', 'Magazine reload (s)', 0.25],
   ['splash', 'Splash radius (tiles)', 1],
   ['range', 'Effective range (tiles, experiment: 20)', 1],
-  ['projectileSpeed', 'Shot speed', 50]
+  ['projectileSpeed', 'Shot speed', 50],
+  ['unitShare', 'Shots at enemy units (%, 0 Painter · 30 Hybrid · 100 Hunter)', 5]
 ];
 
 const UNLOCKS: [string, string, boolean?][] = [
@@ -463,7 +464,8 @@ export class DevMenu {
       ['fireJitter', 'Fire interval random spread', 0.05], ['reloadTime', 'Magazine reload (s)', 0.25],
       ['splash', 'Splash radius (tiles)', 1], ['range', 'Effective range (tiles)', 1], ['projectileSpeed', 'Shot speed', 50],
       ['cost', 'Deploy cost (battle points)', 1], ['slots', 'Equipment slots it takes', 1], ['footW', 'Footprint width (tiles)', 1], ['footH', 'Footprint depth (tiles)', 1],
-      ['damage', 'Equipment damage per hit', 1], ['hp', 'Equipment HP', 1]];
+      ['damage', 'Equipment damage per hit', 1], ['hp', 'Equipment HP', 1],
+      ['unitShare', 'Shots at enemy units (%, 0 Painter · 30 Hybrid · 100 Hunter)', 5]];
     this.$('#dev-eq-editor').innerHTML = `<h3 class="dev-eq-title">${esc(w.name)} <small>${esc(w.category)} · ${STATUS[w.status]}${w.attacks ? '' : ' · support (never attacks)'}</small></h3>` +
       rows.map(([k, label, step]) =>
         `<label class="setting-row"><span>${esc(label)}</span><input type="number" min="0" step="${step}" value="${esc(w[k])}" data-w="${this.eqId}" data-k="${k}"></label>`).join('');
