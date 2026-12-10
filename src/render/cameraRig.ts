@@ -90,6 +90,13 @@ export class CameraRig {
 
   /** Push the shared state into the active Three.js camera. */
   apply(): void {
+    // v0.3.34 safety net: a broken number would freeze the camera for good — put it back
+    if (!Number.isFinite(this.zoom) || this.zoom < 1) this.zoom = 1;
+    if (!Number.isFinite(this.cx)) this.cx = this.worldW / 2;
+    if (!Number.isFinite(this.cz)) this.cz = this.worldH / 2;
+    if (!Number.isFinite(this.yaw)) this.yaw = 0;
+    if (!Number.isFinite(this.yawTarget)) this.yawTarget = this.yaw;
+    if (!Number.isFinite(this.pitch)) this.pitch = CONFIG.camera.tacticalPitchDeg;
     const s = this.scale, halfW = this.viewW / 2 / s, halfH = this.viewH / 2 / s;
     if (this.mode === 'top') {
       const o = this.ortho;
@@ -190,7 +197,21 @@ export class CameraRig {
     this.zoom = THREE.MathUtils.clamp(this.zoom * factor, 1, this.maxZoom);
     this.apply();
     const after = this.screenToGround(sx, sy);
-    if (before && after) { this.cx += before.x - after.x; this.cz += before.z - after.z; }
+    // v0.3.34: near the horizon (low tilt) the ground point is very far away and
+    // the "glued" shift would throw the camera across the arena — then just
+    // zoom where it looks
+    // (a true glued zoom never moves further than the pinch point is from the centre)
+    if (before && after) {
+      const shift = Math.hypot(before.x - after.x, before.z - after.z);
+      // what a straight-down camera would move for this zoom step; at low tilt the
+      // pinch point can be far away, so never move more than that (same direction)
+      const dist = Math.min(Math.hypot(before.x - this.cx, before.z - this.cz), this.worldW / 4);
+      const reach = Math.abs(1 - 1 / factor) * dist * 1.5;
+      if (shift > 0) {
+        const k = Math.min(1, reach / shift);
+        this.cx += (before.x - after.x) * k; this.cz += (before.z - after.z) * k;
+      }
+    }
     this.clamp();
     this.apply();
   }
@@ -200,9 +221,19 @@ export class CameraRig {
   /** Drag the ground from one screen point to another (manual pan stops following). */
   pan(fromX: number, fromY: number, toX: number, toY: number): void {
     const a = this.screenToGround(fromX, fromY), b = this.screenToGround(toX, toY);
-    if (!a || !b) return;
-    this.cx += a.x - b.x;
-    this.cz += a.z - b.z;
+    // v0.3.34: the finger movement at the scale of the point the camera looks at
+    const s = this.scale || 1, tilt = this.mode === 'tactical' ? Math.max(0.5, Math.sin(THREE.MathUtils.degToRad(this.pitch))) : 1;
+    const d = CameraRig.screenToRoomDir(-(toX - fromX) / s, -(toY - fromY) / s / tilt, this.mode === 'tactical' ? this.yaw : 0);
+    let dx = d.x, dz = d.y;
+    // "grab the ground" feels best, but near the horizon (low tilt) a tiny finger
+    // move covers huge distances or misses the ground — then use the steady step
+    if (a && b) {
+      const gx = a.x - b.x, gz = a.z - b.z, g = Math.hypot(gx, gz), steady = Math.hypot(dx, dz);
+      if (g <= Math.max(1.5 * steady, 2)) { dx = gx; dz = gz; }
+      else if (g > 0) { dx = gx / g * steady; dz = gz / g * steady; } // same direction, steady speed
+    }
+    this.cx += dx;
+    this.cz += dz;
     this.following = false;
     this.holdFollow();
     this.clamp();

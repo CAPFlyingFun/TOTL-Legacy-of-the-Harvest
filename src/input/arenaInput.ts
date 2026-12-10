@@ -54,7 +54,8 @@ export class ArenaInput {
     canvas.addEventListener('contextmenu', e => { if (hooks.isActive()) e.preventDefault(); });
     window.addEventListener('keydown', e => this.key(e));
     window.addEventListener('keyup', e => this.held.delete(e.key.toLowerCase()));
-    window.addEventListener('blur', () => this.held.clear());
+    window.addEventListener('blur', () => { this.held.clear(); this.forgetFingers(); });
+    document.addEventListener('visibilitychange', () => { if (document.hidden) this.forgetFingers(); });
     // iOS Safari's own pinch would zoom the whole page; block it while the arena is live.
     for (const ev of ['gesturestart', 'gesturechange', 'gestureend'])
       document.addEventListener(ev, e => { if (hooks.isActive()) e.preventDefault(); }, { passive: false });
@@ -75,8 +76,13 @@ export class ArenaInput {
 
   private down(e: PointerEvent): void {
     if (!this.hooks.isActive()) return;
+    // v0.3.34: a PRIMARY touch means no other finger is on the screen. If we
+    // still think one is (iOS sometimes drops a finger's "up" — e.g. when a
+    // system gesture or menu steals it), forget it, or every later pinch is
+    // measured against that ghost finger and the camera seems frozen.
+    if (e.isPrimary && e.pointerType !== 'mouse') this.forgetFingers();
     const p = this.local(e);
-    this.canvas.setPointerCapture(e.pointerId);
+    try { this.canvas.setPointerCapture(e.pointerId); } catch { /* finger already gone (iOS) — keep going */ }
     // split screen: a finger on the left half moves (it never joins a pinch)
     if (e.pointerType !== 'mouse' && this.stickId === null && this.hooks.stickZone(p)) {
       this.stickId = e.pointerId;
@@ -141,6 +147,16 @@ export class ArenaInput {
     if (this.brushing && this.pointers.size === 0) { this.brushing = false; this.hooks.onBrush(null, 'up'); }
     if (this.pointers.size < 2) this.gesture = null;
     else this.startGesture();
+  }
+
+  /** v0.3.34: drop every finger we were tracking (ghosts after a lost "up"). */
+  forgetFingers(): void {
+    if (this.stickId !== null) { this.stickId = null; this.hooks.onStick('up', { x: 0, y: 0 }); }
+    if (this.aiming !== null) { this.aiming = null; this.hooks.onAim(null, 'cancel', false); }
+    if (this.brushing) { this.brushing = false; this.hooks.onBrush(null, 'cancel'); }
+    this.pointers.clear();
+    this.gesture = null;
+    this.mousePan = null;
   }
 
   private startGesture(): void {

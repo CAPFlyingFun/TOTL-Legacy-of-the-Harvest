@@ -43,3 +43,42 @@ describe('tactical camera (v0.3.33)', () => {
     expect([r.zoom, r.yaw, r.pitch]).toEqual([1, 0, CONFIG.camera.tacticalPitchDeg]);
   });
 });
+
+describe('camera never freezes (v0.3.34)', () => {
+  it('low tilt: panning with fingers above the horizon still moves the camera', () => {
+    const r = phoneRig(); r.mode = 'tactical';
+    r.zoom = 3; r.setPitch(CONFIG.camera.minPitchDeg); r.setYaw(0.5);
+    r.cx = 500; r.cz = 1000; r.apply();
+    expect(r.screenToGround(200, 2)).toBeNull();          // the top of the screen is sky
+    const x0 = r.cx, z0 = r.cz;
+    r.pan(200, 2, 260, 40);
+    expect(Math.hypot(r.cx - x0, r.cz - z0)).toBeGreaterThan(5);
+  });
+
+  it('low tilt: zooming at a point near the horizon zooms without throwing the camera away', () => {
+    const r = phoneRig(); r.mode = 'tactical';
+    r.zoom = 3; r.setPitch(CONFIG.camera.minPitchDeg); r.cx = 500; r.cz = 1000; r.apply();
+    r.zoomAt(1.5, 200, 30);
+    expect(r.zoom).toBeCloseTo(4.5, 6);
+    expect(Math.hypot(r.cx - 500, r.cz - 1000)).toBeLessThan(200);  // eases toward the point, never flies
+    r.zoomAt(1 / 1.5, 200, 30);
+    expect(r.zoom).toBeCloseTo(3, 6);
+  });
+
+  it('low tilt: a short drag near the horizon moves a short way (no fling)', () => {
+    const r = phoneRig(); r.mode = 'tactical';
+    r.zoom = 3; r.setPitch(CONFIG.camera.minPitchDeg); r.cx = 500; r.cz = 1000; r.apply();
+    for (let i = 0; i < 6; i++) r.pan(200, 80 + i * 10, 200, 90 + i * 10);
+    const moved = Math.hypot(r.cx - 500, r.cz - 1000);
+    expect(moved).toBeGreaterThan(5);
+    expect(moved).toBeLessThan(300);
+  });
+
+  it('a broken number is repaired instead of freezing the camera', () => {
+    const r = phoneRig(); r.mode = 'tactical';
+    r.zoom = NaN; r.cx = NaN; r.apply();
+    expect(Number.isFinite(r.zoom) && Number.isFinite(r.cx)).toBe(true);
+    r.zoomCenter(2);
+    expect(r.zoom).toBeCloseTo(2, 6);
+  });
+});
