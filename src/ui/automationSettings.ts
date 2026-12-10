@@ -1,10 +1,10 @@
 /* =====================================================================
-   Equipment automation (v0.3.31, Phase 4B.4) — two switches for YOUR team,
-   both OFF by default, separate from the character control mode (Manual,
-   Semi-Auto, Auto), so any mix works:
+   Equipment automation (v0.3.31, Phase 4B.4) — two helper switches for
+   YOUR team in Manual and Semi-Auto, both OFF by default:
      • you drive, the AI handles equipment       (Manual + both on)
-     • the AI drives, you place equipment         (Auto + both off)
-     • the AI does both · you do everything
+     • you do everything                          (both off)
+   v0.3.36: Auto is full bot vs bot — your AI always deploys and retires
+   there, whatever these say (game.applyAutomation).
    deploy  the AI buys and places equipment for you (same rules, costs,
            slots and placement checks as you; never spends the energy or
            slots of a piece you are planning)

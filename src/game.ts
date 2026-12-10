@@ -33,7 +33,7 @@ const COLLISION_KEY = 'tovl-collision';
 const MODE_TEXT: Record<'manual' | 'semi' | 'auto', string> = {
   manual: 'Manual: you move, aim and fire.',
   semi: 'Semi-Auto: you move; your commander picks targets, aims and fires.',
-  auto: 'Auto: your commander moves, aims, fires and retreats by itself. You deploy equipment with the cards.'
+  auto: 'Auto: full bot vs bot — your commander moves, fights and places your equipment by itself. You can still drag cards in.'
 };
 
 export class Game {
@@ -252,10 +252,19 @@ export class Game {
   }
 
   /** v0.3.31: your team's equipment automation switches (Settings → Controls) into the running match. */
+  /**
+   * v0.3.36: who handles your equipment.
+   *   Auto            — full bot vs bot: your AI places and retires your units
+   *                     (you can still drag cards in; your pending piece's
+   *                     energy and slots are kept for you)
+   *   Manual / Semi   — you place them; the Settings helper switches let the
+   *                     AI deploy / retire for you too (off by default)
+   */
   applyAutomation(): void {
     if (!this.match) return;
-    this.match.autoDeploy[TEAM.ORANGE] = automation.deploy;
-    this.match.autoRetire[TEAM.ORANGE] = automation.retire;
+    const auto = this.match.mode === 'auto';
+    this.match.autoDeploy[TEAM.ORANGE] = auto || automation.deploy;
+    this.match.autoRetire[TEAM.ORANGE] = auto || automation.retire;
   }
 
   /* ---------------- called by the shell ---------------- */
@@ -277,13 +286,14 @@ export class Game {
    *   manual: you move, aim and fire          → joystick + FIRE shown
    *   semi  : you move; it targets/aims/fires → joystick only
    *   auto  : it moves, aims, fires, retreats → no joystick / FIRE, more battlefield
-   * Equipment cards stay yours in every mode (permanent upgrades are bought between competitions only).
+   * Equipment: Auto also places / retires yours (you can still drag cards in); Manual / Semi: you do (v0.3.36).
    * The reload ring under the commander shows in every mode.
    */
   setControlMode(mode: ControlMode): void {
     if (!this.match) return;
     this.match.mode = mode;
     this.touchAim = this.mouseAim = null; this.fireDrag = null;
+    this.applyAutomation();   // v0.3.36: Auto also handles your equipment
     this.applyControlUi(mode);
     this.pushHud(true);
     shell().setStatus(MODE_TEXT[mode]);

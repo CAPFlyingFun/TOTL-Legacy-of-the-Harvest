@@ -122,6 +122,7 @@ export class Placement {
     if (!kind || !isDeployable(kind)) { this.host.toast(LATER[kind] ?? 'Coming in a later phase.'); return false; }
     if (this.kind) this.host.view().setGhost(null);
     this.card = card; this.kind = kind; this.rot = 0; this.at = null; this.hoverAt = null; this.grabbing = false;
+    this.syncReserve();   // v0.3.36: set aside right away, before the AI's next think
     this.host.changed();
     return true;
   }
@@ -214,6 +215,7 @@ export class Placement {
     if (!this.kind) return;
     const was = this.stage;
     this.card = null; this.kind = null; this.at = null; this.stage = null; this.grabbing = false;
+    this.syncReserve();
     this.host.view().setGhost(null);
     if (this.bar) this.bar.hidden = true;
     if (was) this.host.status('Placement cancelled — nothing spent.');
@@ -238,6 +240,7 @@ export class Placement {
     const kind = this.kind;
     if (!m.equipment.place(TEAM.ORANGE, kind, this.at.col, this.at.row, this.rot)) { this.update(); return false; }
     this.card = null; this.kind = null; this.at = null; this.stage = null; this.grabbing = false;
+    this.syncReserve();
     this.host.view().setGhost(null);
     if (this.bar) this.bar.hidden = true;
     this.host.status(`${this.def(kind).short} deployed · −${this.def(kind).cost} ϟ`);
@@ -245,13 +248,21 @@ export class Placement {
     return true;
   }
 
+  /**
+   * v0.3.31: while you drag or plan a piece, its energy and slots are set aside
+   * so your team's AI (Auto, or the helper switch) can't spend them first —
+   * it may still place something smaller in what's left. Cancel or deploy and
+   * they're free again. v0.3.36: also updated the moment a piece starts or ends.
+   */
+  private syncReserve(): void {
+    const r = this.host.match()?.reserved[TEAM.ORANGE];
+    if (r) { const d = this.kind ? this.def(this.kind) : null; r.cost = d ? d.cost : 0; r.slots = d ? d.slots : 0; }
+  }
+
   /** Re-check validity and redraw (also every frame: energy and territory change). */
   update(): void {
     const m = this.host.match();
-    // v0.3.31: while you plan a piece, its energy and slots are set aside so the
-    // equipment AI (if you switched it on) can't spend them first
-    const r = m?.reserved[TEAM.ORANGE];
-    if (r) { const d = this.kind ? this.def(this.kind) : null; r.cost = d ? d.cost : 0; r.slots = d ? d.slots : 0; }
+    this.syncReserve();
     if (!this.kind) return;
     if (!m || m.phase !== 'running') { this.cancel(); return; }
     const s = this.def(this.kind), fp = footprint(this.kind, this.rot), why = this.error();

@@ -208,6 +208,28 @@ describe('4B.4 equipment automation (independent of the control mode)', () => {
     expect(m.equipment.slotsUsed(TEAM.ORANGE)).toBeLessThanOrEqual(CONFIG.equipment.capacity - 2);
   });
 
+  it('v0.3.36: a pending piece keeps its slots — the AI only fits smaller ones in what is left', () => {
+    const m = new Match({ mode: 'auto', seed: 2 });
+    m.autoDeploy[TEAM.ORANGE] = true;
+    const cap = CONFIG.equipment.capacity, placed: number[] = [];
+    const orig = m.equipment.place.bind(m.equipment);
+    m.equipment.place = (t, k, c, r, rot = 0) => { const e = orig(t, k, c, r, rot); if (e && t === TEAM.ORANGE) placed.push(m.defs[k].slots); return e; };
+    // your pending piece needs every free slot → the AI places nothing
+    m.reserved[TEAM.ORANGE] = { cost: 0, slots: cap };
+    run(m, 20);
+    expect(placed.length).toBe(0);
+    // your pending 2-slot piece with 3 slots free → only 1-slot pieces from the AI
+    m.reserved[TEAM.ORANGE] = { cost: 0, slots: cap - 1 };
+    run(m, 20);
+    for (const sl of placed) expect(sl).toBe(1);
+    expect(m.equipment.slotsUsed(TEAM.ORANGE)).toBeLessThanOrEqual(1);
+    // you cancel → it may use the slots again
+    m.reserved[TEAM.ORANGE] = { cost: 0, slots: 0 };
+    const before = placed.length;
+    run(m, 30);
+    expect(placed.length).toBeGreaterThan(before);
+  });
+
   it('retirement on its own: idle equipment is retired, nothing new is placed', () => {
     const m = new Match({ mode: 'manual', seed: 2, bot: false });
     m.autoRetire[TEAM.ORANGE] = true;
