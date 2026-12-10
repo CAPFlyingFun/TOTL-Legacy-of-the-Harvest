@@ -33,6 +33,51 @@
    box-sizing: border-box
   }
 
+
+  /* ---- v0.3.37 launch splash / "Updating…" screen (src/pwa/splash.ts) ----
+     Shown from the very first paint, before any script runs. Art: drop
+     assets/splash/splash-portrait.webp (1290×2796) and
+     assets/splash/splash-landscape.webp (2796×1290) in and list them in
+     SPLASH_ART (splash.ts); until then the placeholder below shows. */
+  #splash {
+   position: fixed; inset: 0; z-index: 10000; display: flex; flex-direction: column;
+   align-items: center; justify-content: flex-end; overflow: hidden;
+   background: #07111d; touch-action: none; user-select: none; -webkit-user-select: none;
+   transition: opacity .35s ease
+  }
+  #splash.gone { opacity: 0; pointer-events: none }
+  #splash .sp-art {
+   position: absolute; inset: 0; background-size: cover; background-position: center;
+   background-image: linear-gradient(118deg, #ff9b28 0 34%, #b85a06 34% 49%, #07111d 49% 51%, #3d7a12 51% 66%, #8de540 66%)
+  }
+  #splash .sp-art::after {
+   content: ''; position: absolute; inset: 0;
+   background: radial-gradient(ellipse at 50% 42%, rgba(7, 17, 29, .25), rgba(7, 17, 29, .85) 75%)
+  }
+  #splash.has-art .sp-art::after { background: linear-gradient(transparent 62%, rgba(7, 17, 29, .85)) }
+  #splash .sp-title {
+   position: absolute; top: 34%; left: 0; right: 0; transform: translateY(-50%);
+   text-align: center; padding: 0 24px; text-shadow: 0 3px 14px rgba(0, 0, 0, .7)
+  }
+  #splash.has-art .sp-title { display: none }
+  #splash .sp-title b { display: block; font-size: clamp(30px, 8vw, 58px); line-height: 1.05; letter-spacing: -.01em }
+  #splash .sp-title b i { font-style: normal; color: #ffb45c }
+  #splash .sp-title b u { text-decoration: none; color: #b8f27a }
+  @media (orientation: portrait) { #splash .sp-title b i, #splash .sp-title b u { display: block } #splash .sp-title b em { display: block; font-size: .6em; margin: 4px 0 } }
+  #splash .sp-title b em { font-style: normal }
+  #splash .sp-title span { display: block; margin-top: 10px; font-size: clamp(15px, 3.6vw, 22px); color: #f2f7ff; letter-spacing: .14em; text-transform: uppercase }
+  #splash .sp-load {
+   position: relative; width: min(78vw, 460px);
+   margin-bottom: calc(max(56px, 9vh) + env(safe-area-inset-bottom, 0px))
+  }
+  #splash .sp-bar { height: 12px; border-radius: 6px; background: rgba(255, 255, 255, .16); overflow: hidden; border: 1px solid rgba(255, 255, 255, .25) }
+  #splash .sp-bar i { display: block; height: 100%; width: 0; background: linear-gradient(90deg, #ff9b28, #8de540); border-radius: 6px }
+  #splash .sp-row { display: flex; justify-content: space-between; margin-top: 8px; font-size: 14px; color: #f2f7ff; text-shadow: 0 1px 4px #000 }
+  #splash .sp-ver {
+   position: absolute; right: calc(12px + env(safe-area-inset-right, 0px)); bottom: calc(10px + env(safe-area-inset-bottom, 0px));
+   font-size: 12px; color: rgba(242, 247, 255, .75); text-shadow: 0 1px 3px #000
+  }
+
   body {
    margin: 0;
    color: var(--ink);
@@ -2842,6 +2887,13 @@
 </head>
 
 <body>
+ <!-- v0.3.37 launch splash (also the 3 s "Updating…" screen) — see src/pwa/splash.ts -->
+ <div id="splash" aria-live="polite">
+  <div class="sp-art"></div>
+  <div class="sp-title"><b><i>Team Orange</i> <em>vs</em> <u>Team Lettuce</u></b><span>Legacy of the Harvest</span></div>
+  <div class="sp-load"><div class="sp-bar"><i id="sp-fill"></i></div><div class="sp-row"><span id="sp-text">Loading…</span><span id="sp-pct">0%</span></div></div>
+  <div class="sp-ver" id="sp-ver">v0.3.37</div>
+ </div>
  <main class="app" id="app">
   <header class="top" id="top">
    <div class="profile"><img class="crest" src="assets/ui/crest.webp" alt="Commander badge">
@@ -2855,7 +2907,7 @@
   <section id="home" class="screen home active">
    <div class="hero" role="img" aria-label="Team Orange versus Team Lettuce, futuristic arena artwork from approved concept"></div>
    <div class="home-menu"><button class="menu orange" data-go="campaign"><span class="mi">⚑</span><span class="mt"><strong>Campaign</strong><small>Battle through story operations</small></span><span class="arrow">›</span></button><button class="menu green" data-go="quick"><span class="mi">⚔</span><span class="mt"><strong>Quick Battle</strong><small>Jump into a territory battle</small></span><span class="arrow">›</span></button><button class="menu purple" data-go="upgrades"><span class="mi">⬡</span><span class="mt"><strong>Upgrades</strong><small>Research and strengthen your team</small></span><span class="arrow">›</span></button><button class="menu blue" data-go="settings"><span class="mi">⚙</span><span class="mt"><strong>Settings</strong><small>Customize your experience</small></span><span class="arrow">›</span></button></div>
-   <div class="foot">HD retro tactical · <span id="build-version">v0.3.36</span> · 3D arena</div>
+   <div class="foot">HD retro tactical · <span id="build-version">v0.3.37</span> · 3D arena</div>
   </section>
   <section id="campaign" class="screen">
    <header class="head"><button class="iconbtn" data-back aria-label="Back">‹</button>
@@ -2994,7 +3046,7 @@
      <div class="setting-page" data-setting-page="account">
       <div class="panel">
        <h2>⟳ App updates</h2>
-       <div class="setting-row"><span>Installed version</span><strong id="app-version">v0.3.36</strong></div>
+       <div class="setting-row"><span>Installed version</span><strong id="app-version">v0.3.37</strong></div>
        <p class="muted" id="update-status" role="status">Checks automatically when the app opens, when you come back to it, and every 30 minutes.</p><button class="primary cyan full" id="check-updates">Check for updates</button>
       </div>
       <div class="panel">

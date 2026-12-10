@@ -7,41 +7,52 @@
      in the background and we ASK before switching (never mid-match).
    • Manual check: Settings → Profile → App updates → Check for updates.
    • Asks the browser to keep saved progress (localStorage) persistent.
+   • v0.3.37: on a fresh launch the splash (splash.ts) checks first; an
+     update found then installs behind it with no prompt and no flash.
+     Found later → we ask, as before. Update now / Settings → the 3 s
+     "Updating…" screen, then the new version.
    Nothing here runs in `npm run dev`.
    ===================================================================== */
 import { registerSW } from 'virtual:pwa-register';
 import { VERSION } from '../sim/config';
 import { shell } from '../shell/shellApi';
+import { startSplash, splashResult, splashCanUpdate, splashInstall, showUpdating } from './splash';
 
 let registration: ServiceWorkerRegistration | undefined;
 let updateSW: ((reload?: boolean) => Promise<void>) | null = null;
 let updateReady = false;   // new version downloaded, waiting for "Update now"
+let manualCheck = false;   // Settings → Check for updates asked: install as soon as it's in
 
 /** Show the Update now / Later dialog. */
 function promptUpdate(): void {
   latestVersion().then(v => {
     shell().modal('Update ready',
       `Version ${v ? 'v' + v : 'new'} is downloaded (you have v${VERSION}). Update now? Your progress is kept.`,
-      [['Update now', () => {
-        updateSW?.(true);
-        // Safety net: if the new version takes over but the page doesn't
-        // reload by itself (e.g. very first launch), reload it ourselves.
-        setTimeout(() => location.reload(), 4000);
-      }, true], ['Later', () => setStatus('Update downloaded. Tap Check for updates to install it.')]]);
+      [['Update now', () => installNow(), true], ['Later', () => setStatus('Update downloaded. Tap Check for updates to install it.')]]);
   });
 }
 
+/** The 3 s "Updating…" screen, then switch to the new version (the page reloads). */
+function installNow(): void { showUpdating(() => { updateSW?.(true); }); }
+
 export function setupPwa(): void {
   setupPanel();
-  if (import.meta.env.DEV || !('serviceWorker' in navigator)) return;
+  startSplash();
+  if (import.meta.env.DEV || !('serviceWorker' in navigator)) { splashResult('latest'); return; }
 
   navigator.storage?.persist?.().catch(() => {});
 
   updateSW = registerSW({
     immediate: true,
-    onNeedRefresh() { updateReady = true; setStatus('Update downloaded and ready.'); promptUpdate(); },
+    onNeedRefresh() {
+      updateReady = true;
+      setStatus('Update downloaded and ready.');
+      if (splashCanUpdate()) splashInstall(() => { updateSW?.(true); });   // launch: no prompt, no flash
+      else if (manualCheck) installNow();
+      else promptUpdate();
+    },
     onOfflineReady() { shell().toast('Ready to play offline ✓'); },
-    onRegisteredSW(_url, reg) { registration = reg; }
+    onRegisteredSW(_url, reg) { registration = reg; launchCheck(); }
   });
 
   const autoCheck = async () => {
@@ -52,9 +63,18 @@ export function setupPwa(): void {
   setInterval(autoCheck, 30 * 60 * 1000);
 }
 
+/** v0.3.37: the launch splash's check — newer on the server? download it behind the splash. */
+async function launchCheck(): Promise<void> {
+  if (!splashCanUpdate()) return;
+  const v = await latestVersion();
+  if (!v || v === VERSION) { splashResult('latest'); return; }   // up to date, or offline
+  splashResult('downloading');
+  try { await registration?.update(); } catch { /* the splash times out; the prompt comes later */ }
+}
+
 /** Manual "Check for updates": reports what happened in the panel. */
 export async function checkForUpdates(): Promise<void> {
-  if (updateReady) { promptUpdate(); return; }
+  if (updateReady) { installNow(); return; }
   if (import.meta.env.DEV || !('serviceWorker' in navigator) || !registration) {
     setStatus('Updates work in the installed app (or the GitHub Pages site).');
     return;
@@ -64,9 +84,10 @@ export async function checkForUpdates(): Promise<void> {
   if (!v) { setStatus('Offline: can\'t check right now. You can keep playing.'); return; }
   if (v === VERSION) { setStatus(`You're up to date (v${VERSION}).`); return; }
   setStatus(`Downloading v${v}…`);
+  manualCheck = true;   // install straight away (Updating… screen) once it's in
   try { await registration.update(); } catch { setStatus('Download failed. Try again in a moment.'); return; }
   // If the new files arrive, onNeedRefresh shows the dialog. Give a hint if it takes a while.
-  setTimeout(() => { if (!updateReady) setStatus(`v${v} is still downloading… it will pop up when ready.`); }, 8000);
+  setTimeout(() => { if (!updateReady) setStatus(`v${v} is still downloading… it will install when ready.`); }, 8000);
 }
 
 /** Version of the newest build on the server (null when offline). */
