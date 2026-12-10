@@ -12,6 +12,7 @@ import type { PaintPattern } from '../sim/patterns';
 import { PLAYS, PLAY_INFO, type Play } from '../sim/plays';
 import { TUNING, saveTuning, resetTuning, type Tuning } from '../sim/tuning';
 import { shell } from '../shell/shellApi';
+import { TURN_SMOOTH, setTurnFull } from '../characters/turnSmoother';
 import type { Game } from '../game';
 import { simulateSafeAreas, readSafeAreas, screenLine } from '../viewport';
 
@@ -127,6 +128,8 @@ export class DevMenu {
             <label class="setting-row"><span>🥬 Bot deploys equipment</span><input class="switch" type="checkbox" id="dev-botdeploy"></label>
             <div class="dev-grid" data-match-only><button id="dev-retire">Retire my newest equipment</button><button id="dev-retire-bot">Retire bot's newest</button></div>
             <label class="setting-row"><span>Show hit outlines (v0.3.43: floor tiles cyan, turning head / barrel yellow)</span><input class="switch" type="checkbox" id="dev-outlines"></label>
+            <label class="setting-row"><span>Character full turn (s for 360°; smaller turns in proportion — v0.3.50)</span><input type="number" min="0.5" max="10" step="0.1" id="dev-turn360"></label>
+            <label class="setting-row"><span>Character body contact (arms 2 cm off the body — v0.3.48)</span><input class="switch" type="checkbox" id="dev-contact"></label>
             <p class="muted">Capacity, rules and Capture Energy apply right away (this device only, reset on reload). Turret / Cannon / Shield Wall numbers are in the Weapons tab → Fixed. <span id="dev-energy"></span> <span id="dev-eq-ai"></span></p>
           </div>
           <div class="panel" data-match-only>
@@ -367,6 +370,12 @@ export class DevMenu {
     ol.checked = g.field.equipmentView.showOutlines;
     ol.onchange = () => { g.field.equipmentView.showOutlines = ol.checked; };
     this.$('#dev-retire-bot').onclick = () => retire(TEAM.LETTUCE);
+    const t360 = this.$<HTMLInputElement>('#dev-turn360');
+    t360.value = String(TURN_SMOOTH.full);
+    t360.onchange = () => { setTurnFull(Number(t360.value) || 3); t360.value = String(TURN_SMOOTH.full); };
+    const contact = this.$<HTMLInputElement>('#dev-contact');
+    contact.checked = g.field.humans.bodyContact;
+    contact.onchange = () => { g.field.humans.setBodyContact(contact.checked); };
 
     // v0.3.26 starting stats (permanent progression + opponent setup)
     const prog = g.progress;

@@ -51,6 +51,11 @@ export interface TurnInput {
   readonly look: number | null;
   /** the way her legs go while she moves (TOTL's backpedal already folded in); null standing */
   readonly move: number | null;
+  /**
+   * v0.3.50: the look is already a smooth, slow turn (turnSmoother.ts): body North may come round WHILE it turns (at
+   * its own 1.3 s pace) instead of waiting for it to stop — so the two don't stack into a long delay.
+   */
+  readonly smooth?: boolean;
 }
 
 export function wrapAngle(a: number): number {
@@ -92,7 +97,7 @@ export class BodyTurn {
       this.lookSpeed += (speed - this.lookSpeed) * (1 - Math.exp(-dt / TURN.lookSmooth));
     } else if (input.look === null) this.lookSpeed = 0;
     this.lastLook = input.look;
-    const calm = 1 - clamp(this.lookSpeed / TURN.stillBelow, 0, 1);
+    const calm = input.smooth ? 1 : 1 - clamp(this.lookSpeed / TURN.stillBelow, 0, 1);
 
     let headWant: number;
     if (input.move !== null) {

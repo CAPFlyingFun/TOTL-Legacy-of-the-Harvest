@@ -40,6 +40,9 @@ export class HumanUnits {
   library: HumanLibrary | null = null;
   settings: HumanSettings = loadHumanSettings();
   private entries: Entry[] = [];
+  /** v0.3.48 body contact for every character (Developer menu) */
+  bodyContact = true;
+  setBodyContact(on: boolean): void { this.bodyContact = on; for (const e of this.entries) e.ch.bodyContact = on; }
   private match: Match | null = null;
   private layer: THREE.Object3D | null = null;
   private building = 0;
@@ -107,6 +110,7 @@ export class HumanUnits {
         const l = this.lookOf(cm), asset = lib.get(l.character)!;
         const ch = new code.HumanCharacter(asset, { palette: teamPalette(cm.team), pregnant: l.pregnant, belly: l.belly, weapon: cm.weapon.id }, this.shadow);
         this.layer.add(ch.root);
+        ch.bodyContact = this.bodyContact;
         this.entries.push({ cm, ch, cooldown: cm.weapon.cooldown, ammo: cm.weapon.ammo });
       }
       this.active = this.entries.length > 0;

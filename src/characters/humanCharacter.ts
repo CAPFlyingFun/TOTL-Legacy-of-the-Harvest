@@ -40,6 +40,7 @@ import { bellyWeights, bodyYaw, ease, LodChooser, nearestClipBelly, paceFor, rel
 import { weaponDef, type HandHold, type WeaponDef, type WeaponMaterials } from './weapons';
 import { BodyClear, BODY_CLEAR, type BodyGroup } from './bodyClear';
 import { BodyTurn } from './bodyTurn';
+import { TurnSmoother } from './turnSmoother';
 
 /** What the game tells a character each frame (room units; TOTL's facing angles: 0 = up the field). */
 export interface HumanFrame {
@@ -71,7 +72,7 @@ export interface HumanLook {
 
 const UP = new THREE.Vector3(0, 1, 0);
 /** how quickly the shown speed and leg direction follow the real ones (per second) */
-const SPEED_EASE = 10, AIM_EASE = 14;
+const SPEED_EASE = 10;
 /** v0.3.48: how fast the gun comes back in once her hands are clear of her (metres a second), and an elbow's swing back (per second) */
 const STANDOFF_BACK = 0.04, SWING_BACK = 1.5;
 /** v0.3.48: the furthest out the gun is ever held for that (metres) */
@@ -172,6 +173,8 @@ export class HumanCharacter {
   private legsShown: number | null = null;
   /** v0.3.49: the five turning bands (head leads), and how far she stands still (0 moving .. 1 standing) */
   private readonly bands = new BodyTurn();
+  /** v0.3.50: the shown aim's smooth turn */
+  private readonly smooth = new TurnSmoother();
   private standW = 1;
   /** v0.3.49: 'first' syncs the bands at once (for the first-person camera); 'third' gives the head-led delay chain */
   view: 'first' | 'third' = 'third';
@@ -182,7 +185,7 @@ export class HumanCharacter {
   private lowCarry = 0;
   private reloadTilt = 0;
   /** what the pose did this frame, for tests and the preview's readout */
-  readonly shown = { pace: 'idle' as PaceName, timeScale: 1, backwards: false, twistDeg: 0, near: true, clip: 'idle', reloadStage: '', missCm: { L: 0, R: 0 }, bandsDeg: { head: 0, shoulders: 0, belly: 0, feet: 0, base: 0 }, standoffCm: 0, swingDeg: { L: 0, R: 0 }, insideCm: 0 };
+  readonly shown = { pace: 'idle' as PaceName, timeScale: 1, backwards: false, twistDeg: 0, near: true, clip: 'idle', reloadStage: '', missCm: { L: 0, R: 0 }, aimLagDeg: 0, bandsDeg: { head: 0, shoulders: 0, belly: 0, feet: 0, base: 0 }, standoffCm: 0, swingDeg: { L: 0, R: 0 }, insideCm: 0 };
 
   constructor(private readonly asset: HumanAsset, look: HumanLook, shadow: { geometry: THREE.BufferGeometry; material: THREE.Material }) {
     this.id = asset.id;
@@ -362,9 +365,13 @@ export class HumanCharacter {
     // ---- 2) HEAD-LED TURNING (v0.3.49, GDM's bodyTurn.ts): her head turns to the aim first, then her shoulders, torso
     //      and feet follow, each a moment behind; standing still, all of her comes round within 1.3 s.
     //      (Visual only: the gun still points exactly along the aim, so shots never leave a gun pointing elsewhere.)
-    this.aimShown = this.aimShown === null ? f.aim : turn(this.aimShown, f.aim, dt, AIM_EASE);
+    // v0.3.50 SMOOTH TURNING (turnSmoother.ts): the shown aim turns on a slow-fast-slow curve, a full 360° in 3 s
+    //   (Developer menu), the short way; a new target bends the turn under way. First person stays immediate.
+    if (this.view === 'first') { this.aimShown = f.aim; this.smooth.reset(f.aim); }
+    else this.aimShown = this.smooth.step(dt, f.aim);
+    this.shown.aimLagDeg = Math.round(Math.abs(wrapAngle(f.aim - this.aimShown)) * 180 / Math.PI);
     const want = bodyYaw(this.aimShown, move);
-    this.bands.step(dt, { view: this.view, look: this.aimShown, move: move === null ? null : want.legs });
+    this.bands.step(dt, { view: this.view, look: this.aimShown, move: move === null ? null : want.legs, smooth: this.view === 'third' });
     // (the shooter's bladed stance: standing, her feet turned a little with her chest; moving, her legs go her way)
     this.standW += ((move === null ? 1 : 0) - this.standW) * (1 - Math.exp(-6 * dt));
     this.legsShown = wrapAngle(this.bands.feet + BLADE * BLADE_FEET * this.standW);
@@ -756,8 +763,3 @@ const MAG_HOLD: HandHold = { n: [0, 1, 0], d: [0, 0, 1], curl: { index: [40, 50,
 const clampA = (a: number, most: number) => Math.max(-most, Math.min(most, a));
 const deg = (a: number) => Math.round((wrapAngle(a) * 180) / Math.PI);
 
-/** Rotate angle `from` toward `to` the short way, easing at `rate` a second. */
-function turn(from: number, to: number, dt: number, rate: number): number {
-  const d = wrapAngle(to - from);
-  return from + d * (1 - Math.exp(-rate * dt));
-}
