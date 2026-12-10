@@ -13,7 +13,7 @@ import { PLAYS, PLAY_INFO, type Play } from '../sim/plays';
 import { TUNING, saveTuning, resetTuning, type Tuning } from '../sim/tuning';
 import { shell } from '../shell/shellApi';
 import type { Game } from '../game';
-import { simulateSafeAreas, readSafeAreas, measureAppHeight } from '../viewport';
+import { simulateSafeAreas, readSafeAreas, screenLine } from '../viewport';
 
 const LEVEL_BTNS = [1, 2, 3, 5, 10].map(n => `<button data-v="${n}">${n}</button>`).join('');
 
@@ -566,7 +566,7 @@ export class DevMenu {
       stat('Triangles', perf.triangles.toLocaleString()) + (mem !== null ? stat('JS memory', mem + ' MB') : '') +
       stat('Pixel ratio', g.field.renderer.getPixelRatio()) +
       stat('Quality', String(shell().getSettings().quality || 'High')) +
-      stat('Screen', `${innerWidth} × ${innerHeight} (app ${measureAppHeight()})`) +
+      stat('Screen', screenLine()) +
       stat('Safe areas', readSafeAreas()) +
       stat('Arena box', `${Math.round(rig.viewW)} × ${Math.round(rig.viewH)}`) +
       stat('Zoom', `${rig.zoom.toFixed(2)}× (max ${rig.maxZoom.toFixed(2)}×)`) +
