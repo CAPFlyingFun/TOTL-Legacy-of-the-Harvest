@@ -17,7 +17,7 @@ import type { Commander } from '../sim/commander';
 import { CameraRig, type ViewMode } from './cameraRig';
 import { TerritoryLayer } from './territory';
 import { buildRoom } from './room';
-import { ModelLibrary, animateUnit, BASE_FLOOR_H, type UnitKind } from './models';
+import { ModelLibrary, animateUnit, BASE_FLOOR_H, BASE_ROOF_Y, BASE_ROOF_T, type UnitKind } from './models';
 import { CombatEffects, type ShotLook } from './effects';
 import { EquipmentView } from './equipmentView';
 import { HumanUnits } from './humanUnits';
@@ -159,13 +159,55 @@ export class Battlefield {
     this.lifts.set(e, now);
     return now;
   }
-  /** Roofs go see-through while your character is under them (so you can see yourself). */
+  /**
+   * Roofs go see-through while your character is under them (so you can see yourself).
+   * v0.3.47: also while a roof stands between the camera and either competitor
+   * (like the leaves and buildings in Anthill Airways) — Settings → General →
+   * See-through roofs: when it hides a character (default) · only under it · off.
+   * Only the roof fades; pillars and floor stay solid.
+   */
   private fadeRoofs(px: number, py: number, dt: number): void {
+    const mode = visual.roofs, m = this.match;
     for (const r of this.baseRoofs) {
-      const want = this.onBase(r.b, px, py) ? 0.22 : 1;
+      let see = mode !== 'off' && this.onBase(r.b, px, py);
+      if (!see && mode === 'hidden' && m) see = m.commanders.some(cm => {
+        const dp = m.drawPos(cm.entity), lift = this.lifts.get(cm.entity) ?? 0;
+        return this.roofHides(r.b, dp.x, lift, dp.y);
+      });
+      const want = see ? 0.22 : 1;
       r.op += (want - r.op) * Math.min(1, dt * 8);
       for (const mat of r.roof.userData.mats as THREE.Material[]) { mat.opacity = r.op; mat.depthWrite = r.op > 0.99; }
     }
+  }
+
+  private roofBox = new THREE.Box3();
+  private ray = new THREE.Ray();
+  private camPos = new THREE.Vector3();
+  private hit = new THREE.Vector3();
+  private pt = new THREE.Vector3();
+  /** v0.3.47: is any of a character's feet / chest / head hidden behind this base's roof from the camera? */
+  roofHides(b: Entity, x: number, lift: number, y: number): boolean {
+    const g = CONFIG.grid, l = g.originX + b.col! * g.tile, t = g.originY + b.row! * g.tile;
+    this.roofBox.min.set(l - 3, BASE_ROOF_Y, t - 3);
+    this.roofBox.max.set(l + b.w! * g.tile + 3, BASE_ROOF_Y + BASE_ROOF_T + 6, t + b.h! * g.tile + 3);   // + the badge / rim
+    const cam = this.rig.camera as THREE.PerspectiveCamera | THREE.OrthographicCamera;
+    cam.getWorldPosition(this.camPos);
+    for (const h of [4, 36, 64]) {
+      this.pt.set(x, lift + h, y);
+      if ((cam as THREE.OrthographicCamera).isOrthographicCamera) {
+        // straight-down view: the ray goes back along the view direction
+        cam.getWorldDirection(this.ray.direction).negate();
+        this.ray.origin.copy(this.pt);
+        if (this.ray.intersectBox(this.roofBox, this.hit)) return true;
+      } else {
+        this.ray.origin.copy(this.pt);
+        this.ray.direction.copy(this.camPos).sub(this.pt);
+        const dist = this.ray.direction.length();
+        this.ray.direction.divideScalar(dist || 1);
+        if (this.ray.intersectBox(this.roofBox, this.hit) && this.hit.distanceTo(this.pt) < dist) return true;
+      }
+    }
+    return false;
   }
 
   /** Build 3D objects for a new match (bases + commander). */

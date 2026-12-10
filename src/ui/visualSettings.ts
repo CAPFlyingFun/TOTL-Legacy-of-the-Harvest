@@ -22,9 +22,14 @@
                 off = always the normal size                    (default ON)
      oppIndicators  the opponent's HP bars and ammo rings       (default ON)
      indicatorSize  HP bar size, 0.8–1.4 ×                      (default 1)
+   v0.3.47:
+     roofs      see-through headquarters roofs: hidden (when one hides a
+                character, or you stand under it) · under (only when you
+                stand under it) · off (always solid)        (default hidden)
    ===================================================================== */
 export type HpBarMode = 'always' | 'damaged' | 'selected' | 'off';
 export type HpPctMode = 'auto' | 'always' | 'off';
+export type RoofMode = 'hidden' | 'under' | 'off';
 
 export interface VisualSettings {
   damage: boolean;
@@ -41,13 +46,14 @@ export interface VisualSettings {
   adaptive: boolean;
   oppIndicators: boolean;
   indicatorSize: number;
+  roofs: RoofMode;
 }
 
 const KEY = 'tovl-visual';
 export const VISUAL_DEFAULTS: Readonly<VisualSettings> = Object.freeze({
   damage: true, energy: true, tiles: false, opponent: true, flashes: true,
   textSize: 1, linger: 1, fade: 0.3, hpBars: 'always',
-  rings: true, hpPct: 'auto', adaptive: true, oppIndicators: true, indicatorSize: 1
+  rings: true, hpPct: 'auto', adaptive: true, oppIndicators: true, indicatorSize: 1, roofs: 'hidden'
 });
 
 const clamp = (v: unknown, lo: number, hi: number, d: number) => { const n = Number(v); return Number.isFinite(n) ? Math.max(lo, Math.min(hi, n)) : d; };
@@ -69,7 +75,8 @@ function load(): VisualSettings {
       hpBars: (['always', 'damaged', 'selected', 'off'] as const).includes(s.hpBars as HpBarMode) ? s.hpBars as HpBarMode : d.hpBars,
       rings: b(s.rings, d.rings), adaptive: b(s.adaptive, d.adaptive), oppIndicators: b(s.oppIndicators, d.oppIndicators),
       hpPct: (['auto', 'always', 'off'] as const).includes(s.hpPct as HpPctMode) ? s.hpPct as HpPctMode : d.hpPct,
-      indicatorSize: clamp(s.indicatorSize, 0.8, 1.4, d.indicatorSize)
+      indicatorSize: clamp(s.indicatorSize, 0.8, 1.4, d.indicatorSize),
+      roofs: (['hidden', 'under', 'off'] as const).includes(s.roofs as RoofMode) ? s.roofs as RoofMode : d.roofs
     };
   } catch { return d; }
 }
@@ -100,7 +107,7 @@ export function bindVisualPanel(root: ParentNode = document): void {
       const k = el.dataset.visual as keyof VisualSettings;
       const rec = visual as unknown as Record<string, unknown>;
       if (el instanceof HTMLInputElement && el.type === 'checkbox') rec[k] = el.checked;
-      else if (k === 'hpBars' || k === 'hpPct') rec[k] = el.value;
+      else if (k === 'hpBars' || k === 'hpPct' || k === 'roofs') rec[k] = el.value;
       else rec[k] = Number(el.value);
       saveVisual(); show();
     });
