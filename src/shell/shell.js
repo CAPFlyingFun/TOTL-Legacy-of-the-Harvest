@@ -1074,6 +1074,7 @@
     $('#arena-label').textContent = live ? 'LIVE ARENA' : 'MOCK BATTLE · NO AI';
     $('#arena-wrap').classList.toggle('live', live); // shows the Three.js canvas
     $('#view-toggle').classList.toggle('hidden', !live);
+    $('#cam-toggle').classList.toggle('hidden', !live);
     $('.battle-controls .demo-tag').textContent = live ? `Live engine · v${__APP_VERSION__}` : 'Visual shell · simulated match';
     $('#end-demo').textContent = live ? '⚑ End battle' : '⚑ End demo';
     $('#end-demo').hidden = live; // v0.3.14: live battles end from the Pause menu

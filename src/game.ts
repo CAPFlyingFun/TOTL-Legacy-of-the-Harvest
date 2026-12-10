@@ -11,6 +11,7 @@ import { CONFIG, VERSION, TEAM, type TeamId } from './sim/config';
 import { Match, type ControlMode, type MatchOptions, type MatchResult } from './sim/match';
 import { Battlefield, turnToward, type Quality } from './render/battlefield';
 import { CameraRig, type ViewMode } from './render/cameraRig';
+import { CAM_NAMES, CAM_STYLES, isCamStyle, type CamStyle } from './render/cameraStyles';
 import { ArenaInput } from './input/arenaInput';
 import { COLLISION_MODES, type CollisionMode } from './sim/movement';
 import { HudEditor } from './ui/hudEditor';
@@ -29,6 +30,8 @@ const VIEW_KEY = 'tovl-view';
 /** v0.3.32: camera follow mode (auto / on / off). */
 /** v0.3.33: the remembered 3D camera turn / tilt / zoom. */
 const CAM3D_KEY = 'tovl-cam3d';
+/** v0.3.53: the 3D camera style you chose, and each style's own tilt and zoom */
+const CAMS_KEY = 'tovl-cams';
 const COLLISION_KEY = 'tovl-collision';
 /** Control mode descriptions (status line always matches the active mode). */
 const MODE_TEXT: Record<'manual' | 'semi' | 'auto', string> = {
@@ -131,6 +134,7 @@ export class Game {
       changed: () => this.pushHud(true)
     });
     this.bindFollowButton();
+    this.bindCamButton();
     shell().registerEngine(this);
     // v0.3.26: the wallet on the home screen shows your real ⬢ coins
     const syncWallet = () => shell().updateProgress(s => { s.coins = this.progress.state.coins; });
@@ -174,7 +178,7 @@ export class Game {
     this.saveTimer = 0;
     this.progress.inCompetition = true;
     this.touchAim = this.mouseAim = null; this.fireDrag = null; this.fireUiKey = ''; this.moveState = '';
-    this.heldAim = null; this.stick = null; this.stickCenter = null; this.field.rig.setYaw(0);
+    this.heldAim = null; this.stick = null; this.stickCenter = null; this.field.rig.setStyle('tactical'); this.field.rig.setYaw(0);
     this.match.collisionMode = this.collisionMode;
     this.applyAutomation();
     this.applyControlUi(this.match.mode);
@@ -257,6 +261,10 @@ export class Game {
       this.camSaved = JSON.stringify(cam);
     }
     rig.following = true;   // v0.3.35: every match starts following your character
+    // v0.3.53: and with the camera style you last chose
+    const style = this.loadCams().style;
+    if (style !== 'tactical') rig.setStyle(style, this.loadCams().mem[style]);
+    this.updateCamButton();
   }
 
   private finish(r: MatchResult): void {
@@ -361,7 +369,7 @@ export class Game {
   }
   zoomIn(): void { this.field.rig.zoomCenter(CONFIG.camera.buttonStep); }
   zoomOut(): void { this.field.rig.zoomCenter(1 / CONFIG.camera.buttonStep); }
-  fit(): void { this.field.rig.fit(); }
+  fit(): void { if (this.field.rig.style !== 'tactical') this.setCamStyle('tactical'); this.field.rig.fit(); }
   cycleMode(): void {
     if (!this.match) return;
     const modes = ['manual', 'semi', 'auto'] as const;
@@ -411,7 +419,7 @@ export class Game {
       if (turn) rig.setYaw(rig.yaw + turn * 1.8 * this.frameDt);
     }
     const jx = (j?.x || 0) + k.x, jy = (j?.y || 0) + k.y;
-    const mv = CameraRig.screenToRoomDir(jx, jy, rig.yaw);
+    const mv = CameraRig.screenToRoomDir(jx, jy, rig.viewYaw);
     m.moveX = walk ? mv.x : 0;
     m.moveY = walk ? mv.y : 0;
     const dir = m.mode === 'manual' ? this.aimDir() : null;   // only Manual aims by hand
@@ -437,7 +445,9 @@ export class Game {
     // 2D (or the setting off) eases back to the fixed view.
     // v0.3.33: the 3D angle you chose is kept — 2D just shows north-up meanwhile
     // (updateYaw eases the picture, not your setting), and Semi-Auto / Auto never turn it
-    if (!this.orbitEnabled()) rig.yawTarget = 0;
+    if (!this.orbitEnabled() && !rig.onCharacter) rig.yawTarget = 0;
+    // v0.3.53: first person and shoulder in Semi-Auto / Auto look where she aims (the camera never steers the AI)
+    rig.followAim = m.mode !== 'manual' && (rig.style === 'first' || rig.style === 'shoulder');
     rig.updateYaw(this.frameDt);   // eases the picture to your 3D turn (or north-up in 2D)
     this.saveTacticalCam();
   }
@@ -453,7 +463,8 @@ export class Game {
     const now = performance.now();
     if (!force && now - this.camSavedAt < 1000) return;
     this.camSavedAt = now;
-    const r = this.field.rig, v = JSON.stringify({ yaw: +r.yawTarget.toFixed(3), pitch: +r.pitch.toFixed(1), zoom: +r.zoom.toFixed(3) });
+    const r = this.field.rig, t = r.tacticalState, v = JSON.stringify({ yaw: +t.yaw.toFixed(3), pitch: +t.pitch.toFixed(1), zoom: +t.zoom.toFixed(3) });
+    if (r.onCharacter) this.saveCams();
     if (v === this.camSaved) return;
     this.camSaved = v;
     try { localStorage.setItem(CAM3D_KEY, v); } catch { /* ignore */ }
@@ -489,7 +500,7 @@ export class Game {
     };
     if (this.mouseAimActive() && this.mouseAim) return toward(this.mouseAim);
     if (this.view === 'tactical' && this.orbitEnabled()) {
-      const y = this.field.rig.yaw;
+      const y = this.field.rig.viewYaw;
       return { x: Math.sin(y), y: -Math.cos(y) };
     }
     if (this.touchAim) return toward(this.touchAim);
@@ -625,7 +636,7 @@ export class Game {
       if (!this.isActive()) return;
       const r = btn.getBoundingClientRect();
       btn.setPointerCapture(e.pointerId);
-      this.fireDrag = { id: e.pointerId, cx: r.left + r.width / 2, cy: r.top + r.height / 2, dir: null, basis: this.field.rig.yaw };
+      this.fireDrag = { id: e.pointerId, cx: r.left + r.width / 2, cy: r.top + r.height / 2, dir: null, basis: this.field.rig.viewYaw };
       btn.classList.add('aiming');
     });
     // v0.3.16: FIRE only fires. Aiming is separate: right half of the screen
@@ -760,11 +771,11 @@ export class Game {
     this.view = v;
     this.field.setView(v);
     // v0.3.33: back in 3D, the remembered 3D zoom and tilt (the turn eases back by itself)
-    const cam = v === 'tactical' && this.match ? this.loadTacticalCam() : null;
+    const cam = v === 'tactical' && this.match && this.field.rig.style === 'tactical' ? this.loadTacticalCam() : null;
     if (cam) { const r = this.field.rig; r.setPitch(cam.pitch); r.zoomBy(Math.max(1, cam.zoom) / r.zoom); }
     try { localStorage.setItem(VIEW_KEY, v); } catch { /* ignore */ }
-    this.updateViewButton();
-    shell().setStatus(v === 'top' ? 'Top-down view.' : 'Tactical 3D view.');
+    this.updateViewButton(); this.updateCamButton();
+    shell().setStatus(v === 'top' ? 'Top-down view.' : `${CAM_NAMES[this.field.rig.style]} camera.`);
   }
   /** v0.3.35: the Follow button — only shown while the camera isn't following your character. */
   private bindFollowButton(): void {
@@ -784,6 +795,75 @@ export class Game {
     document.getElementById('follow-toggle')?.classList.toggle('hidden', !show);
   }
 
+  /* ---------------- v0.3.53 camera styles: the CAM button (tap: next style; hold: the list) ---------------- */
+  private camSavedJson = '';
+  private loadCams(): { style: CamStyle; mem: Partial<Record<CamStyle, { pitch: number; zoom: number }>> } {
+    try {
+      const o = JSON.parse(localStorage.getItem(CAMS_KEY) || 'null');
+      if (o && isCamStyle(o.style)) return { style: o.style, mem: o.mem && typeof o.mem === 'object' ? o.mem : {} };
+    } catch { /* ignore */ }
+    return { style: 'tactical', mem: {} };
+  }
+  private saveCams(): void {
+    const r = this.field.rig, c = this.loadCams();
+    c.style = r.style;
+    if (r.style !== 'tactical') c.mem[r.style] = { pitch: +r.pitch.toFixed(1), zoom: +r.styleZoom.toFixed(3) };
+    const v = JSON.stringify(c);
+    if (v === this.camSavedJson) return;
+    this.camSavedJson = v;
+    try { localStorage.setItem(CAMS_KEY, v); } catch { /* ignore */ }
+  }
+  /** Choose the 3D camera style (from 2D this goes to 3D too). */
+  setCamStyle(style: CamStyle): void {
+    const r = this.field.rig;
+    if (r.onCharacter) this.saveCams();   // (the style you leave keeps its tilt and zoom)
+    if (this.view !== 'tactical' && this.match) this.setView('tactical');
+    r.setStyle(style, style === 'tactical' ? undefined : this.loadCams().mem[style]);
+    this.saveCams();
+    this.updateCamButton();
+    this.updateFollowButton();
+    shell().setStatus(`${CAM_NAMES[style]} camera.`);
+  }
+  cycleCam(dir = 1): void {
+    const i = CAM_STYLES.indexOf(this.field.rig.style);
+    this.setCamStyle(CAM_STYLES[(i + dir + CAM_STYLES.length) % CAM_STYLES.length]);
+  }
+  private bindCamButton(): void {
+    const b = document.getElementById('cam-toggle'), menu = document.getElementById('cam-menu');
+    if (!b || !menu) return;
+    let held: number | null = null, opened = false;
+    const close = () => menu.classList.add('hidden');
+    menu.replaceChildren(...CAM_STYLES.map(st => {
+      const it = document.createElement('button');
+      it.type = 'button'; it.dataset.cam = st; it.textContent = CAM_NAMES[st];
+      it.addEventListener('click', ev => { ev.stopPropagation(); close(); this.setCamStyle(st); });
+      return it;
+    }));
+    b.addEventListener('pointerdown', () => {
+      opened = false;
+      held = window.setTimeout(() => { opened = true; held = null; this.showCamMenu(); }, 450);   // hold: the list
+    });
+    const cancel = () => { if (held !== null) { clearTimeout(held); held = null; } };
+    b.addEventListener('pointerup', cancel); b.addEventListener('pointerleave', cancel); b.addEventListener('pointercancel', cancel);
+    b.addEventListener('click', () => { if (opened) { opened = false; return; } close(); this.cycleCam(1); });
+    b.addEventListener('contextmenu', e => { e.preventDefault(); });
+    document.addEventListener('pointerdown', e => { if (!menu.contains(e.target as Node) && e.target !== b) close(); }, true);
+    this.updateCamButton();
+  }
+  private showCamMenu(): void {
+    const menu = document.getElementById('cam-menu');
+    if (!menu) return;
+    for (const it of menu.querySelectorAll<HTMLElement>('button')) it.classList.toggle('on', it.dataset.cam === this.field.rig.style && this.view === 'tactical');
+    menu.classList.remove('hidden');
+  }
+  private updateCamButton(): void {
+    const b = document.getElementById('cam-toggle');
+    if (!b) return;
+    const name = this.view === 'tactical' ? CAM_NAMES[this.field.rig.style] : '2D';
+    b.replaceChildren('CAM', Object.assign(document.createElement('small'), { textContent: name }));
+    b.title = 'Camera: tap for the next one, hold for the list';
+  }
+
   private updateViewButton(): void {
     const b = document.getElementById('view-toggle');
     if (b) b.textContent = this.view === 'top' ? '3D' : '2D';
@@ -798,6 +878,7 @@ export class Game {
     else if (k === '-' || k === '_') this.zoomOut();
     else if (k === 'f' || k === 'F' || k === '0') this.fit();
     else if (k === 'v' || k === 'V') this.toggleView();
+    else if (k === 'c' || k === 'C') this.cycleCam(1);
     else if (k === '`') this.openDev();
     else if (k === ' ') this.shoot(this.aimDir());
     else if (k === 'Shift') this.match?.dash();

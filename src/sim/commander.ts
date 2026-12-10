@@ -17,6 +17,7 @@ import { Weapon } from './weapon';
 import { newMover, stepMover, tryDash, type Mover } from './movement';
 import { AIController } from './ai';
 import { TUNING } from './tuning';
+import { TurnSmoother } from '../characters/turnSmoother';
 import type { ControlMode, Entity, Match } from './match';
 
 type Pt = { x: number; y: number };
@@ -53,6 +54,15 @@ export class Commander {
   targetMode: TargetMode = CONFIG.targeting.defaultMode;
   modeLocked = false;
   private dashQueued = false;
+  /**
+   * v0.3.53 THE GUN TURNS BEFORE IT FIRES (Joshua's option 2): the gun's own heading turns toward the facing on the same
+   * smooth curve the character is drawn with (turnSmoother.ts: a full 360° in 3 s, short turns quicker), and a shot
+   * leaves only once the gun is within AIM_READY of where it goes. Deterministic (the sim's fixed step).
+   */
+  gunFacing = 0;
+  private readonly gun = new TurnSmoother();
+  /** how long a shot has waited for the gun to come round (a waiting shot gives up after AIM_WAIT) */
+  private aimWait = 0;
 
   constructor(readonly entity: Entity, handheld: string = STARTING_WEAPON, defs?: Record<string, WeaponStats>) {
     this.weapon = new Weapon(handheld, defs);
@@ -159,6 +169,10 @@ export class Commander {
     else if (ai && t && Math.hypot(t.x - c.x, t.y - c.y) > 1) c.facing = Math.atan2(t.x - c.x, -(t.y - c.y));
     else if (this.moving) c.facing = Math.atan2(mx, -my);
 
+    // v0.3.53: the gun comes round to the facing
+    this.gunFacing = this.gun.step(dt, c.facing || 0);
+    const ready = (x: number, y: number) => !AIM_BEFORE_FIRE.on || Math.abs(wrapA(Math.atan2(x, -y) - this.gunFacing)) <= AIM_READY;
+
     // ---- 3) weapon timers: fire interval + magazine reload (auto-reload when empty)
     const w = this.weapon;
     w.tick(dt, m.instantReload);
@@ -166,7 +180,7 @@ export class Commander {
     // ---- 4) AI pulls the trigger when ready — and only when the target is in
     // the gun's effective range (v0.3.25: no wasted shots that fall short)
     const inReach = !!t && Math.hypot(t.x - c.x, t.y - c.y) <= (w.stats.range + 0.5) * CONFIG.grid.tile;
-    if (ai && t && inReach && w.canFire() && !this.fireQueued) {
+    if (ai && t && inReach && w.canFire() && !this.fireQueued && ready(t.x - c.x, t.y - c.y)) {
       const dx = t.x - c.x, dy = t.y - c.y;
       this.fire(Math.hypot(dx, dy) > 1 ? dx : undefined, Math.hypot(dx, dy) > 1 ? dy : undefined);
       this.ai.recordShot();   // v0.3.43: counts toward the player's shot share
@@ -175,9 +189,20 @@ export class Commander {
     if (this.fireQueued && w.canFire()) {
       const d = this.fireQueued;
       c.facing = Math.atan2(d.x, -d.y);
-      m.spawnShot(c.team, c.x, c.y, d.x, d.y, w.stats, 0, 0, m.commanders.indexOf(this));
-      w.consume(m.nearBase(c.team, c.x, c.y, cc.baseReloadRangeTiles), m.instantReload, m.rand);
+      if (ready(d.x, d.y)) {
+        m.spawnShot(c.team, c.x, c.y, d.x, d.y, w.stats, 0, 0, m.commanders.indexOf(this));
+        w.consume(m.nearBase(c.team, c.x, c.y, cc.baseReloadRangeTiles), m.instantReload, m.rand);
+        this.fireQueued = null; this.aimWait = 0;
+      } else if ((this.aimWait += dt) > AIM_WAIT) { this.fireQueued = null; this.aimWait = 0; }   // (held while the gun turns)
+      return;
     }
-    this.fireQueued = null;
+    this.fireQueued = null; this.aimWait = 0;
   }
 }
+
+/** v0.3.53: a shot leaves once the gun is within this of its direction (radians, 10°), and waits at most AIM_WAIT s. */
+export const AIM_READY = 10 * Math.PI / 180;
+const AIM_WAIT = 1.6;
+/** The rule on (the game); the older sim tests switch it off (tests/setup.ts) and gunTurn.test.ts tests it. */
+export const AIM_BEFORE_FIRE = { on: true };
+const wrapA = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));

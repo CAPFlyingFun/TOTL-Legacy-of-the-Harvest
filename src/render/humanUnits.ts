@@ -80,6 +80,14 @@ export class HumanUnits {
     return e ? e.ch.muzzleWorld(out) : null;
   }
 
+  /** v0.3.53: who the camera styles follow — this commander's character, or null while robots are drawn. */
+  characterOf(cm: Commander): HumanCharacter | null {
+    if (!this.active) return null;
+    return this.entries.find(x => x.cm === cm)?.ch ?? null;
+  }
+  /** v0.3.53: first person on this commander (or nobody): her bands synced and her head hidden from her own camera. */
+  firstPerson: Commander | null = null;
+
   /** v0.3.33: the look for a commander — yours, or the other side's. */
   lookOf(cm: Commander): CompetitorLook { return cm === this.match?.player ? this.settings.player : this.settings.opponent; }
 
@@ -127,6 +135,8 @@ export class HumanUnits {
       const shot = w.ammo < e.ammo || w.cooldown > e.cooldown + 1e-6;
       e.ammo = w.ammo; e.cooldown = w.cooldown;
       if (e.ch.currentLook.weapon !== w.id) e.ch.setLook({ weapon: w.id });
+      const first = cm === this.firstPerson;
+      e.ch.view = first ? 'first' : 'third'; e.ch.hideHead = first;
       e.ch.update({
         dt, x: p.x, y: p.y, aim: cm.entity.facing || 0, shot,
         reload: w.reloading ? w.reloadProgress : null,

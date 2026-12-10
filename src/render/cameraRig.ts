@@ -11,6 +11,8 @@
    ===================================================================== */
 import * as THREE from 'three';
 import { CONFIG } from '../sim/config';
+import { StyleCamera, STYLE_PITCH, STYLE_ZOOM, STYLE, type CamStyle, type CamSubject } from './cameraStyles';
+import { UNITS_PER_METRE } from '../characters/humanMath';
 
 
 export type ViewMode = 'top' | 'tactical';
@@ -42,6 +44,23 @@ export class CameraRig {
   yawTarget = 0;
   /** Set whenever the picture needs redrawing. */
   changed = true;
+
+  /**
+   * v0.3.53 CAMERA STYLE of the 3D view (cameraStyles.ts): 'tactical' is the camera above; the others are placed on
+   * your character each frame (`updateStyle`). While one is on, yaw is the way it looks (dragging turns it), pitch its
+   * own tilt (STYLE_PITCH) and `styleZoom` its distance (0 closest .. 1 furthest).
+   */
+  style: CamStyle = 'tactical';
+  styleZoom = 0.3;
+  readonly styleCam = new StyleCamera();
+  /** First person / shoulder in Semi-Auto and Auto: the camera looks where she aims (set by the game each frame). */
+  followAim = false;
+  /** The 3D view is on and a character style is chosen. */
+  get onCharacter(): boolean { return this.mode === 'tactical' && this.style !== 'tactical'; }
+  /** The way the picture really looks (game angle): what the stick and Manual aim go by. */
+  get viewYaw(): number { return this.onCharacter ? this.styleCam.lookYaw : this.yaw; }
+  /** The tactical camera's own turn / tilt / zoom, kept while another style is on. */
+  private tacticalKept: { yaw: number; pitch: number; zoom: number } | null = null;
 
   /** Tactical view: ground seen along the bottom edge vs the top view (measured). */
   private nearWidthRatio = 0.8;
@@ -88,6 +107,7 @@ export class CameraRig {
     if (!Number.isFinite(this.yaw)) this.yaw = 0;
     if (!Number.isFinite(this.yawTarget)) this.yawTarget = this.yaw;
     if (!Number.isFinite(this.pitch)) this.pitch = CONFIG.camera.tacticalPitchDeg;
+    if (this.onCharacter) { this.changed = true; return; }   // (placed each frame by updateStyle)
     const s = this.scale, halfW = this.viewW / 2 / s, halfH = this.viewH / 2 / s;
     if (this.mode === 'top') {
       const o = this.ortho;
@@ -130,6 +150,11 @@ export class CameraRig {
    * Top view always stays north-up.
    */
   updateYaw(dt: number): void {
+    if (this.onCharacter) {   // (the style eases by itself; orbit circles on its own)
+      if (this.style === 'orbit') this.yawTarget = Math.atan2(Math.sin(this.yawTarget + STYLE.orbitSpeed * dt), Math.cos(this.yawTarget + STYLE.orbitSpeed * dt));
+      this.yaw = this.yawTarget;
+      return;
+    }
     const target = this.mode === 'tactical' ? this.yawTarget : 0;
     let d = target - this.yaw;
     d = Math.atan2(Math.sin(d), Math.cos(d));
@@ -142,6 +167,7 @@ export class CameraRig {
 
   /** v0.3.33: zoom without moving the centre (Follow On: toward the followed character). */
   zoomBy(factor: number): void {
+    if (this.onCharacter) { this.zoomStyle(factor); return; }
     const z = THREE.MathUtils.clamp(this.zoom * factor, 1, this.maxZoom);
     if (z === this.zoom) return;
     this.zoom = z;
@@ -151,6 +177,12 @@ export class CameraRig {
 
   /** v0.3.33: tilt the tactical camera (degrees above the ground, clamped to the allowed range). */
   setPitch(deg: number): void {
+    if (this.onCharacter) {
+      const r = STYLE_PITCH[this.style as Exclude<CamStyle, 'tactical'>];
+      this.pitch = THREE.MathUtils.clamp(deg, r[0], r[1]);
+      this.changed = true;
+      return;
+    }
     const c = CONFIG.camera, v = THREE.MathUtils.clamp(deg, c.minPitchDeg, c.maxPitchDeg);
     if (v === this.pitch) return;
     this.pitch = v;
@@ -184,6 +216,7 @@ export class CameraRig {
 
   /** Zoom while keeping the ground point under (sx, sy) still — pinch feels "glued". */
   zoomAt(factor: number, sx: number, sy: number): void {
+    if (this.onCharacter) { this.zoomStyle(factor); return; }
     const before = this.screenToGround(sx, sy);
     this.zoom = THREE.MathUtils.clamp(this.zoom * factor, 1, this.maxZoom);
     this.apply();
@@ -211,6 +244,16 @@ export class CameraRig {
 
   /** Drag the ground from one screen point to another (manual pan stops following). */
   pan(fromX: number, fromY: number, toX: number, toY: number): void {
+    if (this.onCharacter) {
+      // the drone flies with two fingers (the ground slides the way they go); the other styles stay on her
+      if (this.style === 'drone') {
+        const m = (this.styleCam.drone.y / (this.viewH / 2)) * 0.9;   // (about the ground's speed under the fingers)
+        const d = CameraRig.screenToRoomDir(-(toX - fromX) * m, -(toY - fromY) * m, this.viewYaw);
+        this.styleCam.drone.x += d.x; this.styleCam.drone.z += d.y;
+        this.changed = true;
+      }
+      return;
+    }
     const a = this.screenToGround(fromX, fromY), b = this.screenToGround(toX, toY);
     // v0.3.34: the finger movement at the scale of the point the camera looks at
     const s = this.scale || 1, tilt = this.mode === 'tactical' ? Math.max(0.5, Math.sin(THREE.MathUtils.degToRad(this.pitch))) : 1;
@@ -271,12 +314,13 @@ export class CameraRig {
   }
 
   /** v0.3.35: stop following (you moved the camera or grabbed a unit) — the Follow button appears. */
-  detach(): void { this.following = false; }
+  detach(): void { if (!this.onCharacter) this.following = false; }   // (the character styles stay on her)
   /** v0.3.35: the Follow button — glide back to your character and keep following. */
   resumeFollow(): void { this.following = true; }
 
   /** Glide toward a target (the commander) while following. */
   follow(tx: number, tz: number, dt: number): void {
+    if (this.onCharacter) { this.cx = tx; this.cz = tz; return; }   // (2D comes back to her)
     const turned = this.mode === 'tactical' && (Math.abs(this.yaw) > 1e-3 || Math.abs(this.yawTarget) > 1e-3);
     if (!this.following) return;
     if (this.zoom <= 1.001 && !turned) return;
@@ -299,6 +343,7 @@ export class CameraRig {
    *    be brought above the bottom controls.
    */
   clamp(): void {
+    if (this.onCharacter) return;
     const s = this.scale, halfW = this.viewW / 2 / s, halfH = this.viewH / 2 / s;
     const pad = CONFIG.camera.padding / s, g = CONFIG.grid;
     const gl = g.originX, gr = g.originX + g.cols * g.tile, gt = g.originY, gb = g.originY + g.rows * g.tile;
@@ -320,5 +365,59 @@ export class CameraRig {
     if (gr - gl + 16 <= nearHalfW * 2) this.cx = (gl + gr) / 2;
     else this.cx = THREE.MathUtils.clamp(this.cx, gl - 8 + nearHalfW, gr + 8 - nearHalfW);
     this.cz = THREE.MathUtils.clamp(this.cz, gt, gb + hud * this.nearDownRatio - nearDown);
+  }
+
+  /** v0.3.53: a pinch / the zoom buttons in a character style: in (factor > 1) brings it closer. */
+  private zoomStyle(factor: number): void {
+    this.styleZoom = THREE.MathUtils.clamp(this.styleZoom - Math.log(factor) * 0.45, 0, 1);
+    this.changed = true;
+  }
+
+  /**
+   * v0.3.53: choose the 3D camera's style. Each keeps its own tilt and zoom (`kept`, the game remembers them); a
+   * character style starts looking the way the picture looks now (yaw), so the world doesn't spin round; tactical gets
+   * back its own turn, tilt and zoom.
+   */
+  setStyle(style: CamStyle, kept?: { pitch: number; zoom: number; yaw?: number }): void {
+    if (style === this.style) return;
+    const look = this.viewYaw;
+    if (this.style === 'tactical') this.tacticalKept = { yaw: this.yawTarget, pitch: this.pitch, zoom: this.zoom };
+    this.style = style;
+    this.styleCam.reset();
+    if (style === 'tactical') {
+      const t = this.tacticalKept;
+      this.following = true;
+      if (t) { this.yaw = this.yawTarget = t.yaw; this.pitch = t.pitch; this.zoom = Math.min(this.maxZoom, Math.max(1, t.zoom)); }
+      this.clamp(); this.apply();
+      return;
+    }
+    const s = style as Exclude<CamStyle, 'tactical'>, r = STYLE_PITCH[s];
+    this.following = true;
+    this.yaw = this.yawTarget = kept?.yaw ?? look;
+    this.pitch = THREE.MathUtils.clamp(kept?.pitch ?? r[2], r[0], r[1]);
+    this.styleZoom = THREE.MathUtils.clamp(kept?.zoom ?? STYLE_ZOOM[s], 0, 1);
+    this.changed = true;
+  }
+  /** The tactical camera's turn / tilt / zoom, whichever style is on (for saving). */
+  get tacticalState(): { yaw: number; pitch: number; zoom: number } {
+    return this.style === 'tactical' || !this.tacticalKept ? { yaw: this.yawTarget, pitch: this.pitch, zoom: this.zoom } : this.tacticalKept;
+  }
+
+  /** v0.3.53: each frame (after the characters have moved): put a character style's camera on `subject`. */
+  updateStyle(dt: number, subject: CamSubject | null): void {
+    if (!this.onCharacter || !subject) return;
+    const p = this.persp;
+    p.aspect = this.viewW / this.viewH;
+    // (a wider lens close to her, as in GDM: tall screens see more)
+    const close = this.style === 'first' || this.style === 'shoulder' || this.style === 'follow' || this.style === 'orbit';
+    p.fov = close ? (p.aspect < 1 ? 70 : 58) : (p.aspect < 1 ? 55 : 45);
+    p.near = (this.style === 'first' ? 0.02 : 0.08) * UNITS_PER_METRE;
+    p.far = 9000;
+    if (this.followAim && (this.style === 'first' || this.style === 'shoulder')) this.yaw = this.yawTarget = subject.aim;
+    this.styleCam.place(dt, p, this.style as Exclude<CamStyle, 'tactical'>, subject, this.yaw, this.pitch, this.styleZoom, { w: this.worldW, h: this.worldH });
+    p.updateProjectionMatrix();
+    p.updateMatrixWorld();
+    this.cx = subject.x; this.cz = subject.z;
+    this.changed = true;
   }
 }

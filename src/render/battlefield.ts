@@ -385,9 +385,12 @@ export class Battlefield {
   toScreen(x: number, h: number, y: number): { x: number; y: number } | null {
     const v = SCRATCH.set(x, h, y).project(this.rig.camera);   // v0.3.31: no allocation (called for every bar / number each frame)
     if (v.z > 1) return null;
+    // v0.3.53: nothing for what is behind the camera or well off the picture (the close cameras: a bar was pinned to an edge)
+    if (this.rig.onCharacter && (Math.abs(v.x) > 1.15 || Math.abs(v.y) > 1.15 || v.z < -1)) return null;
     return { x: (v.x + 1) / 2 * this.rig.viewW, y: (1 - v.y) / 2 * this.rig.viewH };
   }
 
+  private readonly subjectHead = new THREE.Vector3();
   /** Draw one frame. dt in seconds. */
   render(dt: number): void {
     if (!this.match || !this.resize()) return;
@@ -444,6 +447,13 @@ export class Battlefield {
     if (this.commander) this.commander.visible = robots;
     for (const o of this.others) o.obj.visible = robots;
 
+    // v0.3.53 camera styles: the 3D camera put on your character now that she is posed (her head is where it is drawn)
+    if (this.rig.onCharacter) {
+      const pl = m.player, ch = this.humans.characterOf(pl), lift = this.lifts.get(c) ?? 0;
+      this.humans.firstPerson = this.rig.style === 'first' ? pl : null;
+      const head = ch ? ch.headWorld(this.subjectHead) : null;
+      this.rig.updateStyle(dt, { x: cp.x, z: cp.y, ground: lift, facing: ch ? ch.facing : (this.shownFacing ?? c.facing ?? 0), aim: ch?.aimYaw ?? (c.facing || 0), head });
+    } else this.humans.firstPerson = null;
     this.updateRings(dt);
     this.renderer.render(this.scene, this.rig.camera);
     const wrap = this.overlay.root;

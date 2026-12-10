@@ -188,6 +188,19 @@ export class HumanCharacter {
   private standW = 1;
   /** v0.3.49: 'first' syncs the bands at once (for the first-person camera); 'third' gives the head-led delay chain */
   view: 'first' | 'third' = 'third';
+  /** v0.3.53 first-person camera: her head (and the hair on it) hidden from her own camera */
+  hideHead = false;
+  /** v0.3.53: the way her feet face (game angle), for the side and cinematic cameras */
+  get facing(): number { return this.legsShown ?? 0; }
+  /** v0.3.53: the way her gun points as drawn (the smoothed aim), for the cameras that look where she aims */
+  get aimYaw(): number | null { return this.aimShown; }
+  /** v0.3.53: her head bone in the world (room units), for the shoulder and first-person cameras */
+  headWorld(out: THREE.Vector3): THREE.Vector3 | null {
+    const h = this.bones.get('head');
+    if (!h) return null;
+    this.root.updateMatrixWorld(true);
+    return worldPos(h, out);
+  }
   private recoil = 0;
   /** this frame's dt (for the elbow's ease back) */
   private frameDt = 1 / 60;
@@ -514,6 +527,9 @@ export class HumanCharacter {
       for (const m of this.farMeshes) m.visible = !near;
       this.shown.near = near;
     }
+    // v0.3.53: first person, her head (and hair) folded away to nothing from her own camera (all else drawn as ever)
+    const hb = this.bones.get('head');
+    if (hb) hb.scale.setScalar(this.hideHead ? 0.001 : 1);
     if (!near) for (const [a, b] of this.farPairs) { b.position.copy(a.position); b.quaternion.copy(a.quaternion); b.scale.copy(a.scale); }
   }
 

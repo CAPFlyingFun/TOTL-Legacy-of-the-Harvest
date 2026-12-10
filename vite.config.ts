@@ -75,5 +75,5 @@ export default defineConfig({
       }
     })
   ],
-  test: { environment: 'node' }
+  test: { environment: 'node', setupFiles: ['tests/setup.ts'] }
 } as any);
