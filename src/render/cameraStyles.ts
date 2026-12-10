@@ -119,8 +119,9 @@ export class StyleCamera {
    * Put `cam` where `style` wants it. yaw (radians, game angle), pitch (degrees, STYLE_PITCH's meaning) and zoom (0..1)
    * are what the player set; the camera eases toward them (first person: at once).
    */
-  place(dt: number, cam: THREE.PerspectiveCamera, style: Exclude<CamStyle, 'tactical'>, s: CamSubject, yaw: number, pitchDeg: number, zoom: number, bounds: { w: number; h: number }): void {
-    const k = this.placed ? 1 - Math.exp(-STYLE.smoothing * dt) : 1;
+  place(dt: number, cam: THREE.PerspectiveCamera, style: Exclude<CamStyle, 'tactical'>, s: CamSubject, yaw: number, pitchDeg: number, zoom: number, bounds: { w: number; h: number }, smooth = 1): void {
+    // (smooth: Settings → Cameras → smoothing; 2 = takes twice as long to settle)
+    const k = this.placed ? 1 - Math.exp(-STYLE.smoothing / Math.max(0.1, smooth) * dt) : 1;
     this.yaw = wrap(this.yaw + wrap(yaw - this.yaw) * k);
     this.pitch += (pitchDeg - this.pitch) * k;
     this.zoom += (zoom - this.zoom) * k;
@@ -149,7 +150,7 @@ export class StyleCamera {
         // GDM: from behind her right shoulder a little under her eyes, looking where YOU look (not where her head
         // looks: her head turns to your aim, so following it would chase itself)
         const head = s.head ? _h.copy(s.head) : _h.set(feet.x, feet.y + 1.55 * U, feet.z);
-        this.pivot.lerp(head, this.pivot.distanceToSquared(head) > (0.5 * U) ** 2 ? 1 : 1 - Math.exp(-20 * dt));
+        this.pivot.lerp(head, this.pivot.distanceToSquared(head) > (0.5 * U) ** 2 ? 1 : 1 - Math.exp(-20 / Math.max(0.1, smooth) * dt));
         lookAlong(this.yaw, this.pitch);
         const down = Math.max(0, this.pitch * D);
         const back = (lerp(STYLE.shoulderNear, STYLE.shoulderFar, this.zoom) + down * STYLE.shoulderBackPerDown) * U;

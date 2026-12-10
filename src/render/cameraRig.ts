@@ -55,6 +55,9 @@ export class CameraRig {
   readonly styleCam = new StyleCamera();
   /** First person / shoulder in Semi-Auto and Auto: the camera looks where she aims (set by the game each frame). */
   followAim = false;
+  /** v0.3.55 Settings → Cameras: smoothing (1 = normal) and degrees added to the close cameras' lens (set each frame). */
+  styleSmooth = 1;
+  fovAdd = 0;
   /** The 3D view is on and a character style is chosen. */
   get onCharacter(): boolean { return this.mode === 'tactical' && this.style !== 'tactical'; }
   /** The way the picture really looks (game angle): what the stick and Manual aim go by. */
@@ -410,11 +413,11 @@ export class CameraRig {
     p.aspect = this.viewW / this.viewH;
     // (a wider lens close to her, as in GDM: tall screens see more)
     const close = this.style === 'first' || this.style === 'shoulder' || this.style === 'follow' || this.style === 'orbit';
-    p.fov = close ? (p.aspect < 1 ? 70 : 58) : (p.aspect < 1 ? 55 : 45);
+    p.fov = (close ? (p.aspect < 1 ? 70 : 58) : (p.aspect < 1 ? 55 : 45)) + this.fovAdd;
     p.near = (this.style === 'first' ? 0.02 : 0.08) * UNITS_PER_METRE;
     p.far = 9000;
     if (this.followAim && (this.style === 'first' || this.style === 'shoulder')) this.yaw = this.yawTarget = subject.aim;
-    this.styleCam.place(dt, p, this.style as Exclude<CamStyle, 'tactical'>, subject, this.yaw, this.pitch, this.styleZoom, { w: this.worldW, h: this.worldH });
+    this.styleCam.place(dt, p, this.style as Exclude<CamStyle, 'tactical'>, subject, this.yaw, this.pitch, this.styleZoom, { w: this.worldW, h: this.worldH }, this.styleSmooth);
     p.updateProjectionMatrix();
     p.updateMatrixWorld();
     this.cx = subject.x; this.cz = subject.z;

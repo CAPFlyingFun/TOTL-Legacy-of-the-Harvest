@@ -86,6 +86,9 @@ export class Commander {
 
   dash(): void { this.dashQueued = true; }
 
+  /** v0.3.55: a new control mode starts clean — no walking, aim, queued shot or dash left over from the last one. */
+  clearInput(): void { this.moveX = 0; this.moveY = 0; this.aim = null; this.fireQueued = null; this.aimWait = 0; this.dashQueued = false; }
+
   /** v0.3.29: which way Auto last went round a piece of equipment (+1 / -1), and for how long more. */
   private steerSide = 1;
   private steerHold = 0;

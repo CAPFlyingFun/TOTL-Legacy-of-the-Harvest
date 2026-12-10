@@ -460,6 +460,7 @@ export class Battlefield {
 
     // v0.3.53 camera styles: the 3D camera put on your character now that she is posed (her head is where it is drawn)
     if (this.rig.onCharacter) {
+      this.rig.styleSmooth = visual.camSmooth; this.rig.fovAdd = visual.camFov;
       const pl = m.player, ch = this.humans.characterOf(pl), lift = this.lifts.get(c) ?? 0;
       this.humans.firstPerson = this.rig.style === 'first' ? pl : null;
       const head = ch ? ch.headWorld(this.subjectHead) : null;

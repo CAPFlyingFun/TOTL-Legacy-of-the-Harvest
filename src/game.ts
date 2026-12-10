@@ -389,6 +389,12 @@ export class Game {
     if (!this.match) return;
     this.match.mode = mode;
     this.touchAim = this.mouseAim = null; this.fireDrag = null;
+    // v0.3.55 (Phase 4): nothing carried over from the last mode — a held stick, a kept aim, a half-made tap, a queued
+    // shot. The camera is left exactly as it is (it is yours, whichever mode drives her).
+    this.heldAim = null; this.tapStart = null; this.lookLast = null; this.groundTap = null; this.shownAim = null;
+    if (this.stick || this.stickCenter) this.onStick('up', { x: 0, y: 0 });
+    this.match.player.clearInput();
+    this.match.moveX = 0; this.match.moveY = 0; this.match.aim = null;
     this.applyAutomation();   // v0.3.36: Auto also handles your equipment
     this.applyControlUi(mode);
     this.pushHud(true);

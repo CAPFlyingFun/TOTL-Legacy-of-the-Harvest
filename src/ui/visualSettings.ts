@@ -47,13 +47,18 @@ export interface VisualSettings {
   oppIndicators: boolean;
   indicatorSize: number;
   roofs: RoofMode;
+  /** v0.3.55 close cameras (Follow, Shoulder, Orbit, Top, Side, Drone): how slowly they settle (1 = normal, more = smoother) */
+  camSmooth: number;
+  /** v0.3.55 close cameras' field of view: degrees added to the usual (negative = narrower) */
+  camFov: number;
 }
 
 const KEY = 'tovl-visual';
 export const VISUAL_DEFAULTS: Readonly<VisualSettings> = Object.freeze({
   damage: true, energy: true, tiles: false, opponent: true, flashes: true,
   textSize: 1, linger: 1, fade: 0.3, hpBars: 'always',
-  rings: true, hpPct: 'auto', adaptive: true, oppIndicators: true, indicatorSize: 1, roofs: 'hidden'
+  rings: true, hpPct: 'auto', adaptive: true, oppIndicators: true, indicatorSize: 1, roofs: 'hidden',
+  camSmooth: 1, camFov: 0
 });
 
 const clamp = (v: unknown, lo: number, hi: number, d: number) => { const n = Number(v); return Number.isFinite(n) ? Math.max(lo, Math.min(hi, n)) : d; };
@@ -76,7 +81,8 @@ function load(): VisualSettings {
       rings: b(s.rings, d.rings), adaptive: b(s.adaptive, d.adaptive), oppIndicators: b(s.oppIndicators, d.oppIndicators),
       hpPct: (['auto', 'always', 'off'] as const).includes(s.hpPct as HpPctMode) ? s.hpPct as HpPctMode : d.hpPct,
       indicatorSize: clamp(s.indicatorSize, 0.8, 1.4, d.indicatorSize),
-      roofs: (['hidden', 'under', 'off'] as const).includes(s.roofs as RoofMode) ? s.roofs as RoofMode : d.roofs
+      roofs: (['hidden', 'under', 'off'] as const).includes(s.roofs as RoofMode) ? s.roofs as RoofMode : d.roofs,
+      camSmooth: clamp(s.camSmooth, 0.3, 3, d.camSmooth), camFov: clamp(s.camFov, -15, 20, d.camFov)
     };
   } catch { return d; }
 }
@@ -99,7 +105,8 @@ export function bindVisualPanel(root: ParentNode = document): void {
       if (el instanceof HTMLInputElement && el.type === 'checkbox') el.checked = !!v;
       else el.value = String(v);
       const out = el.parentElement?.querySelector('output');
-      if (out) out.textContent = k === 'textSize' || k === 'indicatorSize' ? `${Math.round(Number(v) * 100)}%` : `${Number(v).toFixed(1)} s`;
+      if (out) out.textContent = k === 'textSize' || k === 'indicatorSize' ? `${Math.round(Number(v) * 100)}%`
+        : k === 'camSmooth' ? `${Number(v).toFixed(1)}×` : k === 'camFov' ? `${Number(v) > 0 ? '+' : ''}${Math.round(Number(v))}°` : `${Number(v).toFixed(1)} s`;
     }
   };
   for (const el of els) {
