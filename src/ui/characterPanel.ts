@@ -22,7 +22,7 @@ export function bindCharacterPanel(humans: HumanUnits, root: ParentNode = docume
     for (const b of blocks) {
       const who = b.dataset.who as 'player' | 'opponent', l = s[who];
       for (const btn of Array.from(b.querySelectorAll<HTMLButtonElement>('[data-char="character"] button')))
-        btn.classList.toggle('active', btn.dataset.v === l.character);
+        btn.classList.toggle('on', btn.dataset.v === l.character);
       b.classList.toggle('no-belly', !HAS_BELLY[l.character]);
       (b.querySelector('[data-char="pregnant"]') as HTMLInputElement).checked = l.pregnant;
       const range = b.querySelector<HTMLInputElement>('[data-char="belly"]')!;

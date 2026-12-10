@@ -341,7 +341,7 @@ export class Game {
     // v0.3.33: the 3D angle you chose is kept — 2D just shows north-up meanwhile
     // (updateYaw eases the picture, not your setting), and Semi-Auto / Auto never turn it
     if (!this.orbitEnabled()) rig.yawTarget = 0;
-    if (!orbit) rig.updateYaw(this.frameDt);
+    rig.updateYaw(this.frameDt);   // eases the picture to your 3D turn (or north-up in 2D)
     this.saveTacticalCam();
   }
 
@@ -351,10 +351,10 @@ export class Game {
    */
   private camSavedAt = 0;
   private camSaved = '';
-  private saveTacticalCam(): void {
-    if (this.view !== 'tactical') return;
+  private saveTacticalCam(force = false): void {
+    if (this.view !== 'tactical' || !this.match) return;
     const now = performance.now();
-    if (now - this.camSavedAt < 1000) return;
+    if (!force && now - this.camSavedAt < 1000) return;
     this.camSavedAt = now;
     const r = this.field.rig, v = JSON.stringify({ yaw: +r.yawTarget.toFixed(3), pitch: +r.pitch.toFixed(1), zoom: +r.zoom.toFixed(3) });
     if (v === this.camSaved) return;
@@ -652,8 +652,12 @@ export class Game {
   /** Top-down ⇄ tactical. Same battlefield, simulation and models. */
   toggleView(): void { this.setView(this.view === 'top' ? 'tactical' : 'top'); }
   setView(v: ViewMode): void {
+    if (this.view === 'tactical' && v !== 'tactical') this.saveTacticalCam(true);   // v0.3.33: keep the 3D zoom you had
     this.view = v;
     this.field.setView(v);
+    // v0.3.33: back in 3D, the remembered 3D zoom and tilt (the turn eases back by itself)
+    const cam = v === 'tactical' && this.match ? this.loadTacticalCam() : null;
+    if (cam) { const r = this.field.rig; r.setPitch(cam.pitch); r.zoomBy(Math.max(1, cam.zoom) / r.zoom); }
     try { localStorage.setItem(VIEW_KEY, v); } catch { /* ignore */ }
     this.updateViewButton();
     shell().setStatus(v === 'top' ? 'Top-down view.' : 'Tactical 3D view.');

@@ -153,11 +153,11 @@ export class ArenaInput {
     const [a, b] = [...this.pointers.values()];
     const dist = Math.hypot(b.x - a.x, b.y - a.y) || 1, mx = (a.x + b.x) / 2, my = (a.y + b.y) / 2;
     const g = this.gesture!;
-    this.rig.pan(g.mx, g.my, mx, my);
-    // v0.3.33: Follow On zooms toward the followed character (kept in the middle);
-    // otherwise toward the point between your fingers
-    const on = this.rig.followMode === 'on';
-    this.rig.zoomAt(dist / g.dist, on ? this.rig.viewW / 2 : mx, on ? this.rig.viewH / 2 : my);
+    // v0.3.33: Follow On keeps the camera on the followed character — the pinch
+    // only zooms (toward it); otherwise pan with the fingers and zoom toward
+    // the point between them
+    if (this.rig.followMode === 'on') this.rig.zoomBy(dist / g.dist);
+    else { this.rig.pan(g.mx, g.my, mx, my); this.rig.zoomAt(dist / g.dist, mx, my); }
     this.rig.following = false;
     this.rig.holdFollow();
     g.dist = dist; g.mx = mx; g.my = my;

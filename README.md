@@ -92,6 +92,13 @@ movement clips that follow the commander, and a weapon grip system for all five 
 robot commanders stay until approved. The isolated preview is `characters.html`. Everything is in
 [`docs/CHARACTERS.md`](docs/CHARACTERS.md).
 
+## v0.3.33 — characters by default, camera freedom, paintballs
+
+- **Human characters are the default** (the robot GLBs and renderer stay, for the future AI robot companions, and still draw while the humans load or if they fail). **Settings → General → Characters**: on/off, and for You and the Opponent separately Mary or John, Pregnancy on/off and Belly 0–200 % in 1 % steps (slider + −1 / +1). `src/characters/humanSettings.ts` (older saved settings carry over). Looks only — no gameplay number changes. Character files are kept for offline play after first use (runtime cache `tovl-characters`).
+- **iOS:** no text selection, Copy / Look Up menu, image drag or long-press callout anywhere in the game (CSS + `selectstart` / `contextmenu` guards on the battle screen); real text fields still selectable.
+- **Paintballs** (`src/render/effects.ts`, visual only): small round balls that leave the actual muzzle (human weapon, turret barrel, cannon barrel — `ShotLook` from `battlefield.shotLook`), ease onto the simulated line and come down where the shot stops; cannon shells are bigger dark spheres that arc to their landing point; subtle paint splats on impact.
+- **Camera** (`src/render/cameraRig.ts`): max zoom doubled (`CONFIG.camera.zoomBoost`); 3D turn all the way round and tilt from 14° (close third-person) to 89° (overhead) with one finger (sideways = turn, up/down = tilt); never closer than `minCameraDistance`; close up it looks at chest height. Turn, tilt and 3D zoom are remembered (`tovl-cam3d`) and Semi-Auto / Auto never change them; Fit restores the full-arena view. Pinch: Follow On zooms toward your character, otherwise toward your fingers. `ViewMode` is where a future first-person mode would plug in (not built).
+
 ## Phase 4B.4 — feedback, slots and automation (v0.3.31)
 
 - **Slots:** the HUD shows `MAX 20 ▦ SLOTS 8/10 ⚙ 5` (capacity used vs pieces deployed). Every card shows its energy cost (ϟ, cyan) and slot cost (▦, violet); a card you can't use says why (*Need energy* / *Need slots*) and the short badge turns red. Slot costs come from the equipment table (🛠 Weapons → Fixed → slots).

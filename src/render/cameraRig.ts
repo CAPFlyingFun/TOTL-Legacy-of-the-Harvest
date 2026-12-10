@@ -142,6 +142,15 @@ export class CameraRig {
     this.apply();
   }
 
+  /** v0.3.33: zoom without moving the centre (Follow On: toward the followed character). */
+  zoomBy(factor: number): void {
+    const z = THREE.MathUtils.clamp(this.zoom * factor, 1, this.maxZoom);
+    if (z === this.zoom) return;
+    this.zoom = z;
+    this.clamp();
+    this.apply();
+  }
+
   /** v0.3.33: tilt the tactical camera (degrees above the ground, clamped to the allowed range). */
   setPitch(deg: number): void {
     const c = CONFIG.camera, v = THREE.MathUtils.clamp(deg, c.minPitchDeg, c.maxPitchDeg);
