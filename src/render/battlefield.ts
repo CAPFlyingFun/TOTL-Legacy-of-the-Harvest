@@ -15,6 +15,7 @@ import { traceShot, type Projectile } from '../sim/combat';
 import type { Match, Entity } from '../sim/match';
 import type { Commander } from '../sim/commander';
 import { CameraRig, type ViewMode } from './cameraRig';
+import { SeeThrough } from './seeThrough';
 import { TerritoryLayer } from './territory';
 import { buildRoom } from './room';
 import { ModelLibrary, animateUnit, BASE_FLOOR_H, BASE_ROOF_Y, BASE_ROOF_T, type UnitKind } from './models';
@@ -25,6 +26,7 @@ import { CombatOverlay } from './combatOverlay';
 import { IndicatorRings, ammoRingColor, ammoRingProgress } from './indicatorRings';
 import { RING_PX, TierMemory, type Rect } from './indicatorDetail';
 import { visual } from '../ui/visualSettings';
+import { UNITS_PER_METRE } from '../characters/humanMath';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 
 const SCRATCH = new THREE.Vector3();
@@ -111,7 +113,8 @@ export class Battlefield {
     this.scene.add(sun, sun.target);
     sun.target.position.set(room.width / 2, 0, room.height / 2);
 
-    this.scene.add(buildRoom(), this.territory.mesh, this.matchLayer, this.effects.group, this.equipmentView.group, this.rings.mesh);
+    this.room = buildRoom();
+    this.scene.add(this.room, this.territory.mesh, this.matchLayer, this.effects.group, this.equipmentView.group, this.rings.mesh);
 
     // Dev paint-brush outline
     this.brush = new THREE.Mesh(
@@ -145,6 +148,11 @@ export class Battlefield {
 
   /* ---- v0.3.44 base canopy: step up onto the floor, fade the roof over your character ---- */
   private baseRoofs: { b: Entity; roof: THREE.Object3D; op: number }[] = [];
+  /** v0.3.54: anything solid between the 3D camera and your character goes see-through (seeThrough.ts) */
+  readonly seeThrough = new SeeThrough();
+  private room!: THREE.Object3D;
+  private baseGroups: THREE.Object3D[] = [];
+  private readonly seePts = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()];
   private lifts = new Map<Entity, number>();
   /** Is (x, y) on this base's floor? */
   private onBase(b: Entity, x: number, y: number): boolean {
@@ -224,11 +232,14 @@ export class Battlefield {
     if (!match) { this.humans.setMatch(null, this.matchLayer); return; }
 
     this.baseRoofs = [];
+    this.baseGroups = [];
+    this.seeThrough.clear();
     this.lifts.clear();
     for (const b of match.bases) {
       const base = this.models.createBase(b.team, b.w!, b.h!);
       base.position.copy(toWorld(b.x, b.y));
       this.matchLayer.add(base);
+      this.baseGroups.push(base);
       const roof = base.getObjectByName('roof');
       if (roof) this.baseRoofs.push({ b, roof, op: 1 });
     }
@@ -454,6 +465,13 @@ export class Battlefield {
       const head = ch ? ch.headWorld(this.subjectHead) : null;
       this.rig.updateStyle(dt, { x: cp.x, z: cp.y, ground: lift, facing: ch ? ch.facing : (this.shownFacing ?? c.facing ?? 0), aim: ch?.aimYaw ?? (c.facing || 0), head });
     } else this.humans.firstPerson = null;
+    // v0.3.54: what stands between the 3D camera and her (or that the camera is right up against) goes see-through
+    if (this.rig.mode === 'tactical') {
+      const lift = this.lifts.get(c) ?? 0, U = UNITS_PER_METRE, [a, b2, h] = this.seePts;
+      a.set(cp.x, lift + 0.15 * U, cp.y); b2.set(cp.x, lift + 1.0 * U, cp.y); h.set(cp.x, lift + 1.6 * U, cp.y);
+      this.seeThrough.update(dt, this.rig.camera, [this.room, ...this.baseGroups, ...this.equipmentView.solids()], this.seePts,
+        this.rig.onCharacter ? 0.45 * U : 0, visual.roofs !== 'off' && this.rig.style !== 'first');
+    } else this.seeThrough.update(dt, this.rig.camera, [], [], 0, false);
     this.updateRings(dt);
     this.renderer.render(this.scene, this.rig.camera);
     const wrap = this.overlay.root;

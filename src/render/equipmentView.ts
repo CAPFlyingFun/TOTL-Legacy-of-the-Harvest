@@ -111,6 +111,8 @@ export class EquipmentView {
   readonly group = new THREE.Group();
   // v0.3.31: HP / reload bars moved to the screen-space combat overlay (combatOverlay.ts);
   // each piece has a white hit-flash shell here instead
+  /** v0.3.54: the deployed pieces themselves (for the see-through camera; they can turn) */
+  solids(): THREE.Object3D[] { const out: THREE.Object3D[] = []; for (const v of this.shown.values()) { v.obj.userData.seeMoving = true; out.push(v.obj); } return out; }
   private shown = new Map<number, { obj: THREE.Group; head: THREE.Object3D | null; facing: number; flashMesh: THREE.Mesh; flashMat: THREE.MeshBasicMaterial; flash: number }>();
   /** v0.3.29: shutdown effects (a piece sinking and shrinking + a burst ring). */
   private fx: { obj: THREE.Group; ring: THREE.Mesh; mat: THREE.MeshBasicMaterial; t: number; life: number }[] = [];

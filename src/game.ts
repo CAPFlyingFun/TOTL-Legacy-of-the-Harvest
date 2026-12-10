@@ -304,6 +304,7 @@ export class Game {
       // Follow button brings it back); just tapping a unit to open its panel doesn't
       if (this.placement.active || this.equipPress?.moved) this.field.rig.detach();
       this.updateFollowButton();
+      this.updateCrosshair(m);
       const cp = m.drawPos(m.commander);   // v0.3.23: follow the smoothly drawn spot (no camera judder)
       this.field.rig.follow(cp.x, cp.y, dt);
       this.placement.update();
@@ -500,7 +501,21 @@ export class Game {
     };
     if (this.mouseAimActive() && this.mouseAim) return toward(this.mouseAim);
     if (this.view === 'tactical' && this.orbitEnabled()) {
-      const y = this.field.rig.viewYaw;
+      const rig = this.field.rig;
+      if (rig.onCharacter) {
+        // v0.3.54: the close cameras aim where the middle of the picture (the crosshair) meets the ground, so the
+        // shoulder camera's offset doesn't throw the aim off; looking up past the ground: straight ahead
+        if (rig.style === 'shoulder' || rig.style === 'first' || rig.style === 'follow' || rig.style === 'orbit') {
+          const g = rig.screenToGround(rig.viewW / 2, rig.viewH / 2), U = CONFIG.grid.tile;
+          if (g) { const d = Math.hypot(g.x - c.x, g.z - c.y); if (d > U * 1.5 && d < U * 60) { const t = toward({ x: g.x, y: g.z }); if (t) return t; } }
+        }
+        // (the side, cinematic and top views look AT her, not along her aim: she keeps aiming the way she faces)
+        if (rig.style === 'sideLeft' || rig.style === 'sideRight' || rig.style === 'cinematic') {
+          const f = c.facing || 0;
+          return { x: Math.sin(f), y: -Math.cos(f) };
+        }
+      }
+      const y = rig.viewYaw;
       return { x: Math.sin(y), y: -Math.cos(y) };
     }
     if (this.touchAim) return toward(this.touchAim);
@@ -862,6 +877,16 @@ export class Game {
     const name = this.view === 'tactical' ? CAM_NAMES[this.field.rig.style] : '2D';
     b.replaceChildren('CAM', Object.assign(document.createElement('small'), { textContent: name }));
     b.title = 'Camera: tap for the next one, hold for the list';
+  }
+
+  /** v0.3.54: the crosshair in the middle of the picture: Manual, with the shoulder or first-person camera. */
+  private crossShown: boolean | null = null;
+  private updateCrosshair(m: Match): void {
+    const r = this.field.rig;
+    const show = this.view === 'tactical' && m.mode === 'manual' && (r.style === 'shoulder' || r.style === 'first');
+    if (show === this.crossShown) return;
+    this.crossShown = show;
+    document.getElementById('crosshair')?.classList.toggle('hidden', !show);
   }
 
   private updateViewButton(): void {
