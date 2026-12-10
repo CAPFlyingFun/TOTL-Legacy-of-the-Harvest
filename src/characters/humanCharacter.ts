@@ -22,6 +22,10 @@
         with recoil, a low carry when sprinting, the reload's tilt
      6. both arms bent to the weapon's grips (two-bone IK), the hands turned
         to hold them, the fingers curled round them
+     6b. v0.3.48 BODY CONTACT (bodyClear.ts): the arms kept 2 cm off her own
+        body (breasts, belly, sides, legs, the other arm): the elbow swings
+        round with the hand still on its grip, and if the hand itself would be
+        in her, the gun is held a little further out (eased back in later)
      7. the far model given the same pose, if it is the one shown
 
    Units: the root is scaled so its inside is METRES (the GLB's); outside it
@@ -32,6 +36,7 @@ import * as SkeletonUtils from 'three/examples/jsm/utils/SkeletonUtils.js';
 import type { HandRest, HumanAsset, HumanId } from './library';
 import { bellyWeights, bodyYaw, ease, LodChooser, nearestClipBelly, paceFor, reloadStage, UNITS_PER_METRE, wrapAngle, type HumanPalette, type PaceName } from './humanMath';
 import { weaponDef, type HandHold, type WeaponDef, type WeaponMaterials } from './weapons';
+import { BodyClear, BODY_CLEAR, type BodyGroup } from './bodyClear';
 
 /** What the game tells a character each frame (room units; TOTL's facing angles: 0 = up the field). */
 export interface HumanFrame {
@@ -64,6 +69,10 @@ export interface HumanLook {
 const UP = new THREE.Vector3(0, 1, 0);
 /** how quickly the shown speed and leg direction follow the real ones (per second) */
 const SPEED_EASE = 10, LEGS_EASE = 9, AIM_EASE = 14;
+/** v0.3.48: how fast the gun comes back in once her hands are clear of her (metres a second), and an elbow's swing back (per second) */
+const STANDOFF_BACK = 0.04, SWING_BACK = 1.5;
+/** v0.3.48: the furthest out the gun is ever held for that (metres) */
+const STANDOFF_MOST = 0.15;
 /** the twist's share by spine bone (they add up to 1) */
 const TWIST_SHARE: readonly [string, number][] = [['spine', 0.25], ['spine2', 0.25], ['chest', 0.5]];
 /** a clip change fades over this long (seconds) */
@@ -144,6 +153,15 @@ export class HumanCharacter {
   private readonly shadow: THREE.Mesh;
   private readonly lod = new LodChooser();
   private look: HumanLook;
+  /** v0.3.48: her own skin, measured for keeping her arms off her body (null: no body mesh found) */
+  private clear: BodyClear | null = null;
+  /** v0.3.48: how much further out the gun is held to keep her hands clear of her (metres), and each elbow's swing (rad) */
+  private standoff = new THREE.Vector3();   // (x forward along the aim, y up, z her left), metres
+  private swing = { L: 0, R: 0 };
+  /** the way out of her skin where a hand was deepest (world) */
+  private pushOut = new THREE.Vector3();
+  /** v0.3.48: body contact on/off (tests and the dev menu) */
+  bodyContact = true;
 
   // what was shown last frame
   private last: { x: number; y: number } | null = null;
@@ -152,11 +170,13 @@ export class HumanCharacter {
   private aimShown: number | null = null;
   private legsShown: number | null = null;
   private recoil = 0;
+  /** this frame's dt (for the elbow's ease back) */
+  private frameDt = 1 / 60;
   private sinceShot = 99;
   private lowCarry = 0;
   private reloadTilt = 0;
   /** what the pose did this frame, for tests and the preview's readout */
-  readonly shown = { pace: 'idle' as PaceName, timeScale: 1, backwards: false, twistDeg: 0, near: true, clip: 'idle', reloadStage: '', missCm: { L: 0, R: 0 } };
+  readonly shown = { pace: 'idle' as PaceName, timeScale: 1, backwards: false, twistDeg: 0, near: true, clip: 'idle', reloadStage: '', missCm: { L: 0, R: 0 }, standoffCm: 0, swingDeg: { L: 0, R: 0 }, insideCm: 0 };
 
   constructor(private readonly asset: HumanAsset, look: HumanLook, shadow: { geometry: THREE.BufferGeometry; material: THREE.Material }) {
     this.id = asset.id;
@@ -199,6 +219,8 @@ export class HumanCharacter {
 
     this.mixer = new THREE.AnimationMixer(this.near);
     for (const [name, clip] of Object.entries(asset.clips)) this.actions.set(name, this.mixer.clipAction(clip));
+    const body = this.nearMeshes.find(m => (m as THREE.SkinnedMesh).isSkinnedMesh && ((m.userData.materialName as string | undefined) ?? (m.material as THREE.Material).name) === 'body') as THREE.SkinnedMesh | undefined;
+    if (body) this.clear = new BodyClear(body, this.bones);
     this.applyLook(look, true);
     this.play('idle', 0, 1);
   }
@@ -273,6 +295,8 @@ export class HumanCharacter {
         if (this.look.pregnant) { const p = dict[`pregnant_${key}`]; if (p !== undefined) inf[p] = weight; }
       }
     }
+    // v0.3.48: her skin read again in her new shape (once, not per frame)
+    if (this.clear) this.clear.measure(this.clear.body.morphTargetInfluences ?? []);
   }
 
   private fitWeapon(): void {
@@ -317,6 +341,7 @@ export class HumanCharacter {
   /** Draw this frame (see the top of this file for the order). */
   update(f: HumanFrame): void {
     const dt = Math.max(1e-4, f.dt);
+    this.frameDt = dt;
     // ---- 1) speed and the way it moves
     if (this.last) {
       const vx = (f.x - this.last.x) / dt, vy = (f.y - this.last.y) / dt;
@@ -362,13 +387,31 @@ export class HumanCharacter {
     this.lowCarry += (lowWanted - this.lowCarry) * (1 - Math.exp(-8 * dt));
     const reloadW = f.reload === null ? 0 : Math.sin(Math.PI * Math.min(1, f.reload));
     this.reloadTilt += (reloadW - this.reloadTilt) * (1 - Math.exp(-12 * dt));
-    this.placeWeapon(this.aimShown);
-
-    // ---- 6) arms, hands, fingers
-    this.holdWeapon(f.reload);
-
-    // ---- 7) near or far, and the far model's pose
+    // ---- 7a) near or far (only the near model gets body contact: the far one is a few pixels tall)
     const near = f.pixelsPerMetre === null ? true : this.lod.choose(f.pixelsPerMetre);
+
+    // ---- 5-6b) the weapon, the arms on it, and the arms kept off her body
+    const contact = this.bodyContact && near && !!this.clear && this.clear.samples > 0;
+    // the gun's standoff eases back in when it can (a 3D offset: out of her skin, the way her skin faces where it touched)
+    const so = this.standoff, len = so.length();
+    if (len > 0) so.multiplyScalar(Math.max(0, len - STANDOFF_BACK * dt) / len);
+    let inside = 0;
+    for (let i = 0; i < 6; i++) {
+      this.placeWeapon(this.aimShown, so);
+      this.holdWeapon(f.reload);
+      if (!contact) break;
+      inside = this.clearArms(f.reload !== null);
+      if (inside <= 0.002) break;
+      // the hand itself is in her: hold the gun that much further out, along the way out of her skin there
+      const n = this.pushOut, fw = _v1.set(Math.sin(this.aimShown), 0, -Math.cos(this.aimShown)), lf = _v2.crossVectors(UP, fw).normalize();
+      so.x += n.dot(fw) * (inside + 0.004); so.y += n.y * (inside + 0.004); so.z += n.dot(lf) * (inside + 0.004);
+      if (so.length() > STANDOFF_MOST) so.setLength(STANDOFF_MOST);
+    }
+    if (!contact) so.set(0, 0, 0);
+    this.shown.standoffCm = Math.round(so.length() * 1000) / 10;
+    this.shown.insideCm = Math.round(inside * 1000) / 10;
+
+    // ---- 7b) the far model's pose
     if (near !== this.shown.near) {
       for (const m of this.nearMeshes) m.visible = near;
       for (const m of this.farMeshes) m.visible = !near;
@@ -402,7 +445,7 @@ export class HumanCharacter {
   }
 
   /** Where the weapon goes: its anchor on the body by its hold, aimed along the aim, with recoil, low carry and reload tilt. */
-  private placeWeapon(aim: number): void {
+  private placeWeapon(aim: number, standoff: THREE.Vector3 | null = null): void {
     if (!this.weapon) return;
     const S = this.bones.get('upperArm_R');
     if (!S) return;
@@ -421,6 +464,7 @@ export class HumanCharacter {
     const [af, au, al] = h === 'shoulder' ? [0.1, 0.03 + 0.05 * belly, 0.02] : h === 'hip' ? [0.16 + 0.06 * belly, -0.4 + 0.08 * belly, -0.05 - 0.2 * belly] : [0.0, 0.06, -0.06];
     anchor.addScaledVector(fwd, af * unit).addScaledVector(UP, au * unit).addScaledVector(left, al * unit);
     anchor.addScaledVector(fwd, -this.def.kick * this.recoil * unit);
+    if (standoff) anchor.addScaledVector(fwd, standoff.x * unit).addScaledVector(UP, standoff.y * unit).addScaledVector(left, standoff.z * unit);   // v0.3.48: held further out to keep her hands clear of her
     // the weapon's turn: its +Z along the aim, +Y up, +X her left; then pitch (low carry, recoil, reload) and roll (reload)
     const basis = _m1.makeBasis(left, UP, fwd);
     const q = new THREE.Quaternion().setFromRotationMatrix(basis);
@@ -559,6 +603,95 @@ export class HumanCharacter {
     if (palm && pr) { palm.quaternion.copy(pr); palm.updateMatrixWorld(true); }
     // (how far the palm's contact is from where it was sent, cm: 0 when the arm reaches)
     this.shown.missCm[side] = Math.round((rest.contact.clone().applyMatrix4(hand.matrixWorld).distanceTo(point) / scale) * 1000) / 10;
+  }
+
+  /**
+   * v0.3.48 BODY CONTACT (bodyClear.ts). For each arm (right first, then left, which then sees the right where it now
+   * is): balls on its upper arm, elbow and forearm; if any is inside her (plus the 2 cm gap), the elbow swings round the
+   * shoulder-wrist line — the hand stays exactly on its grip — to the nearest clear spot her shoulder can reach
+   * (not above it, not far behind her). Returns how deep the forearm / wrist / palm still are (metres): those can only be
+   * cleared by holding the gun further out (update()).
+   */
+  private clearArms(reloading = false): number {
+    const c = this.clear!, u = UNITS_PER_METRE;
+    c.place(['torso', 'legs', 'head', 'armL', 'armR', 'handL', 'handR'], u);
+    const fwd = this.weaponDir([0, 0, 1], new THREE.Vector3()).setY(0).normalize();
+    // her left (from her chest, not the gun): tells her sides from her front
+    const chest = this.bones.get('chest');
+    if (chest) { const fwdBody = _v1.copy(this.clear!.forward).transformDirection(chest.matrixWorld).setY(0).normalize(); c.left.crossVectors(UP, fwdBody).normalize(); }
+    let handIn = 0;
+    for (const side of ['R', 'L'] as const) {
+      const other = side === 'R' ? 'L' : 'R';
+      const groups: BodyGroup[] = ['torso', 'legs', other === 'L' ? 'armL' : 'armR', other === 'L' ? 'handL' : 'handR'];
+      const upper = this.bones.get(`upperArm_${side}`), lower = this.bones.get(`lowerArm_${side}`), hand = this.bones.get(`hand_${side}`);
+      if (!upper || !lower || !hand) continue;
+      const r = c.radius[side];
+      const S = worldPos(upper, new THREE.Vector3()), E = worldPos(lower, new THREE.Vector3()), W = worldPos(hand, new THREE.Vector3());
+      const ball = new THREE.Vector3();
+      const armCost = (e: THREE.Vector3): number => {
+        let t = 0;
+        t += c.depth(ball.copy(S).lerp(e, 0.5), r.upper, groups, S);
+        t += c.depth(ball.copy(S).lerp(e, 0.8), r.upper, groups, S);
+        t += c.depth(ball.copy(e), (r.upper + r.fore) / 2, groups, S);
+        t += c.depth(ball.copy(e).lerp(W, 0.25), r.fore, groups, S);
+        t += c.depth(ball.copy(e).lerp(W, 0.5), r.fore, groups, S);
+        return t;
+      };
+      // the elbow's circle round the shoulder-wrist line
+      const axis = W.clone().sub(S).normalize();
+      const C = S.clone().addScaledVector(axis, E.clone().sub(S).dot(axis));
+      const rv = E.clone().sub(C);
+      const at = (deg: number, out: THREE.Vector3) => out.copy(rv).applyAxisAngle(axis, (deg * Math.PI) / 180).add(C);
+      const top = Math.max(E.y, S.y - BODY_CLEAR.elbowBelow * u);
+      const ok = (e: THREE.Vector3) => e.y <= top + 1e-6 && e.clone().sub(S).dot(fwd) >= -BODY_CLEAR.elbowBehind * u;
+      const cand = new THREE.Vector3();
+      let chosen = 0;
+      const prev = (this.swing[side] * 180) / Math.PI;
+      // keep last frame's swing while it still needs one (easing back toward none), else find the nearest clear swing
+      const eased = prev * Math.exp(-SWING_BACK * Math.max(1e-3, this.frameDt));
+      if (armCost(E) > 0 || Math.abs(prev) > 0.5) {
+        let best = Infinity;
+        const tries = [eased, 0];
+        for (let d = BODY_CLEAR.swingStep; d <= BODY_CLEAR.swingMost; d += BODY_CLEAR.swingStep) tries.push(d, -d);
+        for (const deg of tries) {
+          at(deg, cand);
+          if (deg !== 0 && !ok(cand)) continue;
+          const cost = armCost(cand);
+          if (cost <= 1e-4) { chosen = deg; best = 0; break; }
+          if (cost < best - 1e-4) { best = cost; chosen = deg; }
+        }
+      }
+      this.swing[side] = (chosen * Math.PI) / 180;
+      this.shown.swingDeg[side] = Math.round(chosen);
+      if (Math.abs(chosen) > 1e-3) this.swingElbow(side, at(chosen, new THREE.Vector3()), W);
+      // what only the gun can clear: the forearm's far end, the wrist, the palm
+      const E2 = worldPos(lower, new THREE.Vector3()), W2 = worldPos(hand, new THREE.Vector3());
+      const palm = this.asset.hands[side].contact.clone().applyMatrix4(hand.matrixWorld);
+      // (only her body counts here: both hands are on the same gun, so they move out together and can't part)
+      const bodyOnly: BodyGroup[] = ['torso', 'legs', 'head'];
+      // (while reloading her support hand goes to her belt on purpose: that never moves the gun)
+      if (!(reloading && side === 'L')) for (const [pt, rad] of [[ball.copy(E2).lerp(W2, 0.75), r.fore], [W2, r.wrist], [palm, r.palm]] as [THREE.Vector3, number][]) {
+        const d = c.depth(pt, rad, bodyOnly, S);
+        if (d > handIn) { handIn = d; this.pushOut.copy(c.lastNormal); }
+      }
+      c.place([side === 'R' ? 'armR' : 'armL', side === 'R' ? 'handR' : 'handL'], u);
+    }
+    return handIn;
+  }
+
+  /** Swing an arm's elbow to `elbow` (world) with its wrist kept at `wrist` and its hand's turn kept. */
+  private swingElbow(side: 'L' | 'R', elbow: THREE.Vector3, wrist: THREE.Vector3): void {
+    const upper = this.bones.get(`upperArm_${side}`)!, lower = this.bones.get(`lowerArm_${side}`)!, hand = this.bones.get(`hand_${side}`)!;
+    const handTurn = worldQuat(hand, new THREE.Quaternion());
+    const S = worldPos(upper, new THREE.Vector3()), E = worldPos(lower, new THREE.Vector3());
+    _q1.setFromUnitVectors(_v1.copy(E).sub(S).normalize(), _v2.copy(elbow).sub(S).normalize());
+    worldQuat(upper, _q2);
+    setWorldQuat(upper, _q2.premultiply(_q1));
+    const E2 = worldPos(lower, new THREE.Vector3()), W2 = worldPos(hand, new THREE.Vector3());
+    _q1.setFromUnitVectors(_v1.copy(W2).sub(E2).normalize(), _v2.copy(wrist).sub(E2).normalize());
+    worldQuat(lower, _q2);
+    setWorldQuat(lower, _q2.premultiply(_q1));
+    setWorldQuat(hand, handTurn);
   }
 
   /** Curl a hand's fingers round what it holds (each bone from its rest about its own curl axis). */
