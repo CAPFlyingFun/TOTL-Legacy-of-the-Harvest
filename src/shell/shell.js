@@ -82,11 +82,35 @@
     source = 'demo';
    const real = () => source === 'real' && engine;
 
+   // v0.3.45 notifications: centre top, just under the top bar (under the score bar in a battle);
+   // slide down 0.4 s, stay ~2.5 s, slide back up. A new one stacks above the older ones (max 3).
    function toast(s) {
-    $('#toast').textContent = s;
-    $('#toast').classList.add('show');
-    clearTimeout(toastTimer);
-    toastTimer = setTimeout(() => $('#toast').classList.remove('show'), 2000)
+    const box = $('#toasts');
+    if (!box) return;
+    // the same text already showing: just keep it up longer
+    const same = [...box.children].find(t => t.dataset.text === s && !t.classList.contains('out'));
+    if (same) { clearTimeout(same._t); same._t = setTimeout(() => dropToast(same), 2500); return; }
+    const t = document.createElement('div');
+    t.className = 'note';
+    t.dataset.text = s;
+    t.setAttribute('role', 'status');
+    t.textContent = s;
+    box.prepend(t);
+    placeToasts();
+    requestAnimationFrame(() => requestAnimationFrame(() => t.classList.add('in')));
+    t._t = setTimeout(() => dropToast(t), 2500);
+    while (box.children.length > 3) box.lastElementChild.remove();
+   }
+   function dropToast(t) {
+    t.classList.remove('in'); t.classList.add('out');
+    setTimeout(() => t.remove(), 420);
+   }
+   /** Sit just under whatever bar is at the top of this screen. */
+   function placeToasts() {
+    const box = $('#toasts');
+    const bar = current === 'battle' ? $('#battle .battle-meta') : $('#top');
+    const r = bar && bar.offsetParent !== null ? bar.getBoundingClientRect() : null;
+    box.style.top = (r ? Math.round(r.bottom + 8) : 12) + 'px';
    }
 
    function profile() {
@@ -126,9 +150,18 @@
    $$('[data-go]').forEach(b => b.addEventListener('click', () => go(b.dataset.go)));
    $$('[data-back]').forEach(b => b.addEventListener('click', back));
 
-   function modal(title, text, actions) {
+   // v0.3.45 popups: screen centre over a dimmed background, 0.4 s fade (CSS); opts.check = a checkbox
+   function modal(title, text, actions, opts) {
     $('#modal-title').textContent = title;
     $('#modal-text').textContent = text;
+    const chk = $('#modal-check');
+    if (opts && opts.check) {
+     chk.hidden = false;
+     const box = chk.querySelector('input');
+     box.checked = !!opts.check.checked;
+     chk.querySelector('span').textContent = opts.check.label;
+     box.onchange = () => opts.check.onChange(box.checked);
+    } else chk.hidden = true;
     $('#modal-actions').replaceChildren(...actions.map(a => {
      let b = document.createElement('button');
      b.textContent = a[0];

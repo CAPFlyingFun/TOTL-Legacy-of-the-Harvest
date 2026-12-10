@@ -9,13 +9,18 @@ const hp = () => CONFIG.tile.startHp;
 
 /** Seeded random generator so a scenario is repeatable. */
 export function rng(seed: number): () => number {
-  let a = seed >>> 0;
-  return () => {
-    a |= 0; a = (a + 0x6D2B79F5) | 0;
-    let t = Math.imul(a ^ (a >>> 15), 1 | a);
-    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
+  const s = { a: seed >>> 0 };
+  return () => rngNext(s);
+}
+
+/** v0.3.45: the same generator with its state in a plain object, so a saved match can carry on exactly. */
+export function rngNext(s: { a: number }): number {
+  let a = s.a | 0;
+  a = (a + 0x6D2B79F5) | 0;
+  s.a = a;
+  let t = Math.imul(a ^ (a >>> 15), 1 | a);
+  t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+  return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
 }
 
 function applyWidths(grid: TileGrid, widths: number[]): void {

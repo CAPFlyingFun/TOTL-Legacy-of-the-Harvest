@@ -8,6 +8,9 @@ import './shell/shell.js';
 import { Game } from './game';
 import { DevMenu } from './dev/devMenu';
 import { setupPwa } from './pwa/pwa';
+import { shell } from './shell/shellApi';
+import { whenSplashDone } from './pwa/splash';
+import { askBeforeClear, setAskBeforeClear } from './progression/savedMatch';
 import { setupViewport } from './viewport';
 import { UpgradesPanel } from './ui/upgradesPanel';
 import { bindVisualPanel } from './ui/visualSettings';
@@ -47,6 +50,14 @@ game.setDevOpener(() => dev.open());
 game.loadAssets();
 new UpgradesPanel(game.progress);   // v0.3.26: real permanent upgrades on the Upgrades screen
 setupPwa();
+// v0.3.45: a competition you left mid-match? Ask once the splash has faded into the menu.
+whenSplashDone(() => { if (shell().currentScreen() === 'home') game.offerResume(); });
+{
+  const ask = document.getElementById('ask-clear') as HTMLInputElement | null;
+  if (ask) { ask.checked = askBeforeClear(); ask.onchange = () => setAskBeforeClear(ask.checked); }
+  // (ticking "Don't ask me again" in the popup changes it: show the current setting each time Settings opens)
+  addEventListener('tovl:action', e => { const d = (e as CustomEvent).detail; if (ask && d?.type === 'navigate' && d.payload?.page === 'settings') ask.checked = askBeforeClear(); });
+}
 
 // Handy in the browser console while testing: TOVL.game.match.grid.counts
 (window as unknown as { TOVL: unknown }).TOVL = { game, dev };

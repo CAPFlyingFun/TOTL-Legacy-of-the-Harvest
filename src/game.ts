@@ -23,6 +23,7 @@ import { EquipPanel } from './ui/equipPanel';
 import { CARD_KINDS } from './ui/placement';
 import { automation } from './ui/automationSettings';
 import { showBattleDetails } from './ui/battleReport';
+import { saveMatch, loadSavedMatch, clearSavedMatch, savedSummary, describeSaved, askBeforeClear, setAskBeforeClear } from './progression/savedMatch';
 
 const VIEW_KEY = 'tovl-view';
 /** v0.3.32: camera follow mode (auto / on / off). */
@@ -81,6 +82,9 @@ export class Game {
   constructor() {
     const canvas = document.getElementById('arena3d') as HTMLCanvasElement;
     this.field = new Battlefield(canvas);
+    // v0.3.45: leaving the app (home screen, app switcher, closing it) freezes the match in a save
+    document.addEventListener('visibilitychange', () => { if (document.hidden) this.saveNow(); });
+    addEventListener('pagehide', () => this.saveNow());
     try { if (localStorage.getItem(VIEW_KEY) === 'tactical') this.view = 'tactical'; } catch { /* no storage */ }
     this.field.setView(this.view);
 
@@ -144,6 +148,8 @@ export class Game {
 
   /* ---------------- match lifecycle ---------------- */
   startQuickBattle(): void {
+    // v0.3.45: a saved competition is never wiped silently — resume it, or clear it and start this one
+    if (this.offerResume(() => this.startQuickBattle())) return;
     const s = shell().getQuickSetup();
     this.start({ duration: s.duration, difficulty: s.difficulty, mode: s.mode, label: 'QUICK / 1v1' });
   }
@@ -151,7 +157,18 @@ export class Game {
   start(opts: MatchOptions): void {
     this.equipPanel?.close();
     // v0.3.26: lock both sides' loadouts now — what you start with is what you finish with
-    this.match = new Match({ ...opts, loadouts: { [TEAM.ORANGE]: this.progress.lockLoadout(), [TEAM.LETTUCE]: opponentLoadout(undefined, CONFIG.unitSlots.botMatchesPlayer ? this.progress.state.unitSlots : CONFIG.unitSlots.max) } });   // v0.3.43: the bot brings as many units as you
+    const m = new Match({ ...opts, loadouts: { [TEAM.ORANGE]: this.progress.lockLoadout(), [TEAM.LETTUCE]: opponentLoadout(undefined, CONFIG.unitSlots.botMatchesPlayer ? this.progress.state.unitSlots : CONFIG.unitSlots.max) } });   // v0.3.43: the bot brings as many units as you
+    this.attach(m, false);
+  }
+
+  /**
+   * Put a match on screen and run it: a new one (start) or a saved one
+   * coming back (v0.3.45 resumeSaved — same camera set-up, paused).
+   */
+  private attach(match: Match, resumed: boolean): void {
+    this.equipPanel?.close();
+    this.match = match;
+    this.saveTimer = 0;
     this.progress.inCompetition = true;
     this.touchAim = this.mouseAim = null; this.fireDrag = null; this.fireUiKey = ''; this.moveState = '';
     this.heldAim = null; this.stick = null; this.stickCenter = null; this.field.rig.setYaw(0);
@@ -170,6 +187,58 @@ export class Game {
     this.pushHud(true);
     shell().setStatus(MODE_TEXT[this.match.mode]);
     shell().emit('engine-match-start', { duration: this.match.duration, difficulty: this.match.difficulty, mode: this.match.mode });
+    if (resumed) {
+      // back where it froze, paused, with the pause menu up so you can get your bearings
+      requestAnimationFrame(() => document.getElementById('pause')?.click());
+    }
+  }
+
+  /* ---------------- v0.3.45 saved competition ---------------- */
+  private saveTimer = 0;
+  /** Freeze the running match (a real one — never the Edit-HUD preview). */
+  saveNow(): void {
+    const m = this.match;
+    if (!m || this.hudPreview || m.phase !== 'running' || !this.isActive()) return;
+    saveMatch(m);
+  }
+
+  /** Load the saved match and carry on (paused). */
+  resumeSaved(): void {
+    const m = loadSavedMatch();
+    if (!m) { shell().toast('That saved competition couldn’t be loaded'); return; }
+    m.collisionMode = this.collisionMode;
+    this.attach(m, true);
+  }
+
+  /**
+   * "Resume your competition?" — on opening the app (after the splash) and
+   * before starting a new match while one is saved (`then` = start it).
+   */
+  offerResume(then?: () => void): boolean {
+    const s = savedSummary();
+    if (!s) return false;
+    shell().modal('Resume your competition?', describeSaved(s), [
+      ['Yes', () => this.resumeSaved(), true],
+      ['No', () => this.confirmClear(then)]
+    ]);
+    return true;
+  }
+
+  /** "No": clear it — after asking once more, unless you ticked "Don't ask me again". */
+  private confirmClear(then?: () => void): void {
+    const s = savedSummary();
+    const clear = () => {
+      clearSavedMatch();
+      shell().toast(s?.story ? `${s.story} will start over` : 'Competition cleared');
+      then?.();
+    };
+    if (!askBeforeClear()) { clear(); return; }
+    let dontAsk = false;
+    shell().modal('Clear this competition?',
+      s?.story ? 'Your progress in it will be lost and this story game will start over.' : 'Your progress in it will be lost.', [
+        ['Clear', () => { if (dontAsk) setAskBeforeClear(false); clear(); }, true],
+        ['Back', () => this.offerResume(then)]
+      ], { check: { label: "Don't ask me again", checked: false, onChange: v => { dontAsk = v; } } });
   }
 
   /** Portrait phones start zoomed to the grid width around the commander (v0.2.1). */
@@ -189,6 +258,7 @@ export class Game {
 
   private finish(r: MatchResult): void {
     this.placement.cancel(); this.equipPanel.close();
+    clearSavedMatch();   // v0.3.45: it's over — nothing to resume
     const title = r.winner === 'orange' ? 'Victory' : r.winner === 'lettuce' ? 'Defeat' : 'Draw';
     this.progress.inCompetition = false;
     // v0.3.26: competition reward, paid once and only for a completed match
@@ -212,6 +282,8 @@ export class Game {
       this.frameDt = dt;
       this.applyControls(m);
       m.update(dt);
+      // v0.3.45: keep a fresh save (iOS can close the app in the background without warning)
+      if (!m.paused && m.phase === 'running' && (this.saveTimer += dt) >= 5) { this.saveTimer = 0; this.saveNow(); }
       this.updateFireButton(m);
       this.updateMoveStatus(m);
       const s = shell().getSettings();
@@ -277,7 +349,11 @@ export class Game {
   render(): void { /* the frame loop draws every frame */ }
   pause(v: boolean): void { if (this.match) { this.match.paused = v; this.last = performance.now(); this.pushHud(true); } }
   end(reason: 'surrender' | 'dev' = 'surrender'): void { this.match?.end(reason); }
-  abandon(): void { this.placement.cancel(); this.equipPanel.close(); this.match = null; this.field.setMatch(null); this.progress.inCompetition = false; }
+  /** Leave the battle without ending it. v0.3.45: a real match stays saved (resume it later); `keep = false` for the HUD preview. */
+  abandon(keep = true): void {
+    if (keep) this.saveNow();
+    this.placement.cancel(); this.equipPanel.close(); this.match = null; this.field.setMatch(null); this.progress.inCompetition = false;
+  }
   zoomIn(): void { this.field.rig.zoomCenter(CONFIG.camera.buttonStep); }
   zoomOut(): void { this.field.rig.zoomCenter(1 / CONFIG.camera.buttonStep); }
   fit(): void { this.field.rig.fit(); }
@@ -649,7 +725,7 @@ export class Game {
     if (saved) shell().toast('Control layout saved');
     if (this.hudPreview) {
       this.hudPreview = false;
-      this.abandon();
+      this.abandon(false);
       shell().back();   // return to Settings
       return;
     }

@@ -8,7 +8,7 @@
 import { CONFIG, TEAM, WEAPONS, STARTING_WEAPON, type TeamId, type WeaponStats } from "./config";
 import { TileGrid } from './grid';
 import { SpatialHash } from './spatial';
-import { rng } from './scenarios';
+import { rngNext } from './scenarios';
 import type { CollisionMode, Mover } from './movement';
 import { Commander } from './commander';
 import type { Weapon } from './weapon';
@@ -185,7 +185,9 @@ export class Match {
   captureEnergy: boolean;
   captureEnergyPerTile: number;
   /** Match random numbers (AI target picks). Seeded so a match can be replayed. */
-  readonly rand: () => number;
+  /** v0.3.45: the random generator's state (saved with the match) and the generator itself. */
+  readonly rngState: { a: number };
+  rand: () => number;
 
   // ---- the player's commander, exposed for the controls / UI / tests
   get mode(): ControlMode { return this.player.control; }
@@ -216,7 +218,8 @@ export class Match {
     this.difficulty = opts.difficulty || 'Normal';
     this.label = opts.label || 'QUICK / 1v1';
     this.timeLeft = this.duration;
-    this.rand = rng(opts.seed ?? ((Date.now() ^ (Math.random() * 0x7fffffff)) >>> 0));
+    this.rngState = { a: (opts.seed ?? ((Date.now() ^ (Math.random() * 0x7fffffff)) >>> 0)) >>> 0 };
+    this.rand = () => rngNext(this.rngState);
     const defs: Record<string, WeaponStats> = {};
     for (const k in WEAPONS) defs[k] = { ...WEAPONS[k] };
     this.defs = defs;
@@ -602,6 +605,14 @@ export class Match {
   private add(e: Entity): Entity { this.entities.push(e); this.spatial.insert(e); return e; }
 
   onEnd(fn: (r: MatchResult) => void): void { this.endListeners.push(fn); }
+
+  /** v0.3.45: called after a saved match is loaded (src/sim/snapshot.ts) — rebuild what can't be saved. */
+  afterRestore(): void {
+    this.rand = () => rngNext(this.rngState);
+    this.endListeners = [];
+    this.events.length = 0;
+    this.acc = 0;
+  }
 
   /**
    * v0.3.23 smooth drawing: where to DRAW an entity this frame. The sim moves

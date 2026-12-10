@@ -59,6 +59,11 @@ const TEXT: Record<Phase, string> = {
 export function splashCanUpdate(): boolean { return phase === 'checking' || phase === 'downloading' || phase === 'latest'; }
 export function splashShowing(): boolean { return phase !== 'done'; }
 
+/** v0.3.45: run once the launch splash has faded away (right away if it already has). */
+const whenDone: (() => void)[] = [];
+export function whenSplashDone(fn: () => void): void { if (phase === 'done') fn(); else whenDone.push(fn); }
+function splashDone(): void { for (const fn of whenDone.splice(0)) fn(); }
+
 /** Start the launch splash (called once, as early as possible). */
 export function startSplash(): void {
   const v = $('sp-ver'); if (v) v.textContent = 'v' + VERSION;
@@ -143,7 +148,7 @@ function fadeOut(): void {
 /** Black → the menu: hide the splash art, then fade the black away over 1 s. */
 function fadeIn(): void {
   const el = $('splash');
-  if (!el) { phase = 'done'; return; }
+  if (!el) { phase = 'done'; splashDone(); return; }
   el.classList.add('sp-blackout');            // art and panel hidden, only the black cover shows
   document.documentElement.classList.remove('sp-from-update');
   black(1);
@@ -151,6 +156,7 @@ function fadeIn(): void {
     phase = 'done';
     el.style.display = 'none';
     el.classList.remove('sp-blackout');
+    splashDone();
   });
 }
 

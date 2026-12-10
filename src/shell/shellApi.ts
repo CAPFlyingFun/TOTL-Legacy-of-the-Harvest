@@ -25,7 +25,8 @@ export interface ShellApi {
   battleSource(): 'demo' | 'real';
   currentScreen(): string;
   toast(text: string): void;
-  modal(title: string, text: string, actions: [string, () => void, boolean?][]): void;
+  /** v0.3.45: opts.check adds a checkbox under the text (e.g. "Don't ask me again"). */
+  modal(title: string, text: string, actions: [string, () => void, boolean?][], opts?: { check?: { label: string; checked: boolean; onChange: (v: boolean) => void } }): void;
   getQuickSetup(): { difficulty: string; duration: number; mode: 'manual' | 'semi' | 'auto' };
   beginRealBattle(opts: { label?: string }): void;
   showResults(r: { title: string; orange: number; lettuce: number; reason: string; reward?: ShellReward }): void;

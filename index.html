@@ -2068,6 +2068,45 @@
   .card-unit.lock small.short { display: block; font-size: 10px; color: #ffd27a; margin-top: 2px }
   .card-unit.lock.empty span { color: #9fc3df }
 
+
+  /* ---- v0.3.45 popups + notifications, styled after the loading panel ----
+     angled corners, an orange → cyan → green glowing edge, dark panel, Exo 2 */
+  .dialog-back { display: grid; visibility: hidden; opacity: 0; pointer-events: none; transition: opacity .4s ease, visibility 0s linear .4s; z-index: 60; background: #02070fd0 }
+  .dialog-back.open { visibility: visible; opacity: 1; pointer-events: auto; transition: opacity .4s ease }
+  .dialog { position: relative; width: min(100%, 380px); padding: 0; border: 0; background: none; box-shadow: none; border-radius: 0;
+   transform: scale(.94); transition: transform .4s cubic-bezier(.2, .9, .3, 1.2);
+   filter: drop-shadow(-6px 0 14px #ff8a1f66) drop-shadow(6px 0 14px #6be82e66) drop-shadow(0 0 10px #2fc8ff55) }
+  .dialog-back.open .dialog { transform: scale(1) }
+  .dlg-frame, .note { --cut: 18px }
+  .dlg-frame { position: absolute; inset: 0; clip-path: polygon(var(--cut) 0, calc(100% - var(--cut)) 0, 100% var(--cut), 100% calc(100% - var(--cut)), calc(100% - var(--cut)) 100%, var(--cut) 100%, 0 calc(100% - var(--cut)), 0 var(--cut));
+   background: linear-gradient(90deg, #ff8a1f, #ffb347 18%, #36c8ff 40%, #2fa8ff 60%, #b8f27a 82%, #5fe02a) }
+  .dlg-frame::after { content: ''; position: absolute; inset: 3px; clip-path: inherit;
+   background: radial-gradient(ellipse at 50% 0%, #1d4166 0%, transparent 60%), linear-gradient(180deg, #0f2440, #081427 70%, #0a1a30) }
+  .dlg-body { position: relative; padding: 26px 24px 22px; text-align: center }
+  .dlg-mark { display: block; width: 46px; height: 4px; margin: -12px auto 12px; background: repeating-linear-gradient(115deg, #59e4ff 0 6px, transparent 6px 10px); filter: drop-shadow(0 0 4px #2fc8ff) }
+  .dialog h2 { margin: 0 0 10px; font-family: 'Exo 2', system-ui, sans-serif; font-style: italic; font-weight: 800; font-size: 22px; letter-spacing: .01em; text-transform: none;
+   color: #f4f8ff; text-shadow: 0 2px 6px #000a, 0 0 12px #6ac8ff80 }
+  .dialog p { margin: 0 auto; max-width: 30em; color: #b9d6ef; font-size: 14px; line-height: 1.5 }
+  .dlg-check { display: flex; align-items: center; justify-content: center; gap: 8px; margin-top: 14px; font-size: 13px; color: #cfe6fa; cursor: pointer }
+  .dlg-check input { width: 20px; height: 20px; accent-color: #36c8ff }
+  .dlg-check[hidden] { display: none }
+  .dialog .stack { margin-top: 18px; display: grid; gap: 10px }
+  .dialog .stack button { min-height: 46px; font-family: 'Exo 2', system-ui, sans-serif; font-style: italic; font-weight: 800; font-size: 16px; letter-spacing: .02em;
+   border: 1px solid #4f86ad; background: linear-gradient(180deg, #17324f, #0d1f36); clip-path: polygon(10px 0, calc(100% - 10px) 0, 100% 50%, calc(100% - 10px) 100%, 10px 100%, 0 50%) }
+  .dialog .stack button.primary { border-color: #6fe2ff; color: #fff; background: linear-gradient(180deg, #1aa5d8, #0f6b9e); text-shadow: 0 1px 3px #0008 }
+  .reduced .dialog-back, .reduced .dialog { transition: none }
+
+  .toasts { position: fixed; left: 50%; top: 12px; transform: translateX(-50%); z-index: 70; display: flex; flex-direction: column; align-items: center; gap: 6px; pointer-events: none; width: max-content; max-width: min(92vw, 440px) }
+  .note { position: relative; padding: 9px 22px; font-family: 'Exo 2', system-ui, sans-serif; font-style: italic; font-weight: 700; font-size: 14px; color: #f2f8ff; text-align: center;
+   --cut: 10px; clip-path: polygon(var(--cut) 0, calc(100% - var(--cut)) 0, 100% 50%, calc(100% - var(--cut)) 100%, var(--cut) 100%, 0 50%);
+   background: linear-gradient(90deg, #ff8a1f, #36c8ff 35%, #2fa8ff 65%, #5fe02a); text-shadow: 0 1px 3px #000c;
+   opacity: 0; transform: translateY(-14px); transition: opacity .4s ease, transform .4s ease }
+  .note::before { content: ''; position: absolute; inset: 2px; z-index: -1; clip-path: inherit; background: linear-gradient(180deg, #13304f, #0a1a30) }
+  .note { isolation: isolate }
+  .note.in { opacity: 1; transform: translateY(0) }
+  .note.out { opacity: 0; transform: translateY(-14px) }
+  .reduced .note { transition: opacity .2s }
+
   /* Every tap is a plain tap: disables iOS double-tap zoom without delaying taps */
   * {
    touch-action: manipulation
@@ -2956,7 +2995,7 @@
   <div class="sp-art"></div>
   <div class="sp-load"><div class="sp-bar"><i id="sp-fill"></i></div><b class="sp-t1" id="sp-text">Loading…</b><span class="sp-t2" id="sp-sub">Loading game systems… 0%</span></div>
   <div class="sp-black" id="sp-black"></div>
-  <div class="sp-ver" id="sp-ver">v0.3.44</div>
+  <div class="sp-ver" id="sp-ver">v0.3.45</div>
  </div>
  <main class="app" id="app">
   <header class="top" id="top">
@@ -2971,7 +3010,7 @@
   <section id="home" class="screen home active">
    <div class="hero" role="img" aria-label="Team Orange versus Team Lettuce, futuristic arena artwork from approved concept"></div>
    <div class="home-menu"><button class="menu orange" data-go="campaign"><span class="mi">⚑</span><span class="mt"><strong>Campaign</strong><small>Battle through story operations</small></span><span class="arrow">›</span></button><button class="menu green" data-go="quick"><span class="mi">⚔</span><span class="mt"><strong>Quick Battle</strong><small>Jump into a territory battle</small></span><span class="arrow">›</span></button><button class="menu purple" data-go="upgrades"><span class="mi">⬡</span><span class="mt"><strong>Upgrades</strong><small>Research and strengthen your team</small></span><span class="arrow">›</span></button><button class="menu blue" data-go="settings"><span class="mi">⚙</span><span class="mt"><strong>Settings</strong><small>Customize your experience</small></span><span class="arrow">›</span></button></div>
-   <div class="foot">HD retro tactical · <span id="build-version">v0.3.44</span> · 3D arena</div>
+   <div class="foot">HD retro tactical · <span id="build-version">v0.3.45</span> · 3D arena</div>
   </section>
   <section id="campaign" class="screen">
    <header class="head"><button class="iconbtn" data-back aria-label="Back">‹</button>
@@ -3055,6 +3094,11 @@
         <div class="seg" data-seg="quality"><button data-value="Low">Low</button><button data-value="Medium">Med</button><button data-value="High">High</button><button data-value="Ultra">Ultra</button></div>
        </div><label class="setting-row"><span>60 FPS target</span><input class="switch" type="checkbox" data-setting="fps"></label><label class="setting-row"><span>VFX / particles</span><input class="switch" type="checkbox" data-setting="vfx"></label>
       </div>
+      <div class="panel">
+       <h2>Saved competition</h2>
+       <label class="setting-row"><span>Ask again before clearing a saved competition</span><input class="switch" type="checkbox" id="ask-clear"></label>
+       <p class="muted">Leaving the app mid-match saves it; opening the app asks whether to resume it.</p>
+      </div>
       <div class="panel" id="char-panel">
        <h2>🧑 Characters</h2>
        <label class="setting-row"><span>Human characters <small class="muted">off = robot commanders</small></span><input class="switch" type="checkbox" data-char="on"></label>
@@ -3110,7 +3154,7 @@
      <div class="setting-page" data-setting-page="account">
       <div class="panel">
        <h2>⟳ App updates</h2>
-       <div class="setting-row"><span>Installed version</span><strong id="app-version">v0.3.44</strong></div>
+       <div class="setting-row"><span>Installed version</span><strong id="app-version">v0.3.45</strong></div>
        <p class="muted" id="update-status" role="status">Checks automatically when the app opens, when you come back to it, and every 30 minutes.</p><button class="primary cyan full" id="check-updates">Check for updates</button>
       </div>
       <div class="panel">
@@ -3198,12 +3242,17 @@
  </main>
  <div class="dialog-back" id="modal" role="dialog" aria-modal="true" aria-labelledby="modal-title">
   <div class="dialog">
-   <h2 id="modal-title">Paused</h2>
-   <p id="modal-text"></p>
-   <div class="stack" id="modal-actions"></div>
+   <div class="dlg-frame" aria-hidden="true"></div>
+   <div class="dlg-body">
+    <i class="dlg-mark" aria-hidden="true"></i>
+    <h2 id="modal-title">Paused</h2>
+    <p id="modal-text"></p>
+    <label class="dlg-check" id="modal-check" hidden><input type="checkbox"><span></span></label>
+    <div class="stack" id="modal-actions"></div>
+   </div>
   </div>
  </div>
- <div class="toast" id="toast" role="status"></div>
+ <div class="toasts" id="toasts" aria-live="polite"></div>
  <script type="module" src="/src/main.ts"></script>
 </body>
 
