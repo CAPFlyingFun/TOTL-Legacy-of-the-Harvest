@@ -2022,7 +2022,7 @@
   body:has(#home.active) .app:before { display: none }
   .home .hero { display: none }
   .home { justify-content: flex-end; padding-bottom: 8px }
-  .home .foot { text-shadow: 0 1px 3px #000; color: #b9d3ea }
+  .home .foot { color: #e4f1ff; font-weight: 700; text-shadow: 0 0 2px #000, 0 0 3px #000, 0 1px 4px #000, 0 0 10px rgba(0, 0, 0, .9) }   /* readable over the bright floor glow */
   @media (max-height: 500px) and (min-width: 650px) {
    .home { justify-content: center; padding-bottom: 0 }
    .home .hero { display: block; visibility: hidden }   /* keeps the left column free for the banner art */
@@ -2916,7 +2916,7 @@
  <div id="splash" aria-live="polite">
   <div class="sp-art"></div>
   <div class="sp-load"><div class="sp-bar"><i id="sp-fill"></i></div><b class="sp-t1" id="sp-text">Loading…</b><span class="sp-t2" id="sp-sub">Loading game systems… 0%</span></div>
-  <div class="sp-ver" id="sp-ver">v0.3.40</div>
+  <div class="sp-ver" id="sp-ver">v0.3.41</div>
  </div>
  <main class="app" id="app">
   <header class="top" id="top">
@@ -2931,7 +2931,7 @@
   <section id="home" class="screen home active">
    <div class="hero" role="img" aria-label="Team Orange versus Team Lettuce, futuristic arena artwork from approved concept"></div>
    <div class="home-menu"><button class="menu orange" data-go="campaign"><span class="mi">⚑</span><span class="mt"><strong>Campaign</strong><small>Battle through story operations</small></span><span class="arrow">›</span></button><button class="menu green" data-go="quick"><span class="mi">⚔</span><span class="mt"><strong>Quick Battle</strong><small>Jump into a territory battle</small></span><span class="arrow">›</span></button><button class="menu purple" data-go="upgrades"><span class="mi">⬡</span><span class="mt"><strong>Upgrades</strong><small>Research and strengthen your team</small></span><span class="arrow">›</span></button><button class="menu blue" data-go="settings"><span class="mi">⚙</span><span class="mt"><strong>Settings</strong><small>Customize your experience</small></span><span class="arrow">›</span></button></div>
-   <div class="foot">HD retro tactical · <span id="build-version">v0.3.40</span> · 3D arena</div>
+   <div class="foot">HD retro tactical · <span id="build-version">v0.3.41</span> · 3D arena</div>
   </section>
   <section id="campaign" class="screen">
    <header class="head"><button class="iconbtn" data-back aria-label="Back">‹</button>
@@ -3070,7 +3070,7 @@
      <div class="setting-page" data-setting-page="account">
       <div class="panel">
        <h2>⟳ App updates</h2>
-       <div class="setting-row"><span>Installed version</span><strong id="app-version">v0.3.40</strong></div>
+       <div class="setting-row"><span>Installed version</span><strong id="app-version">v0.3.41</strong></div>
        <p class="muted" id="update-status" role="status">Checks automatically when the app opens, when you come back to it, and every 30 minutes.</p><button class="primary cyan full" id="check-updates">Check for updates</button>
       </div>
       <div class="panel">
