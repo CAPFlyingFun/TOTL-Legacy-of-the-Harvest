@@ -812,9 +812,8 @@ export class HumanCharacter {
       const shared = mesh.material as THREE.Material, bones: number[] = [];
       head.traverse(o => { const k = sk.skeleton.bones.indexOf(o as THREE.Bone); if (k >= 0 && bones.length < HEAD_BONES) bones.push(k); });
       if (!bones.length) continue;
-      // (her hair is left out whole, as in GDM's hideHairPatch: a ponytail hangs on bones of its own)
-      const name = (mesh.userData.materialName as string | undefined) ?? shared.name ?? '';
-      const own = hideHeadMaterial(shared, bones, /hair/i.test(name) || /hair/i.test(mesh.name));
+      // (her hair stays ON, Joshua 2026-12-10: only what sits on her skull goes with it; her ponytail still shows)
+      const own = hideHeadMaterial(shared, bones);
       this.headOwn.set(mesh, { shared, own });
       mesh.material = own;
     }
