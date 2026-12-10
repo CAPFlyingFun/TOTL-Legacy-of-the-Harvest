@@ -2,7 +2,9 @@
    Launch splash + "Updating…" screen (v0.3.37)
 
    The splash is plain HTML at the top of index.html, so it covers the
-   screen from the very first paint. This file drives its loading bar:
+   screen from the very first paint (art: public/assets/splash/, set in
+   index.html's CSS — portrait / landscape scene + the loading panel).
+   This file drives its loading bar and the two lines of text:
 
      checking     slow, CHECK_RATE %/s, while we ask the server whether a
                   newer version exists
@@ -23,9 +25,6 @@
    doesn't show the splash again — only a fresh launch does.
    ===================================================================== */
 import { VERSION } from '../sim/config';
-
-/** Splash art. Add the files to public/assets/splash/ and set the paths here. */
-const SPLASH_ART: { portrait?: string; landscape?: string } = {};
 
 const CHECK_RATE = 8;        // %/s while checking
 const DOWNLOAD_RATE = 30;    // %/s while an update downloads
@@ -64,8 +63,6 @@ export function splashShowing(): boolean { return phase !== 'done'; }
 /** Start the launch splash (called once, as early as possible). */
 export function startSplash(): void {
   const v = $('sp-ver'); if (v) v.textContent = 'v' + VERSION;
-  applyArt();
-  addEventListener('resize', applyArt);
   let saved: Saved | null = null;
   try { saved = JSON.parse(sessionStorage.getItem(STATE_KEY) || 'null'); sessionStorage.removeItem(STATE_KEY); } catch { /* no storage */ }
   if (saved) { p = Math.min(100, saved.p); base = saved.t; setPhase('finishing'); }   // just updated: carry on
@@ -144,17 +141,9 @@ function setPhase(ph: Phase): void {
 
 function draw(): void {
   const f = $('sp-fill'); if (f) f.style.width = p.toFixed(1) + '%';
-  const n = $('sp-pct'); if (n) n.textContent = Math.floor(p) + '%';
+  const n = $('sp-sub'); if (n) n.textContent = `${phase === 'updating' || phase === 'installing' ? 'Installing new version' : 'Loading game systems'}… ${Math.floor(p)}%`;
 }
 
 function elapsed(): number { return base + performance.now() - startedAt; }
 function save(s: Saved): void { try { sessionStorage.setItem(STATE_KEY, JSON.stringify(s)); } catch { /* no storage */ } }
 
-/** Portrait or landscape art, whichever fits the screen (placeholder if none yet). */
-function applyArt(): void {
-  const el = $('splash'), art = el?.querySelector<HTMLElement>('.sp-art');
-  if (!el || !art) return;
-  const src = innerWidth > innerHeight ? SPLASH_ART.landscape ?? SPLASH_ART.portrait : SPLASH_ART.portrait ?? SPLASH_ART.landscape;
-  el.classList.toggle('has-art', !!src);
-  if (src) art.style.backgroundImage = `url("${src}")`;
-}
