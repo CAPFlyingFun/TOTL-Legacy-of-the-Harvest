@@ -13,7 +13,9 @@
    Each frame (`update`), in this order:
      1. its speed and the way it moves, from where it was last frame
      2. legs and upper body: the legs go the way it moves (or backpedal),
-        the upper body twists the rest of the way to the aim (humanMath.ts)
+        the upper body twists the rest of the way to the aim (humanMath.ts);
+        v0.3.49 HEAD-LED (bodyTurn.ts, GDM's): head first, then shoulders,
+        torso and feet, each a moment behind
      3. the movement clip for that speed (idle, walk, jog, run, sprint),
         played fast enough that the feet keep their place, from the clip set
         nearest her belly (Mary's at 0, 100, 200 %)
@@ -37,6 +39,7 @@ import type { HandRest, HumanAsset, HumanId } from './library';
 import { bellyWeights, bodyYaw, ease, LodChooser, nearestClipBelly, paceFor, reloadStage, UNITS_PER_METRE, wrapAngle, type HumanPalette, type PaceName } from './humanMath';
 import { weaponDef, type HandHold, type WeaponDef, type WeaponMaterials } from './weapons';
 import { BodyClear, BODY_CLEAR, type BodyGroup } from './bodyClear';
+import { BodyTurn } from './bodyTurn';
 
 /** What the game tells a character each frame (room units; TOTL's facing angles: 0 = up the field). */
 export interface HumanFrame {
@@ -68,13 +71,11 @@ export interface HumanLook {
 
 const UP = new THREE.Vector3(0, 1, 0);
 /** how quickly the shown speed and leg direction follow the real ones (per second) */
-const SPEED_EASE = 10, LEGS_EASE = 9, AIM_EASE = 14;
+const SPEED_EASE = 10, AIM_EASE = 14;
 /** v0.3.48: how fast the gun comes back in once her hands are clear of her (metres a second), and an elbow's swing back (per second) */
 const STANDOFF_BACK = 0.04, SWING_BACK = 1.5;
 /** v0.3.48: the furthest out the gun is ever held for that (metres) */
 const STANDOFF_MOST = 0.15;
-/** the twist's share by spine bone (they add up to 1) */
-const TWIST_SHARE: readonly [string, number][] = [['spine', 0.25], ['spine2', 0.25], ['chest', 0.5]];
 /** a clip change fades over this long (seconds) */
 const CLIP_FADE = 0.25;
 /** sprinting with no shot for this long, the weapon is carried low (seconds) */
@@ -169,6 +170,11 @@ export class HumanCharacter {
   private speed = 0;
   private aimShown: number | null = null;
   private legsShown: number | null = null;
+  /** v0.3.49: the five turning bands (head leads), and how far she stands still (0 moving .. 1 standing) */
+  private readonly bands = new BodyTurn();
+  private standW = 1;
+  /** v0.3.49: 'first' syncs the bands at once (for the first-person camera); 'third' gives the head-led delay chain */
+  view: 'first' | 'third' = 'third';
   private recoil = 0;
   /** this frame's dt (for the elbow's ease back) */
   private frameDt = 1 / 60;
@@ -176,7 +182,7 @@ export class HumanCharacter {
   private lowCarry = 0;
   private reloadTilt = 0;
   /** what the pose did this frame, for tests and the preview's readout */
-  readonly shown = { pace: 'idle' as PaceName, timeScale: 1, backwards: false, twistDeg: 0, near: true, clip: 'idle', reloadStage: '', missCm: { L: 0, R: 0 }, standoffCm: 0, swingDeg: { L: 0, R: 0 }, insideCm: 0 };
+  readonly shown = { pace: 'idle' as PaceName, timeScale: 1, backwards: false, twistDeg: 0, near: true, clip: 'idle', reloadStage: '', missCm: { L: 0, R: 0 }, bandsDeg: { head: 0, shoulders: 0, belly: 0, feet: 0, base: 0 }, standoffCm: 0, swingDeg: { L: 0, R: 0 }, insideCm: 0 };
 
   constructor(private readonly asset: HumanAsset, look: HumanLook, shadow: { geometry: THREE.BufferGeometry; material: THREE.Material }) {
     this.id = asset.id;
@@ -353,14 +359,22 @@ export class HumanCharacter {
     this.speed = this.velocity.length() / UNITS_PER_METRE;
     const move = this.speed > 0.25 ? Math.atan2(this.velocity.x, -this.velocity.y) : null;
 
-    // ---- 2) legs and twist
+    // ---- 2) HEAD-LED TURNING (v0.3.49, GDM's bodyTurn.ts): her head turns to the aim first, then her shoulders, torso
+    //      and feet follow, each a moment behind; standing still, all of her comes round within 1.3 s.
+    //      (Visual only: the gun still points exactly along the aim, so shots never leave a gun pointing elsewhere.)
     this.aimShown = this.aimShown === null ? f.aim : turn(this.aimShown, f.aim, dt, AIM_EASE);
     const want = bodyYaw(this.aimShown, move);
-    const legsWanted = move === null ? want.legs + BLADE * BLADE_FEET : want.legs;
-    this.legsShown = this.legsShown === null ? legsWanted : turn(this.legsShown, legsWanted, dt, LEGS_EASE);
-    const twist = Math.max(-1.22, Math.min(1.22, wrapAngle(this.aimShown + BLADE - this.legsShown)));
+    this.bands.step(dt, { view: this.view, look: this.aimShown, move: move === null ? null : want.legs });
+    // (the shooter's bladed stance: standing, her feet turned a little with her chest; moving, her legs go her way)
+    this.standW += ((move === null ? 1 : 0) - this.standW) * (1 - Math.exp(-6 * dt));
+    this.legsShown = wrapAngle(this.bands.feet + BLADE * BLADE_FEET * this.standW);
+    const chestYaw = this.bands.shoulders + BLADE;
+    const spineInc = clampA(wrapAngle(this.bands.belly - this.legsShown), 0.8);
+    const chestInc = clampA(wrapAngle(chestYaw - (this.legsShown + spineInc)), 0.8);
+    const headInc = clampA(wrapAngle(this.bands.head - (this.legsShown + spineInc + chestInc)), 1.3);
     this.shown.backwards = want.backwards;
-    this.shown.twistDeg = Math.round((twist * 180) / Math.PI);
+    this.shown.twistDeg = Math.round(((spineInc + chestInc) * 180) / Math.PI);
+    this.shown.bandsDeg = { head: deg(this.bands.head), shoulders: deg(this.bands.shoulders), belly: deg(this.bands.belly), feet: deg(this.bands.feet), base: deg(this.bands.base) };
 
     // ---- 3) the clip for this speed
     const pace = paceFor(this.speed);
@@ -376,8 +390,9 @@ export class HumanCharacter {
     this.root.rotation.y = Math.PI - this.legsShown;
     this.root.updateMatrixWorld(true);
 
-    // ---- 4) the spine twisted to the aim (TOTL's facing turns clockwise seen from above: the world turn is -twist)
-    this.twistSpine(-twist);
+    // ---- 4) the bands laid on her spine, neck and head (TOTL's facing turns clockwise seen from above: the world turn is
+    //      the negative) — torso on her lower spine, shoulders on her upper spine and chest, head on her neck and skull
+    this.twistBones([['spine', -spineInc], ['spine2', -chestInc * 0.4], ['chest', -chestInc * 0.6], ['neck', -headInc * 0.3], ['neck2', -headInc * 0.3], ['head', -headInc * 0.4]]);
 
     // ---- 5) the weapon placed
     this.sinceShot = f.shot ? 0 : this.sinceShot + dt;
@@ -425,23 +440,26 @@ export class HumanCharacter {
     return at < 0 ? this.asset.clipBellies[0] ?? 0 : Number(name.slice(at + 1));
   }
 
-  /** Turn the spine bones about the world's up by `angle` (radians), shared out (spine 25 %, spine2 25 %, chest 50 %). */
-  private twistSpine(angle: number): void {
-    if (Math.abs(angle) < 1e-4) return;
+  /**
+   * Turn bones about the world's up, each by its own angle (radians) — added up the chain, as each bone carries the ones
+   * above it. v0.3.49: the five bands (spine, spine2 + chest, neck + neck2 + head).
+   */
+  private twistBones(list: readonly [string, number][]): void {
     // (each bone's parent's world turn BEFORE any change: the turns all go about the same world axis, so they add)
     const parents: [THREE.Bone, THREE.Quaternion, number][] = [];
-    for (const [name, share] of TWIST_SHARE) {
-      const b = this.bones.get(name); if (!b) continue;
-      parents.push([b, worldQuat(b.parent!, new THREE.Quaternion()), share]);
+    for (const [name, angle] of list) {
+      const b = this.bones.get(name); if (!b || Math.abs(angle) < 1e-5) continue;
+      parents.push([b, worldQuat(b.parent!, new THREE.Quaternion()), angle]);
     }
-    for (const [b, pq, share] of parents) {
+    for (const [b, pq, angle] of parents) {
       // local' = P^-1 * r * P * local   (r about the world's up, P the parent's world turn)
-      _q1.setFromAxisAngle(UP, angle * share);
+      _q1.setFromAxisAngle(UP, angle);
       _q2.copy(pq).invert().multiply(_q1).multiply(pq);
       b.quaternion.premultiply(_q2);
     }
     const first = parents[0]?.[0];
     if (first) first.updateMatrixWorld(true);
+    else this.root.updateMatrixWorld(true);
   }
 
   /** Where the weapon goes: its anchor on the body by its hold, aimed along the aim, with recoil, low carry and reload tilt. */
@@ -734,6 +752,9 @@ function shareSkeleton(model: THREE.Object3D): void {
 
 /** The support hand on a magazine: palm up under it, fingers forward. */
 const MAG_HOLD: HandHold = { n: [0, 1, 0], d: [0, 0, 1], curl: { index: [40, 50, 30], fingers: [45, 55, 35], thumb: [10, 20, 15] } };
+
+const clampA = (a: number, most: number) => Math.max(-most, Math.min(most, a));
+const deg = (a: number) => Math.round((wrapAngle(a) * 180) / Math.PI);
 
 /** Rotate angle `from` toward `to` the short way, easing at `rate` a second. */
 function turn(from: number, to: number, dt: number, rate: number): number {
