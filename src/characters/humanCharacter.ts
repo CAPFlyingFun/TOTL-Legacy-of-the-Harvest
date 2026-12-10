@@ -41,6 +41,7 @@ import { weaponDef, type HandHold, type WeaponDef, type WeaponMaterials } from '
 import { BodyClear, BODY_CLEAR, type BodyGroup } from './bodyClear';
 import { BodyTurn } from './bodyTurn';
 import { TurnSmoother } from './turnSmoother';
+import { FootPlant } from './footPlant';
 
 /** What the game tells a character each frame (room units; TOTL's facing angles: 0 = up the field). */
 export interface HumanFrame {
@@ -175,6 +176,10 @@ export class HumanCharacter {
   private readonly bands = new BodyTurn();
   /** v0.3.50: the shown aim's smooth turn */
   private readonly smooth = new TurnSmoother();
+  /** v0.3.51: planted feet while standing */
+  private readonly feet = new FootPlant();
+  private readonly homeL = new THREE.Vector3(); private readonly homeR = new THREE.Vector3();
+  private readonly fwdG = new THREE.Vector3(); private readonly leftG = new THREE.Vector3(); private readonly tgtG = new THREE.Vector3();
   private standW = 1;
   /** v0.3.49: 'first' syncs the bands at once (for the first-person camera); 'third' gives the head-led delay chain */
   view: 'first' | 'third' = 'third';
@@ -185,7 +190,7 @@ export class HumanCharacter {
   private lowCarry = 0;
   private reloadTilt = 0;
   /** what the pose did this frame, for tests and the preview's readout */
-  readonly shown = { pace: 'idle' as PaceName, timeScale: 1, backwards: false, twistDeg: 0, near: true, clip: 'idle', reloadStage: '', missCm: { L: 0, R: 0 }, aimLagDeg: 0, bandsDeg: { head: 0, shoulders: 0, belly: 0, feet: 0, base: 0 }, standoffCm: 0, swingDeg: { L: 0, R: 0 }, insideCm: 0 };
+  readonly shown = { pace: 'idle' as PaceName, timeScale: 1, backwards: false, twistDeg: 0, near: true, clip: 'idle', reloadStage: '', missCm: { L: 0, R: 0 }, aimLagDeg: 0, footSteps: 0, bandsDeg: { head: 0, shoulders: 0, belly: 0, feet: 0, base: 0 }, standoffCm: 0, swingDeg: { L: 0, R: 0 }, insideCm: 0 };
 
   constructor(private readonly asset: HumanAsset, look: HumanLook, shadow: { geometry: THREE.BufferGeometry; material: THREE.Material }) {
     this.id = asset.id;
@@ -400,6 +405,10 @@ export class HumanCharacter {
     // ---- 4) the bands laid on her spine, neck and head (TOTL's facing turns clockwise seen from above: the world turn is
     //      the negative) — torso on her lower spine, shoulders on her upper spine and chest, head on her neck and skull
     this.twistBones([['spine', -spineInc], ['spine2', -chestInc * 0.4], ['chest', -chestInc * 0.6], ['neck', -headInc * 0.3], ['neck2', -headInc * 0.3], ['head', -headInc * 0.4]]);
+
+    // ---- 4b) v0.3.51 PLANTED FEET (footPlant.ts, GDM's footGround rules): standing, each foot stays where it was put
+    //      down and she turns over them, stepping round a foot at a time; walking / running, the clip's feet
+    this.plantFeet(dt, pace.name === 'idle');
 
     // ---- 5) the weapon placed
     this.sinceShot = f.shot ? 0 : this.sinceShot + dt;
@@ -628,6 +637,56 @@ export class HumanCharacter {
     if (palm && pr) { palm.quaternion.copy(pr); palm.updateMatrixWorld(true); }
     // (how far the palm's contact is from where it was sent, cm: 0 when the arm reaches)
     this.shown.missCm[side] = Math.round((rest.contact.clone().applyMatrix4(hand.matrixWorld).distanceTo(point) / scale) * 1000) / 10;
+  }
+
+  /** v0.3.51: standing, her legs reach down to her planted feet (footPlant.ts); moving, the clip's feet. */
+  private plantFeet(dt: number, standing: boolean): void {
+    const fl = this.bones.get('foot_L'), fr = this.bones.get('foot_R');
+    if (!fl || !fr || this.legsShown === null) return;
+    const u = UNITS_PER_METRE, yaw = this.legsShown!;
+    const home: [THREE.Vector3, THREE.Vector3] = [worldPos(fl, this.homeL), worldPos(fr, this.homeR)];
+    const fwd = this.fwdG.set(Math.sin(yaw), 0, -Math.cos(yaw)), left = this.leftG.crossVectors(UP, fwd).normalize();
+    this.feet.step(dt, standing, home, yaw, fwd, left, u);
+    const w = this.feet.weight;
+    this.shown.footSteps = this.feet.steps;
+    if (w <= 0.001) return;
+    for (let i = 0; i < 2; i++) {
+      const st = this.feet.feet[i]; if (!st.planted) continue;
+      const side = i === 0 ? 'L' : 'R';
+      const foot = i === 0 ? fl : fr, H = home[i];
+      const target = this.tgtG.set(H.x + (st.x - H.x) * w, H.y + this.feet.lift(i) * u * w, H.z + (st.z - H.z) * w);
+      const turnBy = -wrapAngle(st.heading - yaw) * w;   // TOTL clockwise → a world turn the other way
+      this.reachLeg(side, target, turnBy, foot);
+    }
+  }
+
+  /** Two-bone reach for a leg: its ankle to `ankle` (world), the knee bending the way the pose bends it, the foot turned
+   *  about the world's up by `turnBy` from the pose's. */
+  private reachLeg(side: 'L' | 'R', ankle: THREE.Vector3, turnBy: number, foot: THREE.Bone): void {
+    const upper = this.bones.get(`upperLeg_${side}`), lower = this.bones.get(`lowerLeg_${side}`);
+    if (!upper || !lower) return;
+    const footTurn = worldQuat(foot, new THREE.Quaternion());
+    const H = worldPos(upper, new THREE.Vector3()), K = worldPos(lower, new THREE.Vector3()), A = worldPos(foot, new THREE.Vector3());
+    const a = K.distanceTo(H), b = A.distanceTo(K);
+    // the pose's knee direction (out from the hip-ankle line) as the pole
+    const ha = A.clone().sub(H), pole = K.clone().sub(H).addScaledVector(ha.clone().normalize(), -K.clone().sub(H).dot(ha.clone().normalize()));
+    if (pole.lengthSq() < 1e-8) pole.copy(this.fwdG);
+    pole.normalize();
+    const toT = ankle.clone().sub(H);
+    const d = Math.min(a + b - 1e-4, Math.max(Math.abs(a - b) + 1e-3, toT.length()));
+    const dir = toT.normalize();
+    const cosA = Math.max(-1, Math.min(1, (a * a + d * d - b * b) / (2 * a * d)));
+    const sinA = Math.sqrt(1 - cosA * cosA);
+    const p = pole.addScaledVector(dir, -pole.dot(dir)); if (p.lengthSq() < 1e-8) return; p.normalize();
+    const knee = H.clone().addScaledVector(dir, a * cosA).addScaledVector(p, a * sinA);
+    _q1.setFromUnitVectors(_v1.copy(K).sub(H).normalize(), _v2.copy(knee).sub(H).normalize());
+    worldQuat(upper, _q2); setWorldQuat(upper, _q2.premultiply(_q1));
+    const K2 = worldPos(lower, new THREE.Vector3()), A2 = worldPos(foot, new THREE.Vector3());
+    const reach = H.clone().addScaledVector(dir, d);
+    _q1.setFromUnitVectors(_v1.copy(A2).sub(K2).normalize(), _v2.copy(reach).sub(K2).normalize());
+    worldQuat(lower, _q2); setWorldQuat(lower, _q2.premultiply(_q1));
+    _q1.setFromAxisAngle(UP, turnBy);
+    setWorldQuat(foot, footTurn.premultiply(_q1));
   }
 
   /**
