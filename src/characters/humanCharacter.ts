@@ -36,7 +36,7 @@
 import * as THREE from 'three';
 import * as SkeletonUtils from 'three/examples/jsm/utils/SkeletonUtils.js';
 import type { HandRest, HumanAsset, HumanId } from './library';
-import { bellyWeights, bodyYaw, ease, LodChooser, nearestClipBelly, paceFor, reloadStage, UNITS_PER_METRE, wrapAngle, type HumanPalette, type PaceName } from './humanMath';
+import { bellyWeights, bodyYaw, ease, LodChooser, nearestClipBelly, paceFor, reloadStage, TIME_SCALE_RANGE, UNITS_PER_METRE, wrapAngle, type HumanPalette, type PaceName } from './humanMath';
 import { weaponDef, type HandHold, type WeaponDef, type WeaponMaterials } from './weapons';
 import { BodyClear, BODY_CLEAR, type BodyGroup } from './bodyClear';
 import { BodyTurn } from './bodyTurn';
@@ -163,6 +163,8 @@ export class HumanCharacter {
   private swing = { L: 0, R: 0 };
   /** the way out of her skin where a hand was deepest (world) */
   private pushOut = new THREE.Vector3();
+  /** v0.3.52: walking / running feet held to the ground (tests: off measures the clip alone) */
+  strideLock = true;
   /** v0.3.48: body contact on/off (tests and the dev menu) */
   bodyContact = true;
 
@@ -178,6 +180,9 @@ export class HumanCharacter {
   private readonly smooth = new TurnSmoother();
   /** v0.3.51: planted feet while standing */
   private readonly feet = new FootPlant();
+  /** v0.3.52: which foot is down through each walk / run clip, and each foot's lock while she moves */
+  private strides: Map<string, { L: Uint8Array; R: Uint8Array; n: number; speed: number }> = new Map();
+  private readonly locks = { L: { down: false, w: 0, x: 0, z: 0, lastX: 0, lastZ: 0, seen: false }, R: { down: false, w: 0, x: 0, z: 0, lastX: 0, lastZ: 0, seen: false } };
   private readonly homeL = new THREE.Vector3(); private readonly homeR = new THREE.Vector3();
   private readonly fwdG = new THREE.Vector3(); private readonly leftG = new THREE.Vector3(); private readonly tgtG = new THREE.Vector3();
   private standW = 1;
@@ -190,7 +195,7 @@ export class HumanCharacter {
   private lowCarry = 0;
   private reloadTilt = 0;
   /** what the pose did this frame, for tests and the preview's readout */
-  readonly shown = { pace: 'idle' as PaceName, timeScale: 1, backwards: false, twistDeg: 0, near: true, clip: 'idle', reloadStage: '', missCm: { L: 0, R: 0 }, aimLagDeg: 0, footSteps: 0, bandsDeg: { head: 0, shoulders: 0, belly: 0, feet: 0, base: 0 }, standoffCm: 0, swingDeg: { L: 0, R: 0 }, insideCm: 0 };
+  readonly shown = { pace: 'idle' as PaceName, timeScale: 1, backwards: false, twistDeg: 0, near: true, clip: 'idle', reloadStage: '', missCm: { L: 0, R: 0 }, aimLagDeg: 0, footSteps: 0, heldSlideCmS: 0, feetDown: 0, lockOffCm: 0, bandsDeg: { head: 0, shoulders: 0, belly: 0, feet: 0, base: 0 }, standoffCm: 0, swingDeg: { L: 0, R: 0 }, insideCm: 0 };
 
   constructor(private readonly asset: HumanAsset, look: HumanLook, shadow: { geometry: THREE.BufferGeometry; material: THREE.Material }) {
     this.id = asset.id;
@@ -236,7 +241,59 @@ export class HumanCharacter {
     const body = this.nearMeshes.find(m => (m as THREE.SkinnedMesh).isSkinnedMesh && ((m.userData.materialName as string | undefined) ?? (m.material as THREE.Material).name) === 'body') as THREE.SkinnedMesh | undefined;
     if (body) this.clear = new BodyClear(body, this.bones);
     this.applyLook(look, true);
+    this.measureStrides();
     this.play('idle', 0, 1);
+  }
+
+  /**
+   * v0.3.52 WHICH FOOT IS DOWN, measured from each walk / jog / run / sprint clip once (shared by every copy of this
+   * character): the clip is stepped through at 48 points; a foot is DOWN where its ankle is within 1.5 cm (or 15 % of its
+   * lift) of its lowest. The clips run on the spot, so this is where the foot carries her in each stride.
+   */
+  private measureStrides(): void {
+    let tables = STRIDES.get(this.asset.id);
+    if (!tables) {
+      tables = new Map();
+      STRIDES.set(this.asset.id, tables);
+      const fl = this.bones.get('foot_L'), fr = this.bones.get('foot_R');
+      if (fl && fr) {
+        const save = this.root.matrixWorld.clone();
+        this.root.position.set(0, 0, 0); this.root.rotation.set(0, 0, 0); this.root.updateMatrixWorld(true);
+        const N = 48, inv = UNITS_PER_METRE;
+        for (const [name, clip] of Object.entries(this.asset.clips)) {
+          if (!/^(walk|jog|run|sprint)/.test(name)) continue;
+          const action = this.actions.get(name)!;
+          action.reset().play(); action.setEffectiveWeight(1);
+          for (const other of this.actions.values()) if (other !== action) other.stop();
+          const P = { L: [] as THREE.Vector3[], R: [] as THREE.Vector3[] };
+          for (let i = 0; i < N; i++) {
+            for (const [b, q, p] of this.rests) { b.quaternion.copy(q); b.position.copy(p); }
+            action.time = (i / N) * clip.duration; this.mixer.update(0);
+            this.root.updateMatrixWorld(true);
+            P.L.push(worldPos(fl, new THREE.Vector3()).divideScalar(inv)); P.R.push(worldPos(fr, new THREE.Vector3()).divideScalar(inv));
+          }
+          // DOWN = low (within 1.5 cm or 15 % of its lift of its lowest) AND going back under her (the clip runs on the spot:
+          // a foot carrying her moves back as she would move forward; a swinging foot moves forward)
+          const down = (pts: THREE.Vector3[]) => {
+            const h = pts.map(v => v.y), lo = Math.min(...h), hi = Math.max(...h), cut = lo + Math.max(0.01, 0.08 * (hi - lo));
+            const vel = pts.map((_, i) => pts[(i + 1) % N].clone().sub(pts[(i - 1 + N) % N]).setY(0));
+            const fwd = new THREE.Vector3();
+            pts.forEach((v, i) => { if (v.y > cut) fwd.add(vel[i]); });   // the swing goes forward
+            if (fwd.lengthSq() < 1e-10) fwd.set(0, 0, 1); fwd.normalize();
+            const d = Uint8Array.from(pts, (v, i) => (v.y <= cut && vel[i].dot(fwd) <= 0 ? 1 : 0));
+            // how fast a foot that carries her goes back under her: the clip's own ground speed (m/s at time scale 1)
+            let sum = 0, k = 0;
+            d.forEach((on, i) => { if (on) { sum += vel[i].length() / 2 / (clip.duration / N); k++; } });
+            return { d, speed: k ? sum / k : 0 };
+          };
+          const dl = down(P.L), dr = down(P.R);
+          tables.set(name, { L: dl.d, R: dr.d, n: N, speed: (dl.speed + dr.speed) / 2 });
+          action.stop();
+        }
+        this.root.matrixWorld.copy(save);
+      }
+    }
+    this.strides = tables;
   }
 
   /** The boots, one skinned mesh in place of their 8 rigid pieces (library.ts `boots`), bound to the model's skeleton. */
@@ -393,7 +450,14 @@ export class HumanCharacter {
     const ts = pace.timeScale * (want.backwards ? -1 : 1);
     if (pace.name !== this.shown.pace || nearestClipBelly(this.asset.clipBellies, this.look.belly) !== this.clipBellyNow()) this.play(pace.name, CLIP_FADE, ts);
     else if (this.playing) this.playing.timeScale = ts;
-    this.shown.pace = pace.name; this.shown.timeScale = ts;
+    // v0.3.52: played at the clip's MEASURED ground speed (how fast its planted foot goes back under her), so her feet
+    // keep their place: the export's nominal speeds were up to a few cm a second off
+    const measured = this.strides.get(this.shown.clip)?.speed ?? 0;
+    if (measured > 0.2 && this.playing && pace.name !== 'idle') {
+      const k = Math.min(TIME_SCALE_RANGE[1], Math.max(TIME_SCALE_RANGE[0], this.speed / measured));
+      this.playing.timeScale = k * (want.backwards ? -1 : 1);
+    }
+    this.shown.pace = pace.name; this.shown.timeScale = this.playing?.timeScale ?? ts;
     for (const [b, q, p] of this.rests) { b.quaternion.copy(q); b.position.copy(p); }
     this.mixer.update(dt);
 
@@ -409,6 +473,8 @@ export class HumanCharacter {
     // ---- 4b) v0.3.51 PLANTED FEET (footPlant.ts, GDM's footGround rules): standing, each foot stays where it was put
     //      down and she turns over them, stepping round a foot at a time; walking / running, the clip's feet
     this.plantFeet(dt, pace.name === 'idle');
+    // ---- 4c) v0.3.52 MOVING: the foot that carries her is held to the spot it landed on (GDM's footGround, moving part)
+    this.lockStride(dt, pace.name !== 'idle');
 
     // ---- 5) the weapon placed
     this.sinceShot = f.shot ? 0 : this.sinceShot + dt;
@@ -660,6 +726,45 @@ export class HumanCharacter {
     }
   }
 
+  /**
+   * v0.3.52 WALKING / RUNNING FEET (after GDM's footGround.ts): the clip says which foot is down at this point of its
+   * stride (`measureStrides`); a foot coming down is held to the spot where it landed, its leg reaching to it, for as
+   * long as it carries her; it may be held at most 7 cm from where the clip has it (past that it slips along, as a real
+   * foot does); it is let go over 0.08 s as it lifts. Distances in metres times the character's own scale.
+   */
+  private lockStride(dt: number, moving: boolean): void {
+    const table = moving && this.playing ? this.strides.get(this.shown.clip) : undefined;
+    const u = UNITS_PER_METRE;
+    let slide = 0, n = 0;
+    this.shown.lockOffCm = 0;
+    for (const side of ['L', 'R'] as const) {
+      const lk = this.locks[side], foot = this.bones.get(`foot_${side}`);
+      if (!foot) continue;
+      const pose = worldPos(foot, new THREE.Vector3());
+      let down = false;
+      if (table && this.playing) {
+        const ph = ((this.playing.time / this.playing.getClip().duration) % 1 + 1) % 1;
+        down = table[side][Math.min(table.n - 1, Math.floor(ph * table.n))] === 1;
+      }
+      if (down && !lk.down) { lk.x = pose.x; lk.z = pose.z; lk.seen = false; }   // it lands here
+      lk.down = down;
+      lk.w = down ? Math.min(1, lk.w + dt / 0.05) : Math.max(0, lk.w - dt / 0.08);
+      if (lk.w <= 0) { lk.seen = false; continue; }
+      // held at most 7 cm from where the clip puts it: past that it slips along
+      const dx = lk.x - pose.x, dz = lk.z - pose.z, off = Math.hypot(dx, dz), most = FOOT_LOCK_MOST * u;
+      this.shown.lockOffCm = Math.max(this.shown.lockOffCm, Math.round(off / u * 1000) / 10);
+      if (off > most) { lk.x = pose.x + (dx / off) * most; lk.z = pose.z + (dz / off) * most; }
+      const t = this.tgtG.set(pose.x + (lk.x - pose.x) * lk.w, pose.y, pose.z + (lk.z - pose.z) * lk.w);
+      if (this.strideLock) this.reachLeg(side, t, 0, foot);
+      // (how far a held foot moved this frame: the slide, for the tests and the readout)
+      const now = worldPos(foot, _v1);
+      if (down && lk.seen) { slide += Math.hypot(now.x - lk.lastX, now.z - lk.lastZ) / u / Math.max(dt, 1e-4); n++; }
+      lk.lastX = now.x; lk.lastZ = now.z; lk.seen = down;
+    }
+    this.shown.heldSlideCmS = n ? Math.round((slide / n) * 1000) / 10 : 0;
+    this.shown.feetDown = (this.locks.L.down ? 1 : 0) + (this.locks.R.down ? 1 : 0);
+  }
+
   /** Two-bone reach for a leg: its ankle to `ankle` (world), the knee bending the way the pose bends it, the foot turned
    *  about the world's up by `turnBy` from the pose's. */
   private reachLeg(side: 'L' | 'R', ankle: THREE.Vector3, turnBy: number, foot: THREE.Bone): void {
@@ -819,6 +924,10 @@ function shareSkeleton(model: THREE.Object3D): void {
 /** The support hand on a magazine: palm up under it, fingers forward. */
 const MAG_HOLD: HandHold = { n: [0, 1, 0], d: [0, 0, 1], curl: { index: [40, 50, 30], fingers: [45, 55, 35], thumb: [10, 20, 15] } };
 
+/** v0.3.52: walk / run clips' foot-down tables, measured once per character (by its id) */
+const STRIDES = new Map<string, Map<string, { L: Uint8Array; R: Uint8Array; n: number; speed: number }>>();
+/** v0.3.52: a held foot may be this far (metres) from where the clip puts it before it slips (GDM's lockMost) */
+const FOOT_LOCK_MOST = 0.07;
 const clampA = (a: number, most: number) => Math.max(-most, Math.min(most, a));
 const deg = (a: number) => Math.round((wrapAngle(a) * 180) / Math.PI);
 
