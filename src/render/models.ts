@@ -16,9 +16,14 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { CONFIG, TEAM, type TeamId } from '../sim/config';
 
-/** v0.3.44 base canopy: the floor's height (characters step up onto it) and the roof's underside. */
-export const BASE_FLOOR_H = 14;
-export const BASE_ROOF_Y = 100;   // floor + John (~67) + headroom
+/**
+ * v0.3.44 base canopy: the floor's height (characters step up onto it) and the roof's underside.
+ * v0.3.46: floor and roof thicknesses swapped — a thin 5-unit floor and a thick 14-unit roof;
+ * the canopy's top stays at 105 as before.
+ */
+export const BASE_FLOOR_H = 5;
+export const BASE_ROOF_T = 14;
+export const BASE_ROOF_Y = 105 - BASE_ROOF_T;   // 91: floor + John (~67) + headroom
 
 export type UnitKind = 'commander' | 'infantry' | 'buzz-saw';
 const TEAM_NAME: Record<number, string> = { [TEAM.ORANGE]: 'orange', [TEAM.LETTUCE]: 'lettuce' };
@@ -209,13 +214,13 @@ export class ModelLibrary {
     const roof = new THREE.Group();
     roof.name = 'roof';
     const slabMat = new THREE.MeshStandardMaterial({ color: 0x24384a, roughness: 0.55, metalness: 0.45, transparent: true });
-    const slab = new THREE.Mesh(new THREE.BoxGeometry(sx + 6, 5, sz + 6), slabMat);
-    slab.position.y = BASE_ROOF_Y + 2.5;
+    const slab = new THREE.Mesh(new THREE.BoxGeometry(sx + 6, BASE_ROOF_T, sz + 6), slabMat);
+    slab.position.y = BASE_ROOF_Y + BASE_ROOF_T / 2;
     const rimMat = new THREE.MeshBasicMaterial({ color: TEAM_COLORS[team].glow, transparent: true });
-    const rimGeoX = new THREE.BoxGeometry(sx + 8, 2, 2), rimGeoZ = new THREE.BoxGeometry(2, 2, sz + 8);
+    const rimGeoX = new THREE.BoxGeometry(sx + 8, 3, 2), rimGeoZ = new THREE.BoxGeometry(2, 3, sz + 8);
     for (const s of [-1, 1]) {
-      const a = new THREE.Mesh(rimGeoX, rimMat); a.position.set(0, BASE_ROOF_Y + 1, s * (sz / 2 + 4));
-      const b = new THREE.Mesh(rimGeoZ, rimMat); b.position.set(s * (sx / 2 + 4), BASE_ROOF_Y + 1, 0);
+      const a = new THREE.Mesh(rimGeoX, rimMat); a.position.set(0, BASE_ROOF_Y + BASE_ROOF_T / 2, s * (sz / 2 + 4));
+      const b = new THREE.Mesh(rimGeoZ, rimMat); b.position.set(s * (sx / 2 + 4), BASE_ROOF_Y + BASE_ROOF_T / 2, 0);
       roof.add(a, b);
     }
     const badge = new THREE.Mesh(
@@ -223,7 +228,7 @@ export class ModelLibrary {
       tex ? new THREE.MeshBasicMaterial({ map: tex, transparent: true, alphaTest: 0.08 })
           : new THREE.MeshBasicMaterial({ color: TEAM_COLORS[team].main, transparent: true })
     );
-    badge.position.y = BASE_ROOF_Y + 5.3;
+    badge.position.y = BASE_ROOF_Y + BASE_ROOF_T + 0.3;
     roof.add(slab, badge);
     roof.userData.mats = [slabMat, rimMat, badge.material];
     g.add(roof);
