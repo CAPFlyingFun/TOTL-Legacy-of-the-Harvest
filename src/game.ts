@@ -27,6 +27,8 @@ import { showBattleDetails } from './ui/battleReport';
 const VIEW_KEY = 'tovl-view';
 /** v0.3.32: camera follow mode (auto / on / off). */
 const FOLLOW_KEY = 'tovl-follow';
+/** v0.3.33: the remembered 3D camera turn / tilt / zoom. */
+const CAM3D_KEY = 'tovl-cam3d';
 const COLLISION_KEY = 'tovl-collision';
 /** Control mode descriptions (status line always matches the active mode). */
 const MODE_TEXT: Record<'manual' | 'semi' | 'auto', string> = {
@@ -174,9 +176,14 @@ export class Game {
   /** Portrait phones start zoomed to the grid width around the commander (v0.2.1). */
   private startView(): void {
     this.field.resize();
-    if (CONFIG.camera.startAtGridWidthInPortrait && innerHeight > innerWidth) {
-      const c = this.match!.commander;
-      this.field.rig.fitGridWidth(c.x, c.y);
+    const c = this.match!.commander, rig = this.field.rig;
+    if (CONFIG.camera.startAtGridWidthInPortrait && innerHeight > innerWidth) rig.fitGridWidth(c.x, c.y);
+    // v0.3.33: a new match starts with the 3D camera you left (turn, tilt, zoom), on your character
+    const cam = this.loadTacticalCam();
+    if (cam) {
+      rig.setYaw(cam.yaw); rig.setPitch(cam.pitch);
+      if (this.view === 'tactical') { rig.zoom = Math.min(rig.maxZoom, Math.max(1, cam.zoom)); rig.cx = c.x; rig.cz = c.y; rig.clamp(); rig.apply(); }
+      this.camSaved = JSON.stringify(cam);
     }
   }
 
@@ -331,7 +338,36 @@ export class Game {
     // right half; Auto: anywhere) or Q / E on PC, and it stays where you leave
     // it. Manual aims where it looks; Semi-Auto / Auto keep aiming by themselves.
     // 2D (or the setting off) eases back to the fixed view.
-    if (!orbit) { rig.yawTarget = 0; rig.updateYaw(this.frameDt); }
+    // v0.3.33: the 3D angle you chose is kept — 2D just shows north-up meanwhile
+    // (updateYaw eases the picture, not your setting), and Semi-Auto / Auto never turn it
+    if (!this.orbitEnabled()) rig.yawTarget = 0;
+    if (!orbit) rig.updateYaw(this.frameDt);
+    this.saveTacticalCam();
+  }
+
+  /**
+   * v0.3.33: remember the 3D camera — turn, tilt and zoom — on this device
+   * ('tovl-cam3d'), saved at most once a second while it changes.
+   */
+  private camSavedAt = 0;
+  private camSaved = '';
+  private saveTacticalCam(): void {
+    if (this.view !== 'tactical') return;
+    const now = performance.now();
+    if (now - this.camSavedAt < 1000) return;
+    this.camSavedAt = now;
+    const r = this.field.rig, v = JSON.stringify({ yaw: +r.yawTarget.toFixed(3), pitch: +r.pitch.toFixed(1), zoom: +r.zoom.toFixed(3) });
+    if (v === this.camSaved) return;
+    this.camSaved = v;
+    try { localStorage.setItem(CAM3D_KEY, v); } catch { /* ignore */ }
+  }
+  /** The remembered 3D camera (or null). */
+  private loadTacticalCam(): { yaw: number; pitch: number; zoom: number } | null {
+    try {
+      const o = JSON.parse(localStorage.getItem(CAM3D_KEY) || 'null');
+      if (!o || ![o.yaw, o.pitch, o.zoom].every(Number.isFinite)) return null;
+      return o;
+    } catch { return null; }
   }
 
   /** Settings → Controls → "3D camera orbit". On unless turned off. */
@@ -437,7 +473,12 @@ export class Game {
     if (phase === 'down' || phase === 'move') {
       if (orbit) {
         // one finger orbits the 3D camera (Manual: you aim where it looks)
-        if (phase === 'move' && sp && this.lookLast) this.field.rig.setYaw(this.field.rig.yaw + (sp.x - this.lookLast.x) * 0.008);
+        if (phase === 'move' && sp && this.lookLast) {
+          const rig = this.field.rig;
+          rig.setYaw(rig.yaw + (sp.x - this.lookLast.x) * 0.008);
+          // v0.3.33: up / down tilts it (down = more overhead, up = lower, toward third-person)
+          rig.setPitch(rig.pitch + (sp.y - this.lookLast.y) * 0.25);
+        }
         this.lookLast = sp ?? null;
         return;
       }

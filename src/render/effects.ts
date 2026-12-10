@@ -10,7 +10,18 @@ import { CONFIG } from '../sim/config';
 import type { Projectile } from '../sim/combat';
 import { TEAM_COLORS } from './models';
 
-const MAX_DOTS = 120, DOT_GAP = 16, MAX_SHOTS = 64, MAX_IMPACTS = 16, IMPACT_TIME = 0.45;
+const MAX_DOTS = 120, DOT_GAP = 16, MAX_SHOTS = 64, MAX_IMPACTS = 24, IMPACT_TIME = 0.55;
+/** v0.3.33 paintball look: radius in room units (36.5 units = 1 m, so about 4.5 cm — a real one is 1.7 cm, a bit bigger to be seen). */
+const BALL_R = 1.6, SHELL_R = 4.6;
+/** Over this distance a ball's drawn path eases from the muzzle onto the simulated line (room units). */
+const MUZZLE_BLEND = 60;
+
+/**
+ * v0.3.33: where a shot starts on screen and where it will come down. Filled
+ * by the battlefield the first time a projectile is drawn (the muzzle of the
+ * weapon / turret / cannon that fired it, and the end of its path).
+ */
+export interface ShotLook { ox: number; oy: number; oh: number; sx: number; sy: number; end: number }
 
 export class CombatEffects {
   readonly group = new THREE.Group();
@@ -18,7 +29,10 @@ export class CombatEffects {
   private reticle: THREE.Mesh;
   private splashBox: THREE.LineSegments;
   private shots: THREE.InstancedMesh;
-  private impacts: { mesh: THREE.Mesh; age: number }[] = [];
+  private impacts: { mesh: THREE.Mesh; age: number; size: number }[] = [];
+  private shells: THREE.InstancedMesh;
+  /** v0.3.33: each projectile's drawn start (muzzle) and end, made the first time it is drawn. */
+  private looks = new WeakMap<Projectile, ShotLook>();
   private reloadRing: THREE.Mesh;
   private reloadMat: THREE.ShaderMaterial;
   private tmp = new THREE.Object3D();
@@ -45,18 +59,22 @@ export class CombatEffects {
     this.reticle.renderOrder = this.splashBox.renderOrder = 7;
     this.reticle.visible = this.splashBox.visible = false;
 
-    // Projectiles: glowing streaks, long along +Z before rotation.
-    const streak = new THREE.CapsuleGeometry(3, 26, 2, 6).rotateX(Math.PI / 2);
-    this.shots = new THREE.InstancedMesh(streak, new THREE.MeshBasicMaterial({ color: 0xffffff, toneMapped: false }), MAX_SHOTS);
+    // v0.3.33 projectiles: small round paintballs (one instanced mesh) and,
+    // apart from them, darker bigger cannon shells (a second one)
+    this.shots = new THREE.InstancedMesh(new THREE.SphereGeometry(BALL_R, 10, 8), new THREE.MeshBasicMaterial({ color: 0xffffff, toneMapped: false }), MAX_SHOTS);
     this.shots.count = 0; this.shots.frustumCulled = false;
     this.shots.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(MAX_SHOTS * 3), 3);
+    this.shells = new THREE.InstancedMesh(new THREE.SphereGeometry(SHELL_R, 14, 10), new THREE.MeshStandardMaterial({ color: 0xffffff, metalness: 0.5, roughness: 0.35, emissive: 0x111111 }), 16);
+    this.shells.count = 0; this.shells.frustumCulled = false;
+    this.shells.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(16 * 3), 3);
 
-    // Impact rings, pooled.
-    const ringGeo = new THREE.RingGeometry(0.75, 1, 32).rotateX(-Math.PI / 2);
+    // v0.3.33 impacts: a paint splat that spreads and fades (one shared splat picture), pooled.
+    const splatGeo = new THREE.PlaneGeometry(2, 2).rotateX(-Math.PI / 2);
+    const splatTex = splatTexture();
     for (let i = 0; i < MAX_IMPACTS; i++) {
-      const mesh = new THREE.Mesh(ringGeo, decal(0xffffff, 0));
+      const mesh = new THREE.Mesh(splatGeo, new THREE.MeshBasicMaterial({ color: 0xffffff, map: splatTex, transparent: true, opacity: 0, depthWrite: false }));
       mesh.visible = false; mesh.renderOrder = 8;
-      this.impacts.push({ mesh, age: IMPACT_TIME });
+      this.impacts.push({ mesh, age: IMPACT_TIME, size: 1 });
       this.group.add(mesh);
     }
 
@@ -80,7 +98,7 @@ export class CombatEffects {
     this.reloadRing = new THREE.Mesh(new THREE.PlaneGeometry(70, 70).rotateX(-Math.PI / 2), this.reloadMat);
     this.reloadRing.renderOrder = 5;
 
-    this.group.add(this.dots, this.reticle, this.splashBox, this.shots, this.reloadRing);
+    this.group.add(this.dots, this.reticle, this.splashBox, this.shots, this.shells, this.reloadRing);
   }
 
   /** Show the aim line from the commander to where the shot would stop, or hide it. */
@@ -109,26 +127,62 @@ export class CombatEffects {
     this.reticle.visible = this.splashBox.visible = true;
   }
 
-  syncProjectiles(list: readonly Projectile[]): void {
-    const n = Math.min(MAX_SHOTS, list.length), c = new THREE.Color();
-    for (let i = 0; i < n; i++) {
+  /**
+   * v0.3.33 — draw the shots. VISUAL ONLY: the simulation's line, speed and
+   * hits are untouched. Each ball leaves its weapon's muzzle (given by `look`
+   * the first time it is seen), eases onto the simulated line within
+   * MUZZLE_BLEND and comes down to the ground where it will stop. Cannon
+   * shells arc high and land on their aim point.
+   */
+  syncProjectiles(list: readonly Projectile[], look?: (p: Projectile) => ShotLook | null): void {
+    const c = this.color;
+    let n = 0, ns = 0;
+    for (let i = 0; i < list.length; i++) {
       const p = list[i];
-      this.tmp.position.set(p.x, 20, p.y);
-      this.tmp.rotation.set(0, Math.atan2(p.dx, p.dy), 0);
-      this.tmp.scale.setScalar(this.k);
-      this.tmp.updateMatrix();
-      this.shots.setMatrixAt(i, this.tmp.matrix);
-      this.shots.setColorAt(i, c.setHex(TEAM_COLORS[p.team].glow).multiplyScalar(1.3));
+      if (!p.alive) continue;
+      let L = this.looks.get(p);
+      if (!L) {
+        L = (look && look(p)) || { ox: p.x - p.dx * p.traveled, oy: p.y - p.dy * p.traveled, oh: 30, sx: p.x - p.dx * p.traveled, sy: p.y - p.dy * p.traveled, end: p.maxRange };
+        this.looks.set(p, L);
+      }
+      const t = p.traveled, end = Math.max(1, L.end), f = Math.min(1, t / end);
+      const b = Math.min(1, t / MUZZLE_BLEND), e = 1 - (1 - b) * (1 - b);       // ease onto the line
+      const x = p.x + (L.ox - L.sx) * (1 - e), y = p.y + (L.oy - L.sy) * (1 - e);
+      if (p.lob) {
+        if (ns >= 16) continue;
+        const h = L.oh * (1 - f) + Math.min(140, end * 0.35) * 4 * f * (1 - f) + SHELL_R * f;
+        this.tmp.position.set(x, h, y);
+        this.tmp.rotation.set(0, 0, 0);
+        this.tmp.scale.setScalar(Math.min(this.k, 1.6));
+        this.tmp.updateMatrix();
+        this.shells.setMatrixAt(ns, this.tmp.matrix);
+        this.shells.setColorAt(ns++, c.setHex(TEAM_COLORS[p.team].glow).multiplyScalar(0.45));
+      } else {
+        if (n >= MAX_SHOTS) continue;
+        // a gentle drop from the muzzle to the ground where the ball stops
+        const h = Math.max(BALL_R, L.oh * (1 - f * f));
+        this.tmp.position.set(x, h, y);
+        this.tmp.rotation.set(0, 0, 0);
+        this.tmp.scale.setScalar(this.k);
+        this.tmp.updateMatrix();
+        this.shots.setMatrixAt(n, this.tmp.matrix);
+        this.shots.setColorAt(n++, c.setHex(TEAM_COLORS[p.team].glow).multiplyScalar(1.15));
+      }
     }
-    this.shots.count = n;
-    this.shots.instanceMatrix.needsUpdate = true;
+    this.shots.count = n; this.shells.count = ns;
+    this.shots.instanceMatrix.needsUpdate = true; this.shells.instanceMatrix.needsUpdate = true;
     if (this.shots.instanceColor) this.shots.instanceColor.needsUpdate = true;
+    if (this.shells.instanceColor) this.shells.instanceColor.needsUpdate = true;
   }
+  private color = new THREE.Color();
 
-  impact(x: number, y: number, team: number): void {
+  /** A paint splat where a shot stopped (bigger for a splash shot such as a cannon shell). */
+  impact(x: number, y: number, team: number, splash = 0): void {
     const slot = this.impacts.reduce((a, b) => (b.age > a.age ? b : a));
     slot.age = 0;
-    slot.mesh.position.set(x, 4, y);
+    slot.size = splash > 0 ? (splash + 0.5) * CONFIG.grid.tile : 6;
+    slot.mesh.position.set(x, 1.2, y);
+    slot.mesh.rotation.y = Math.random() * Math.PI * 2;
     (slot.mesh.material as THREE.MeshBasicMaterial).color.setHex(TEAM_COLORS[team].glow);
     slot.mesh.visible = true;
   }
@@ -171,8 +225,9 @@ export class CombatEffects {
       if (s.age >= IMPACT_TIME) continue;
       s.age += dt;
       const k = Math.min(1, s.age / IMPACT_TIME);
-      s.mesh.scale.setScalar((10 + k * 34) * Math.min(this.k, 1.6));
-      (s.mesh.material as THREE.MeshBasicMaterial).opacity = (1 - k) * 0.9;
+      // splat: pops out fast, then just fades (subtle, so the tile colour change stays the main signal)
+      s.mesh.scale.setScalar(s.size * (0.55 + 0.45 * Math.min(1, k * 4)) * Math.min(this.k, 1.6));
+      (s.mesh.material as THREE.MeshBasicMaterial).opacity = (1 - k) * (1 - k) * 0.85;
       s.mesh.visible = k < 1;
       busy = true;
     }
@@ -181,8 +236,23 @@ export class CombatEffects {
 
   clear(): void {
     for (const r of this.extraRings) r.visible = false;
-    this.dots.count = 0; this.shots.count = 0;
+    this.dots.count = 0; this.shots.count = 0; this.shells.count = 0;
     this.reticle.visible = this.splashBox.visible = false;
     for (const s of this.impacts) { s.age = IMPACT_TIME; s.mesh.visible = false; }
   }
+}
+
+/** v0.3.33: one soft-edged paint splat (white; tinted per team by the material). */
+function splatTexture(): THREE.Texture {
+  const c = document.createElement('canvas');
+  c.width = c.height = 64;
+  const g = c.getContext('2d')!;
+  g.fillStyle = '#fff';
+  g.beginPath(); g.arc(32, 32, 15, 0, Math.PI * 2); g.fill();
+  // a few droplets round it
+  const drops: [number, number, number][] = [[52, 30, 5], [14, 40, 4], [40, 52, 4], [22, 14, 3.5], [48, 12, 3], [8, 22, 2.5], [56, 48, 2.5]];
+  for (const [x, y, r] of drops) { g.beginPath(); g.arc(x, y, r, 0, Math.PI * 2); g.fill(); }
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  return t;
 }

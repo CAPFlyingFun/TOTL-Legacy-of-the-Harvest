@@ -40,8 +40,14 @@ export class CameraRig {
   followMode: FollowMode = 'auto';
   /** performance.now() until which Auto doesn't follow. */
   private holdUntil = 0;
-  /** Tactical view yaw (radians, 0 = looking up the field). v0.3.15 Manual orbit. */
+  /** Tactical view yaw (radians, 0 = looking up the field). v0.3.15 Manual orbit; v0.3.33 full 360°. */
   yaw = 0;
+  /**
+   * v0.3.33 tactical TILT, degrees above the ground (CONFIG.camera.minPitchDeg
+   * = low, close third-person … 89 = overhead). Independent of the
+   * character's movement and aim; remembered by the game between matches.
+   */
+  pitch = CONFIG.camera.tacticalPitchDeg;
   yawTarget = 0;
   /** Set whenever the picture needs redrawing. */
   changed = true;
@@ -68,7 +74,8 @@ export class CameraRig {
     this.viewH = Math.max(1, h);
     const cam = CONFIG.camera, pad = cam.padding * 2;
     this.fitScale = Math.min((this.viewW - pad) / this.worldW, (this.viewH - pad) / this.worldH);
-    this.maxZoom = Math.max(cam.minMaxZoom, cam.maxTileScreenPx / (CONFIG.grid.tile * this.fitScale));
+    // v0.3.33: double the old limit (it was the zoom where a tile is 18 px; about 4.94x on an iPhone 15 Plus)
+    this.maxZoom = Math.max(cam.minMaxZoom, cam.maxTileScreenPx / (CONFIG.grid.tile * this.fitScale)) * cam.zoomBoost;
     this.zoom = Math.min(this.zoom, this.maxZoom);
     this.clamp();
     this.apply();
@@ -92,14 +99,20 @@ export class CameraRig {
       o.updateProjectionMatrix();
     } else {
       // Pull back far enough that the ground area seen is about the same as the top view.
-      const p = this.persp, pitch = THREE.MathUtils.degToRad(CONFIG.camera.tacticalPitchDeg);
+      const p = this.persp, pitch = THREE.MathUtils.degToRad(this.pitch);
       p.fov = CONFIG.camera.tacticalFovDeg;
       p.aspect = this.viewW / this.viewH;
-      const dist = halfH / Math.tan(THREE.MathUtils.degToRad(p.fov / 2)) * Math.sin(pitch) * 1.05;
-      // behind the look point, turned by yaw (0 = from the bottom of the room)
+      // (the original 52° framing keeps its distance; other tilts see the same ground depth)
+      const ref = Math.sin(THREE.MathUtils.degToRad(CONFIG.camera.tacticalPitchDeg));
+      let dist = halfH / Math.tan(THREE.MathUtils.degToRad(p.fov / 2)) * Math.max(ref, Math.sin(pitch) * 0.6 + ref * 0.4) * 1.05;
+      // v0.3.33: never inside a character or the floor
+      dist = Math.max(CONFIG.camera.minCameraDistance, dist);
+      // close up, look at chest height instead of the feet (third-person framing)
+      const lookH = THREE.MathUtils.clamp((600 - dist) / 500, 0, 1) * 30;
       const back = dist * Math.cos(pitch);
-      p.position.set(this.cx - Math.sin(this.yaw) * back, dist * Math.sin(pitch), this.cz + Math.cos(this.yaw) * back);
-      p.lookAt(this.cx, 0, this.cz);
+      // behind the look point, turned by yaw (0 = from the bottom of the room)
+      p.position.set(this.cx - Math.sin(this.yaw) * back, lookH + dist * Math.sin(pitch), this.cz + Math.cos(this.yaw) * back);
+      p.lookAt(this.cx, lookH, this.cz);
       p.near = Math.max(1, dist * 0.05);
       p.far = dist * 6 + 4000;
       p.updateProjectionMatrix();
@@ -125,6 +138,15 @@ export class CameraRig {
     if (Math.abs(d) < 1e-4) { if (this.yaw !== target) { this.yaw = Math.atan2(Math.sin(target), Math.cos(target)); this.apply(); } return; }
     this.yaw += d * (1 - Math.exp(-CONFIG.camera.orbitSpeed * dt));
     this.yaw = Math.atan2(Math.sin(this.yaw), Math.cos(this.yaw));
+    this.clamp();
+    this.apply();
+  }
+
+  /** v0.3.33: tilt the tactical camera (degrees above the ground, clamped to the allowed range). */
+  setPitch(deg: number): void {
+    const c = CONFIG.camera, v = THREE.MathUtils.clamp(deg, c.minPitchDeg, c.maxPitchDeg);
+    if (v === this.pitch) return;
+    this.pitch = v;
     this.clamp();
     this.apply();
   }
@@ -183,6 +205,9 @@ export class CameraRig {
     this.cx = this.worldW / 2;
     this.cz = this.worldH / 2;
     this.following = true;
+    // v0.3.33: the useful full-arena view — straight up the field at the standard tilt
+    this.yaw = this.yawTarget = 0;
+    this.pitch = CONFIG.camera.tacticalPitchDeg;
     this.apply();
   }
 
@@ -261,7 +286,7 @@ export class CameraRig {
       else this.cz = THREE.MathUtils.clamp(this.cz, halfH - pad, Math.max(this.worldH + pad - halfH, gb + hud - halfH));
       return;
     }
-    if (Math.abs(this.yaw) > 1e-3 || Math.abs(this.yawTarget) > 1e-3) {
+    if (Math.abs(this.yaw) > 1e-3 || Math.abs(this.yawTarget) > 1e-3 || this.pitch !== CONFIG.camera.tacticalPitchDeg) {
       // turned camera: any spot on the grid can be centred
       this.cx = THREE.MathUtils.clamp(this.cx, gl, gr);
       this.cz = THREE.MathUtils.clamp(this.cz, gt, gb);

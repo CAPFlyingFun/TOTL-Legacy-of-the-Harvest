@@ -24,7 +24,24 @@ for (const ev of ['gesturestart', 'gesturechange', 'gestureend'])
 const game = new Game();
 bindVisualPanel();   // v0.3.31: Settings → General → Combat feedback
 bindAutomationPanel(() => game.applyAutomation());
-bindCharacterPanel(game.field.humans);   // v0.3.33: Settings → General → Characters   // v0.3.31: Settings → Controls → equipment automation
+bindCharacterPanel(game.field.humans);   // v0.3.33: Settings → General → Characters
+
+/* v0.3.33 iOS: belt and braces for the CSS — on the battle screen a long
+   press never starts a text selection, a callout menu or an image drag
+   (real text fields are left alone). */
+{
+  const battle = document.getElementById('battle');
+  const editable = (t: EventTarget | null) => t instanceof HTMLElement && !!t.closest('input:not([type=range]):not([type=checkbox]), textarea, select, [contenteditable="true"]');
+  const inBattle = (t: EventTarget | null) => !!battle && t instanceof Node && battle.contains(t);
+  document.addEventListener('selectstart', e => { if (inBattle(e.target) && !editable(e.target)) e.preventDefault(); });
+  document.addEventListener('contextmenu', e => { if (inBattle(e.target) && !editable(e.target)) e.preventDefault(); });
+  document.addEventListener('dragstart', e => { if (e.target instanceof HTMLImageElement) e.preventDefault(); });
+  // if iOS still made a selection (e.g. a two-finger gesture that started on the HUD), drop it
+  document.addEventListener('selectionchange', () => {
+    const sel = document.getSelection();
+    if (sel && !sel.isCollapsed && inBattle(sel.anchorNode) && !editable(sel.anchorNode?.parentElement ?? null)) sel.removeAllRanges();
+  });
+}   // v0.3.31: Settings → Controls → equipment automation
 const dev = new DevMenu(game);
 game.setDevOpener(() => dev.open());
 game.loadAssets();

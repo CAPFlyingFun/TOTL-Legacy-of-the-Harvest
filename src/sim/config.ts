@@ -126,7 +126,14 @@ export const CONFIG = {
     tacticalPitchDeg: 52,
     tacticalFovDeg: 38,
     /** Manual + 3D: how fast the camera turns to face your aim (per second). */
-    orbitSpeed: 4
+    orbitSpeed: 4,
+    /** v0.3.33: the closest zoom is this many times the old limit (2 = double). */
+    zoomBoost: 2,
+    /** v0.3.33 tactical tilt range (degrees above the ground): low = close third-person, 89 = straight down. */
+    minPitchDeg: 14,
+    maxPitchDeg: 89,
+    /** v0.3.33: the 3D camera never comes closer than this to what it looks at (room units, 36.5 = 1 m) — no clipping into characters or the floor. */
+    minCameraDistance: 105
   }
 };
 

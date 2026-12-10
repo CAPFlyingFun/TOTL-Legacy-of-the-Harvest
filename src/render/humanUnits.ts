@@ -70,6 +70,13 @@ export class HumanUnits {
     else for (const e of this.entries) { const l = this.lookOf(e.cm); e.ch.setLook({ pregnant: l.pregnant, belly: l.belly }); }
   }
 
+  /** v0.3.33: a commander's weapon muzzle in the world (room units), or null while robots are drawn. */
+  muzzleOf(cm: Commander, out: THREE.Vector3): THREE.Vector3 | null {
+    if (!this.active) return null;
+    const e = this.entries.find(x => x.cm === cm);
+    return e ? e.ch.muzzleWorld(out) : null;
+  }
+
   /** v0.3.33: the look for a commander — yours, or the other side's. */
   lookOf(cm: Commander): CompetitorLook { return cm === this.match?.player ? this.settings.player : this.settings.opponent; }
 

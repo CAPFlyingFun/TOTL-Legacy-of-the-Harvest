@@ -71,7 +71,9 @@ function build(kind: DeployKind, w: number, h: number, team: TeamId, ghost?: THR
     const head = new THREE.Group(); head.name = 'head'; head.position.y = 22;
     const hb = new THREE.Mesh(G.turretHead, pick(m.body)); hb.scale.setScalar(w * t * 0.62);
     const barrel = new THREE.Mesh(G.barrel, pick(m.trim)); barrel.scale.set(w * t * 0.55, w * t * 0.55, 18); barrel.position.set(0, 1, -12);
-    head.add(hb, barrel);
+    // v0.3.33: where its shots leave (the barrel's tip)
+    const mz = new THREE.Object3D(); mz.name = 'muzzle'; mz.position.set(0, 1, -21);
+    head.add(hb, barrel, mz);
     g.add(pad, base, head);
   } else if (kind === 'cannon') {
     // after the card art: dark stepped base with team-colour corners, a team-
@@ -90,7 +92,8 @@ function build(kind: DeployKind, w: number, h: number, team: TeamId, ghost?: THR
     const gun = new THREE.Group(); gun.position.set(0, 11, 0); gun.rotation.x = 0.42;   // tipped up toward the sky
     const barrel = new THREE.Mesh(G.cannonBarrel, pick(ghost ? m.body : DARK)); barrel.scale.set(13, 13, 34); barrel.position.z = -12;
     const muzzle = new THREE.Mesh(G.cannonMuzzle, pick(m.trim)); muzzle.scale.set(13, 13, 6); muzzle.position.z = -29;
-    gun.add(barrel, muzzle);
+    const mz = new THREE.Object3D(); mz.name = 'muzzle'; mz.position.z = -32;   // v0.3.33: shells leave here
+    gun.add(barrel, muzzle, mz);
     if (!ghost) { const bore = new THREE.Mesh(G.cannonBore, BORE); bore.scale.setScalar(13); bore.position.z = -32.1; bore.rotation.y = Math.PI; gun.add(bore); }
     head.add(carriage, hub, gun);
     g.add(head);
@@ -122,6 +125,14 @@ export class EquipmentView {
     this.group.add(this.ring);
     this.sel.rotation.x = -Math.PI / 2; this.sel.renderOrder = 11; this.sel.visible = false;
     this.group.add(this.sel);
+  }
+
+  /** v0.3.33: a piece's muzzle in the world (room units, height as y), or null. */
+  muzzleOf(uid: number, out: THREE.Vector3): THREE.Vector3 | null {
+    const s = this.shown.get(uid), mz = s?.obj.getObjectByName('muzzle');
+    if (!mz) return null;
+    s!.obj.updateMatrixWorld();
+    return mz.getWorldPosition(out);
   }
 
   /** v0.3.29: highlight the piece whose panel is open (0 = none). */

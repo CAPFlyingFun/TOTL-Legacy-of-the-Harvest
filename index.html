@@ -52,6 +52,26 @@
    touch-action: manipulation
   }
 
+  /* v0.3.33 iOS: no text selection, no Copy / Look Up / Translate menu, no
+     image drag-out and no long-press callout anywhere in the game (camera
+     gestures, arena, joystick, FIRE, cards, HUD). Real text fields stay
+     editable and selectable. */
+  html, body, body * {
+   -webkit-user-select: none;
+   user-select: none;
+   -webkit-touch-callout: none;
+   -webkit-tap-highlight-color: transparent
+  }
+  img, canvas, svg { -webkit-user-drag: none; user-drag: none }
+  input, textarea, select, [contenteditable="true"] {
+   -webkit-user-select: text;
+   user-select: text;
+   -webkit-touch-callout: default
+  }
+  input[type=range], input[type=checkbox] { -webkit-user-select: none; user-select: none }
+  /* the battle HUD never scrolls or zooms under a finger */
+  .battle-screen .battle-head, .battle-screen .battle-meta, .battle-screen .energy, .battle-screen .controls, .battle-screen #deck, .battle-screen .map-tools, .battle-screen .arena-wrap > canvas { touch-action: none }
+
   button:disabled {
    opacity: .43;
    cursor: not-allowed
@@ -2838,7 +2858,7 @@
   <section id="home" class="screen home active">
    <div class="hero" role="img" aria-label="Team Orange versus Team Lettuce, futuristic arena artwork from approved concept"></div>
    <div class="home-menu"><button class="menu orange" data-go="campaign"><span class="mi">⚑</span><span class="mt"><strong>Campaign</strong><small>Battle through story operations</small></span><span class="arrow">›</span></button><button class="menu green" data-go="quick"><span class="mi">⚔</span><span class="mt"><strong>Quick Battle</strong><small>Jump into a territory battle</small></span><span class="arrow">›</span></button><button class="menu purple" data-go="upgrades"><span class="mi">⬡</span><span class="mt"><strong>Upgrades</strong><small>Research and strengthen your team</small></span><span class="arrow">›</span></button><button class="menu blue" data-go="settings"><span class="mi">⚙</span><span class="mt"><strong>Settings</strong><small>Customize your experience</small></span><span class="arrow">›</span></button></div>
-   <div class="foot">HD retro tactical · <span id="build-version">v0.3.32</span> · 3D arena</div>
+   <div class="foot">HD retro tactical · <span id="build-version">v0.3.33</span> · 3D arena</div>
   </section>
   <section id="campaign" class="screen">
    <header class="head"><button class="iconbtn" data-back aria-label="Back">‹</button>
@@ -2977,7 +2997,7 @@
      <div class="setting-page" data-setting-page="account">
       <div class="panel">
        <h2>⟳ App updates</h2>
-       <div class="setting-row"><span>Installed version</span><strong id="app-version">v0.3.32</strong></div>
+       <div class="setting-row"><span>Installed version</span><strong id="app-version">v0.3.33</strong></div>
        <p class="muted" id="update-status" role="status">Checks automatically when the app opens, when you come back to it, and every 30 minutes.</p><button class="primary cyan full" id="check-updates">Check for updates</button>
       </div>
       <div class="panel">

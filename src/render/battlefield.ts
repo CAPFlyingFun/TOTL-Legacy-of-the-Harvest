@@ -10,7 +10,8 @@
    models stay, shown whenever the humans are off or not loaded.
    ===================================================================== */
 import * as THREE from 'three';
-import { CONFIG, TEAM } from '../sim/config';
+import { CONFIG, TEAM, type TeamId } from '../sim/config';
+import { traceShot, type Projectile } from '../sim/combat';
 import type { Match } from '../sim/match';
 import type { Commander } from '../sim/commander';
 import type { Weapon } from '../sim/weapon';
@@ -18,13 +19,14 @@ import { CameraRig, type ViewMode } from './cameraRig';
 import { TerritoryLayer } from './territory';
 import { buildRoom } from './room';
 import { ModelLibrary, animateUnit, type UnitKind } from './models';
-import { CombatEffects } from './effects';
+import { CombatEffects, type ShotLook } from './effects';
 import { EquipmentView } from './equipmentView';
 import { HumanUnits } from './humanUnits';
 import { CombatOverlay } from './combatOverlay';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 
 const SCRATCH = new THREE.Vector3();
+const MUZZLE = new THREE.Vector3();
 
 /** Rotate angle `from` toward `to` along the short way, easing at `rate` per second. */
 export function turnToward(from: number, to: number, dt: number, rate: number): number {
@@ -230,6 +232,29 @@ export class Battlefield {
   }
 
   /** World point (room x, height, room y) → pixel on the arena canvas, or null if behind the camera. */
+  /**
+   * v0.3.33: where a new shot is DRAWN from and how far it goes before it
+   * comes down — the muzzle of whoever fired it (human's weapon, turret or
+   * cannon barrel; a robot's gun height otherwise) and the end of its path as
+   * the simulation will play it (traceShot, or a shell's landing point).
+   * Visual only: the simulated projectile is not touched.
+   */
+  private shotLook(p: Projectile): ShotLook | null {
+    const m = this.match;
+    if (!m) return null;
+    const sx = p.x - p.dx * p.traveled, sy = p.y - p.dy * p.traveled;
+    let mz: THREE.Vector3 | null = null;
+    if (p.src) mz = this.equipmentView.muzzleOf(p.src, MUZZLE);
+    else if (p.by !== undefined && p.by >= 0 && m.commanders[p.by]) mz = this.humans.muzzleOf(m.commanders[p.by], MUZZLE);
+    const ox = mz ? mz.x : sx + p.dx * 16, oy = mz ? mz.z : sy + p.dy * 16, oh = mz ? mz.y : 32;
+    let end = p.maxRange;
+    if (!p.lob) {
+      const stop = traceShot(sx, sy, p.dx, p.dy, p.team as TeamId, p.atk, m.grid, m.locked, p.maxRange, m.equipment.teamAt);
+      end = Math.max(8, Math.hypot(stop.x - sx, stop.y - sy));
+    }
+    return { ox, oy, oh, sx, sy, end };
+  }
+
   toScreen(x: number, h: number, y: number): { x: number; y: number } | null {
     const v = SCRATCH.set(x, h, y).project(this.rig.camera);   // v0.3.31: no allocation (called for every bar / number each frame)
     if (v.z > 1) return null;
@@ -262,11 +287,11 @@ export class Battlefield {
     }
 
     // combat effects
-    for (const ev of m.events) if (ev.type === 'impact') this.effects.impact(ev.x, ev.y, ev.team);
+    for (const ev of m.events) if (ev.type === 'impact') this.effects.impact(ev.x, ev.y, ev.team, ev.splash);
     this.overlay.matchEvents(m.events);          // v0.3.31: energy + tile-damage numbers
     m.events.length = 0;
     this.effects.setScreenScale(this.rig.scale);
-    this.effects.syncProjectiles(m.projectiles);
+    this.effects.syncProjectiles(m.projectiles, p => this.shotLook(p));
     const ready = m.reload <= 0;
     this.effects.setAim(this.aim ? cp : null, this.aim ? m.predict(this.aim.x, this.aim.y) : null, c.team, ready);
     // one ground ring per character: team colour, or amber reload progress (clockwise)
