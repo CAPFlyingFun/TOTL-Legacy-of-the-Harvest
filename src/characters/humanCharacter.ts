@@ -527,9 +527,9 @@ export class HumanCharacter {
       for (const m of this.farMeshes) m.visible = !near;
       this.shown.near = near;
     }
-    // v0.3.53: first person, her head (and hair) folded away to nothing from her own camera (all else drawn as ever)
-    const hb = this.bones.get('head');
-    if (hb) hb.scale.setScalar(this.hideHead ? 0.001 : 1);
+    // v0.3.55: first person, her head and hair left out of the camera's picture only (GDM's way): nothing is moved or
+    //   shrunk, so her neck stays whole and any shadow keeps her whole head
+    this.showHead(!this.hideHead);
     if (!near) for (const [a, b] of this.farPairs) { b.position.copy(a.position); b.quaternion.copy(a.quaternion); b.scale.copy(a.scale); }
   }
 
@@ -781,6 +781,45 @@ export class HumanCharacter {
     this.shown.feetDown = (this.locks.L.down ? 1 : 0) + (this.locks.R.down ? 1 : 0);
   }
 
+  /**
+   * v0.3.55 HER HEAD HIDDEN FROM HER OWN CAMERA (GDM fastHeroine.ts `hideHeadPatch`, Joshua 2026-11-20: "don't scale the
+   * head down or anything, just hide it (shadows stay)"). In first person each of her skinned meshes (skin, hair, the
+   * emblem) is drawn with its own copy of its material, whose shader leaves out every point that her head's bones
+   * carry more than half of. Only the camera's picture uses these shaders (three.js draws shadows with its own), and
+   * only her copies: the other competitor, and her own look, keep the shared materials. Rigid pieces on her head go.
+   */
+  private headOwn = new Map<THREE.Mesh, { shared: THREE.Material; own: THREE.Material }>();
+  private headShown = true;
+  private showHead(on: boolean): void {
+    if (on && this.headShown) return;
+    const head = this.bones.get('head');
+    if (!head) return;
+    if (on) {
+      for (const [mesh, m] of this.headOwn) { if (mesh.material === m.own) mesh.material = m.shared; m.own.dispose(); }
+      this.headOwn.clear();
+      head.traverse(o => { if ((o as THREE.Mesh).isMesh) o.visible = true; });
+      this.headShown = true;
+      return;
+    }
+    this.headShown = false;
+    head.traverse(o => { if ((o as THREE.Mesh).isMesh) o.visible = false; });
+    for (const mesh of this.nearMeshes) {
+      const sk = mesh as THREE.SkinnedMesh;
+      if (!sk.isSkinnedMesh || Array.isArray(mesh.material)) continue;
+      const had = this.headOwn.get(mesh);
+      if (had && mesh.material === had.own) continue;
+      if (had) had.own.dispose();   // (her look changed the shared material under it: patch the new one)
+      const shared = mesh.material as THREE.Material, bones: number[] = [];
+      head.traverse(o => { const k = sk.skeleton.bones.indexOf(o as THREE.Bone); if (k >= 0 && bones.length < HEAD_BONES) bones.push(k); });
+      if (!bones.length) continue;
+      // (her hair is left out whole, as in GDM's hideHairPatch: a ponytail hangs on bones of its own)
+      const name = (mesh.userData.materialName as string | undefined) ?? shared.name ?? '';
+      const own = hideHeadMaterial(shared, bones, /hair/i.test(name) || /hair/i.test(mesh.name));
+      this.headOwn.set(mesh, { shared, own });
+      mesh.material = own;
+    }
+  }
+
   /** Two-bone reach for a leg: its ankle to `ankle` (world), the knee bending the way the pose bends it, the foot turned
    *  about the world's up by `turnBy` from the pose's. */
   private reachLeg(side: 'L' | 'R', ankle: THREE.Vector3, turnBy: number, foot: THREE.Bone): void {
@@ -947,3 +986,30 @@ const FOOT_LOCK_MOST = 0.07;
 const clampA = (a: number, most: number) => Math.max(-most, Math.min(most, a));
 const deg = (a: number) => Math.round((wrapAngle(a) * 180) / Math.PI);
 
+/** v0.3.55: how many of her head's bones (the skull and what hangs on it) the first-person shader knows. */
+const HEAD_BONES = 16;
+/** A copy of `shared` whose shader leaves out what her head's bones (`bones`, skeleton indices) carry (GDM's patch). */
+function hideHeadMaterial(shared: THREE.Material, bones: number[], all = false): THREE.Material {
+  const own = shared.clone();
+  const list = Array.from({ length: HEAD_BONES }, (_, i) => bones[i] ?? -1);
+  const before = shared.onBeforeCompile, key = shared.customProgramCacheKey;   // (the palette swap first: library.ts)
+  own.onBeforeCompile = (shader, renderer) => {
+    before.call(shared, shader, renderer);
+    shader.uniforms.uHeadBones = { value: list };
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', `#include <common>\nuniform float uHeadBones[${HEAD_BONES}];\nvarying float vHeadShare;`)
+      .replace('#include <skinning_vertex>', `#include <skinning_vertex>
+vHeadShare = 0.0;
+for (int b = 0; b < ${HEAD_BONES}; b++) {
+  float bone = uHeadBones[b];
+  if (bone < 0.0) continue;
+  vHeadShare += (abs(skinIndex.x - bone) < 0.5 ? skinWeight.x : 0.0) + (abs(skinIndex.y - bone) < 0.5 ? skinWeight.y : 0.0)
+              + (abs(skinIndex.z - bone) < 0.5 ? skinWeight.z : 0.0) + (abs(skinIndex.w - bone) < 0.5 ? skinWeight.w : 0.0);
+}`);
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', `#include <common>\nvarying float vHeadShare;`)
+      .replace('#include <clipping_planes_fragment>', `#include <clipping_planes_fragment>\n${all ? 'discard;' : 'if (vHeadShare > 0.5) discard;'}`);
+  };
+  own.customProgramCacheKey = () => `${key.call(shared)}|hidehead|${all ? 'all' : bones.join(',')}`;
+  return own;
+}
