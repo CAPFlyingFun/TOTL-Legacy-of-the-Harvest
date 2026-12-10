@@ -17,7 +17,10 @@ import type { Commander } from '../sim/commander';
 import type { HumanLibrary } from '../characters/library';
 import type { HumanCharacter } from '../characters/humanCharacter';
 import { teamPalette, UNITS_PER_METRE } from '../characters/humanMath';
-import { loadHumanSettings, saveHumanSettings, type HumanSettings } from '../characters/humanSettings';
+import { clampBelly, loadHumanSettings, saveHumanSettings, type CompetitorLook, type HumanSettings } from '../characters/humanSettings';
+
+/** v0.3.33: a change to the setting — each competitor's look is its own. */
+export interface HumanSettingsPatch { on?: boolean; player?: Partial<CompetitorLook>; opponent?: Partial<CompetitorLook> }
 
 /**
  * The human characters' code (their loader, skeleton copies, poses) is fetched only when the setting is first turned
@@ -53,14 +56,22 @@ export class HumanUnits {
   get failed(): readonly string[] { return this.library?.failed ?? []; }
 
   /** Change the setting (saved); the characters are made again for the match in play. */
-  setSettings(s: Partial<HumanSettings>): void {
+  setSettings(s: HumanSettingsPatch): void {
     const was = this.settings;
-    this.settings = { ...was, ...s };
+    const fix = (l: CompetitorLook): CompetitorLook => ({ ...l, belly: clampBelly(l.belly) });
+    this.settings = {
+      on: s.on ?? was.on,
+      player: fix({ ...was.player, ...s.player }),
+      opponent: fix({ ...was.opponent, ...s.opponent })
+    };
     saveHumanSettings(this.settings);
-    const rebuild = this.settings.on !== was.on || this.settings.player !== was.player || this.settings.opponent !== was.opponent;
+    const rebuild = this.settings.on !== was.on || this.settings.player.character !== was.player.character || this.settings.opponent.character !== was.opponent.character;
     if (rebuild) this.build();
-    else for (const e of this.entries) e.ch.setLook({ pregnant: this.settings.pregnant, belly: this.settings.belly });
+    else for (const e of this.entries) { const l = this.lookOf(e.cm); e.ch.setLook({ pregnant: l.pregnant, belly: l.belly }); }
   }
+
+  /** v0.3.33: the look for a commander — yours, or the other side's. */
+  lookOf(cm: Commander): CompetitorLook { return cm === this.match?.player ? this.settings.player : this.settings.opponent; }
 
   /** A new match (or none): the old characters go, the new ones are made (once their files are in). */
   setMatch(match: Match | null, layer: THREE.Object3D): void {
@@ -79,15 +90,15 @@ export class HumanUnits {
     this.clear();
     const m = this.match, s = this.settings;
     if (!m || !s.on || !this.layer) return;
-    const want = new Set(m.commanders.map((cm) => (cm === m.player ? s.player : s.opponent)));
+    const want = new Set(m.commanders.map((cm) => this.lookOf(cm).character));
     const job = ++this.building;
     loadHumanCode().then(async (code) => {
       const lib = (this.library ??= new code.HumanLibrary(this.baseUrl));
       await Promise.all([...want].map((id) => lib.load(id)));
       if (job !== this.building || this.match !== m || !this.layer) return;   // (the match or the setting changed meanwhile)
       for (const cm of m.commanders) {
-        const asset = lib.get(cm === m.player ? s.player : s.opponent)!;
-        const ch = new code.HumanCharacter(asset, { palette: teamPalette(cm.team), pregnant: s.pregnant, belly: s.belly, weapon: cm.weapon.id }, this.shadow);
+        const l = this.lookOf(cm), asset = lib.get(l.character)!;
+        const ch = new code.HumanCharacter(asset, { palette: teamPalette(cm.team), pregnant: l.pregnant, belly: l.belly, weapon: cm.weapon.id }, this.shadow);
         this.layer.add(ch.root);
         this.entries.push({ cm, ch, cooldown: cm.weapon.cooldown, ammo: cm.weapon.ammo });
       }

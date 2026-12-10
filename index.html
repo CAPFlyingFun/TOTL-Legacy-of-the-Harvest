@@ -1196,6 +1196,16 @@
    opacity: .45
   }
 
+  /* v0.3.33: Settings → Characters (src/ui/characterPanel.ts) */
+  .char-block { border-top: 1px solid #1d3448; padding-top: 6px; margin-top: 6px }
+  .char-block h3 { margin: 2px 0 4px; font-size: 13px; color: var(--muted); letter-spacing: .06em; text-transform: uppercase }
+  .char-block.no-belly .fem { display: none }
+  #char-panel.humans-off .char-block { opacity: .5 }
+  .belly-ctl { display: flex; align-items: center; gap: 6px; min-width: 0; flex: 1; justify-content: flex-end }
+  .belly-ctl input[type=range] { flex: 1; min-width: 80px; max-width: 220px }
+  .belly-ctl button { min-width: 40px; min-height: 36px; padding: 4px 6px; font-weight: 800 }
+  .belly-ctl output { min-width: 44px; text-align: right; font-weight: 800 }
+
   /* v0.3.31: Battle Report → Detailed statistics (src/ui/battleReport.ts) */
   .result-details { padding: 8px 10px; text-align: left }
   .result-details summary { cursor: pointer; font-weight: 800; min-height: 32px; display: flex; align-items: center }
@@ -2911,6 +2921,23 @@
        <div class="setting-row"><span>Quality</span>
         <div class="seg" data-seg="quality"><button data-value="Low">Low</button><button data-value="Medium">Med</button><button data-value="High">High</button><button data-value="Ultra">Ultra</button></div>
        </div><label class="setting-row"><span>60 FPS target</span><input class="switch" type="checkbox" data-setting="fps"></label><label class="setting-row"><span>VFX / particles</span><input class="switch" type="checkbox" data-setting="vfx"></label>
+      </div>
+      <div class="panel" id="char-panel">
+       <h2>🧑 Characters</h2>
+       <label class="setting-row"><span>Human characters <small class="muted">off = robot commanders</small></span><input class="switch" type="checkbox" data-char="on"></label>
+       <div class="char-block" data-who="player">
+        <h3>You</h3>
+        <div class="setting-row"><span>Character</span><div class="seg" data-char="character"><button data-v="mary">Mary</button><button data-v="john">John</button></div></div>
+        <label class="setting-row fem"><span>Pregnancy</span><input class="switch" type="checkbox" data-char="pregnant"></label>
+        <div class="setting-row fem belly-row"><span>Belly</span><div class="belly-ctl"><button type="button" data-char="minus" aria-label="Belly minus 1 percent">−1</button><input type="range" min="0" max="200" step="1" value="0" data-char="belly" aria-label="Belly percent"><button type="button" data-char="plus" aria-label="Belly plus 1 percent">+1</button><output>0%</output></div></div>
+       </div>
+       <div class="char-block" data-who="opponent">
+        <h3>Opponent</h3>
+        <div class="setting-row"><span>Character</span><div class="seg" data-char="character"><button data-v="mary">Mary</button><button data-v="john">John</button></div></div>
+        <label class="setting-row fem"><span>Pregnancy</span><input class="switch" type="checkbox" data-char="pregnant"></label>
+        <div class="setting-row fem belly-row"><span>Belly</span><div class="belly-ctl"><button type="button" data-char="minus" aria-label="Belly minus 1 percent">−1</button><input type="range" min="0" max="200" step="1" value="0" data-char="belly" aria-label="Belly percent"><button type="button" data-char="plus" aria-label="Belly plus 1 percent">+1</button><output>0%</output></div></div>
+       </div>
+       <p class="muted small">Team colour comes from the team (Orange = Bright Orange, Lettuce = Neon Green), the weapon from the loadout. Pregnancy and the belly are separate: Pregnancy off and on at 0 % are different bodies. Looks only — gameplay is the same.</p>
       </div>
       <div class="panel" id="visual-panel">
        <h2>✦ Combat feedback</h2>

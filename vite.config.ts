@@ -55,6 +55,15 @@ export default defineConfig({
         // characters' files (about 3.5 MB) are NOT stored for offline play while
         // they are experimental: only a device that turns them on downloads them.
         globIgnores: ['version.json', 'assets/characters/**'],
+        // v0.3.33: the humans are the default now, so their files ARE kept for
+        // offline play — on first use, not at install (only the characters you
+        // actually see are downloaded), and refreshed in the background when a
+        // newer copy is online (stale-while-revalidate).
+        runtimeCaching: [{
+          urlPattern: ({ url }: { url: URL }) => url.pathname.includes('/assets/characters/'),
+          handler: 'StaleWhileRevalidate',
+          options: { cacheName: 'tovl-characters', expiration: { maxEntries: 40 } }
+        }],
         // v0.3.29 FIX: by default every file under assets/ was treated as if its
         // name already changed with its content (true only for Vite's own hashed
         // .js/.css). Our hand-made art in public/assets/ (card images, models,

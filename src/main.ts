@@ -12,6 +12,7 @@ import { setupViewport } from './viewport';
 import { UpgradesPanel } from './ui/upgradesPanel';
 import { bindVisualPanel } from './ui/visualSettings';
 import { bindAutomationPanel } from './ui/automationSettings';
+import { bindCharacterPanel } from './ui/characterPanel';
 
 setupViewport(); // real screen height + safe areas, before anything is laid out
 
@@ -22,7 +23,8 @@ for (const ev of ['gesturestart', 'gesturechange', 'gestureend'])
 
 const game = new Game();
 bindVisualPanel();   // v0.3.31: Settings → General → Combat feedback
-bindAutomationPanel(() => game.applyAutomation());   // v0.3.31: Settings → Controls → equipment automation
+bindAutomationPanel(() => game.applyAutomation());
+bindCharacterPanel(game.field.humans);   // v0.3.33: Settings → General → Characters   // v0.3.31: Settings → Controls → equipment automation
 const dev = new DevMenu(game);
 game.setDevOpener(() => dev.open());
 game.loadAssets();

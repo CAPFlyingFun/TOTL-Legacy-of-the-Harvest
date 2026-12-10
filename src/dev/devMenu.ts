@@ -198,15 +198,8 @@ export class DevMenu {
             <label class="setting-row"><span>Performance overlay</span><input class="switch" type="checkbox" id="dev-perf"></label>
           </div>
           <div class="panel">
-            <h2>Human characters (experimental)</h2>
-            <label class="setting-row"><span>Commanders as Mary &amp; John</span><input class="switch" type="checkbox" id="dev-humans"></label>
-            <div class="setting-row"><span>Your character</span><div class="seg" id="dev-h-player">
-              <button data-v="mary">Mary</button><button data-v="john">John</button></div></div>
-            <div class="setting-row"><span>Opponent</span><div class="seg" id="dev-h-opponent">
-              <button data-v="mary">Mary</button><button data-v="john">John</button></div></div>
-            <label class="setting-row"><span>Pregnancy (Mary)</span><input class="switch" type="checkbox" id="dev-h-pregnant"></label>
-            <label class="setting-row"><span>Belly (Mary)</span><input type="range" min="0" max="200" step="5" value="0" id="dev-h-belly"><output id="dev-h-belly-out">0%</output></label>
-            <p class="muted">Team colour: Team Orange = Bright Orange, Team Lettuce = Neon Green. The weapon is the loadout's. Off = the robot commanders. Full preview: <a href="characters.html" target="_blank" rel="noopener">characters.html</a></p>
+            <h2>Human characters</h2>
+            <p class="muted">v0.3.33: the humans are the default and their look (character, pregnancy, belly — each competitor its own) is in Settings → General → Characters. Full preview: <a href="characters.html" target="_blank" rel="noopener">characters.html</a></p>
             <div class="dev-stats" id="dev-h-info"></div>
           </div>
           <div class="panel">
@@ -389,13 +382,7 @@ export class DevMenu {
     };
     this.$<HTMLInputElement>('#dev-showcase').onchange = e => g.field.setShowcase((e.target as HTMLInputElement).checked);
     this.$<HTMLInputElement>('#dev-perf').onchange = e => g.perf.setOverlay((e.target as HTMLInputElement).checked);
-    // v0.3.30: human characters (experimental)
-    const humans = g.field.humans;
-    this.$<HTMLInputElement>('#dev-humans').onchange = e => humans.setSettings({ on: (e.target as HTMLInputElement).checked });
-    this.$('#dev-h-player').onclick = e => { const v = (e.target as HTMLElement).dataset.v as 'mary' | 'john' | undefined; if (v) humans.setSettings({ player: v }); };
-    this.$('#dev-h-opponent').onclick = e => { const v = (e.target as HTMLElement).dataset.v as 'mary' | 'john' | undefined; if (v) humans.setSettings({ opponent: v }); };
-    this.$<HTMLInputElement>('#dev-h-pregnant').onchange = e => humans.setSettings({ pregnant: (e.target as HTMLInputElement).checked });
-    this.$<HTMLInputElement>('#dev-h-belly').oninput = e => humans.setSettings({ belly: Number((e.target as HTMLInputElement).value) });
+    // (v0.3.33: the human characters' look moved to Settings → General → Characters)
     this.$('#dev-safe').onclick = e => {
       const v = (e.target as HTMLElement).dataset.v; if (!v) return;
       simulateSafeAreas(v === 'portrait' ? { top: 59, right: 0, bottom: 34, left: 0 }
@@ -570,13 +557,6 @@ export class DevMenu {
     this.$<HTMLInputElement>('#dev-perf').checked = perf.overlayOn;
     {
       const hs = g.field.humans.settings, hu = g.field.humans;
-      this.$<HTMLInputElement>('#dev-humans').checked = hs.on;
-      this.seg(this.$('#dev-h-player'), hs.player);
-      this.seg(this.$('#dev-h-opponent'), hs.opponent);
-      this.$<HTMLInputElement>('#dev-h-pregnant').checked = hs.pregnant;
-      const belly = this.$<HTMLInputElement>('#dev-h-belly');
-      if (document.activeElement !== belly) belly.value = String(hs.belly);
-      this.$('#dev-h-belly-out').textContent = hs.belly + '%';
       this.$('#dev-h-info').innerHTML = stat('Drawn', !hs.on ? 'robots (off)' : hu.active ? 'humans' : hu.failed.length ? 'robots (failed: ' + hu.failed.join(', ') + ')' : 'robots (loading…)') +
         stat('Downloaded', hu.loadedMb.toFixed(2) + ' MB');
     }
