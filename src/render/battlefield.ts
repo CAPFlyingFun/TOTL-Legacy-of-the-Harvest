@@ -152,7 +152,7 @@ export class Battlefield {
   readonly seeThrough = new SeeThrough();
   private room!: THREE.Object3D;
   private baseGroups: THREE.Object3D[] = [];
-  private readonly seePts = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()];
+  private readonly seePts: THREE.Vector3[] = [];
   private lifts = new Map<Entity, number>();
   /** Is (x, y) on this base's floor? */
   private onBase(b: Entity, x: number, y: number): boolean {
@@ -467,8 +467,14 @@ export class Battlefield {
     } else this.humans.firstPerson = null;
     // v0.3.54: what stands between the 3D camera and her (or that the camera is right up against) goes see-through
     if (this.rig.mode === 'tactical') {
-      const lift = this.lifts.get(c) ?? 0, U = UNITS_PER_METRE, [a, b2, h] = this.seePts;
-      a.set(cp.x, lift + 0.15 * U, cp.y); b2.set(cp.x, lift + 1.0 * U, cp.y); h.set(cp.x, lift + 1.6 * U, cp.y);
+      // (every competitor: her feet, middle and head)
+      const U = UNITS_PER_METRE;
+      m.commanders.forEach((cm, i) => {
+        const e = cm.entity, dp = i === 0 ? cp : m.drawPos(e), lift = this.lifts.get(e) ?? 0;
+        while (this.seePts.length < (i + 1) * 3) this.seePts.push(new THREE.Vector3());
+        this.seePts[i * 3].set(dp.x, lift + 0.15 * U, dp.y); this.seePts[i * 3 + 1].set(dp.x, lift + 1.0 * U, dp.y); this.seePts[i * 3 + 2].set(dp.x, lift + 1.6 * U, dp.y);
+      });
+      this.seePts.length = m.commanders.length * 3;
       this.seeThrough.update(dt, this.rig.camera, [this.room, ...this.baseGroups, ...this.equipmentView.solids()], this.seePts,
         this.rig.onCharacter ? 0.45 * U : 0, visual.roofs !== 'off' && this.rig.style !== 'first');
     } else this.seeThrough.update(dt, this.rig.camera, [], [], 0, false);

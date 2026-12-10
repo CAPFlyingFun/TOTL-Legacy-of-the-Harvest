@@ -45,3 +45,17 @@ describe('see-through (v0.3.54)', () => {
     expect(a.wall.material).toBe(a.shared);
   });
 });
+
+describe('see-through: pieces inside a group placed elsewhere (v0.3.54 fix)', () => {
+  it('a pillar in a base group that was moved before it was ever drawn still fades (its box is where it really is)', () => {
+    const shared = new THREE.MeshStandardMaterial();
+    const base = new THREE.Group(); const pillar = new THREE.Mesh(new THREE.BoxGeometry(11, 80, 11), shared);
+    pillar.position.set(0, 40, 20); base.add(pillar);
+    base.position.set(500, 0, 900);   // (moved, never rendered: its matrices are still the old ones)
+    const cam = new THREE.PerspectiveCamera(); cam.position.set(500, 40, 1000); cam.updateMatrixWorld(true);
+    const s = new SeeThrough(), pts = [new THREE.Vector3(500, 40, 900)];
+    for (let i = 0; i < 60; i++) s.update(1 / 30, cam, [base], pts, 0, true);
+    expect(pillar.material).not.toBe(shared);
+    expect((pillar.material as THREE.Material).opacity).toBeCloseTo(0.22, 2);
+  });
+});

@@ -52,7 +52,9 @@ export class SeeThrough {
     this.faded = 0;
     for (const [mesh, p] of this.pieces) {
       if (p.seen !== this.frame || !mesh.parent) { this.restore(p); this.pieces.delete(mesh); continue; }
-      if (p.moving) p.box.setFromObject(mesh);
+      // (worked out from the piece's real place: its parents' too — a base just added had not been placed yet; moving
+      //  pieces each frame, the others now and then)
+      if (p.moving || this.frame % 60 === 0) { mesh.updateWorldMatrix(true, false); p.box.setFromObject(mesh); }
       const block = on && points.length > 0 && this.blocks(p.box, cam, points, near);
       const want = block ? SEE.opacity : 1;
       p.op += (want - p.op) * k;
@@ -92,6 +94,7 @@ export class SeeThrough {
         if (!g.boundingBox) g.computeBoundingBox();
         const s = g.boundingBox!.getSize(_s);
         if (Math.min(s.x, s.y, s.z) < 1 || hasTransparent(m.material)) return;   // flat (a floor, a decal) or see-through already
+        m.updateWorldMatrix(true, false);
         p = { mesh: m, box: new THREE.Box3().setFromObject(m), moving, shared: m.material, own: null, op: 1, seen: 0 };
         this.pieces.set(m, p);
       }
