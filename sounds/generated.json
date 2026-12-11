@@ -1,4 +1,125 @@
 {
+  "arena-crowd": {
+    "credits": 200,
+    "fingerprint": "4df3e3c6e8800d35",
+    "loop": true,
+    "made": "2026-12-11",
+    "model": "eleven_text_to_sound_v3",
+    "outputFormat": "mp3_44100_128",
+    "prompt": "Large indoor futuristic sports arena crowd, steady excited murmur and occasional distant cheers, no music, seamless loop",
+    "promptInfluence": 0.5,
+    "seconds": 20
+  },
+  "cannon-impact": {
+    "credits": 12,
+    "fingerprint": "c1c4b425cdfa25ca",
+    "loop": false,
+    "made": "2026-12-11",
+    "model": "eleven_text_to_sound_v3",
+    "outputFormat": "mp3_44100_128",
+    "prompt": "Large paint ball exploding on impact over a wide area, heavy splash with splatter raining down, video game",
+    "promptInfluence": 0.5,
+    "seconds": 1.2
+  },
+  "cannon-shot": {
+    "credits": 12,
+    "fingerprint": "26587de3ec43a14c",
+    "loop": false,
+    "made": "2026-12-11",
+    "model": "eleven_text_to_sound_v3",
+    "outputFormat": "mp3_44100_128",
+    "prompt": "Heavy sci-fi paint cannon firing, deep thump with a big wet paint ball launching, low boom, video game",
+    "promptInfluence": 0.5,
+    "seconds": 1.2
+  },
+  "coins": {
+    "credits": 12,
+    "fingerprint": "2202def125c50261",
+    "loop": false,
+    "made": "2026-12-11",
+    "model": "eleven_text_to_sound_v3",
+    "outputFormat": "mp3_44100_128",
+    "prompt": "Reward coins collected, a quick cascade of bright metallic coin clinks with a sparkle, mobile game",
+    "promptInfluence": 0.5,
+    "seconds": 1.2
+  },
+  "countdown-beep": {
+    "credits": 5,
+    "fingerprint": "4545d8998005d2a9",
+    "loop": false,
+    "made": "2026-12-11",
+    "model": "eleven_text_to_sound_v3",
+    "outputFormat": "mp3_44100_128",
+    "prompt": "Clean digital countdown beep for a sports arena scoreboard, single short tone, video game",
+    "promptInfluence": 0.5,
+    "seconds": 0.5
+  },
+  "go-horn": {
+    "credits": 15,
+    "fingerprint": "68717d58c6dfc8d5",
+    "loop": false,
+    "made": "2026-12-11",
+    "model": "eleven_text_to_sound_v3",
+    "outputFormat": "mp3_44100_128",
+    "prompt": "Energetic arena start horn with a bright synth hit, match begins, sports video game",
+    "promptInfluence": 0.5,
+    "seconds": 1.5
+  },
+  "match-lose": {
+    "credits": 30,
+    "fingerprint": "63219704250158e3",
+    "loop": false,
+    "made": "2026-12-11",
+    "model": "eleven_text_to_sound_v3",
+    "outputFormat": "mp3_44100_128",
+    "prompt": "Short gentle defeat jingle, descending playful synth notes, not sad, light-hearted sports video game, ending cleanly",
+    "promptInfluence": 0.5,
+    "seconds": 3
+  },
+  "match-win": {
+    "credits": 40,
+    "fingerprint": "fc49b55e0eebb411",
+    "loop": false,
+    "made": "2026-12-11",
+    "model": "eleven_text_to_sound_v3",
+    "outputFormat": "mp3_44100_128",
+    "prompt": "Triumphant short victory fanfare, upbeat brass and synth with sparkles, cheerful futuristic sports game, ending cleanly",
+    "promptInfluence": 0.5,
+    "seconds": 4
+  },
+  "paint-splat": {
+    "credits": 6,
+    "fingerprint": "8653042672ce9e4c",
+    "loop": false,
+    "made": "2026-12-11",
+    "model": "eleven_text_to_sound_v3",
+    "outputFormat": "mp3_44100_128",
+    "prompt": "Paint pellet hitting a hard metal floor and bursting, short wet juicy splat, video game sound effect",
+    "promptInfluence": 0.5,
+    "seconds": 0.6
+  },
+  "rapid-gun-empty": {
+    "credits": 5,
+    "fingerprint": "139b3f16bad37190",
+    "loop": false,
+    "made": "2026-12-11",
+    "model": "eleven_text_to_sound_v3",
+    "outputFormat": "mp3_44100_128",
+    "prompt": "Dry trigger click of an empty sci-fi paint blaster, small hollow plastic click, video game",
+    "promptInfluence": 0.5,
+    "seconds": 0.5
+  },
+  "rapid-gun-reload": {
+    "credits": 16,
+    "fingerprint": "50dca340f01ee2d5",
+    "loop": false,
+    "made": "2026-12-11",
+    "model": "eleven_text_to_sound_v3",
+    "outputFormat": "mp3_44100_128",
+    "prompt": "Sci-fi paint blaster reload: magazine clicks out, new paint canister slides in and locks with a satisfying mechanical clack, close up, video game",
+    "promptInfluence": 0.5,
+    "seconds": 1.6
+  },
   "rapid-gun-shot": {
     "credits": 6,
     "fingerprint": "64cc88b732d3b519",
@@ -9,5 +130,115 @@
     "prompt": "Single shot from a futuristic compressed-air paint blaster, punchy pneumatic thwip with a wet paint pellet release, clean, no echo, video game sound effect",
     "promptInfluence": 0.5,
     "seconds": 0.6
+  },
+  "scout-move": {
+    "credits": 40,
+    "fingerprint": "f30775ee0f84f46f",
+    "loop": true,
+    "made": "2026-12-11",
+    "model": "eleven_text_to_sound_v3",
+    "outputFormat": "mp3_44100_128",
+    "prompt": "Small fast hovering scout robot moving, light electric whir and soft hover hum, steady, seamless loop",
+    "promptInfluence": 0.5,
+    "seconds": 4
+  },
+  "shield-hit": {
+    "credits": 6,
+    "fingerprint": "4e065daadb4c2463",
+    "loop": false,
+    "made": "2026-12-11",
+    "model": "eleven_text_to_sound_v3",
+    "outputFormat": "mp3_44100_128",
+    "prompt": "Paint pellet striking an energy shield, short electric deflection zap with a soft ripple, sci-fi video game",
+    "promptInfluence": 0.5,
+    "seconds": 0.6
+  },
+  "shield-wall-up": {
+    "credits": 12,
+    "fingerprint": "cfa049a594d31a4a",
+    "loop": false,
+    "made": "2026-12-11",
+    "model": "eleven_text_to_sound_v3",
+    "outputFormat": "mp3_44100_128",
+    "prompt": "Energy shield wall powering up, rising electric hum into a solid force-field shimmer, sci-fi video game",
+    "promptInfluence": 0.5,
+    "seconds": 1.2
+  },
+  "tile-capture": {
+    "credits": 7,
+    "fingerprint": "3f6ea888efea7e0b",
+    "loop": false,
+    "made": "2026-12-11",
+    "model": "eleven_text_to_sound_v3",
+    "outputFormat": "mp3_44100_128",
+    "prompt": "Bright cheerful sci-fi chime as a floor tile changes team color, soft shimmering pop with a rising sparkle, arcade game",
+    "promptInfluence": 0.5,
+    "seconds": 0.7
+  },
+  "tile-steal": {
+    "credits": 8,
+    "fingerprint": "ba0a687503b4003d",
+    "loop": false,
+    "made": "2026-12-11",
+    "model": "eleven_text_to_sound_v3",
+    "outputFormat": "mp3_44100_128",
+    "prompt": "Floor tile flipped from the enemy team's color, quick swooshing color-wipe with a playful zap, arcade game",
+    "promptInfluence": 0.5,
+    "seconds": 0.8
+  },
+  "turret-deploy": {
+    "credits": 15,
+    "fingerprint": "f4d0c48bb027fa6f",
+    "loop": false,
+    "made": "2026-12-11",
+    "model": "eleven_text_to_sound_v3",
+    "outputFormat": "mp3_44100_128",
+    "prompt": "Compact robotic turret unfolding and locking into place, hydraulic hiss, servo motors, metal clunk, sci-fi video game",
+    "promptInfluence": 0.5,
+    "seconds": 1.5
+  },
+  "turret-shot": {
+    "credits": 5,
+    "fingerprint": "e58399e715251ad7",
+    "loop": false,
+    "made": "2026-12-11",
+    "model": "eleven_text_to_sound_v3",
+    "outputFormat": "mp3_44100_128",
+    "prompt": "Small automatic sci-fi turret firing one paint round, crisp mechanical pop with a short servo whir, video game",
+    "promptInfluence": 0.5,
+    "seconds": 0.5
+  },
+  "ui-confirm": {
+    "credits": 7,
+    "fingerprint": "49f88a5c918f0dd7",
+    "loop": false,
+    "made": "2026-12-11",
+    "model": "eleven_text_to_sound_v3",
+    "outputFormat": "mp3_44100_128",
+    "prompt": "Positive user interface confirm sound, two quick rising soft chimes, mobile game menu",
+    "promptInfluence": 0.5,
+    "seconds": 0.7
+  },
+  "ui-tap": {
+    "credits": 5,
+    "fingerprint": "97db31fd0cfb2894",
+    "loop": false,
+    "made": "2026-12-11",
+    "model": "eleven_text_to_sound_v3",
+    "outputFormat": "mp3_44100_128",
+    "prompt": "Soft clean user interface tap, small glassy click, mobile game menu button",
+    "promptInfluence": 0.5,
+    "seconds": 0.5
+  },
+  "unit-destroyed": {
+    "credits": 15,
+    "fingerprint": "46bc0d7d48b255b6",
+    "loop": false,
+    "made": "2026-12-11",
+    "model": "eleven_text_to_sound_v3",
+    "outputFormat": "mp3_44100_128",
+    "prompt": "Small robot unit breaking apart, electric sparks, metal parts clattering, short power-down whine, video game",
+    "promptInfluence": 0.5,
+    "seconds": 1.5
   }
 }
