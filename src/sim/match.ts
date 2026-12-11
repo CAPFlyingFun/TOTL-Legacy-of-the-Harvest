@@ -5,7 +5,7 @@
    Fixed timestep: the game always advances in identical 1/30 s steps,
    however fast the phone draws.
    ===================================================================== */
-import { CONFIG, TEAM, WEAPONS, STARTING_WEAPON, type TeamId, type WeaponStats } from "./config";
+import { CONFIG, TEAM, WEAPONS, WEAPON_DEFAULTS, STARTING_WEAPON, type TeamId, type WeaponStats } from "./config";
 import { TileGrid } from './grid';
 import { SpatialHash } from './spatial';
 import { rngNext } from './scenarios';
@@ -637,6 +637,12 @@ export class Match {
 
   /** v0.3.45: called after a saved match is loaded (src/sim/snapshot.ts) — rebuild what can't be saved. */
   afterRestore(): void {
+    // v0.3.75: a match saved before the reload tables comes back without them (a save is rebuilt field by field, no
+    //   setup runs): the fixed tables, and the Reload Table in its locked unit list (its characters' table state:
+    //   Commander.afterRestore)
+    const me = this as unknown as { tables?: ReloadTable[] };
+    if (!me.tables) me.tables = fixedTables();
+    if (!this.defs.reloadTable && WEAPON_DEFAULTS.reloadTable) this.defs.reloadTable = { ...WEAPON_DEFAULTS.reloadTable };
     this.rand = () => rngNext(this.rngState);
     this.endListeners = [];
     this.events.length = 0;

@@ -79,6 +79,20 @@ export class Commander {
     this.mover = newMover(entity.x, entity.y, entity.r, entity.team);
   }
 
+  /**
+   * v0.3.75: a character saved before the reload tables comes back without its table state or route, and with its gun
+   * refilling itself: given them here (snapshot.ts calls this on load).
+   */
+  afterRestore(): void {
+    const me = this as unknown as { table?: Commander['table'] };
+    if (!me.table) me.table = { phase: 'none', at: null, t: 0, hint: null };
+    if (this.route === undefined) this.route = null;
+    if (!Number.isFinite(this.routeBest)) this.routeBest = Infinity;
+    this.routeAge ??= 0; this.routeFor ??= 0; this.routeStall ??= 0;
+    this.weapon.needsTable = true;
+    if (this.weapon.reloading) this.weapon.reloadLeft = 0;   // (an old self-reload under way: from now on a table refills it)
+  }
+
   get team(): TeamId { return this.entity.team; }
 
   /** Ask to fire in a direction (or the way you're facing). Runs next step. */

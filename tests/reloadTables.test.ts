@@ -126,3 +126,24 @@ describe('the Reload Table card', () => {
   });
   void TABLES;
 });
+
+describe('a match saved before the reload tables (v0.3.74 and older)', () => {
+  it('resumes: its tables, its characters\' table state and table refills are given back on load', async () => {
+    const { snapshot, restore } = await import('../src/sim/snapshot');
+    const m = new Match({ mode: 'auto', bot: true, seed: 9 });
+    run(m, 5);
+    // make it look like an old save: none of the v0.3.75 fields
+    const old = m as unknown as Record<string, unknown>;
+    delete old.tables;
+    delete (old.defs as Record<string, unknown>).reloadTable;
+    for (const c of m.commanders) { const o = c as unknown as Record<string, unknown>; delete o.table; delete o.route; delete o.routeAge; delete o.routeFor; delete o.routeStall; delete o.routeBest; c.weapon.needsTable = false; }
+    const back = restore<Match>(snapshot(m));
+    expect(back.tables).toHaveLength(6);
+    expect(back.defs.reloadTable).toBeTruthy();
+    for (const c of back.commanders) { expect(c.table.phase).toBe('none'); expect(c.weapon.needsTable).toBe(true); }
+    back.commanders[0].weapon.ammo = 0;
+    let used = false;
+    for (let i = 0; i < 30 * 30 && !used; i++) { back.update(1 / 30); if (back.commanders[0].table.phase === 'using') used = true; }
+    expect(used).toBe(true);   // it plays on, and goes to a table
+  });
+});
