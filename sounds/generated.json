@@ -164,6 +164,28 @@
     "promptInfluence": 0.5,
     "seconds": 1.2
   },
+  "table-drain": {
+    "credits": 10,
+    "fingerprint": "677a96b95367c796",
+    "loop": false,
+    "made": "2026-12-11",
+    "model": "eleven_text_to_sound_v3",
+    "outputFormat": "mp3_44100_128",
+    "prompt": "A sci-fi paint blaster set down into a metal cradle with a solid clunk, then a quick gurgling drain of thick paint through a valve, close up, no music, video game sound effect",
+    "promptInfluence": 0.5,
+    "seconds": 1.0
+  },
+  "table-fill": {
+    "credits": 12,
+    "fingerprint": "5d904d1276f3d6f0",
+    "loop": false,
+    "made": "2026-12-11",
+    "model": "eleven_text_to_sound_v3",
+    "outputFormat": "mp3_44100_128",
+    "prompt": "A sci-fi paint blaster clicked into a filling cradle, then a short pressurized whoosh of paint filling a canister rising in pitch, ending with a soft bright ready beep, close up, no music, video game sound effect",
+    "promptInfluence": 0.5,
+    "seconds": 1.2
+  },
   "tile-capture": {
     "credits": 7,
     "fingerprint": "3f6ea888efea7e0b",
