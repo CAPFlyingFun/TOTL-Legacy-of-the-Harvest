@@ -177,6 +177,7 @@ export class HumanCharacter {
   private def: WeaponDef = weaponDef('rapidGun');
   private magazine: THREE.Object3D | null = null;
   private readonly magazineHome = new THREE.Vector3();
+  private readonly magazineMid = new THREE.Vector3();
   private readonly shadow: THREE.Mesh;
   private readonly lod = new LodChooser();
   private look: HumanLook;
@@ -580,7 +581,12 @@ export class HumanCharacter {
     this.weapon.name = 'weapon';
     this.weapon.matrixAutoUpdate = false;
     this.magazine = this.weapon.getObjectByName('magazine') ?? null;
-    if (this.magazine) this.magazineHome.copy(this.magazine.position);
+    if (this.magazine) {
+      this.magazineHome.copy(this.magazine.position);
+      // (v0.3.74: the clip's own middle, in its frame: its box is built away from its origin)
+      const mm = this.magazine as THREE.Mesh;
+      if (mm.geometry) { mm.geometry.computeBoundingBox(); mm.geometry.boundingBox!.getCenter(this.magazineMid); } else this.magazineMid.set(0, 0, 0);
+    }
     this.root.add(this.weapon);
   }
   private accentHex(): string {
@@ -887,19 +893,27 @@ export class HumanCharacter {
     let lTurn = this.handTurn(this.def.left, 'L');
     this.shown.reloadStage = '';
     let carrying = false;
+    let magStage: { stage: string; t: number } | null = null;
     if (reload !== null) {
       const { stage, t } = reloadStage(reload);
       this.shown.reloadStage = stage;
+      magStage = { stage, t };
       const mag = this.weaponPoint(this.def.points.mag, new THREE.Vector3()).addScaledVector(UP, -0.03 * unit);
       const hips = worldPos(this.bones.get('hips')!, new THREE.Vector3());
       const belt = hips.addScaledVector(left, (0.17 + 0.05 * belly) * unit).addScaledVector(fwd, (0.05 + 0.06 * belly) * unit).addScaledVector(UP, 0.02 * unit);
       const magTurn = this.handTurn(MAG_HOLD, 'L');
+      // v0.3.74 (Joshua: "her wrist is twisted… holding the clip at the wrist bone"): carrying the clip to her belt and
+      //   back her hand turns into a CARRY of her own — palm toward her body, fingers down and a little forward (a clip
+      //   taken from a hip pouch) — instead of keeping the gun's palm-up "under the magazine" hold all the way down to
+      //   her hip, which rolled her wrist round
+      const sy = this.bands.shoulders, bf = new THREE.Vector3(Math.sin(sy), 0, -Math.cos(sy)), bl = new THREE.Vector3().crossVectors(UP, bf).normalize();
+      const beltTurn = this.handTurnWorld(bf.clone().multiplyScalar(0.45).addScaledVector(UP, -0.9).normalize(), bl.clone().negate(), 'L');
       const support = lPoint.clone();
       const e = ease(t);
       if (stage === 'toMag') { lPoint = support.lerp(mag, e); lTurn = lTurn.slerp(magTurn, e); }
-      else if (stage === 'toBelt') { lPoint = mag.clone().lerp(belt, e); lTurn = magTurn; carrying = true; }
-      else if (stage === 'atBelt') { lPoint = belt; lTurn = magTurn; carrying = true; }
-      else if (stage === 'toWell') { lPoint = belt.clone().lerp(mag, e); lTurn = magTurn; carrying = true; }
+      else if (stage === 'toBelt') { lPoint = mag.clone().lerp(belt, e); lTurn = magTurn.clone().slerp(beltTurn, e); carrying = true; }
+      else if (stage === 'atBelt') { lPoint = belt; lTurn = beltTurn; carrying = true; }
+      else if (stage === 'toWell') { lPoint = belt.clone().lerp(mag, e); lTurn = beltTurn.clone().slerp(magTurn, e); carrying = true; }
       else if (stage === 'seat') { lPoint = mag.addScaledVector(UP, 0.02 * unit * Math.sin(Math.PI * t)); lTurn = magTurn; }
       else { lPoint = mag.lerp(support, e); lTurn = magTurn.slerp(this.handTurn(this.def.left, 'L'), e); }
     }
@@ -917,11 +931,34 @@ export class HumanCharacter {
 
     // the magazine: in her hand while she carries it, else in its well
     if (this.magazine) {
-      if (carrying) {
-        const hand = this.bones.get('hand_L')!;
-        const p = this.asset.hands.L.contact.clone().applyMatrix4(hand.matrixWorld);
-        this.magazine.position.copy(p.applyMatrix4(_m1.copy(this.weapon.matrixWorld).invert()));
-      } else this.magazine.position.copy(this.magazineHome);
+      // v0.3.74 THE CLIP IN HER PALM: its MIDDLE on her palm's grip point (it was its top corner — the gun's own
+      //   origin, 9.5 cm above the clip — so the clip hung off the heel of her hand), turned to run across her palm
+      //   (its long side from her index finger to her little finger, its thin side against her palm), her fingers
+      //   curled round it; it turns with her hand. Out of the gun it slides down out of its slot first and then turns
+      //   into her palm; back at the gun it turns upright under the slot and slides up into it as she seats it.
+      const home = { p: this.magazineHome.clone(), q: new THREE.Quaternion() };
+      const below = { p: this.magazineHome.clone().add(new THREE.Vector3(0, -MAG_OUT, 0)), q: new THREE.Quaternion() };
+      const held = () => {
+        const hand = this.bones.get('hand_L')!, rest = this.asset.hands.L;
+        const hq = worldQuat(hand, new THREE.Quaternion());
+        const n = rest.n.clone().applyQuaternion(hq), d = rest.d.clone().applyQuaternion(hq);
+        const across = new THREE.Vector3().crossVectors(n, d).normalize();   // (her palm's width)
+        const z = new THREE.Vector3().crossVectors(n, across).normalize();
+        const qWorld = new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(n, across, z));   // clip x = thin, y = long
+        const q = worldQuat(this.weapon!, new THREE.Quaternion()).invert().multiply(qWorld);
+        const palm = rest.contact.clone().applyMatrix4(hand.matrixWorld).applyMatrix4(_m1.copy(this.weapon!.matrixWorld).invert());
+        return { p: palm.sub(this.magazineMid.clone().applyQuaternion(q)), q };
+      };
+      const mix = (a: { p: THREE.Vector3; q: THREE.Quaternion }, b: { p: THREE.Vector3; q: THREE.Quaternion }, w: number) =>
+        ({ p: a.p.clone().lerp(b.p, w), q: a.q.clone().slerp(b.q, w) });
+      let pose = home;
+      if (magStage && carrying) {
+        const { stage, t } = magStage;
+        if (stage === 'toBelt') pose = mix(below, held(), ease(Math.min(1, t / 0.4)));          // out of the slot, into her palm
+        else if (stage === 'toWell') pose = mix(held(), below, ease(Math.max(0, (t - 0.55) / 0.45)));   // upright under the slot
+        else pose = held();
+      } else if (magStage?.stage === 'seat') pose = mix(below, home, ease(magStage.t));          // slides up into the gun
+      this.magazine.position.copy(pose.p); this.magazine.quaternion.copy(pose.q);
       this.magazine.updateMatrixWorld(true);
     }
   }
@@ -1011,6 +1048,12 @@ export class HumanCharacter {
   }
 
   /** The world turn a hand's wrist needs so its palm faces `hold.n` and its fingers lie along `hold.d` (weapon frame). */
+  /** v0.3.74 the wrist turn that points her fingers along `d` with her palm facing `n` (both WORLD directions). */
+  private handTurnWorld(d: THREE.Vector3, n: THREE.Vector3, side: 'L' | 'R'): THREE.Quaternion {
+    const rest: HandRest = this.asset.hands[side];
+    const m = frameOf(d, n, new THREE.Matrix4()).multiply(frameOf(rest.d, rest.n, new THREE.Matrix4()).transpose());
+    return new THREE.Quaternion().setFromRotationMatrix(m);
+  }
   private handTurn(hold: HandHold, side: 'L' | 'R'): THREE.Quaternion {
     const rest: HandRest = this.asset.hands[side];
     const d = this.weaponDir(hold.d, new THREE.Vector3()), n = this.weaponDir(hold.n, new THREE.Vector3());
@@ -1447,6 +1490,8 @@ const TOUCH_THUMB_LIFT = (18 * Math.PI) / 180;
 /** how far in from her palm's skin a hand's contact point is (library.ts lays it 2.5 cm out from her palm's bones) */
 const PALM_SKIN = 0.013;
 const BELLY_HOLD: HandHold = { n: [0, 1, 0], d: [0, 0, 1], curl: { index: [3, 0, 0], fingers: [4, 2, 0], thumb: [0, 0, 0] } };
+/** v0.3.74 how far the clip slides down out of its slot before it turns into her hand (weapon metres) */
+const MAG_OUT = 0.06;
 const MAG_HOLD: HandHold = { n: [0, 1, 0], d: [0, 0, 1], curl: { index: [40, 50, 30], fingers: [45, 55, 35], thumb: [10, 20, 15] } };
 
 /** v0.3.52: walk / run clips' foot-down tables, measured once per character (by its id) */
