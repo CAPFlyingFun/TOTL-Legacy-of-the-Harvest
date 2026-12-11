@@ -677,6 +677,9 @@ export class HumanCharacter {
       const k = Math.min(TIME_SCALE_RANGE[1], Math.max(TIME_SCALE_RANGE[0], this.speed / measured));
       this.playing.timeScale = k * (want.backwards ? -1 : 1);
     }
+    // v0.3.66 standing, her idle clip is held still (its own bobbing was "like a bobble head on a car"); PocketForge's
+    //   body-part idle moves her instead (partIdle, below)
+    if (pace.name === 'idle' && this.playing && IDLE_PARTS.holdClip) this.playing.timeScale = 0;
     this.shown.pace = pace.name; this.shown.timeScale = this.playing?.timeScale ?? ts;
     for (const [b, q, p] of this.rests) { b.quaternion.copy(q); b.position.copy(p); }
     this.mixer.update(dt);
@@ -689,6 +692,13 @@ export class HumanCharacter {
     // ---- 4) the bands laid on her spine, neck and head (TOTL's facing turns clockwise seen from above: the world turn is
     //      the negative) — torso on her lower spine, shoulders on her upper spine and chest, head on her neck and skull
     this.twistBones([['spine', -spineInc], ['spine2', -chestInc * 0.4], ['chest', -chestInc * 0.6], ['neck', -headInc * 0.3], ['neck2', -headInc * 0.3], ['head', -headInc * 0.4]]);
+
+    // ---- 4a) v0.3.66 IDLE MOTION, PART BY PART (PocketForge's partMotion.ts, Joshua's settings): standing, her head
+    //      nods and turns, her torso sways and twists, her hips shift, each slowly at its own pace; arms and legs still
+    //      (her hands stay on the gun, her feet planted). Eases out as she walks.
+    this.partW += ((pace.name === 'idle' ? 1 : 0) - this.partW) * (1 - Math.exp(-3 * dt));
+    this.partT += dt;
+    this.partIdle();
 
     // ---- 4b) v0.3.51 PLANTED FEET (footPlant.ts, GDM's footGround rules): standing, each foot stays where it was put
     //      down and she turns over them, stepping round a foot at a time; walking / running, the clip's feet
@@ -1078,6 +1088,38 @@ export class HumanCharacter {
     this.reachLeg('R', tr, 0, fr, fwd);
   }
 
+  private partW = 1;
+  private partT = Math.random() * 30;
+  private readonly partQ = new THREE.Quaternion();
+  private readonly partFrame = new THREE.Quaternion();
+  private readonly partParent = new THREE.Quaternion();
+  private readonly partAxis = new THREE.Vector3();
+  /** v0.3.66 PocketForge's part-by-part idle laid on her bones (turns about her body's own side, up and forward axes). */
+  private partIdle(): void {
+    const w = this.partW;
+    if (w <= 0.001) return;
+    this.root.getWorldQuaternion(this.partFrame);
+    for (const [part, move] of Object.entries(PART_MOVES) as [keyof typeof PART_MOVES, (typeof PART_MOVES)['head']][]) {
+      const set = IDLE_PARTS.parts[part], amount = set.amount * w;
+      if (amount <= 0) continue;
+      const T = 2 * Math.PI * this.partT * move.hz * set.speed * IDLE_PARTS.speed;
+      move.bones.forEach((name, k) => {
+        const bone = this.bones.get(name);
+        if (!bone || !bone.parent) return;
+        const second = move.mirror && k === 1, flip = second ? -1 : 1, ph = second ? Math.PI : 0;
+        const ax = (move.x ?? 0) * Math.sin(T + ph), ay = (move.y ?? 0) * Math.sin(T * 0.63 + 1.3), az = (move.z ?? 0) * Math.sin(T * 0.81 + 0.4 + ph) * flip;
+        bone.parent.getWorldQuaternion(this.partParent).invert();
+        for (const [deg, x, y, z] of [[ax, 1, 0, 0], [ay, 0, 1, 0], [az, 0, 0, 1]] as const) {
+          if (!deg) continue;
+          this.partAxis.set(x, y, z).applyQuaternion(this.partFrame).applyQuaternion(this.partParent);
+          this.partQ.setFromAxisAngle(this.partAxis, (deg * amount * Math.PI) / 180);
+          bone.quaternion.premultiply(this.partQ);
+        }
+        bone.updateMatrixWorld(true);
+      });
+    }
+  }
+
   /** v0.3.51: standing, her legs reach down to her planted feet (footPlant.ts); moving, the clip's feet. */
   private plantFeet(dt: number, standing: boolean): void {
     const fl = this.bones.get('foot_L'), fr = this.bones.get('foot_R');
@@ -1363,6 +1405,25 @@ const MAG_HOLD: HandHold = { n: [0, 1, 0], d: [0, 0, 1], curl: { index: [40, 50,
 /** v0.3.52: walk / run clips' foot-down tables, measured once per character (by its id) */
 const STRIDES = new Map<string, Map<string, { L: Uint8Array; R: Uint8Array; n: number; speed: number }>>();
 /** v0.3.52: a held foot may be this far (metres) from where the clip puts it before it slips (GDM's lockMost) */
+/**
+ * GAME TUNING v0.3.66 IDLE MOTION, PART BY PART (PocketForge's partMotion.ts PART_MOVES: degrees at amount 1, turns about
+ * her body's side (x), up (y) and forward (z) axes, and how many times a second).
+ */
+const PART_MOVES = {
+  head: { bones: ['head'], x: 7, y: 10, hz: 0.11 },
+  torso: { bones: ['chest'], z: 4, y: 4, x: 2, hz: 0.14 },
+  hips: { bones: ['hips'], z: 3, y: 3, hz: 0.12 },
+  arms: { bones: ['upperArm_L', 'upperArm_R'], x: 7, z: 3, hz: 0.16, mirror: true },
+  legs: { bones: ['upperLeg_L', 'upperLeg_R'], x: 4, z: 2, hz: 0.1, mirror: true },
+} as { [k: string]: { bones: string[]; x?: number; y?: number; z?: number; hz: number; mirror?: boolean } };
+/**
+ * GAME TUNING v0.3.66 Joshua's settings (PocketForge → Idle motion → Body parts): head, torso, hips 100 %; arms, legs
+ * 0 %; every speed 1.0×. holdClip: standing, the idle clip held still (this moves her instead).
+ */
+const IDLE_PARTS = {
+  holdClip: true, speed: 1,
+  parts: { head: { amount: 1, speed: 1 }, torso: { amount: 1, speed: 1 }, hips: { amount: 1, speed: 1 }, arms: { amount: 0, speed: 1 }, legs: { amount: 0, speed: 1 } } as Record<string, { amount: number; speed: number }>,
+};
 /** GAME TUNING v0.3.62: how quickly her drawn aim follows the game's (a second: 10 ≈ 0.1 s) */
 const AIM_FILTER = 10;
 const FOOT_LOCK_MOST = 0.25;   // (v0.3.60: a foot that's down stays down: was 7 cm of slip)
