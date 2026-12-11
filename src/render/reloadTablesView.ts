@@ -2,11 +2,13 @@
    The reload tables on screen (v0.3.75): the fixed ones (each base, the
    side walls), every table's tanks and glows while someone uses it (the
    card ones are drawn by equipmentView.ts), and — for the player, while
-   their gun is low — a glowing 🍊 (Team Orange) or 🥬 (Team Lettuce)
-   floating over the nearest table (Joshua: "like Sims 4's diamond") and a
+   their gun is low — JOSHUA'S MARKER (public/assets/models/marker.obj,
+   his own diamond, "like Sims 4's") floating over the nearest table in
+   the team's colour (orange / lettuce green), spinning and bobbing, and a
    trail of glowing arrows on the floor leading there.
    ===================================================================== */
 import * as THREE from 'three';
+import { OBJLoader } from 'three/examples/jsm/loaders/OBJLoader.js';
 import { TEAM, type TeamId } from '../sim/config';
 import type { Match } from '../sim/match';
 import type { ReloadTable } from '../sim/reloadTables';
@@ -17,30 +19,35 @@ const U = UNITS_PER_METRE;
 
 /** GAME TUNING */
 export const TABLE_HINT = {
-  /** the marker: how high above the floor (m, over the table), its size (m), how far it bobs (m) and how fast (per s) */
-  height: 1.55, size: 0.42, bob: 0.06, bobSpeed: 2.2,
+  /** the marker: how high above the floor its lower point is (m, over the table), how tall (m), how far it bobs (m)
+   *  and how fast (per s), how fast it spins (radians per s) */
+  height: 1.25, size: 0.42, bob: 0.06, bobSpeed: 2.2, spin: 1.4,
   /** the floor arrows: apart (m), how many at most, how far from her the first one is (m), how fast they run (m/s) */
   arrowGap: 0.9, arrows: 7, start: 0.7, run: 0.9,
 };
 
-function fruitTexture(team: TeamId): THREE.Texture {
-  const c = document.createElement('canvas'); c.width = c.height = 128;
-  const g = c.getContext('2d')!;
-  const col = team === TEAM.ORANGE ? '255,138,30' : '118,209,58';
-  const grad = g.createRadialGradient(64, 64, 8, 64, 64, 62);
-  grad.addColorStop(0, `rgba(${col},0.55)`); grad.addColorStop(1, `rgba(${col},0)`);
-  g.fillStyle = grad; g.fillRect(0, 0, 128, 128);
-  g.font = '78px "Apple Color Emoji","Segoe UI Emoji","Noto Color Emoji",sans-serif';
-  g.textAlign = 'center'; g.textBaseline = 'middle';
-  g.fillText(team === TEAM.ORANGE ? '🍊' : '🥬', 64, 70);
-  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace;
-  return t;
+/** Joshua's marker (a 12-sided diamond, 2.2 units tall, its lower point at y 0.4), loaded once and shared. */
+let markerGeo: THREE.BufferGeometry | null = null, markerLoading = false;
+function loadMarker(): void {
+  if (markerGeo || markerLoading) return;
+  markerLoading = true;
+  new OBJLoader().load(import.meta.env.BASE_URL + 'assets/models/marker.obj', (obj) => {
+    obj.traverse((o) => { const m = o as THREE.Mesh; if (m.isMesh && !markerGeo) markerGeo = m.geometry; });
+    if (markerGeo) {
+      markerGeo.computeBoundingBox();
+      const bb = markerGeo.boundingBox!, h = bb.max.y - bb.min.y;
+      markerGeo.translate(-(bb.min.x + bb.max.x) / 2, -bb.min.y, -(bb.min.z + bb.max.z) / 2);   // (its lower point at 0)
+      markerGeo.scale(1 / h, 1 / h, 1 / h);                                                        // (1 tall)
+      markerGeo.computeVertexNormals();
+    }
+  }, undefined, () => { markerLoading = false; });
 }
+const markerColor = (team: TeamId) => (team === TEAM.ORANGE ? 0xff8a1e : 0x76d13a);
 
 export class ReloadTablesView {
   readonly group = new THREE.Group();
   private fixed = new Map<number, THREE.Group>();
-  private marker: THREE.Sprite | null = null;
+  private marker: THREE.Group | null = null;
   private markerTeam: TeamId | null = null;
   private arrows: THREE.Mesh[] = [];
   private arrowMat: THREE.MeshBasicMaterial | null = null;
@@ -80,19 +87,27 @@ export class ReloadTablesView {
   private showHint(t: ReloadTable | null, px: number, py: number, team: TeamId): void {
     const H = TABLE_HINT;
     if (!t) { if (this.marker) this.marker.visible = false; for (const a of this.arrows) a.visible = false; return; }
-    // the floating fruit over the table
-    if (!this.marker || this.markerTeam !== team) {
-      if (this.marker) { this.group.remove(this.marker); (this.marker.material as THREE.SpriteMaterial).map?.dispose(); }
-      this.marker = new THREE.Sprite(new THREE.SpriteMaterial({ map: fruitTexture(team), transparent: true, depthWrite: false, depthTest: false }));
-      this.marker.renderOrder = 40; this.markerTeam = team;
-      this.group.add(this.marker);
+    // Joshua's marker over the table, in the team's colour: spinning, bobbing, glowing
+    loadMarker();
+    if (markerGeo && (!this.marker || this.markerTeam !== team)) {
+      if (this.marker) this.group.remove(this.marker);
+      const c = markerColor(team), g = new THREE.Group();
+      const body = new THREE.Mesh(markerGeo, new THREE.MeshStandardMaterial({ color: c, emissive: c, emissiveIntensity: 0.55, metalness: 0.25, roughness: 0.3, flatShading: true }));
+      const glow = new THREE.Mesh(markerGeo, new THREE.MeshBasicMaterial({ color: c, transparent: true, opacity: 0.28, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.BackSide }));
+      glow.scale.setScalar(1.18); glow.position.y = -0.09;
+      body.renderOrder = glow.renderOrder = 40;
+      g.add(body, glow);
+      this.marker = g; this.markerTeam = team; this.group.add(g);
       this.arrowMat = new THREE.MeshBasicMaterial({ color: team === TEAM.ORANGE ? 0xff9a3a : 0x86e04a, transparent: true, opacity: 0.85, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide });
       for (const a of this.arrows) a.material = this.arrowMat;
     }
-    const s = H.size * U * (1 + 0.06 * Math.sin(this.clock * 4));
-    this.marker.scale.set(s, s, 1);
-    this.marker.position.set(t.x, (H.height + H.bob * Math.sin(this.clock * H.bobSpeed)) * U, t.y);   // (over the table: about head height)
-    this.marker.visible = true;
+    if (!this.arrowMat) this.arrowMat = new THREE.MeshBasicMaterial({ color: team === TEAM.ORANGE ? 0xff9a3a : 0x86e04a, transparent: true, opacity: 0.85, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide });
+    if (this.marker) {
+      this.marker.scale.setScalar(H.size * U);
+      this.marker.position.set(t.x, (H.height + H.bob * Math.sin(this.clock * H.bobSpeed)) * U, t.y);   // (over the table: about head height)
+      this.marker.rotation.y = this.clock * H.spin;
+      this.marker.visible = true;
+    }
     // the arrows on the floor, from her toward the table's spot, running along
     const dx = t.spot.x - px, dy = t.spot.y - py, d = Math.hypot(dx, dy);
     const ux = dx / (d || 1), uy = dy / (d || 1), yaw = Math.atan2(ux, uy);
