@@ -22,7 +22,7 @@ import { unitLimit } from '../sim/shotShare';
 import type { Match } from '../sim/match';
 
 const IMG: Record<string, string> = {
-  rapidGunTurret: 'assets/ui/card-rapid-gun.webp', cannon: 'assets/ui/card-cannon.webp', shieldWall: 'assets/ui/card-shield-wall.webp'
+  rapidGunTurret: 'assets/ui/card-rapid-gun.webp', cannon: 'assets/ui/card-cannon.webp', shieldWall: 'assets/ui/card-shield-wall.webp', reloadTable: 'assets/ui/card-reload-table.webp'
 };
 const CATEGORY: Record<string, string> = { handheld: 'Handheld', movable: 'Movable', fixed: 'Fixed equipment' };
 

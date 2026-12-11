@@ -13,6 +13,7 @@
    ===================================================================== */
 import { CONFIG, STARTING_WEAPON, type TeamId, type WeaponStats } from './config';
 import type { TargetMode } from './equipment';
+import { TABLES, ROUTINE_TOTAL, nearestTable, type ReloadTable } from './reloadTables';
 import { Weapon } from './weapon';
 import { newMover, stepMover, tryDash, type Mover } from './movement';
 import { AIController } from './ai';
@@ -37,6 +38,11 @@ export class Commander {
    * interval and reload (weapon.ts).
    */
   readonly weapon: Weapon;
+  /**
+   * v0.3.75 THE RELOAD TABLE: 'going' (Auto, to `at`), 'using' (`t` seconds into the drain-and-fill routine at `at`).
+   * `hint`: the nearest of its team's tables while its gun is low (the player's 🍊 / 🥬 marker and floor arrows).
+   */
+  readonly table: { phase: 'none' | 'going' | 'using'; at: ReloadTable | null; t: number; hint: ReloadTable | null } = { phase: 'none', at: null, t: 0, hint: null };
   moving = false;
   /** What the AI is aiming at (Semi-Auto / Auto), for the aim line. */
   autoTarget: Pt | null = null;
@@ -66,6 +72,7 @@ export class Commander {
 
   constructor(readonly entity: Entity, handheld: string = STARTING_WEAPON, defs?: Record<string, WeaponStats>) {
     this.weapon = new Weapon(handheld, defs);
+    this.weapon.needsTable = true;   // v0.3.75: refilled at a reload table (sim/reloadTables.ts)
     this.mover = newMover(entity.x, entity.y, entity.r, entity.team);
   }
 
@@ -73,7 +80,7 @@ export class Commander {
 
   /** Ask to fire in a direction (or the way you're facing). Runs next step. */
   fire(dirX?: number, dirY?: number): boolean {
-    if (!this.weapon.canFire()) return false;
+    if (!this.weapon.canFire() || this.table.phase === 'using') return false;   // (v0.3.75: not while at a reload table)
     let x = dirX ?? 0, y = dirY ?? 0;
     if (dirX === undefined || Math.hypot(x, y) < 1e-6) {
       const f = this.entity.facing || 0;
@@ -122,8 +129,53 @@ export class Commander {
     return [mx, my];
   }
 
+  /** v0.3.75 at a reload table: true while the routine runs (nothing else this frame: no walking, no shooting) */
+  private useTable(m: Match, dt: number): boolean {
+    const tb = this.table, w = this.weapon, c = this.entity, mv = this.mover;
+    const standing = (t: ReloadTable | null) => !!t && (t.fixed || (!!m.equipment.get(t.id) && !m.equipment.get(t.id)!.gone));
+    if (tb.phase === 'using') {
+      if (!standing(tb.at)) { tb.phase = 'none'; tb.at = null; tb.t = 0; return false; }   // (a card table shot down under her)
+      const t = tb.at!;
+      tb.t += dt;
+      // she steps onto the spot and turns to the table
+      const k = 1 - Math.exp(-8 * dt);
+      c.x += (t.spot.x - c.x) * k; c.y += (t.spot.y - c.y) * k;
+      mv.x = c.x; mv.y = c.y; m.spatial.update(c);
+      c.facing = t.facing;
+      this.gunFacing = this.gun.step(dt, c.facing);
+      this.vel.x = 0; this.vel.y = 0; this.moving = false;
+      this.fireQueued = null; this.aimWait = 0; this.autoTarget = null;
+      w.tick(dt, m.instantReload);
+      if (tb.t >= ROUTINE_TOTAL || m.instantReload) { w.refill(); tb.phase = 'none'; tb.at = null; tb.t = 0; }
+      return true;
+    }
+    const mag = w.magazine;
+    if (mag <= 0 || !w.needsTable) { tb.phase = 'none'; tb.hint = null; return false; }
+    const tables = m.tablesFor(c.team);
+    // the player's marker: the nearest table while the gun is low (a fifth or less)
+    tb.hint = w.ammo <= mag * 0.2 ? nearestTable(tables, c.x, c.y) : null;
+    // at a table's spot with the gun under half: the routine starts (a fuller gun walks on by)
+    if (w.ammo < mag * TABLES.startBelow) {
+      for (const t of tables) if (Math.hypot(t.spot.x - c.x, t.spot.y - c.y) <= TABLES.useRadius) {
+        tb.phase = 'using'; tb.at = t; tb.t = 0; tb.hint = null;
+        return this.useTable(m, 0);
+      }
+    }
+    // Auto goes to one: empty (the nearest), or one close by with the gun under half
+    if (this.control === 'auto') {
+      if (tb.phase === 'going' && standing(tb.at) && w.ammo < mag) return false;   // (keeps its table)
+      const near = nearestTable(tables, c.x, c.y);
+      const close = !!near && Math.hypot(near.spot.x - c.x, near.spot.y - c.y) <= TABLES.aiDetourTiles * CONFIG.grid.tile;
+      if (near && (w.ammo <= 0 || (close && w.ammo < mag * TABLES.startBelow))) { tb.phase = 'going'; tb.at = near; return false; }
+    }
+    tb.phase = 'none'; tb.at = null;
+    return false;
+  }
+
   step(m: Match, dt: number): void {
     const c = this.entity, cc = CONFIG.commander, mv = this.mover;
+    // ---- 0) v0.3.75 the reload table
+    if (this.useTable(m, dt)) return;
 
     // ---- 1) who drives
     const ai = this.control !== 'manual';
@@ -132,6 +184,14 @@ export class Commander {
       const out = this.ai.think(m, this, dt, this.control === 'auto');
       if (this.control === 'auto') { mx = out.moveX; my = out.moveY; [mx, my] = this.steerAround(m, mx, my, dt); }
       this.autoTarget = out.target;
+      // v0.3.75: Auto with an empty (or low, near a table) gun walks to its reload table instead
+      const go = this.table.phase === 'going' && this.control === 'auto' ? this.table.at : null;
+      if (go) {
+        const dx = go.spot.x - c.x, dy = go.spot.y - c.y, d = Math.hypot(dx, dy) || 1;
+        const sp = Math.min(1, d / (2 * CONFIG.grid.tile));   // (slows into the spot)
+        [mx, my] = this.steerAround(m, (dx / d) * sp, (dy / d) * sp, dt);
+        this.autoTarget = null;
+      }
     } else { this.autoTarget = null; this.ai.reset(); }
     let ml = Math.hypot(mx, my);
     if (ml > 1) { mx /= ml; my /= ml; ml = 1; }
@@ -157,7 +217,10 @@ export class Commander {
       tryDash(mv, m.collisionMode, ml > 0.05 ? mx : Math.sin(f), ml > 0.05 ? my : -Math.cos(f));
     }
     mv.x = c.x; mv.y = c.y; // dev tools may move the commander directly
-    const res = stepMover(mv, m.collisionMode, m.grid, m.locked, mx, my, cc.speed, dt);
+    // (v0.3.75: on the way to a table with an empty gun, the dev Strict mode's enemy paint only slows her: never stuck)
+    const strict = m.collisionMode === 'strict' || m.collisionMode === 'dash';
+    const mode = strict && this.weapon.needsTable && this.weapon.ammo <= 0 ? 'soft' : m.collisionMode;
+    const res = stepMover(mv, mode, m.grid, m.locked, mx, my, cc.speed, dt);
     this.moving = res.moved;
     if (res.moved) {
       c.x = mv.x; c.y = mv.y;

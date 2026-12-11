@@ -48,9 +48,9 @@ export interface Loadout {
 }
 
 /** v0.3.43: every unit that can go in a loadout, in card order (Scout is listed but not deployable yet). */
-export const LOADOUT_UNITS = ['rapidGunTurret', 'shieldWall', 'cannon', 'scout'] as const;
+export const LOADOUT_UNITS = ['rapidGunTurret', 'shieldWall', 'cannon', 'reloadTable', 'scout'] as const;
 /** Units that actually work in battle today. */
-export const READY_UNITS: readonly string[] = ['rapidGunTurret', 'shieldWall', 'cannon'];
+export const READY_UNITS: readonly string[] = ['rapidGunTurret', 'shieldWall', 'cannon', 'reloadTable'];
 
 export interface Storage { get(): string | null; set(v: string): void }
 

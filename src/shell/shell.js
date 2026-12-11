@@ -341,6 +341,12 @@
     cost: 3,
     type: 'tower',
     img: 'assets/ui/card-shield-wall.webp'
+   }, {
+    id: 'table',
+    name: 'Reload Table',
+    cost: 2,
+    type: 'table',
+    img: 'assets/ui/card-reload-table.webp'
    }];
 
    function renderTeam() {

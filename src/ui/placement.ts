@@ -28,12 +28,12 @@ import type { Match } from '../sim/match';
 import type { EquipmentView } from '../render/equipmentView';
 
 /** Battle cards → equipment (cards not live yet say when they arrive). */
-const CARD_KIND: Record<string, string> = { soldier: 'rapidGunTurret', tower: 'shieldWall', cannon: 'cannon', drone: 'scout' };
+const CARD_KIND: Record<string, string> = { soldier: 'rapidGunTurret', tower: 'shieldWall', cannon: 'cannon', drone: 'scout', table: 'reloadTable' };
 /** v0.3.31: card id → equipment kind (the HUD shows each card's energy and slot cost from it). */
 export const CARD_KINDS: Readonly<Record<string, string>> = CARD_KIND;
 const LATER: Record<string, string> = { scout: 'The Scout arrives in Phase 4C.' };
 /** v0.3.29: kinds that can be turned 90° (the 3 x 3 cannon and 2 x 2 turret look the same either way). */
-const ROTATES = new Set(['shieldWall']);
+const ROTATES = new Set(['shieldWall', 'reloadTable']);
 
 /** Finger placement: show the preview this many SCREEN pixels above the fingertip. */
 const FINGER_LIFT_PX = 70;

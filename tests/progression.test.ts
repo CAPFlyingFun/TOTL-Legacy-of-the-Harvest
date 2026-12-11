@@ -11,7 +11,7 @@ describe('equipment database (v0.3.26)', () => {
   it('three categories with the planned items', () => {
     expect(equipmentIn('handheld')).toEqual(['rapidGun', 'rifle', 'scatterGun', 'miniGun', 'paintLauncher']);
     expect(equipmentIn('movable')).toEqual(['scout', 'buzzSaw', 'minions', 'potatoTank', 'supplyDrone', 'repairRobot']);
-    expect(equipmentIn('fixed')).toEqual(['rapidGunTurret', 'cannon', 'shieldWall', 'paintReversalShield', 'supplyStation']);
+    expect(equipmentIn('fixed')).toEqual(['rapidGunTurret', 'cannon', 'shieldWall', 'reloadTable', 'paintReversalShield', 'supplyStation']);
   });
   it('only the handheld Rapid Gun is equippable now; support gear never attacks', () => {
     expect(isEquippableHandheld('rapidGun')).toBe(true);

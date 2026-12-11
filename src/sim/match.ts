@@ -14,6 +14,7 @@ import { Commander } from './commander';
 import type { Weapon } from './weapon';
 import { advanceProjectile, traceShot, walkCells, cellAt, type Impact, type Projectile, type TeamStats } from './combat';
 import { segmentHitsShape, reach } from './hitShapes';
+import { fixedTables, makeTable, cardFacing, pushOutOfTable, type ReloadTable } from './reloadTables';
 import { TUNING } from './tuning';
 import type { Loadout } from '../progression/progression';
 import { EquipmentSystem } from './equipment';
@@ -129,6 +130,21 @@ export class Match {
   readonly lockedList: number[] = [];
   readonly projectiles: Projectile[] = [];
   readonly events: MatchEvent[] = [];
+
+  /** v0.3.75 the fixed reload tables (sim/reloadTables.ts): at each base and by the side walls of each half. */
+  readonly tables: ReloadTable[] = fixedTables();
+  /** v0.3.75 every reload table a team can use now: its fixed ones and its Reload Table cards still standing. */
+  tablesFor(team: TeamId): ReloadTable[] {
+    const out = this.tables.filter(t => t.team === team);
+    for (const e of this.equipment.list) if (e.kind === 'reloadTable' && e.team === team && !e.gone)
+      out.push(makeTable(e.uid, e.team, e.col, e.row, e.w, e.h, cardFacing(e.team, e.w >= e.h ? 0 : 1), false));
+    return out;
+  }
+  /** v0.3.75 a fixed table on this tile (cards can't go on one) */
+  tableAt(col: number, row: number): ReloadTable | null {
+    for (const t of this.tables) if (col >= t.col && col < t.col + t.w && row >= t.row && row < t.row + t.h) return t;
+    return null;
+  }
 
   /** Dev: no reload wait. */
   instantReload = false;
@@ -476,6 +492,8 @@ export class Match {
     c.y = Math.min(maxY, Math.max(minY, c.y));
     // v0.3.29: fixed equipment blocks walking (slide along it)
     this.equipment?.pushOut(c);
+    // v0.3.75: and the fixed reload tables
+    if (this.tables) for (const t of this.tables) pushOutOfTable(t, c);
     for (const b of this.bases) {
       if (b.team === c.team) continue;
       const l = g.originX + b.col! * g.tile, t = g.originY + b.row! * g.tile;

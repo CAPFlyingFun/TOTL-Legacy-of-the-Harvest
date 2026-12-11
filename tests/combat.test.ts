@@ -14,6 +14,8 @@ function setup(atk: number, lettuceHp: number) {
   m.commander.x = p.x; m.commander.y = p.y;
   return m;
 }
+/** v0.3.75: the Color Collision rules are a dev mode now (off by default): these tests switch Strict on */
+function setupStrict() { const m = setup(1, 1); m.collisionMode = 'strict'; return m; }
 function run(m: Match, seconds: number) { for (let i = 0; i < seconds * 30; i++) m.update(1 / 30); }
 const own = (m: Match, c: number, r: number) => m.grid.ownerAt(c, r);
 const hp = (m: Match, c: number, r: number) => m.grid.hp[m.grid.index(c, r)];
@@ -193,9 +195,9 @@ describe('commander movement', () => {
 
 describe('control modes + AI controller', () => {
   const HALF = new Match({ bot: false }).grid.counts[TEAM.ORANGE];
-  it('handheld Rapid Gun defaults (v0.3.25): ATK 1, 60 rounds, 0.25 s everywhere, no jitter, 5 s reload, no splash', () => {
+  it('handheld Rapid Gun defaults (v0.3.25; v0.3.75: 100 rounds, refilled at a reload table): ATK 1, 0.25 s everywhere, no jitter, no splash', () => {
     const w = WEAPON_DEFAULTS.rapidGun;
-    expect([w.atk, w.magazine, w.fireInterval, w.fireIntervalAtBase, w.fireJitter, w.reloadTime, w.splash]).toEqual([1, 60, 0.25, 0.25, 0, 5, 0]);
+    expect([w.atk, w.magazine, w.fireInterval, w.fireIntervalAtBase, w.fireJitter, w.reloadTime, w.splash]).toEqual([1, 100, 0.25, 0.25, 0, 5, 0]);
     expect(CONFIG.teamStart).toEqual({ atk: 1, tileHp: 1 });
   });
 
@@ -252,8 +254,8 @@ describe('control modes + AI controller', () => {
     expect(m.commander.x).toBeLessThan(p.x - 10);
   });
 
-  it('Auto: enemy paint under you → shoots it / walks off it first', () => {
-    const m = setup(1, 1); m.mode = 'auto';
+  it('Auto: enemy paint under you → shoots it / walks off it first (Strict)', () => {
+    const m = setupStrict(); m.mode = 'auto';
     for (let c = 24; c <= 26; c++) for (let r = ROW - 1; r <= ROW + 1; r++) m.grid.setCell(c, r, TEAM.LETTUCE, 1);
     m.update(1 / 30); m.update(1 / 30);
     expect(m.player.ai.kind).toBe('rescue');
@@ -305,19 +307,19 @@ describe('control modes + AI controller', () => {
   });
 });
 
-describe('Color Collision: Strict (default)', () => {
+describe('Color Collision: Strict (a dev mode since v0.3.75)', () => {
   const edgeX = CONFIG.grid.originX + 30 * CONFIG.grid.tile; // first Lettuce column
-  it('is the default mode', () => { expect(new Match({ bot: false }).collisionMode).toBe('strict'); });
+  it('v0.3.75: off is the default (everyone walks the whole room)', () => { expect(new Match({ bot: false }).collisionMode).toBe('off'); });
 
   it('enemy tiles are walls: the body stops at the front line', () => {
-    const m = setup(1, 1);
+    const m = setupStrict();
     m.moveX = 1; run(m, 3);
     expect(m.commander.x).toBeLessThanOrEqual(edgeX - m.commander.r + 0.01);
     expect(m.commander.x).toBeGreaterThan(edgeX - m.commander.r - 1);
   });
 
   it('slides along the wall when walking diagonally into it', () => {
-    const m = setup(1, 1);
+    const m = setupStrict();
     m.moveX = 1; run(m, 2);
     const y0 = m.commander.y;
     m.moveY = -1; run(m, 0.5);
@@ -327,24 +329,24 @@ describe('Color Collision: Strict (default)', () => {
 
   it('needs a painted path wide enough for its body (2 tiles no, 3 tiles yes)', () => {
     const paint = (m: Match, w: number) => { for (let c = 30; c < 40; c++) for (let r = 0; r < w; r++) m.grid.setCell(c, ROW - Math.floor((w - 1) / 2) + r, TEAM.ORANGE, 1); };
-    const a = setup(1, 1); paint(a, 2);
+    const a = setupStrict(); paint(a, 2);
     a.commander.y = CONFIG.grid.originY + ROW * CONFIG.grid.tile; // centred on the 2-wide corridor
     a.moveX = 1; run(a, 2);
     expect(a.commander.x).toBeLessThan(edgeX);
-    const b = setup(1, 1); paint(b, 3);
+    const b = setupStrict(); paint(b, 3);
     b.moveX = 1; run(b, 2);
     expect(b.commander.x).toBeGreaterThan(edgeX + 60);
   });
 
   it('neutral tiles are walkable', () => {
-    const m = setup(1, 1);
+    const m = setupStrict();
     for (let c = 30; c < 40; c++) for (let r = ROW - 2; r <= ROW + 2; r++) m.grid.setCell(c, r, TEAM.NEUTRAL, 1);
     m.moveX = 1; run(m, 2);
     expect(m.commander.x).toBeGreaterThan(edgeX + 60);
   });
 
   it('enemy paint under you: 2 s to walk off it (no teleport)', () => {
-    const m = setup(1, 1);
+    const m = setupStrict();
     const x0 = m.commander.x, y0 = m.commander.y;
     for (let c = 24; c <= 26; c++) for (let r = ROW - 1; r <= ROW + 1; r++) m.grid.setCell(c, r, TEAM.LETTUCE, 1);
     run(m, 0.1);
@@ -356,7 +358,7 @@ describe('Color Collision: Strict (default)', () => {
   });
 
   it('after the grace period you are trapped until you repaint your tile', () => {
-    const m = setup(1, 1);
+    const m = setupStrict();
     for (let c = 24; c <= 26; c++) for (let r = ROW - 1; r <= ROW + 1; r++) m.grid.setCell(c, r, TEAM.LETTUCE, 1);
     run(m, CONFIG.collision.graceSeconds + 0.2);
     expect(m.mover.trapped).toBe(true);
@@ -378,7 +380,7 @@ describe('Color Collision: Strict (default)', () => {
 
 describe('Color Collision: Strict + Dash', () => {
   it('a dash crosses enemy tiles, then cools down', () => {
-    const m = setup(1, 1); m.collisionMode = 'dash';
+    const m = setupStrict(); m.collisionMode = 'dash';
     m.moveX = 1; run(m, 2);
     const x0 = m.commander.x;
     m.dash(); run(m, 0.4);
@@ -386,7 +388,7 @@ describe('Color Collision: Strict + Dash', () => {
     expect(m.mover.dashCooldown).toBeGreaterThan(0);
   });
   it('dash does nothing in plain Strict', () => {
-    const m = setup(1, 1);
+    const m = setupStrict();
     m.moveX = 1; run(m, 2);
     const x0 = m.commander.x;
     m.dash(); run(m, 0.4);
@@ -405,54 +407,31 @@ describe('magazines (handheld Rapid Gun)', () => {
     expect(m.weapon.ammo).toBe(MAG - 1);
   });
 
-  it('empty magazine reloads automatically in 5 s and blocks firing meanwhile', () => {
+  it('v0.3.75: an empty gun stays empty (no reload of its own) and can\'t fire', () => {
     const m = setup(1, 1);
     empty(m);
     expect(m.weapon.ammo).toBe(0);
-    expect(m.weapon.reloading).toBe(true);
-    expect(m.fire(1, 0)).toBe(false);
-    run(m, 4.8);
-    expect(m.weapon.reloading).toBe(true);
-    run(m, 0.3);
     expect(m.weapon.reloading).toBe(false);
-    expect(m.weapon.ammo).toBe(MAG);
-    expect(m.fire(1, 0)).toBe(true);
-  });
-
-  it('auto-reloads in Semi-Auto and Auto too (same weapon rules)', () => {
-    for (const mode of ['semi', 'auto'] as const) {
-      const m = setup(1, 1); m.mode = mode; m.collisionMode = 'off';
-      let reloaded = false;
-      for (let i = 0; i < 40 * 30 && !reloaded; i++) { m.update(1 / 30); if (m.weapon.reloading) reloaded = true; }   // 60 shots x 0.25 s = 15 s
-      expect(reloaded).toBe(true);
-    }
-  });
-
-  it('Manual can reload early; a full magazine cannot', () => {
-    const m = setup(1, 1);
-    expect(m.reloadMagazine()).toBe(false);
-    m.fire(1, 0); run(m, 0.1);
-    expect(m.reloadMagazine()).toBe(true);
     expect(m.fire(1, 0)).toBe(false);
-    run(m, 5.1);
-    expect(m.weapon.ammo).toBe(MAG);
+    run(m, 8);
+    expect(m.weapon.ammo).toBe(0);
   });
 
-  it('you can still walk while reloading', () => {
+  it('v0.3.75: the reload key does nothing: a character\'s gun is refilled only at a table', () => {
+    const m = setup(1, 1);
+    m.fire(1, 0); run(m, 0.1);
+    expect(m.reloadMagazine()).toBe(false);
+  });
+
+  it('you can still walk with an empty gun', () => {
     const m = setup(1, 1);
     empty(m);
     const y0 = m.commander.y;
     m.moveY = -1; run(m, 0.5);
     expect(m.commander.y).toBeLessThan(y0 - 40);
-    expect(m.weapon.reloading).toBe(true);
   });
 
-  it('switching control modes keeps ammo and reload progress', () => {
-    const m = setup(1, 1);
-    empty(m); run(m, 2);
-    const left = m.weapon.reloadLeft;
-    m.mode = 'semi'; m.mode = 'auto'; m.mode = 'manual';
-    expect(m.weapon.reloadLeft).toBeCloseTo(left, 5);
+  it('switching control modes keeps ammo', () => {
     const m2 = setup(1, 1);
     for (let i = 0; i < 5; i++) { m2.fire(0, -1); m2.update(1 / 30); m2.reload = 0; }
     m2.mode = 'auto'; m2.mode = 'manual';
@@ -530,6 +509,7 @@ describe('Auto never stalls (v0.3.14 fix)', () => {
     for (let i = 0; i < 420 * 30 && m.phase === 'running'; i++) {
       m.update(1 / 30); t += 1 / 30;
       if (m.weapon.ammo < prev) { gap = Math.max(gap, t - last); last = t; }
+      if (m.player.table.phase !== 'none' || m.weapon.ammo <= 0) last = t;   // (v0.3.75: a trip to the reload table isn't a stall)
       prev = m.weapon.ammo;
     }
     expect(gap).toBeLessThan(WEAPONS.rapidGun.reloadTime + 5);   // reload pauses + walking to far tiles, never a stall
@@ -569,6 +549,7 @@ describe('AI vs AI (v0.3.18 Lettuce bot)', () => {
       m.update(1 / 30); t += 1 / 30;
       m.commanders.forEach((c, k) => {
         if (c.weapon.ammo < prev[k]) { gaps[k] = Math.max(gaps[k], t - last[k]); last[k] = t; }
+        if (c.table.phase !== 'none' || c.weapon.ammo <= 0) last[k] = t;   // (v0.3.75: a trip to the reload table isn't a stall)
         prev[k] = c.weapon.ammo;
       });
     }
@@ -875,14 +856,13 @@ describe('tactical avoidance + corridors (v0.3.25)', () => {
     expect(o.ai.state).not.toBe('avoid');
   });
 
-  it('may reposition during a magazine reload', () => {
+  it('v0.3.75: with an empty gun it walks away (to its reload table)', () => {
     const { m, o, apart } = pair(9);
-    o.ai.avoidance = { on: true, start: 14, until: 20, strength: 1 };
-    o.weapon.ammo = 0; o.weapon.startReload();
+    o.weapon.ammo = 0;
     const d0 = apart();
     run(m, 2);
-    expect(o.weapon.reloading).toBe(true);
-    expect(apart()).toBeGreaterThan(d0 + 2);
+    expect(o.table.phase === 'going' || o.table.phase === 'using').toBe(true);
+    expect(apart()).not.toBeCloseTo(d0, 0);
   });
 
   it('corridors: walking toward enemy paint (Strict), it targets a tile its body would touch on the way', () => {

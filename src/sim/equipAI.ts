@@ -24,7 +24,7 @@
    to Equipment when the enemy has 3+ attackers (held 10 s at least).
    Cheap: a few dozen candidate spots, each scored with a small tile scan.
    ===================================================================== */
-import { CONFIG, type TeamId } from './config';
+import { CONFIG, TEAM, type TeamId } from './config';
 import { footprint, snapFootprint, type DeployKind, type Equip } from './equipment';
 import type { Match } from './match';
 
@@ -69,6 +69,7 @@ export class EquipmentAI {
     if (this.free(m) <= 0) { this.last = 'no free slots'; return; }
     if (this.tryCounter(m)) return;
     if (this.tryShield(m)) return;
+    if (this.tryTable(m)) return;
     if (this.tryTurret(m, near)) return;
     this.tryCannonPaint(m, near);
   }
@@ -110,6 +111,7 @@ export class EquipmentAI {
     if (deploying && (this.free(m) >= 2 || this.points(m) < cheapest)) return false;
     let worst: Equip | null = null, worstIdle = 0;
     for (const e of this.mine(m)) {
+      if (e.kind === 'reloadTable') continue;   // (v0.3.75: a reload table is never "idle": it is there for the trips)
       const limit = e.weapon ? IDLE_RETIRE : SHIELD_IDLE_RETIRE;
       if (e.st.time < limit || e.idle < limit) continue;
       if (e.idle > worstIdle) { worstIdle = e.idle; worst = e; }
@@ -198,6 +200,26 @@ export class EquipmentAI {
         const fp = footprint('shieldWall', rot, m.defs), at = snapFootprint(px, py, fp.w, fp.h);
         if (m.equipment.place(this.team, 'shieldWall', at.col, at.row, rot)) return this.note(`shield wall in front of a ${m.defs[t.kind].short}`, 'shield');
       }
+    }
+    return false;
+  }
+
+  /**
+   * v0.3.75 3b. A Reload Table (when it is in the loadout): one, where its character fights, once that is far from
+   * every table it has — on its own ground, a few tiles back from the character toward its base.
+   */
+  private tryTable(m: Match): boolean {
+    if (!m.hasUnit(this.team, 'reloadTable') || !this.can(m, 'reloadTable')) return false;
+    if (this.mine(m).some(e => e.kind === 'reloadTable')) return false;
+    const me = m.commanders.find(c => c.team === this.team);
+    if (!me) return false;
+    const T = CONFIG.grid.tile, c = me.entity, tables = m.tablesFor(this.team);
+    const near = Math.min(...tables.map(t => Math.hypot(t.spot.x - c.x, t.spot.y - c.y))) / T;
+    if (near < 25) return false;
+    const back = this.team === TEAM.ORANGE ? 1 : -1;   // (Orange's base is down the field: +y)
+    for (const k of [4, 6, 8, 3, 10]) for (const side of [0, -4, 4]) {
+      const fp = footprint('reloadTable', 0, m.defs), at = snapFootprint(c.x + side * T, c.y + back * k * T, fp.w, fp.h);
+      if (m.equipment.place(this.team, 'reloadTable', at.col, at.row, 0)) return this.note('a reload table near its character', 'table');
     }
     return false;
   }

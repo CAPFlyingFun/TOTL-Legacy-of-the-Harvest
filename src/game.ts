@@ -37,7 +37,7 @@ const VIEW_KEY = 'tovl-view';
 const CAM3D_KEY = 'tovl-cam3d';
 /** v0.3.53: the 3D camera style you chose, and each style's own tilt and zoom */
 const CAMS_KEY = 'tovl-cams';
-const COLLISION_KEY = 'tovl-collision';
+const COLLISION_KEY = 'tovl-collision-v2';   // (v0.3.75: a new key, so a mode saved before collision went off by default doesn't come back)
 /** Control mode descriptions (status line always matches the active mode). */
 const MODE_TEXT: Record<'manual' | 'semi' | 'auto', string> = {
   manual: 'Manual: you move, aim and fire.',

@@ -30,7 +30,7 @@ import { ShotShare, wantUnits, unitsWhenNothingToPaint } from './shotShare';
 import { pushOutOfHead } from './hitShapes';
 
 /** Equipment kinds that can be deployed (v0.3.29: + Cannon). */
-export const DEPLOYABLE = ['rapidGunTurret', 'shieldWall', 'cannon'] as const;
+export const DEPLOYABLE = ['rapidGunTurret', 'shieldWall', 'cannon', 'reloadTable'] as const;   // (v0.3.75: + Reload Table)
 export type DeployKind = typeof DEPLOYABLE[number];
 export const isDeployable = (k: string): k is DeployKind => (DEPLOYABLE as readonly string[]).includes(k);
 
@@ -95,7 +95,7 @@ export function footprint(kind: DeployKind, rot: number, defs?: Record<string, W
 }
 /** Footprints never change (dev menu can't edit them), so a plain table works outside a match. */
 const FOOT: Record<string, { footW: number; footH: number }> = {
-  rapidGunTurret: { footW: 2, footH: 2 }, shieldWall: { footW: 3, footH: 1 }, cannon: { footW: 3, footH: 3 }
+  rapidGunTurret: { footW: 2, footH: 2 }, shieldWall: { footW: 3, footH: 1 }, cannon: { footW: 3, footH: 3 }, reloadTable: { footW: 3, footH: 2 }
 };
 
 /** Top-left tile for a footprint centred on a world point (snapped to the grid). */
@@ -160,6 +160,7 @@ export class EquipmentSystem {
         const i = grid.index(c, r);
         if (m.locked[i]) return 'Too close to a base';
         if (this.occupied[i]) return 'Overlaps other equipment';
+        if (m.tableAt(c, r)) return 'Overlaps a reload table';   // (v0.3.75: the fixed ones)
         if (grid.owner[i] !== team) return 'Must be on your own territory';
       }
     // v0.3.28: never on top of a character (either team) — any overlap with a body

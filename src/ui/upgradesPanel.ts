@@ -15,7 +15,7 @@ import { CONFIG, WEAPON_DEFAULTS } from '../sim/config';
 import { effectiveAtk, LOADOUT_UNITS, READY_UNITS, type Progression, type UpgradeId } from '../progression/progression';
 
 /** Card art for each unit (same pictures as the battle cards). */
-const UNIT_IMG: Record<string, string> = { rapidGunTurret: 'assets/ui/card-rapid-gun.webp', shieldWall: 'assets/ui/card-shield-wall.webp', cannon: 'assets/ui/card-cannon.webp', scout: 'assets/ui/card-scout.webp' };
+const UNIT_IMG: Record<string, string> = { rapidGunTurret: 'assets/ui/card-rapid-gun.webp', shieldWall: 'assets/ui/card-shield-wall.webp', reloadTable: 'assets/ui/card-reload-table.webp', cannon: 'assets/ui/card-cannon.webp', scout: 'assets/ui/card-scout.webp' };
 
 const esc = (s: unknown) => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]!));
 

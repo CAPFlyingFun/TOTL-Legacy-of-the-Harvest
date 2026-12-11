@@ -88,7 +88,7 @@ export const CONFIG = {
    * In Quick Battle the bot gets as many slots as you (botMatchesPlayer) and
    * picks its own units in botOrder.
    */
-  unitSlots: { start: 2, max: 5, costs: [1200, 2000, 5000], defaultLoadout: ['rapidGunTurret', 'shieldWall'], botOrder: ['rapidGunTurret', 'shieldWall', 'cannon', 'scout'], botMatchesPlayer: true },
+  unitSlots: { start: 2, max: 5, costs: [1200, 2000, 5000], defaultLoadout: ['rapidGunTurret', 'shieldWall'], botOrder: ['rapidGunTurret', 'shieldWall', 'cannon', 'reloadTable', 'scout'], botMatchesPlayer: true },
 
   upgrades: {
     paintAtk: { name: 'Global Paint ATK', max: 10, costs: [300, 450, 650, 900, 1200, 1550, 1950, 2400, 2900] },
@@ -110,9 +110,11 @@ export const CONFIG = {
     baseReloadRangeTiles: 2   // within 2 tiles of your base = faster firing (fireIntervalAtBase)
   },
 
-  /** Color Collision (experimental, v0.3.10). Switch modes in the dev menu. */
+  /** Color Collision (experimental, v0.3.10). Switch modes in the dev menu.
+   *  v0.3.75 (Joshua): OFF by default — everyone walks the whole room, not just their own colour (and a character
+   *  with an empty gun can always reach a reload table). The other modes stay in the dev menu. */
   collision: {
-    defaultMode: 'strict' as 'off' | 'soft' | 'strict' | 'dash',
+    defaultMode: 'off' as 'off' | 'soft' | 'strict' | 'dash',
     softSpeedMult: 0.4,   // Soft: 40% speed on enemy ground
     graceSeconds: 2,      // enemy paint lands under you: 2 s to walk off it
     dashSeconds: 0.3,     // Strict + Dash: dash length…
@@ -214,9 +216,9 @@ const SUPPORT = { atk: 0, magazine: 0, fireInterval: 0, fireIntervalAtBase: 0, r
 export const WEAPON_DEFAULTS: Record<string, WeaponStats> = {
   /* ---------------- handheld ---------------- */
   // STARTING WEAPON (v0.3.25): one steady rate (0.25 s everywhere, no jitter);
-  // each hit paints ONE tile by ATK vs tile HP (no splash); 60-ball magazine,
-  // 5 s reload; effective range 20 tiles (experiment, adjustable in 🛠).
-  rapidGun:       eq('Rapid Gun', 'Rapid Gun', 'handheld', 'live', true, { cost: 0, hp: 100, damage: 2, atk: 1, magazine: 60, fireInterval: 0.25, fireIntervalAtBase: 0.25, reloadTime: 5, splash: 0, range: 20, projectileSpeed: 1400, fireJitter: 0 }),
+  // each hit paints ONE tile by ATK vs tile HP (no splash); v0.3.75: a 100-ball magazine (was 60) refilled at a
+  // RELOAD TABLE (sim/reloadTables.ts — reloadTime is not used for characters any more); effective range 20 tiles.
+  rapidGun:       eq('Rapid Gun', 'Rapid Gun', 'handheld', 'live', true, { cost: 0, hp: 100, damage: 2, atk: 1, magazine: 100, fireInterval: 0.25, fireIntervalAtBase: 0.25, reloadTime: 5, splash: 0, range: 20, projectileSpeed: 1400, fireJitter: 0 }),
   rifle:          eq('Rifle', 'Rifle', 'handheld', 'future', true, { cost: 0, hp: 100, damage: 60, atk: 1, magazine: 30, fireInterval: 0.5, fireIntervalAtBase: 0.5, reloadTime: 5, splash: 0, range: 40, projectileSpeed: 1600, fireJitter: 0 }),
   scatterGun:     eq('Scatter Gun', 'Scatter Gun', 'handheld', 'future', true, { cost: 0, hp: 100, damage: 60, atk: 1, magazine: 12, fireInterval: 0.8, fireIntervalAtBase: 0.8, reloadTime: 5, splash: 0, range: 10, projectileSpeed: 1200, fireJitter: 0 }),
   miniGun:        eq('Mini Gun', 'Mini Gun', 'handheld', 'future', true, { cost: 0, hp: 100, damage: 60, atk: 1, magazine: 150, fireInterval: 0.1, fireIntervalAtBase: 0.1, reloadTime: 7, splash: 0, range: 16, projectileSpeed: 1400, fireJitter: 0 }),
@@ -238,6 +240,8 @@ export const WEAPON_DEFAULTS: Record<string, WeaponStats> = {
   cannon:         eq('Cannon', 'Cannon', 'fixed', 'live', true, { cost: 5, hp: 150, damage: 30, atk: 3, magazine: 6, fireInterval: 3, fireIntervalAtBase: 3, reloadTime: 8, splash: 1, range: 25, projectileSpeed: 700, fireJitter: 0, slots: 2, footW: 3, footH: 3, lob: 1, unitShare: 10 }),
   // v0.3.27 Phase 4A — LIVE: 3 x 1 wall (rotatable) that blocks opposing shots; never attacks
   shieldWall:     eq('Shield Wall', 'Shield Wall', 'fixed', 'live', false, { cost: 3, hp: 250, damage: 0, ...SUPPORT, slots: 1, footW: 3, footH: 1 }),
+  // v0.3.75 LIVE: a reload table you place (sim/reloadTables.ts) — your characters refill their guns at it; it can be shot down
+  reloadTable:    eq('Reload Table', 'Reload Table', 'fixed', 'live', false, { cost: 2, hp: 120, damage: 0, ...SUPPORT, slots: 1, footW: 3, footH: 2 }),
   paintReversalShield: eq('Paint Reversal Shield', 'Reversal Shield', 'fixed', 'future', false, { cost: 5, hp: 120, damage: 0, ...SUPPORT }),
   supplyStation:  eq('Supply Station', 'Supply Station', 'fixed', 'future', false, { cost: 4, hp: 150, damage: 0, ...SUPPORT })
 };
