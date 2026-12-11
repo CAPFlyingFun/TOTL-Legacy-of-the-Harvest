@@ -44,6 +44,17 @@ export class HumanUnits {
   bodyContact = true;
   setBodyContact(on: boolean): void { this.bodyContact = on; for (const e of this.entries) e.ch.bodyContact = on; }
   private match: Match | null = null;
+  /**
+   * v0.3.56 (Phase 5) THE LIVE BODY: a pregnant woman's hidden Character Builder body, ONE at a time (liveSession.ts):
+   * the competitor it is on, and the renderer it compiles with (set by the battlefield).
+   */
+  live: import('../characters/live/liveSession').LiveSession | null = null;
+  renderer: THREE.WebGLRenderer | null = null;
+  /** The competitor who gets the live body: you, when you play a pregnant woman; otherwise the other, if she is one. */
+  liveFor(m: Match): Commander | null {
+    const ok = (cm: Commander) => { const l = this.lookOf(cm); return l.character === 'mary' && l.pregnant; };
+    return m.commanders.find(cm => cm === m.player && ok(cm)) ?? m.commanders.find(ok) ?? null;
+  }
   private layer: THREE.Object3D | null = null;
   private building = 0;
   private readonly shadow: { geometry: THREE.BufferGeometry; material: THREE.Material };
@@ -68,8 +79,11 @@ export class HumanUnits {
       opponent: fix({ ...was.opponent, ...s.opponent })
     };
     saveHumanSettings(this.settings);
-    const rebuild = this.settings.on !== was.on || this.settings.player.character !== was.player.character || this.settings.opponent.character !== was.opponent.character;
+    // (v0.3.56: who gets the live body changed: built again, the live version for her and the light one for the rest)
+    const liveWas = this.match && was.on ? this.liveKey(was) : '', liveNow = this.match ? this.liveKey(this.settings) : '';
+    const rebuild = this.settings.on !== was.on || this.settings.player.character !== was.player.character || this.settings.opponent.character !== was.opponent.character || liveWas !== liveNow;
     if (rebuild) this.build();
+    else if (this.live && this.match) { const cm = this.liveFor(this.match); if (cm) { const l = this.lookOf(cm); this.live.setLook(l.belly, l.pregnant); } }
     else for (const e of this.entries) { const l = this.lookOf(e.cm); e.ch.setLook({ pregnant: l.pregnant, belly: l.belly }); }
   }
 
@@ -98,7 +112,14 @@ export class HumanUnits {
     this.build();
   }
 
+  /** which competitor would get the live body under these settings (for telling whether it moved) */
+  private liveKey(s: HumanSettings): string {
+    const ok = (l: CompetitorLook) => l.character === 'mary' && l.pregnant;
+    return ok(s.player) ? 'player' : ok(s.opponent) ? 'opponent' : '';
+  }
+
   private clear(): void {
+    this.live?.close(); this.live = null;   // v0.3.56: let go completely (nothing kept)
     for (const e of this.entries) e.ch.dispose();
     this.entries = [];
     this.active = false;
@@ -108,27 +129,36 @@ export class HumanUnits {
     this.clear();
     const m = this.match, s = this.settings;
     if (!m || !s.on || !this.layer) return;
-    const want = new Set(m.commanders.map((cm) => this.lookOf(cm).character));
+    const liveCm = this.liveFor(m);
+    const want = new Set(m.commanders.map((cm) => `${this.lookOf(cm).character}${cm === liveCm ? '-live' : ''}`));
     const job = ++this.building;
     loadHumanCode().then(async (code) => {
       const lib = (this.library ??= new code.HumanLibrary(this.baseUrl));
-      await Promise.all([...want].map((id) => lib.load(id)));
+      await Promise.all([...want].map((k) => lib.load(k.replace('-live', '') as 'mary' | 'john', k.endsWith('-live'))));
       if (job !== this.building || this.match !== m || !this.layer) return;   // (the match or the setting changed meanwhile)
       for (const cm of m.commanders) {
-        const l = this.lookOf(cm), asset = lib.get(l.character)!;
+        const l = this.lookOf(cm), asset = lib.get(l.character, cm === liveCm)!;
         const ch = new code.HumanCharacter(asset, { palette: teamPalette(cm.team), pregnant: l.pregnant, belly: l.belly, weapon: cm.weapon.id }, this.shadow);
         this.layer.add(ch.root);
         ch.bodyContact = this.bodyContact;
         this.entries.push({ cm, ch, cooldown: cm.weapon.cooldown, ammo: cm.weapon.ammo });
+        // v0.3.56: her hidden live body, opened now that she is drawn (it downloads the builder's files the first time)
+        if (cm === liveCm && ch.liveSkin && this.renderer) {
+          const { LiveSession } = await import('../characters/live/liveSession');
+          if (job !== this.building) { return; }
+          this.live = new LiveSession(ch, this.renderer, l.belly, l.pregnant);
+        }
       }
       this.active = this.entries.length > 0;
     }).catch(() => { /* the robots stay: library.failed says why */ });
   }
 
   /** Each frame: every human to where its commander is drawn, aiming where it aims. */
-  sync(dt: number, camera: THREE.Camera, viewW: number, viewH: number, liftOf?: (cm: Commander) => number): void {
+  sync(dt: number, camera: THREE.Camera, viewW: number, viewH: number, liftOf?: (cm: Commander) => number, running = true): void {
     const m = this.match;
     if (!this.active || !m) return;
+    // v0.3.56: the live body runs only while the match is played (frozen otherwise: no work a frame)
+    this.live?.step(dt, running && m.phase === 'running' && !m.paused);
     for (const e of this.entries) {
       const cm = e.cm, w = cm.weapon, p = m.drawPos(cm.entity);
       // a shot since last frame: the magazine went down, or the fire interval started again

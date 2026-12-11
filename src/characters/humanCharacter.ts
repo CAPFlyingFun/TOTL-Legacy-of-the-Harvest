@@ -42,6 +42,8 @@ import { BodyClear, BODY_CLEAR, type BodyGroup } from './bodyClear';
 import { BodyTurn } from './bodyTurn';
 import { TurnSmoother } from './turnSmoother';
 import { FootPlant } from './footPlant';
+import { LiveSkin } from './live/liveSkin';
+import type { LiveShape } from './live/liveBody';
 
 /** What the game tells a character each frame (room units; TOTL's facing angles: 0 = up the field). */
 export interface HumanFrame {
@@ -188,6 +190,15 @@ export class HumanCharacter {
   private standW = 1;
   /** v0.3.49: 'first' syncs the bands at once (for the first-person camera); 'third' gives the head-led delay chain */
   view: 'first' | 'third' = 'third';
+  /** v0.3.56: her live body's drawn skin (the live version only: mary-live.glb), or null */
+  readonly liveSkin: LiveSkin | null = null;
+  private kickOwn: THREE.Material | null = null;
+  /** v0.3.56: a settled reading of her hidden live body: her exact shape (liveSkin.ts), and her skin measured again. */
+  applyLive(shape: LiveShape, pointsAtBase: Float32Array, weightsAtBase?: Readonly<Record<string, number>>): void {
+    if (!this.liveSkin) return;
+    this.liveSkin.applyLive(shape, pointsAtBase, weightsAtBase);
+    if (this.clear) this.clear.measure([]);
+  }
   /** v0.3.53 first-person camera: her head (and the hair on it) hidden from her own camera */
   hideHead = false;
   /** v0.3.53: the way her feet face (game angle), for the side and cinematic cameras */
@@ -225,6 +236,8 @@ export class HumanCharacter {
     this.root.add(this.near);
     shareSkeleton(this.near);
     this.nearBoots = this.mergeBoots(this.near, this.nearMeshes, 'near');
+    // v0.3.56: the live version (Mary pregnant): every target off her body before she is first drawn (liveSkin.ts)
+    if (asset.live) this.liveSkin = new LiveSkin(this.near, asset.live);
     for (const [name, b] of this.bones) {
       const q = asset.restLocal.get(name), p = asset.restPosition.get(name);
       if (q && p) this.rests.push([b, q, p]);
@@ -362,6 +375,11 @@ export class HumanCharacter {
         const m = set.get(name);
         if (m) mesh.material = m;
       }
+      // v0.3.56: the live body's baby kicks on her skin: her own copy of the palette's body material
+      if (this.liveSkin) {
+        const shared = set.get('body');
+        if (shared) { this.kickOwn?.dispose(); this.kickOwn = this.liveSkin.kickMaterial(shared); this.liveSkin.body.material = this.kickOwn; }
+      }
     }
     if (first || look.belly !== was.belly || look.pregnant !== was.pregnant) this.layShape();
     if (first || look.weapon !== was.weapon || look.palette !== was.palette) this.fitWeapon();
@@ -371,6 +389,8 @@ export class HumanCharacter {
   /** HER SHAPE: the belly keys either side of her belly, and (pregnant) the same keys' pregnancy targets. */
   private layShape(): void {
     const w = bellyWeights(this.asset.bellies, this.look.belly);
+    // v0.3.56: the live version's body has no targets: before its live body opens, her belly keys laid on the processor
+    if (this.liveSkin && !this.liveSkin.live) this.liveSkin.layKeys(w, this.look.pregnant);
     for (const mesh of this.morphMeshes) {
       const inf = mesh.morphTargetInfluences!, dict = mesh.morphTargetDictionary!;
       inf.fill(0);
@@ -956,6 +976,8 @@ export class HumanCharacter {
     const skeletons = new Set<THREE.Skeleton>();
     for (const m of [...this.nearMeshes, ...this.farMeshes]) { const s = (m as THREE.SkinnedMesh).skeleton; if (s) skeletons.add(s); }
     for (const s of skeletons) s.dispose();
+    if (this.liveSkin) { this.liveSkin.body.geometry.dispose(); this.kickOwn?.dispose(); }
+    for (const own of this.headOwn.values()) own.own.dispose();
   }
 }
 

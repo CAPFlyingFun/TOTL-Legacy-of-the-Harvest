@@ -1,0 +1,9 @@
+{
+  // v0.3.56: the build config, checked apart from the game: it brings Node's types, which change how TypeScript reads
+  // typed arrays and would fail the Character Builder's copy (ccbs/, checked with the game and the tests in tsconfig.json).
+  "compilerOptions": {
+    "target": "ES2022", "module": "ESNext", "moduleResolution": "Bundler", "strict": true, "skipLibCheck": true,
+    "noEmit": true, "types": ["node"]
+  },
+  "include": ["vite.config.ts"]
+}

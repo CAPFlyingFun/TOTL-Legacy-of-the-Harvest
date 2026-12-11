@@ -91,6 +91,7 @@ export class Battlefield {
 
   constructor(readonly canvas: HTMLCanvasElement) {
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
+    this.humans.renderer = this.renderer;   // v0.3.56: the live body compiles its (never drawn) materials with it
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.setClearColor(0x081523);
     this.overlay = new CombatOverlay(canvas.parentElement ?? document.body, canvas);
@@ -453,7 +454,7 @@ export class Battlefield {
     this.showcase?.children.forEach(u => animateUnit(u, this.clock));
 
     // v0.3.30: the human characters (when on and loaded) take the robots' place
-    this.humans.sync(dt, this.rig.camera, this.rig.viewW, this.rig.viewH, cm => this.lifts.get(cm.entity) ?? 0);
+    this.humans.sync(dt, this.rig.camera, this.rig.viewW, this.rig.viewH, cm => this.lifts.get(cm.entity) ?? 0, !document.hidden);
     const robots = !this.humans.active;
     if (this.commander) this.commander.visible = robots;
     for (const o of this.others) o.obj.visible = robots;

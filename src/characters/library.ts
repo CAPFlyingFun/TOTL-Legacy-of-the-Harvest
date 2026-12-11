@@ -19,6 +19,7 @@
      mary.glb  mary-far.glb  mary-palette-mask.png
      john.glb  john-far.glb  john-palette-mask.png
    ===================================================================== */
+import type { TotlLiveMeta } from './export/totlCharacters';
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
@@ -45,6 +46,11 @@ export interface HandRest {
 
 export interface HumanAsset {
   readonly id: HumanId;
+  /**
+   * v0.3.56: the LIVE version (Mary pregnant: mary-live.glb, all 40 of her Character Builder body shapes, and mary.json's
+   * `live` numbers), or null for the light one. Its body takes the hidden live body's shape (humanCharacter.ts).
+   */
+  readonly live: TotlLiveMeta | null;
   readonly near: THREE.Group;
   readonly far: THREE.Group | null;
   readonly clips: Record<string, THREE.AnimationClip>;
@@ -72,28 +78,29 @@ export interface HumanAsset {
 }
 
 export class HumanLibrary {
-  private assets = new Map<HumanId, HumanAsset>();
-  private loading = new Map<HumanId, Promise<HumanAsset>>();
+  private assets = new Map<string, HumanAsset>();
+  private loading = new Map<string, Promise<HumanAsset>>();
   loadedBytes = 0;
   readonly failed: string[] = [];
 
   constructor(private readonly baseUrl: string) {}
 
   /** The character, if it has finished loading. */
-  get(id: HumanId): HumanAsset | null { return this.assets.get(id) ?? null; }
+  get(id: HumanId, live = false): HumanAsset | null { return this.assets.get(live ? `${id}-live` : id) ?? null; }
 
-  /** Load a character (once; later calls get the same promise). */
-  load(id: HumanId): Promise<HumanAsset> {
-    let p = this.loading.get(id);
+  /** Load a character (once; later calls get the same promise). `live`: its live version (v0.3.56; Mary only). */
+  load(id: HumanId, live = false): Promise<HumanAsset> {
+    const key = live ? `${id}-live` : id;
+    let p = this.loading.get(key);
     if (!p) {
-      p = this.read(id).then((a) => { this.assets.set(id, a); this.loadedBytes += a.bytes; return a; });
-      p.catch((e) => this.failed.push(`${id}: ${String(e)}`));
-      this.loading.set(id, p);
+      p = this.read(id, live).then((a) => { this.assets.set(key, a); this.loadedBytes += a.bytes; return a; });
+      p.catch((e) => this.failed.push(`${key}: ${String(e)}`));
+      this.loading.set(key, p);
     }
     return p;
   }
 
-  private async read(id: HumanId): Promise<HumanAsset> {
+  private async read(id: HumanId, live = false): Promise<HumanAsset> {
     const dir = `${this.baseUrl}assets/characters/`;
     let bytes = 0;
     const loader = new GLTFLoader();
@@ -105,11 +112,14 @@ export class HumanLibrary {
       bytes += buf.byteLength;
       return buf;
     };
-    const [nearBuf, farBuf, maskBuf] = await Promise.all([
-      counted(`${dir}${id}.glb`),
+    const [nearBuf, farBuf, maskBuf, metaBuf] = await Promise.all([
+      counted(`${dir}${id}${live ? '-live' : ''}.glb`),
       counted(`${dir}${id}-far.glb`).catch(() => null),
       counted(`${dir}${id}-palette-mask.png`),
+      live ? counted(`${dir}${id}.json`) : Promise.resolve(null),
     ]);
+    const liveMeta = metaBuf ? ((JSON.parse(new TextDecoder().decode(metaBuf)) as { live?: TotlLiveMeta }).live ?? null) : null;
+    if (live && !liveMeta) throw new Error(`${id}.json has no "live" numbers`);
     const near = await loader.parseAsync(nearBuf, dir);
     const far = farBuf ? await loader.parseAsync(farBuf, dir) : null;
     const mask = await pictureOf(maskBuf);
@@ -171,7 +181,7 @@ export class HumanLibrary {
       return { geometry: g, material: bootMaterial };
     };
 
-    return { id, near: near.scene, far: far ? far.scene : null, clips, clipBellies, bellies, pregnantBellies: [...pregKeys].sort((a, b) => a - b), ownAccent, hands, restLocal, restPosition, bytes, materials, boots };
+    return { id, live: liveMeta, near: near.scene, far: far ? far.scene : null, clips, clipBellies, bellies, pregnantBellies: [...pregKeys].sort((a, b) => a - b), ownAccent, hands, restLocal, restPosition, bytes, materials, boots };
   }
 }
 
