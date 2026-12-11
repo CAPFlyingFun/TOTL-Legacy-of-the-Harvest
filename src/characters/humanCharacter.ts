@@ -36,7 +36,7 @@
 import * as THREE from 'three';
 import * as SkeletonUtils from 'three/examples/jsm/utils/SkeletonUtils.js';
 import type { HandRest, HumanAsset, HumanId } from './library';
-import { bellyWeights, bodyYaw, ease, LodChooser, nearestClipBelly, paceFor, reloadStage, TIME_SCALE_RANGE, UNITS_PER_METRE, wrapAngle, type HumanPalette, type PaceName } from './humanMath';
+import { bellyWeights, bodyYaw, ease, LodChooser, nearestClipBelly, paceForSticky, reloadStage, STAND_BELOW, TIME_SCALE_RANGE, UNITS_PER_METRE, wrapAngle, type HumanPalette, type PaceName } from './humanMath';
 import { weaponDef, type HandHold, type WeaponDef, type WeaponMaterials } from './weapons';
 import { BodyClear, BODY_CLEAR, type BodyGroup } from './bodyClear';
 import { BodyTurn } from './bodyTurn';
@@ -75,8 +75,6 @@ export interface HumanLook {
 }
 
 const UP = new THREE.Vector3(0, 1, 0);
-/** how quickly the shown speed and leg direction follow the real ones (per second) */
-const SPEED_EASE = 10;
 /** v0.3.48: how fast the gun comes back in once her hands are clear of her (metres a second), and an elbow's swing back (per second) */
 const STANDOFF_BACK = 0.04, SWING_BACK = 1.5;
 /** v0.3.48: the furthest out the gun is ever held for that (metres) */
@@ -358,6 +356,8 @@ export class HumanCharacter {
   /** v0.3.59 the pre-battle screen: standing easy, the gun carried low (friendly, not aimed at anyone) */
   relaxed = false;
   private readyT = Math.random() * 10;
+  /** v0.3.60 where she is drawn (room units): where her steps have taken her, at most a short stride behind the game */
+  private drawn: { x: number; y: number } | null = null;
   private reloadTilt = 0;
   /** what the pose did this frame, for tests and the preview's readout */
   readonly shown = { pace: 'idle' as PaceName, timeScale: 1, backwards: false, twistDeg: 0, near: true, clip: 'idle', reloadStage: '', missCm: { L: 0, R: 0 }, aimLagDeg: 0, footSteps: 0, heldSlideCmS: 0, feetDown: 0, lockOffCm: 0, bandsDeg: { head: 0, shoulders: 0, belly: 0, feet: 0, base: 0 }, standoffCm: 0, swingDeg: { L: 0, R: 0 }, insideCm: 0 };
@@ -593,11 +593,33 @@ export class HumanCharacter {
     const dt = Math.max(1e-4, f.dt);
     this.frameDt = dt;
     // ---- 1) speed and the way it moves
-    if (this.last) {
-      const vx = (f.x - this.last.x) / dt, vy = (f.y - this.last.y) / dt;
-      const k = 1 - Math.exp(-SPEED_EASE * dt);
-      this.velocity.x += (vx - this.velocity.x) * k;
-      this.velocity.y += (vy - this.velocity.y) * k;
+    // v0.3.60 HER FEET DRIVE HER (Joshua: "like a real person is moved around by the legs"): she is DRAWN where her own
+    //   steps take her, a few centimetres behind where the game has her at most: setting off she steps first, stopping
+    //   she steps to a halt, turning she steps round; her speed (so her clip, played at the speed its feet go back
+    //   under her) is how fast her drawn body moves. The game's own position (hits, collisions, speed) is unchanged.
+    const u = UNITS_PER_METRE;
+    if (!this.last || !this.drawn) { this.drawn = { x: f.x, y: f.y }; this.velocity.set(0, 0); }
+    else {
+      const sx = (f.x - this.last.x) / dt, sy = (f.y - this.last.y) / dt;   // the game's own velocity this frame
+      let ex = f.x - this.drawn.x, ey = f.y - this.drawn.y;
+      if (Math.hypot(ex, ey) > FEET_DRIVE.teleport * u) { this.drawn = { x: f.x, y: f.y }; ex = ey = 0; }
+      // the velocity her steps head for: the game's, plus catching up what she is behind (nothing to catch up standing
+      // within a hair of it: no creeping)
+      const still = Math.hypot(sx, sy) < STAND_BELOW * u && Math.hypot(ex, ey) < FEET_DRIVE.settle * u;
+      // (catching up never more than a little over her own speed: a quick step, not a burst into the next clip)
+      let cx = FEET_DRIVE.catchUp * ex, cy = FEET_DRIVE.catchUp * ey;
+      const c = Math.hypot(cx, cy), cMost = (FEET_DRIVE.catchMost * Math.hypot(sx, sy) + FEET_DRIVE.catchBase * u);
+      if (c > cMost) { cx *= cMost / c; cy *= cMost / c; }
+      const tx = still ? 0 : sx + cx, ty = still ? 0 : sy + cy;
+      // ... reached as fast as legs can change speed (not at once)
+      let ax = tx - this.velocity.x, ay = ty - this.velocity.y;
+      const a = Math.hypot(ax, ay), most = FEET_DRIVE.accel * u * dt;
+      if (a > most) { ax *= most / a; ay *= most / a; }
+      this.velocity.x += ax; this.velocity.y += ay;
+      this.drawn.x += this.velocity.x * dt; this.drawn.y += this.velocity.y * dt;
+      // never further behind than a short stride
+      const lx = f.x - this.drawn.x, ly = f.y - this.drawn.y, lag = Math.hypot(lx, ly), lagMost = FEET_DRIVE.lagMost * u;
+      if (lag > lagMost) { this.drawn.x = f.x - (lx / lag) * lagMost; this.drawn.y = f.y - (ly / lag) * lagMost; }
     }
     this.last = { x: f.x, y: f.y };
     this.speed = this.velocity.length() / UNITS_PER_METRE;
@@ -625,7 +647,7 @@ export class HumanCharacter {
     this.shown.bandsDeg = { head: deg(this.bands.head), shoulders: deg(this.bands.shoulders), belly: deg(this.bands.belly), feet: deg(this.bands.feet), base: deg(this.bands.base) };
 
     // ---- 3) the clip for this speed
-    const pace = paceFor(this.speed);
+    const pace = paceForSticky(this.speed, (this.shown.pace as PaceName) || null);   // (v0.3.60: no flipping between two clips)
     const ts = pace.timeScale * (want.backwards ? -1 : 1);
     if (pace.name !== this.shown.pace || nearestClipBelly(this.asset.clipBellies, this.look.belly) !== this.clipBellyNow()) this.play(pace.name, CLIP_FADE, ts);
     else if (this.playing) this.playing.timeScale = ts;
@@ -641,7 +663,7 @@ export class HumanCharacter {
     this.mixer.update(dt);
 
     // ---- place the root and pose from the clip
-    this.root.position.set(f.x, 0, f.y);
+    this.root.position.set(this.drawn!.x, 0, this.drawn!.y);   // (v0.3.60: where her steps have taken her)
     this.root.rotation.y = Math.PI - this.legsShown;
     this.root.updateMatrixWorld(true);
 
@@ -1305,7 +1327,13 @@ const MAG_HOLD: HandHold = { n: [0, 1, 0], d: [0, 0, 1], curl: { index: [40, 50,
 /** v0.3.52: walk / run clips' foot-down tables, measured once per character (by its id) */
 const STRIDES = new Map<string, Map<string, { L: Uint8Array; R: Uint8Array; n: number; speed: number }>>();
 /** v0.3.52: a held foot may be this far (metres) from where the clip puts it before it slips (GDM's lockMost) */
-const FOOT_LOCK_MOST = 0.07;
+const FOOT_LOCK_MOST = 0.25;   // (v0.3.60: a foot that's down stays down: was 7 cm of slip)
+/**
+ * GAME TUNING v0.3.60 her feet drive her (metres, seconds): how fast her legs change her speed (m/s²), how quickly she
+ * catches up what she is behind (a second; at most 15 % over her speed + 0.35 m/s), the most she is ever behind, within how far of the game's spot she just
+ * stands, and a jump that is a teleport (drawn straight there).
+ */
+const FEET_DRIVE = { accel: 22, catchUp: 4, catchMost: 0.15, catchBase: 0.35, lagMost: 0.35, settle: 0.03, teleport: 2 } as const;
 const clampA = (a: number, most: number) => Math.max(-most, Math.min(most, a));
 const deg = (a: number) => Math.round((wrapAngle(a) * 180) / Math.PI);
 

@@ -140,10 +140,78 @@ export class HumanUnits {
     this.active = false;
   }
 
+  /**
+   * v0.3.60 MADE READY BEFORE THE MATCH (Joshua: "as soon as you press the battle button, it goes ahead and loads it in
+   * the background … if you go back to the main menu, will clear it"): both competitors made (you Team Orange, the other
+   * Team Lettuce) with their kept shapes, and your live body opened, held off the field until the match takes them.
+   */
+  private prepared: { key: string; player: HumanCharacter; opponent: HumanCharacter; live: import('../characters/live/liveSession').LiveSession | null } | null = null;
+  private preparing = 0;
+  /** a match being played (a finished one, on the results screen, doesn't count) */
+  private inPlay(): boolean { return !!this.match && this.match.phase !== 'ended'; }
+  private lookKey(): string { const s = this.settings; return JSON.stringify([s.on, s.player, s.opponent]); }
+  /** Make both competitors ready in the background (nothing happens if they already are, or the setting is off). */
+  async prepare(): Promise<void> {
+    const s = this.settings, key = this.lookKey();
+    if (!s.on || this.prepared?.key === key || this.inPlay()) return;
+    this.release();
+    // (a finished match's live body let go first: never two of the builder's bodies open at once)
+    if (this.match && this.live) { this.live.close(); this.live = null; }
+    const job = ++this.preparing;
+    try {
+      const code = await loadHumanCode();
+      const lib = (this.library ??= new code.HumanLibrary(this.baseUrl));
+      const want = (l: CompetitorLook) => ({ id: l.character, live: l.character === 'mary' && l.pregnant });
+      const P = want(s.player), O = want(s.opponent);
+      await Promise.all([lib.load(P.id, P.live), lib.load(O.id, O.live)]);
+      if (job !== this.preparing || this.inPlay()) return;
+      const { HUMAN_WEAPON_IDS } = await import('../characters/weapons');
+      const make = (l: CompetitorLook, team: number, live: boolean) => new code.HumanCharacter(lib.get(l.character, live)!, { palette: teamPalette(team as 1 | 2), pregnant: l.pregnant, belly: l.belly, weapon: HUMAN_WEAPON_IDS[0] }, this.shadow);
+      const player = make(s.player, 1, P.live), opponent = make(s.opponent, 2, O.live);
+      const targets: import('../characters/live/liveSession').LiveTarget[] = [];
+      for (const [ch, l, mine] of [[player, s.player, true], [opponent, s.opponent, false]] as const) {
+        if (!ch.liveSkin) continue;
+        const { keptShape } = await import('../characters/live/shapeCache');
+        const k = await keptShape(l.belly, l.pregnant);
+        if (k) ch.setLiveShape(k.points, k.normals);
+        if (mine || !k) targets.push({ ch, belly: l.belly, pregnant: l.pregnant, frozen: !mine, kept: !!k });
+      }
+      if (job !== this.preparing || this.inPlay()) { player.dispose(); opponent.dispose(); return; }
+      let live: import('../characters/live/liveSession').LiveSession | null = null;
+      if (targets.length && this.renderer) { const { LiveSession } = await import('../characters/live/liveSession'); live = new LiveSession(this.renderer, targets); }
+      if (job !== this.preparing || this.inPlay()) { live?.close(); player.dispose(); opponent.dispose(); return; }
+      this.prepared = { key, player, opponent, live };
+    } catch { /* made when the match starts instead */ }
+  }
+  /** Let go of what was made ready (back to the main menu). */
+  release(): void {
+    this.preparing++;
+    const p = this.prepared; this.prepared = null;
+    if (!p) return;
+    p.live?.close(); p.player.dispose(); p.opponent.dispose();
+  }
+  /** v0.3.60: the match takes what was made ready, if it is for these looks (a 1v1: you and the other side) */
+  private adopt(m: Match): boolean {
+    const p = this.prepared;
+    if (!p || p.key !== this.lookKey() || m.commanders.length !== 2 || !this.layer) return false;
+    this.prepared = null;
+    for (const cm of m.commanders) {
+      const ch = cm === m.player ? p.player : p.opponent;
+      this.layer.add(ch.root);
+      ch.bodyContact = this.bodyContact;
+      this.entries.push({ cm, ch, cooldown: cm.weapon.cooldown, ammo: cm.weapon.ammo });
+    }
+    this.live = p.live;
+    this.active = true;
+    return true;
+  }
+
   private build(): void {
     this.clear();
     const m = this.match, s = this.settings;
     if (!m || !s.on || !this.layer) return;
+    if (this.adopt(m)) return;   // v0.3.60: already made (Battle pressed)
+    this.release();   // (made for other looks: let go)
     const liveCm = this.liveFor(m);
     // v0.3.58: every pregnant Mary is drawn as the live version (live for you, frozen for the others)
     const want = new Set(m.commanders.map((cm) => `${this.lookOf(cm).character}${this.shaped(cm) ? '-live' : ''}`));
@@ -206,11 +274,12 @@ export class HumanUnits {
     const m = this.match;
     if (!this.active || !m) return;
     // v0.3.56: the live body runs only while the match is played (frozen otherwise: no work a frame);
-    // v0.3.58: yours only while she stands still and the device keeps up (fpsGuard)
+    // v0.3.60 (Joshua): yours the WHOLE time, standing or moving; only the FPS safety net turns it off and back on
+    //   (v0.3.58 ran it only while she stood still: switching it on and off made her frames uneven)
     const playing = running && m.phase === 'running' && !m.paused;
     this.fpsGuard(dt, playing);
     if (this.live) {
-      this.live.step(dt, playing, !m.moving && !this.liveOff);
+      this.live.step(dt, playing, !this.liveOff);
       if (this.live.state === 'closed' && !this.live.ch) this.live = null;   // (only frozen ones: shaped, let go)
     }
     // (whose kicks come from the live body this frame: yours while it runs; everyone else has the game's own)

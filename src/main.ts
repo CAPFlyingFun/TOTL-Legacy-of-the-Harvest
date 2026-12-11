@@ -63,5 +63,14 @@ whenSplashDone(() => startKeeping());
   addEventListener('tovl:action', e => { const d = (e as CustomEvent).detail; if (ask && d?.type === 'navigate' && d.payload?.page === 'settings') ask.checked = askBeforeClear(); });
 }
 
+// v0.3.60 (Joshua): Quick Battle opened: the competitors made ready in the background (their files already on the
+// device), so the match starts with them there; back to the main menu lets them go
+addEventListener('tovl:action', e => {
+  const d = (e as CustomEvent).detail;
+  if (d?.type !== 'navigate') return;
+  if (d.payload?.page === 'quick') game.prepareCompetitors();
+  else if (d.payload?.page === 'home') game.field.humans.release();
+});
+
 // Handy in the browser console while testing: TOVL.game.match.grid.counts
 (window as unknown as { TOVL: unknown }).TOVL = { game, dev };

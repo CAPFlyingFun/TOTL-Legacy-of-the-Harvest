@@ -1046,6 +1046,15 @@
   .battle-screen :is(.battle-controls, .controls, #battle-mission, #battle-mode, .map-tools > *) { transition: opacity .25s }
   .battle-screen .watch-hint { position: absolute; left: 50%; bottom: 10px; transform: translateX(-50%); z-index: 12; padding: 5px 12px; border-radius: 999px; background: rgba(6,16,28,.7); color: #bfefff; font-size: 12px; pointer-events: none; opacity: 0; transition: opacity .4s }
   .battle-screen.hud-watch.watch-hint-on .watch-hint { opacity: 1 }
+  /* v0.3.60 CINEMATIC FULL SCREEN (Joshua): the arena fills the whole screen; the score, pause and timer float on top
+     (and the controls along the bottom while a tap shows them); the next camera brings the usual layout back */
+  .battle-screen.cine-full .arena-wrap { position: fixed; inset: 0; z-index: 40; border: 0; border-radius: 0; box-shadow: none }
+  .battle-screen.cine-full .battle-head { position: fixed; z-index: 41; top: calc(8px + env(safe-area-inset-top, 0px)); left: calc(10px + env(safe-area-inset-left, 0px)); right: calc(10px + env(safe-area-inset-right, 0px)) }
+  .battle-screen.cine-full .battle-meta { position: fixed; z-index: 41; left: 0; right: 0; top: calc(60px + env(safe-area-inset-top, 0px)); justify-content: center; pointer-events: none }
+  .battle-screen.cine-full .battle-meta > * { pointer-events: auto }
+  .battle-screen.cine-full .battle-controls { position: fixed; z-index: 41; left: 0; right: 0; bottom: 0; padding: 6px 8px calc(6px + env(safe-area-inset-bottom, 0px)); background: linear-gradient(transparent, rgba(4, 12, 22, .85) 30%) }
+  .battle-screen.cine-full .map-tools { top: calc(96px + env(safe-area-inset-top, 0px)) }
+  .battle-screen.cine-full .controls { bottom: calc(var(--bc-h, 170px) + 8px) }   /* (above the deck bar) */
 
   /* v0.3.58 the drone: the usual stick flies it (game.ts), the right half turns and tilts it, ▲ ▼ its height */
   .drone-height { position: absolute; right: 8px; bottom: 34%; z-index: 12; display: flex; flex-direction: column; gap: 8px; touch-action: none; user-select: none; -webkit-user-select: none }
@@ -3073,7 +3082,7 @@
   <div class="sp-art"></div>
   <div class="sp-load"><div class="sp-bar"><i id="sp-fill"></i></div><b class="sp-t1" id="sp-text">Loading…</b><span class="sp-t2" id="sp-sub">Loading game systems… 0%</span></div>
   <div class="sp-black" id="sp-black"></div>
-  <div class="sp-ver" id="sp-ver">v0.3.59</div>
+  <div class="sp-ver" id="sp-ver">v0.3.60</div>
  </div>
  <main class="app" id="app">
   <header class="top" id="top">
@@ -3088,7 +3097,7 @@
   <section id="home" class="screen home active">
    <div class="hero" role="img" aria-label="Team Orange versus Team Lettuce, futuristic arena artwork from approved concept"></div>
    <div class="home-menu"><button class="menu orange" data-go="campaign"><span class="mi">⚑</span><span class="mt"><strong>Campaign</strong><small>Battle through story operations</small></span><span class="arrow">›</span></button><button class="menu green" data-go="quick"><span class="mi">⚔</span><span class="mt"><strong>Quick Battle</strong><small>Jump into a territory battle</small></span><span class="arrow">›</span></button><button class="menu purple" data-go="upgrades"><span class="mi">⬡</span><span class="mt"><strong>Upgrades</strong><small>Research and strengthen your team</small></span><span class="arrow">›</span></button><button class="menu blue" data-go="settings"><span class="mi">⚙</span><span class="mt"><strong>Settings</strong><small>Customize your experience</small></span><span class="arrow">›</span></button></div>
-   <div class="foot">HD retro tactical · <span id="build-version">v0.3.59</span> · 3D arena</div>
+   <div class="foot">HD retro tactical · <span id="build-version">v0.3.60</span> · 3D arena</div>
   </section>
   <section id="campaign" class="screen">
    <header class="head"><button class="iconbtn" data-back aria-label="Back">‹</button>
@@ -3253,7 +3262,7 @@
      <div class="setting-page" data-setting-page="account">
       <div class="panel">
        <h2>⟳ App updates</h2>
-       <div class="setting-row"><span>Installed version</span><strong id="app-version">v0.3.59</strong></div>
+       <div class="setting-row"><span>Installed version</span><strong id="app-version">v0.3.60</strong></div>
        <p class="muted" id="update-status" role="status">Checks automatically when the app opens, when you come back to it, and every 30 minutes.</p><button class="primary cyan full" id="check-updates">Check for updates</button>
       </div>
       <div class="panel" id="device-panel">

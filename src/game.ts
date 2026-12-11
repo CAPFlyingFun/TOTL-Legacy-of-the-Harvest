@@ -25,7 +25,7 @@ import { CARD_KINDS } from './ui/placement';
 import { automation } from './ui/automationSettings';
 import { showBattleDetails } from './ui/battleReport';
 import { saveMatch, loadSavedMatch, clearSavedMatch, savedSummary, describeSaved, askBeforeClear, setAskBeforeClear } from './progression/savedMatch';
-import { groupsFor } from './pwa/deviceFiles';
+import { groupsFor, missingOf } from './pwa/deviceFiles';
 import { startMatch, starting } from './ui/matchLoading';
 import { visual } from './ui/visualSettings';
 const clamp1 = (v: number): number => Math.max(-1, Math.min(1, v));
@@ -182,6 +182,12 @@ export class Game {
     }), (on) => { this.holdStart = on; if (!on) this.last = performance.now(); }, { type },
     // v0.3.59 the pre-battle screen's 3D: the game's own canvas and characters (battlefield.ts / preBattle.ts)
     { on: (d, cine) => f.presentOn(d, cine), off: () => f.presentOff(), ready: () => f.pre.ready && f.pre.shown > 0, canvas: f.canvas });
+  }
+  /** v0.3.60: the competitors made ready before the match (Quick Battle opened), if their files are on the device */
+  prepareCompetitors(): void {
+    const h = this.field.humans;
+    if (!h.settings.on || (this.match && this.match.phase !== 'ended')) return;
+    void missingOf(groupsFor(h.settings.on, [h.settings.player, h.settings.opponent])).then((missing) => { if (!missing.length) void h.prepare(); });
   }
   /** v0.3.58: the match clock held while the match is made ready and counted down. */
   private holdStart = false;
@@ -971,9 +977,15 @@ export class Game {
       this.hudMode = mode;
     }
     el.classList.toggle('watch-hint-on', mode === 'hud-watch' && now < this.hintUntil);
+    el.classList.toggle('cine-full', cine);   // v0.3.60: Cinematic fills the screen (the next camera: back to normal)
+    if (cine) {   // (the joystick and FIRE sit just above the deck bar there)
+      const bc = el.querySelector<HTMLElement>('.battle-controls'), h = bc ? Math.round(bc.offsetHeight) : 0;
+      if (h && h !== this.bcH) { this.bcH = h; el.style.setProperty('--bc-h', `${h}px`); }
+    }
     this.wasCine = cine;
   }
   /** Watch mode: a tap anywhere on the battle screen shows the controls for 4 s (the tap still does what it does). */
+  private bcH = 0;
   private bindHudReveal(): void {
     document.getElementById('battle')?.addEventListener('pointerdown', () => {
       if (this.hudMode === 'hud-watch' || this.field.rig.style === 'cinematic') this.revealUntil = performance.now() + 4000;

@@ -40,7 +40,7 @@ export type PaceName = (typeof PACES)[number]['name'];
 /** Below this ground speed (m/s) the character stands (idle). */
 export const STAND_BELOW = 0.25;
 /** A clip is never played slower or faster than this share of its own speed (outside it the feet would look wrong). */
-export const TIME_SCALE_RANGE = [0.55, 1.75] as const;
+export const TIME_SCALE_RANGE = [0.4, 2.0] as const;   // (v0.3.60: wider, so her feet keep up with her: was 0.55-1.75)
 
 /**
  * Which clip a ground speed plays, and its time scale. Each pace covers the
@@ -58,6 +58,22 @@ export function paceFor(speed: number): { name: PaceName; timeScale: number } {
   }
   const ts = s / best.speed;
   return { name: best.name, timeScale: Math.min(TIME_SCALE_RANGE[1], Math.max(TIME_SCALE_RANGE[0], ts)) };
+}
+
+/**
+ * v0.3.60 the pace with a dead band: she keeps the clip she is on until her speed is clearly past the line between it
+ * and the next (PACE_STICK of the line), so she doesn't flip between two clips (each flip blends her feet: a slide).
+ */
+export const PACE_STICK = 0.15;
+export function paceForSticky(speed: number, current: PaceName | null): { name: PaceName; timeScale: number } {
+  const fresh = paceFor(speed);
+  if (!current || current === fresh.name || current === 'idle' || fresh.name === 'idle') return fresh;
+  const i = PACES.findIndex(p => p.name === current), j = PACES.findIndex(p => p.name === fresh.name);
+  if (Math.abs(i - j) !== 1) return fresh;
+  const line = (PACES[Math.min(i, j)].speed + PACES[Math.max(i, j)].speed) / 2;
+  if (Math.abs(speed - line) > line * PACE_STICK) return fresh;
+  const ts = speed / PACES[i].speed;
+  return { name: current, timeScale: Math.min(TIME_SCALE_RANGE[1], Math.max(TIME_SCALE_RANGE[0], ts)) };
 }
 
 /** Wrap an angle to (-PI, PI]. */
