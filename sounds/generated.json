@@ -1,0 +1,13 @@
+{
+  "rapid-gun-shot": {
+    "credits": 6,
+    "fingerprint": "64cc88b732d3b519",
+    "loop": false,
+    "made": "2026-12-11",
+    "model": "eleven_text_to_sound_v3",
+    "outputFormat": "mp3_44100_128",
+    "prompt": "Single shot from a futuristic compressed-air paint blaster, punchy pneumatic thwip with a wet paint pellet release, clean, no echo, video game sound effect",
+    "promptInfluence": 0.5,
+    "seconds": 0.6
+  }
+}
