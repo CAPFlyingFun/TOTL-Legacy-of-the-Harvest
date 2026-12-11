@@ -263,6 +263,32 @@ export class BodyClear {
     if (d > 0) this.lastNormal.set(this.wn[bestK * 3], this.wn[bestK * 3 + 1], this.wn[bestK * 3 + 2]);
     return d;
   }
+
+  /**
+   * v0.3.58 HOW FAR A POINT IS OFF HER SKIN (metres, negative = inside), at the skin it is over, and the way out there
+   * (`out`, world, unit); null when it is over none of these parts. For a hand laid ON her (a kick): skin to skin.
+   */
+  surface(c: THREE.Vector3, groups: readonly Group[], out: THREE.Vector3): number | null {
+    const u = this.unit, reach = (0.12 + BODY_CLEAR.cell * 2) * u, cellW = BODY_CLEAR.cell * u;
+    let bestD2 = Infinity, bestH = Infinity, bestK = -1;
+    for (let ci = 0; ci < this.clusters.length; ci++) {
+      const cl = this.clusters[ci];
+      if (!groups.includes(cl.group)) continue;
+      const cw = this.clusterWorld[ci];
+      if (cw.c.distanceTo(c) > cw.r + reach) continue;
+      for (let k = cl.start; k < cl.start + cl.count; k++) {
+        const dx = c.x - this.wp[k * 3], dy = c.y - this.wp[k * 3 + 1], dz = c.z - this.wp[k * 3 + 2];
+        const d2 = dx * dx + dy * dy + dz * dz;
+        if (d2 > reach * reach || d2 >= bestD2) continue;
+        const h = dx * this.wn[k * 3] + dy * this.wn[k * 3 + 1] + dz * this.wn[k * 3 + 2];
+        if (d2 - h * h > (cellW * BODY_CLEAR.over) ** 2) continue;
+        bestD2 = d2; bestH = h; bestK = k;
+      }
+    }
+    if (bestK < 0) return null;
+    out.set(this.wn[bestK * 3], this.wn[bestK * 3 + 1], this.wn[bestK * 3 + 2]);
+    return bestH / u;
+  }
 }
 
 export type BodyGroup = Group;

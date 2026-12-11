@@ -1037,6 +1037,7 @@
   .drone-height button { width: 48px; height: 44px; border-radius: 12px; border: 1px solid #36c8ff99; background: rgba(8, 21, 35, .82); color: #e6f6ff; font-weight: 800; font-size: 16px; touch-action: none }
   .drone-height button:active { background: #0e6f93 }
   .arena-wrap.drone-on #joystick { visibility: visible }
+  .arena-wrap.drone-on #fire, .arena-wrap.drone-on #crosshair { visibility: hidden !important; pointer-events: none !important }   /* (she can't aim while you fly it) */
 
   .cam-menu button.on { border-color: #ffd23a; color: #ffe89a }
 

@@ -261,7 +261,12 @@ export class HumanCharacter {
     body.getVertexPosition(t.vertex, this.touchSpot).applyMatrix4(body.matrixWorld);
     const mid = worldPos(this.bones.get('spine') ?? this.bones.get('hips')!, _v4);
     this.touchOut.copy(this.touchSpot).sub(mid); this.touchOut.y *= 0.3; this.touchOut.normalize();
-    void U;
+    // (the way out of her skin there, read from her skin itself when it can be: bodyClear.ts)
+    if (this.clear && this.clear.samples > 0) {
+      this.clear.place(['torso'], U);
+      const n = new THREE.Vector3();
+      if (this.clear.surface(this.touchSpot, ['torso'], n) !== null && n.dot(this.touchOut) > 0.2) this.touchOut.copy(n);
+    }
   }
   /** Her head and neck turned down toward the kick by her look (after her bands are laid on). */
   private lookAtTouch(): void {
@@ -633,7 +638,7 @@ export class HumanCharacter {
       this.placeWeapon(this.aimShown, so);
       this.holdWeapon(f.reload);
       if (!contact) break;
-      inside = this.clearArms(f.reload !== null);
+      inside = this.clearArms(f.reload !== null || this.touch.w > 0);   // (v0.3.58: a hand on her belly is meant to be there)
       if (inside <= 0.002) break;
       // the hand itself is in her: hold the gun that much further out, along the way out of her skin there
       const n = this.pushOut, fw = _v1.set(Math.sin(this.aimShown), 0, -Math.cos(this.aimShown)), lf = _v2.crossVectors(UP, fw).normalize();
@@ -777,7 +782,8 @@ export class HumanCharacter {
     if (reload === null && this.touch.w > 0 && this.touch.vertex >= 0) {
       onBelly = ease(this.touch.w);
       const out = this.touchOut, bodyLeft = new THREE.Vector3().crossVectors(UP, new THREE.Vector3(Math.sin(this.facing), 0, -Math.cos(this.facing))).normalize();
-      const palm = this.touchSpot.clone().addScaledVector(out, 0.023 * unit);
+      // (the hand's contact point is the middle of a grip, PALM_SKIN in from her palm's skin: library.ts)
+      const palm = this.touchSpot.clone().addScaledVector(out, (TOUCH_GAP - PALM_SKIN) * unit);
       const n = out.clone().negate();
       const d = bodyLeft.clone().multiplyScalar(-0.8).addScaledVector(UP, -0.45);
       d.addScaledVector(n, -d.dot(n)).normalize();
@@ -789,6 +795,30 @@ export class HumanCharacter {
     }
     this.reachHand('L', lPoint, lTurn, lPole);
     this.curl('L', reload !== null ? MAG_HOLD : onBelly > 0.5 ? BELLY_HOLD : this.def.left);
+    // v0.3.58 SKIN TO SKIN (Joshua: hands mustn't cut into her): her palm and fingertips read against her skin as it is
+    // posed, and her hand lifted off (or let down onto) her belly until her palm is TOUCH_GAP off it and no fingertip is
+    // nearer than that
+    if (onBelly > 0 && this.clear && this.clear.samples > 0) {
+      const c = this.clear, hand = this.bones.get('hand_L')!, rest: HandRest = this.asset.hands.L, n = new THREE.Vector3(), best = new THREE.Vector3();
+      c.place(['torso'], unit);
+      for (let it = 0; it < 4; it++) {
+        hand.updateMatrixWorld(true);
+        // her palm's skin, and along her fingers' palm side
+        const into = rest.n.clone().transformDirection(hand.matrixWorld);
+        const contact = rest.contact.clone().applyMatrix4(hand.matrixWorld).addScaledVector(into, -PALM_SKIN * unit);
+        const along = rest.d.clone().transformDirection(hand.matrixWorld);
+        let move = 0;
+        const hp = c.surface(contact, ['torso'], n);
+        if (hp !== null) { move = TOUCH_GAP - hp; best.copy(n); }
+        for (const k of [0.04, 0.07]) {
+          const tip = contact.clone().addScaledVector(along, k * unit), h = c.surface(tip, ['torso'], n);
+          if (h !== null && TOUCH_GAP - h > move && TOUCH_GAP - h > 0) { move = TOUCH_GAP - h; best.copy(n); }
+        }
+        if (Math.abs(move) < 0.0015) break;
+        lPoint.addScaledVector(best, Math.max(-0.02, Math.min(0.06, move)) * unit * onBelly);
+        this.reachHand('L', lPoint, lTurn, lPole);
+      }
+    }
 
     // the magazine: in her hand while she carries it, else in its well
     if (this.magazine) {
@@ -1117,6 +1147,10 @@ function shareSkeleton(model: THREE.Object3D): void {
 
 /** The support hand on a magazine: palm up under it, fingers forward. */
 /** v0.3.58 her hand on her belly: fingers nearly straight, a little curved round it */
+/** v0.3.58 her hand on her belly: her palm and fingertips this far off her skin, skin to skin (PocketForge's 5 mm) */
+const TOUCH_GAP = 0.005;
+/** how far in from her palm's skin a hand's contact point is (library.ts lays it 2.5 cm out from her palm's bones) */
+const PALM_SKIN = 0.013;
 const BELLY_HOLD: HandHold = { n: [0, 1, 0], d: [0, 0, 1], curl: { index: [8, 10, 6], fingers: [10, 12, 8], thumb: [5, 8, 6] } };
 const MAG_HOLD: HandHold = { n: [0, 1, 0], d: [0, 0, 1], curl: { index: [40, 50, 30], fingers: [45, 55, 35], thumb: [10, 20, 15] } };
 
