@@ -24,6 +24,7 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
 import { HUMAN_PALETTES, type HumanPalette } from './humanMath';
+import { characterUrl } from '../pwa/deviceFiles';
 
 export type HumanId = 'mary' | 'john';
 export const HUMAN_IDS: readonly HumanId[] = ['mary', 'john'];
@@ -113,10 +114,11 @@ export class HumanLibrary {
       return buf;
     };
     const [nearBuf, farBuf, maskBuf, metaBuf] = await Promise.all([
-      counted(`${dir}${id}${live ? '-live' : ''}.glb`),
-      counted(`${dir}${id}-far.glb`).catch(() => null),
-      counted(`${dir}${id}-palette-mask.png`),
-      live ? counted(`${dir}${id}.json`) : Promise.resolve(null),
+      // (v0.3.57: each address carries the file's fingerprint: kept on the device until it changes, pwa/deviceFiles.ts)
+      counted(characterUrl(dir, `${id}${live ? '-live' : ''}.glb`)),
+      counted(characterUrl(dir, `${id}-far.glb`)).catch(() => null),
+      counted(characterUrl(dir, `${id}-palette-mask.png`)),
+      live ? counted(characterUrl(dir, `${id}.json`)) : Promise.resolve(null),
     ]);
     const liveMeta = metaBuf ? ((JSON.parse(new TextDecoder().decode(metaBuf)) as { live?: TotlLiveMeta }).live ?? null) : null;
     if (live && !liveMeta) throw new Error(`${id}.json has no "live" numbers`);

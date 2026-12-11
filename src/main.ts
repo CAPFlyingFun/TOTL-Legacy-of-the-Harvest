@@ -16,6 +16,7 @@ import { UpgradesPanel } from './ui/upgradesPanel';
 import { bindVisualPanel } from './ui/visualSettings';
 import { bindAutomationPanel } from './ui/automationSettings';
 import { bindCharacterPanel } from './ui/characterPanel';
+import { bindDevicePanel, startKeeping } from './ui/devicePanel';
 
 setupViewport(); // real screen height + safe areas, before anything is laid out
 
@@ -28,6 +29,7 @@ const game = new Game();
 bindVisualPanel();   // v0.3.31: Settings → General → Combat feedback
 bindAutomationPanel(() => game.applyAutomation());
 bindCharacterPanel(game.field.humans);   // v0.3.33: Settings → General → Characters
+bindDevicePanel();   // v0.3.57: Settings → Profile → On this device
 
 /* v0.3.33 iOS: belt and braces for the CSS — on the battle screen a long
    press never starts a text selection, a callout menu or an image drag
@@ -52,6 +54,8 @@ new UpgradesPanel(game.progress);   // v0.3.26: real permanent upgrades on the U
 setupPwa();
 // v0.3.45: a competition you left mid-match? Ask once the splash has faded into the menu.
 whenSplashDone(() => { if (shell().currentScreen() === 'home') game.offerResume(); });
+// v0.3.57: the big files kept on the device: old copies let go of, the missing ones downloaded ahead (once the game is up)
+whenSplashDone(() => startKeeping());
 {
   const ask = document.getElementById('ask-clear') as HTMLInputElement | null;
   if (ask) { ask.checked = askBeforeClear(); ask.onchange = () => setAskBeforeClear(ask.checked); }

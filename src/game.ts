@@ -25,6 +25,8 @@ import { CARD_KINDS } from './ui/placement';
 import { automation } from './ui/automationSettings';
 import { showBattleDetails } from './ui/battleReport';
 import { saveMatch, loadSavedMatch, clearSavedMatch, savedSummary, describeSaved, askBeforeClear, setAskBeforeClear } from './progression/savedMatch';
+import { groupsFor } from './pwa/deviceFiles';
+import { prepareMatch } from './ui/matchLoading';
 
 const VIEW_KEY = 'tovl-view';
 /** v0.3.32: camera follow mode (auto / on / off). */
@@ -158,7 +160,18 @@ export class Game {
     // v0.3.45: a saved competition is never wiped silently — resume it, or clear it and start this one
     if (this.offerResume(() => this.startQuickBattle())) return;
     const s = shell().getQuickSetup();
-    this.start({ duration: s.duration, difficulty: s.difficulty, mode: s.mode, label: 'QUICK / 1v1' });
+    // v0.3.57: the files this match needs that aren't on the device yet, downloaded first behind a loading screen
+    this.whenFilesReady(() => this.start({ duration: s.duration, difficulty: s.difficulty, mode: s.mode, label: 'QUICK / 1v1' }));
+  }
+
+  /** v0.3.57: run `go` once this match's characters (and a pregnant Mary's live body) are kept on the device. */
+  private loadingFiles = false;
+  private whenFilesReady(go: () => void): void {
+    if (this.loadingFiles) return;
+    const h = this.field.humans.settings;
+    const groups = groupsFor(h.on, [h.player, h.opponent]);
+    this.loadingFiles = true;
+    prepareMatch(groups).catch(() => {}).then(() => { this.loadingFiles = false; go(); });
   }
 
   start(opts: MatchOptions): void {
@@ -214,7 +227,7 @@ export class Game {
     const m = loadSavedMatch();
     if (!m) { shell().toast('That saved competition couldn’t be loaded'); return; }
     m.collisionMode = this.collisionMode;
-    this.attach(m, true);
+    this.whenFilesReady(() => this.attach(m, true));
   }
 
   /**

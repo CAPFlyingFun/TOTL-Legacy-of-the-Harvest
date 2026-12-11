@@ -59,32 +59,41 @@
   html.sp-from-update #splash { background: #000 }
   html.sp-from-update #splash .sp-art, html.sp-from-update #splash .sp-load, html.sp-from-update #splash .sp-ver { display: none }
   html.sp-from-update #splash .sp-black { opacity: 1 }
-  #splash .sp-art {
+  :is(#splash, #match-load) .sp-art {
    position: absolute; inset: 0; background: #0b1f3a url(assets/splash/splash-portrait.webp) 50% 0% / cover no-repeat
   }
-  @media (orientation: landscape) { #splash .sp-art { background-image: url(assets/splash/splash-landscape.webp) } }
+  @media (orientation: landscape) { :is(#splash, #match-load) .sp-art { background-image: url(assets/splash/splash-landscape.webp) } }
   /* the loading panel: frame art with our own bar and text laid over it */
-  #splash .sp-load {
+  :is(#splash, #match-load) .sp-load {
    position: absolute; left: 50%; transform: translateX(-50%); container-type: inline-size;
    width: min(94vw, 640px); aspect-ratio: 1611 / 472;
    bottom: calc(max(26px, 3.5vh) + env(safe-area-inset-bottom, 0px));
    background: url(assets/splash/splash-frame.webp) center / 100% 100% no-repeat
   }
-  @media (orientation: landscape) { #splash .sp-load { width: min(46vw, 600px); bottom: calc(max(14px, 4vh) + env(safe-area-inset-bottom, 0px)) } }
-  #splash .sp-bar { position: absolute; left: 8.63%; width: 82.25%; top: 43.86%; height: 14.83%; border-radius: 999px; overflow: hidden }
-  #splash .sp-bar i {
+  @media (orientation: landscape) { :is(#splash, #match-load) .sp-load { width: min(46vw, 600px); bottom: calc(max(14px, 4vh) + env(safe-area-inset-bottom, 0px)) } }
+  :is(#splash, #match-load) .sp-bar { position: absolute; left: 8.63%; width: 82.25%; top: 43.86%; height: 14.83%; border-radius: 999px; overflow: hidden }
+  :is(#splash, #match-load) .sp-bar i {
    display: block; height: 100%; width: 0; border-radius: 999px;
    background: repeating-linear-gradient(115deg, #5ff0ff 0 2.2cqw, #1a9dff 2.2cqw 4.2cqw);
    background-size: 8.4cqw 100%; animation: sp-stripes 1s linear infinite;
    box-shadow: inset 0 .35cqw .5cqw rgba(255, 255, 255, .75), inset 0 -.4cqw .6cqw rgba(0, 40, 120, .45), 0 0 1.6cqw rgba(80, 220, 255, .9)
   }
   @keyframes sp-stripes { to { background-position: 8.4cqw 0 } }
-  #splash .sp-t1, #splash .sp-t2 {
+  :is(#splash, #match-load) .sp-t1, :is(#splash, #match-load) .sp-t2 {
    position: absolute; left: 6%; right: 6%; text-align: center; transform: translateY(-50%);
    font-family: 'Exo 2', system-ui, sans-serif; font-style: italic; white-space: nowrap; line-height: 1
   }
-  #splash .sp-t1 { top: 27%; font-weight: 800; font-size: 5.3cqw; color: #f4f8ff; text-shadow: 0 .2cqw .6cqw rgba(0, 0, 0, .7), 0 0 1.2cqw rgba(120, 200, 255, .55) }
-  #splash .sp-t2 { top: 72.3%; font-weight: 700; font-size: 2.7cqw; color: #8ce9ff; text-shadow: 0 0 .8cqw rgba(40, 180, 255, .8) }
+  :is(#splash, #match-load) .sp-t1 { top: 27%; font-weight: 800; font-size: 5.3cqw; color: #f4f8ff; text-shadow: 0 .2cqw .6cqw rgba(0, 0, 0, .7), 0 0 1.2cqw rgba(120, 200, 255, .55) }
+  :is(#splash, #match-load) .sp-t2 { top: 72.3%; font-weight: 700; font-size: 2.7cqw; color: #8ce9ff; text-shadow: 0 0 .8cqw rgba(40, 180, 255, .8) }
+  /* v0.3.57 the loading screen before a match that needs files not on the device yet (src/ui/matchLoading.ts):
+     the splash's art, panel and bar */
+  #match-load { position: fixed; inset: 0; z-index: 9000; overflow: hidden; background: #0b1f3a; touch-action: none; user-select: none; -webkit-user-select: none; transition: opacity .3s ease }
+  #match-load.gone { opacity: 0; pointer-events: none }
+  #match-load .ml-ask { position: absolute; left: 50%; transform: translateX(-50%); bottom: calc(max(26px, 3.5vh) + env(safe-area-inset-bottom, 0px) + min(28vw, 190px)); display: flex; gap: 10px; width: min(86vw, 420px) }
+  @media (orientation: landscape) { #match-load .ml-ask { bottom: calc(max(14px, 4vh) + env(safe-area-inset-bottom, 0px) + min(14vw, 180px)) } }
+  #match-load .ml-ask[hidden] { display: none }
+  #match-load .ml-ask button { flex: 1; padding: 12px 10px; border-radius: 12px; border: 1px solid #29d3ff88; background: rgba(8, 21, 35, .9); color: #e6f6ff; font-weight: 700 }
+  #match-load .ml-ask button.primary { background: #0e6f93 }
   #splash .sp-ver {
    position: absolute; right: calc(12px + env(safe-area-inset-right, 0px)); bottom: calc(6px + env(safe-area-inset-bottom, 0px));
    font-size: 11px; color: rgba(242, 247, 255, .8); text-shadow: 0 1px 3px #000
@@ -1286,6 +1295,11 @@
   .char-block { border-top: 1px solid #1d3448; padding-top: 6px; margin-top: 6px }
   .char-block h3 { margin: 2px 0 4px; font-size: 13px; color: var(--muted); letter-spacing: .06em; text-transform: uppercase }
   .char-block.no-belly .fem { display: none }
+  /* v0.3.57 Settings → On this device */
+  .live-bar { height: 6px; border-radius: 3px; background: #10263a; overflow: hidden; margin: 4px 0 8px }
+  .live-bar i { display: block; height: 100%; width: 0; background: #29d3ff; transition: width .2s }
+  .live-buttons { display: flex; gap: 8px; margin: 6px 0 4px }
+  .live-buttons button { flex: 1 }
   #char-panel.humans-off .char-block { opacity: .5 }
   .belly-ctl { display: flex; align-items: center; gap: 6px; min-width: 0; flex: 1; justify-content: flex-end }
   .belly-ctl input[type=range] { flex: 1; min-width: 80px; max-width: 220px }
@@ -3015,7 +3029,7 @@
   <div class="sp-art"></div>
   <div class="sp-load"><div class="sp-bar"><i id="sp-fill"></i></div><b class="sp-t1" id="sp-text">Loading…</b><span class="sp-t2" id="sp-sub">Loading game systems… 0%</span></div>
   <div class="sp-black" id="sp-black"></div>
-  <div class="sp-ver" id="sp-ver">v0.3.56</div>
+  <div class="sp-ver" id="sp-ver">v0.3.57</div>
  </div>
  <main class="app" id="app">
   <header class="top" id="top">
@@ -3030,7 +3044,7 @@
   <section id="home" class="screen home active">
    <div class="hero" role="img" aria-label="Team Orange versus Team Lettuce, futuristic arena artwork from approved concept"></div>
    <div class="home-menu"><button class="menu orange" data-go="campaign"><span class="mi">⚑</span><span class="mt"><strong>Campaign</strong><small>Battle through story operations</small></span><span class="arrow">›</span></button><button class="menu green" data-go="quick"><span class="mi">⚔</span><span class="mt"><strong>Quick Battle</strong><small>Jump into a territory battle</small></span><span class="arrow">›</span></button><button class="menu purple" data-go="upgrades"><span class="mi">⬡</span><span class="mt"><strong>Upgrades</strong><small>Research and strengthen your team</small></span><span class="arrow">›</span></button><button class="menu blue" data-go="settings"><span class="mi">⚙</span><span class="mt"><strong>Settings</strong><small>Customize your experience</small></span><span class="arrow">›</span></button></div>
-   <div class="foot">HD retro tactical · <span id="build-version">v0.3.56</span> · 3D arena</div>
+   <div class="foot">HD retro tactical · <span id="build-version">v0.3.57</span> · 3D arena</div>
   </section>
   <section id="campaign" class="screen">
    <header class="head"><button class="iconbtn" data-back aria-label="Back">‹</button>
@@ -3185,8 +3199,16 @@
      <div class="setting-page" data-setting-page="account">
       <div class="panel">
        <h2>⟳ App updates</h2>
-       <div class="setting-row"><span>Installed version</span><strong id="app-version">v0.3.56</strong></div>
+       <div class="setting-row"><span>Installed version</span><strong id="app-version">v0.3.57</strong></div>
        <p class="muted" id="update-status" role="status">Checks automatically when the app opens, when you come back to it, and every 30 minutes.</p><button class="primary cyan full" id="check-updates">Check for updates</button>
+      </div>
+      <div class="panel" id="device-panel">
+       <h2>📦 On this device</h2>
+       <label class="setting-row"><span>Download ahead</span><select id="keep-ahead"><option value="all">Everything (plays offline)</option><option value="used">Only what I use</option></select></label>
+       <div class="setting-row"><span id="keep-status" role="status">Checking…</span></div>
+       <div class="live-bar" id="keep-bar" hidden><i></i></div>
+       <p class="muted small">The characters and Mary’s live body (Character Builder files). Kept the first time a match needs them (with a loading screen) or ahead of time; after an update only the changed files download again.</p>
+       <div class="live-buttons"><button class="primary cyan" id="keep-now">Download now</button><button id="keep-clear">Clear kept files</button></div>
       </div>
       <div class="panel">
        <h2>Local demo profile</h2>
