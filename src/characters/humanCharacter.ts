@@ -81,6 +81,8 @@ const STANDOFF_BACK = 0.04, SWING_BACK = 1.5;
 const STANDOFF_WAIT = 0.6, STANDOFF_GLIDE = 10;
 /** GAME TUNING v0.3.63: how quickly an elbow's swing clear of her body follows where it should be (a second) */
 const SWING_EASE = 10;
+/** GAME TUNING v0.3.68: an elbow's swing holds until the search wants it this many degrees elsewhere */
+const SWING_DEAD = 6;
 /** v0.3.48: the furthest out the gun is ever held for that (metres) */
 const STANDOFF_MOST = 0.15;
 /** a clip change fades over this long (seconds) */
@@ -184,6 +186,8 @@ export class HumanCharacter {
   private standoff = new THREE.Vector3();   // (x forward along the aim, y up, z her left), metres
   private standoffShown = new THREE.Vector3();   // v0.3.67 what the gun is drawn at (glides to standoff)
   private standoffWait = 0;
+  /** v0.3.68 where each elbow's swing is held (degrees) */
+  private readonly swingGoal: Record<'L' | 'R', number> = { L: 0, R: 0 };
   private swing = { L: 0, R: 0 };
   /** the way out of her skin where a hand was deepest (world) */
   private pushOut = new THREE.Vector3();
@@ -763,7 +767,7 @@ export class HumanCharacter {
     {
       const sh = this.standoffShown, k = 1 - Math.exp(-STANDOFF_GLIDE * dt);
       if (sh.distanceTo(so) > 0.15) sh.copy(so); else sh.lerp(so, k);   // (a big jump, e.g. a new pose: straight there)
-      if (contact && sh.distanceToSquared(so) > 1e-8) { this.placeWeapon(gunYaw, sh); this.holdWeapon(f.reload); }
+      if (contact && sh.distanceToSquared(so) > 1e-8) { this.placeWeapon(gunYaw, sh); this.holdWeapon(f.reload); this.reswing(); }
     }
     this.shown.standoffCm = Math.round(so.length() * 1000) / 10;
     this.shown.insideCm = Math.round(inside * 1000) / 10;
@@ -1135,6 +1139,24 @@ export class HumanCharacter {
     }
   }
 
+  /**
+   * v0.3.68 each elbow's swing laid on again (the same angle, round the shoulder-wrist line) after her hands are put
+   * back on the gun: re-placing the gun without it dropped her elbows back on the frames it glided, in and out ~9 cm.
+   */
+  private reswing(): void {
+    for (const side of ['R', 'L'] as const) {
+      const deg = (this.swing[side] * 180) / Math.PI;
+      if (Math.abs(deg) < 1e-3 || (side === this.touch.side && this.touch.w > 0.3)) continue;
+      const upper = this.bones.get(`upperArm_${side}`), lower = this.bones.get(`lowerArm_${side}`), hand = this.bones.get(`hand_${side}`);
+      if (!upper || !lower || !hand) continue;
+      const S = worldPos(upper, new THREE.Vector3()), E = worldPos(lower, new THREE.Vector3()), W = worldPos(hand, new THREE.Vector3());
+      const axis = W.clone().sub(S).normalize();
+      const C = S.clone().addScaledVector(axis, E.clone().sub(S).dot(axis));
+      const at = E.clone().sub(C).applyAxisAngle(axis, this.swing[side]).add(C);
+      this.swingElbow(side, at, W);
+    }
+  }
+
   /** v0.3.51: standing, her legs reach down to her planted feet (footPlant.ts); moving, the clip's feet. */
   private plantFeet(dt: number, standing: boolean): void {
     const fl = this.bones.get('foot_L'), fr = this.bones.get('foot_R');
@@ -1323,6 +1345,11 @@ export class HumanCharacter {
       // v0.3.63 THE ELBOW'S SWING GLIDES (Joshua: "an up and down jitter"): the search's answer can jump ~10° from one
       //   frame to the next while she stands (34 → 30 → 37 → 40…), moving her arm and pushing the gun with it; it is
       //   followed smoothly instead (SWING_EASE a second), so her arm settles where the search keeps pointing
+      // v0.3.68 ... and holds its angle until the search wants it clearly elsewhere (SWING_DEAD degrees): the answer
+      //   still wobbled a degree or two either way, and the elbow followed it in, out, in, out (~11 times a second)
+      const goal = this.swingGoal[side];
+      if (Math.abs(chosen - goal) > SWING_DEAD || (Math.abs(chosen) < 1e-3 && Math.abs(goal) < SWING_DEAD)) this.swingGoal[side] = chosen;
+      chosen = this.swingGoal[side];
       if (Math.abs(chosen) > 1e-3 || Math.abs(prev) > 1e-3) chosen = prev + (chosen - prev) * (1 - Math.exp(-SWING_EASE * Math.max(1e-3, this.frameDt)));
       this.swing[side] = (chosen * Math.PI) / 180;
       this.shown.swingDeg[side] = Math.round(chosen);
