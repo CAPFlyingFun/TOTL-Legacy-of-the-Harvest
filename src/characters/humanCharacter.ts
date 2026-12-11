@@ -358,6 +358,8 @@ export class HumanCharacter {
   /** v0.3.59 the pre-battle screen: standing easy, the gun carried low (friendly, not aimed at anyone) */
   relaxed = false;
   private readyT = Math.random() * 10;
+  /** v0.3.64 the ready stance's two foot spots (her own space), set once */
+  private readyFeet: { l: THREE.Vector3; r: THREE.Vector3 } | null = null;
   /** v0.3.62 the game's aim, filtered (what her turning follows) */
   private aimIn: number | null = null;
   /**
@@ -690,6 +692,7 @@ export class HumanCharacter {
 
     // ---- 4b) v0.3.51 PLANTED FEET (footPlant.ts, GDM's footGround rules): standing, each foot stays where it was put
     //      down and she turns over them, stepping round a foot at a time; walking / running, the clip's feet
+    if (!this.relaxed) this.readyFeet = null;
     if (this.relaxed && pace.name === 'idle') this.readyStance(dt);   // v0.3.59 the pre-battle screen
     else this.plantFeet(dt, pace.name === 'idle');
     // ---- 4c) v0.3.52 MOVING: the foot that carries her is held to the spot it landed on (GDM's footGround, moving part)
@@ -1054,9 +1057,16 @@ export class HumanCharacter {
     const fwd = this.fwdG.crossVectors(left, UP).normalize();
     // where her feet go: either side of the middle of her hips, a stance wide, at the clip's ankle height
     const ankleY = Math.min(worldPos(fl, this.homeL).y, worldPos(fr, this.homeR).y);
-    const mid = HL.clone().add(HR).multiplyScalar(0.5);
-    const tl = mid.clone().addScaledVector(left, READY.width / 2 * u).setY(ankleY);
-    const tr = mid.clone().addScaledVector(left, -READY.width / 2 * u).setY(ankleY);
+    // (v0.3.64: worked out once, then each foot keeps its own spot on the floor (kept in her own space, so it turns with
+    //  her on the screen): only her hips bounce and sway above them; worked out every frame, her feet slid with her hips)
+    if (!this.readyFeet) {
+      const mid = HL.clone().add(HR).multiplyScalar(0.5);
+      this.readyFeet = {
+        l: this.root.worldToLocal(mid.clone().addScaledVector(left, READY.width / 2 * u).setY(ankleY)),
+        r: this.root.worldToLocal(mid.clone().addScaledVector(left, -READY.width / 2 * u).setY(ankleY)),
+      };
+    }
+    const tl = this.root.localToWorld(this.readyFeet.l.clone()), tr = this.root.localToWorld(this.readyFeet.r.clone());
     // her hips lowered: knees bent, bouncing
     const dip = (READY.crouch + READY.bounce * (0.5 + 0.5 * Math.sin(this.readyT * READY.hz * 2 * Math.PI))) * u;
     const hp = worldPos(hips, new THREE.Vector3());

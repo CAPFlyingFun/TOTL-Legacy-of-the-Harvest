@@ -434,6 +434,7 @@ export class DevMenu {
       ['preferMax', 'Preferred distance max', 1, 60, 1],
       ['advanceBeyond', 'Auto advances if farther than', 1, 60, 1],
       ['retargetEvery', 'Re-check targets every (s)', 0.05, 2, 0.05],
+      ['thinkEvery', 'Change what it aims at every (s) — v0.3.64', 0, 15, 0.5],
       ['roamChance', 'Auto roam chance (0–1)', 0, 1, 0.05],
       ['accelTime', 'Speed-up time, all commanders (s)', 0, 2, 0.05],
       ['stopTime', 'Slow-down time, all commanders (s)', 0, 2, 0.05],

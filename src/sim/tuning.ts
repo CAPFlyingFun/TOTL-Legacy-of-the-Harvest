@@ -10,6 +10,7 @@ export interface Tuning {
   preferMax: number;      // …and max
   advanceBeyond: number;  // AI (full Auto): walk to the front if farther than this
   retargetEvery: number;  // AI: re-check targets this often (s)
+  thinkEvery: number;     // v0.3.64 AI: change WHAT it aims at only this often (s); between, the next tile the same way
   roamChance: number;     // AI (full Auto): chance per new target to head for a random front spot anywhere
   accelTime: number;      // v0.3.23 lerp: seconds from standing to full speed (0 = instant)
   stopTime: number;       // v0.3.23 lerp: seconds from full speed to a stop (0 = instant)
@@ -29,6 +30,7 @@ export const TUNING_DEFAULTS: Tuning = {
   preferMax: 12,
   advanceBeyond: 16,
   retargetEvery: 0.2,
+  thinkEvery: 5,
   roamChance: 0.03,
   accelTime: 0.15,
   stopTime: 0.15,

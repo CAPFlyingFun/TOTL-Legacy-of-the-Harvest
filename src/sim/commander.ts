@@ -170,7 +170,12 @@ export class Commander {
     const t = this.autoTarget;
     if (!ai && this.aim) c.facing = Math.atan2(this.aim.x, -this.aim.y);
     else if (ai && t && Math.hypot(t.x - c.x, t.y - c.y) > 1) c.facing = Math.atan2(t.x - c.x, -(t.y - c.y));
-    else if (this.moving) c.facing = Math.atan2(mx, -my);
+    else if (this.moving) {
+      // v0.3.64: the AI with nothing to aim at keeps facing where it was, until it walks more than 90° away from it
+      //   (it snapped to its walking direction whenever a target dropped, then back: her facing jumped)
+      const walk = Math.atan2(mx, -my);
+      if (!ai || Math.abs(wrapA(walk - (c.facing || 0))) > Math.PI / 2) c.facing = walk;
+    }
 
     // v0.3.53: the gun comes round to the facing
     this.gunFacing = this.gun.step(dt, c.facing || 0);

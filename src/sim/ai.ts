@@ -120,16 +120,40 @@ export class AIController {
       strength: o.strength ?? TUNING.avoidStrength
     };
   }
-  private resetRest(): void { this.avoidDir = null; this.roamTile = -1; this.roamGoal = null; this.far = null; this.farTimer = 0; this.target = null; this.kind = null; this.targetTile = -1; this.targetUid = 0; this.modeHold = 0; this.timer = 0; this.state = 'hold'; this.move = { x: 0, y: 0 }; }
+  private resetRest(): void { this.avoidDir = null; this.roamTile = -1; this.roamGoal = null; this.far = null; this.farTimer = 0; this.target = null; this.kind = null; this.targetTile = -1; this.targetUid = 0; this.modeHold = 0; this.timer = 0; this.thinkLeft = 0; this.way = null; this.state = 'hold'; this.move = { x: 0, y: 0 }; }
 
   think(m: Match, me: Commander, dt: number, canMove: boolean): AIOutput {
     this.paint.tick(m, dt);
     this.coach.tick(m, me, dt, m.elapsed - this.stuckAt < 4);
     if (me.control === 'auto' && !me.modeLocked) me.targetMode = this.coach.mode;
-    this.timer -= dt; this.modeHold -= dt;
+    this.timer -= dt; this.modeHold -= dt; this.thinkLeft -= dt;
     if (this.timer <= 0 || !this.valid(m, me)) {
       this.timer = TUNING.retargetEvery;
+      // v0.3.64 (Joshua): WHAT it aims at changes only every TUNING.thinkEvery seconds (it re-picked several times a
+      //   second: every painted tile was a new target, her facing jumping each time). Its walking and everything else
+      //   still update as before; between decisions it keeps its target, and a painted tile is followed by the next
+      //   one the same way. Paint under its feet is answered at once (that is a rule, not a choice).
+      const prev = { kind: this.kind, target: this.target, tile: this.targetTile, uid: this.targetUid }, play = this.coach.since;
       this.evaluate(m, me, canMove);
+      // (the rules still decide at once: paint under its feet, a switch between painting and units (its own hold:
+      //  CONFIG.targeting.holdSeconds, and the role's shot share), and a new play the coach calls)
+      const switched = !!prev.kind && !!this.kind && (prev.kind === 'equip') !== (this.kind === 'equip');
+      const due = this.thinkLeft <= 0 || TUNING.thinkEvery <= 0 || this.kind === 'rescue' || prev.kind === 'rescue' || switched || this.coach.since !== play;
+      if (due) { if (this.kind !== prev.kind || this.targetTile !== prev.tile || this.targetUid !== prev.uid) this.decided(me); }
+      else if (prev.kind && prev.target) {
+        if (this.stillGood(m, me, prev.kind, prev.tile, prev.uid)) this.hold(prev);
+        else if (prev.kind === 'tile') {
+          // its own next pick stands when it is roughly the same way (±60°: its painting patterns stay); further
+          // round, the nearest tile along its line instead
+          const c = me.entity, t = this.target;
+          const way = this.way ?? Math.atan2(prev.target.x - c.x, -(prev.target.y - c.y));
+          const near = this.kind === 'tile' && t && Math.hypot(t.x - c.x, t.y - c.y) > 1 &&
+            Math.abs(Math.atan2(Math.sin(Math.atan2(t.x - c.x, -(t.y - c.y)) - way), Math.cos(Math.atan2(t.x - c.x, -(t.y - c.y)) - way))) <= Math.PI / 3;
+          const next = near ? this.targetTile : this.nextTheSameWay(m, me, prev.target);
+          if (next >= 0) this.setTile(m, next, 'tile');
+          else this.decided(me);   // nothing more that way: the new choice stands
+        } else this.decided(me);   // its unit is gone: the new choice stands
+      } else if (this.kind) this.decided(me);   // had nothing: a first choice
     }
     // v0.3.22: stand still while the magazine reloads (only escaping enemy paint
     // underfoot still moves you — and, v0.3.25, getting away from an enemy unit:
@@ -156,6 +180,59 @@ export class AIController {
     return { moveX: mx, moveY: my, target, kind: this.kind };
   }
 
+  /** v0.3.64 seconds until it may change what it aims at */
+  private thinkLeft = 0;
+  /** v0.3.64 the way it decided to aim (held until the next decision) */
+  private way: number | null = null;
+  private decided(me: Commander): void {
+    this.thinkLeft = TUNING.thinkEvery;
+    const c = me.entity, t = this.target;
+    this.way = t && Math.hypot(t.x - c.x, t.y - c.y) > 1 ? Math.atan2(t.x - c.x, -(t.y - c.y)) : null;
+  }
+  private hold(p: { kind: TargetKind; target: Pt | null; tile: number; uid: number }): void {
+    this.kind = p.kind; this.target = p.target; this.targetTile = p.tile; this.targetUid = p.uid;
+  }
+  /** v0.3.64 a held target still worth shooting (its tile not ours yet and reachable; its unit still there and in range) */
+  private stillGood(m: Match, me: Commander, kind: TargetKind, tile: number, uid: number): boolean {
+    const c = me.entity, T = CONFIG.grid.tile, reach = (me.weapon.stats.range + 0.5) * T;
+    if (kind === 'equip') {
+      const e = m.equipment.get(uid);
+      if (!e || e.gone || me.targetMode === 'paint') return false;
+      const t = m.equipment.nearestTileOf(e, c.x, c.y), p = m.tileCenter(t);
+      return Math.hypot(p.x - c.x, p.y - c.y) <= reach;
+    }
+    if (tile < 0 || m.grid.owner[tile] === me.team || m.locked[tile]) return false;
+    const p = m.tileCenter(tile);
+    return Math.hypot(p.x - c.x, p.y - c.y) <= reach && m.clearShot(c.x, c.y, tile, me.team);
+  }
+  /** v0.3.64 the nearest tile it can paint the same way as its last one (±30°, else ±90°); -1 if none */
+  private nextTheSameWay(m: Match, me: Commander, last: Pt): number {
+    const c = me.entity, g = CONFIG.grid, grid = m.grid, T = g.tile;
+    const reach = Math.min(TUNING.detectRange, me.weapon.stats.range);
+    const way = this.way ?? Math.atan2(last.x - c.x, -(last.y - c.y));
+    const cx = (c.x - g.originX) / T - 0.5, cy = (c.y - g.originY) / T - 0.5;
+    const r0 = Math.max(0, Math.floor(cy - reach)), r1 = Math.min(grid.rows - 1, Math.ceil(cy + reach));
+    const c0 = Math.max(0, Math.floor(cx - reach)), c1 = Math.min(grid.cols - 1, Math.ceil(cx + reach));
+    for (const cone of [Math.PI / 6, Math.PI / 2]) {
+      // (along her line first: the tile closest to the way she aims, then the nearest: the nearest in the cone
+      //  alternated left and right of her line, her aim swinging 10-30° with each one)
+      const cand: [number, number][] = [];
+      for (let r = r0; r <= r1; r++)
+        for (let col = c0; col <= c1; col++) {
+          const i = r * grid.cols + col;
+          if (grid.owner[i] === me.team || m.locked[i]) continue;
+          const d2 = (col - cx) ** 2 + (r - cy) ** 2;
+          if (d2 > reach * reach || d2 < 1) continue;
+          const a = Math.atan2(col - cx, -(r - cy));
+          if (Math.abs(Math.atan2(Math.sin(a - way), Math.cos(a - way))) > cone) continue;
+          const off = Math.abs(Math.atan2(Math.sin(a - way), Math.cos(a - way)));
+          cand.push([Math.round(off / (Math.PI / 36)) * 1e6 + d2, i]);   // (5° bands, nearest within each)
+        }
+      cand.sort((p, q) => p[0] - q[0]);
+      for (let k = 0; k < cand.length && k < 40; k++) if (m.clearShot(c.x, c.y, cand[k][1], me.team)) return cand[k][1];
+    }
+    return -1;
+  }
   /** Current target still worth shooting? (checked every step, cheap) */
   private valid(m: Match, me: Commander): boolean {
     if (me.mover.grace.size && this.kind !== 'rescue') return false; // paint under me: react now

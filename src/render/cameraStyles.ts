@@ -60,6 +60,8 @@ export const STYLE = Object.freeze({
   shoulderNear: 0.75, shoulderFar: 2.6, shoulderSide: 0.38, shoulderDown: -0.12, shoulderLiftPerDown: 0.32, shoulderBackPerDown: 0.35,
   /** FIRST PERSON: the eyes from the head bone (up, forward). */
   eyeUp: 0.085, eyeForward: 0.1,
+  /** v0.3.64 how quickly first person's eye height follows her head (a second: lower = steadier) */
+  eyeSteady: 6,
   /** TOP: distance (closest, furthest). */
   topNear: 5, topFar: 30,
   /** SIDE: distance (closest, furthest), the height it stands and looks at, how quickly it follows her turning. */
@@ -133,6 +135,8 @@ export class StyleCamera {
   private yaw = 0; private pitch = 0; private zoom = 0;
   private readonly pivot = new THREE.Vector3();
   private sideYaw = 0; private sidePlaced = false;
+  /** v0.3.64 first person's eased eye height */
+  private eyeY: number | null = null;
   readonly drone = new THREE.Vector3(); private dronePlaced = false;
   private shot = 0; private shotTime = 0; private shotYaw = 0; private shotYawSet = false;
   private readonly look = new THREE.Vector3();
@@ -153,7 +157,7 @@ export class StyleCamera {
 
   /** A new style (or a new match): everything starts where it should, at once. */
   reset(): void {
-    this.placed = false; this.sidePlaced = false; this.dronePlaced = false; this.shot = 0; this.shotTime = 0; this.shotYawSet = false;
+    this.placed = false; this.sidePlaced = false; this.eyeY = null; this.dronePlaced = false; this.shot = 0; this.shotTime = 0; this.shotYawSet = false;
     this.shotKind = 'hero'; this.shotLen = STYLE.shotSeconds; this.planAt = 0; this.heroShot = 0; this.rivalShot = 0; this.pending = null; this.seed = 1;
   }
   /** CINEMATIC: which shot is on (for tests and the readout). */
@@ -219,6 +223,11 @@ export class StyleCamera {
         this.yaw = a; this.pitch = pitchDeg;
         const head = s.head ? _h.copy(s.head) : _h.set(feet.x, feet.y + 1.6 * U, feet.z);
         pos.copy(head).addScaledVector(fwd(a, _a), STYLE.eyeForward * U); pos.y += STYLE.eyeUp * U;
+        // v0.3.64 (Joshua: "a head bob up and down"): the eyes' height follows her head smoothly (her steps and the
+        //   recoil bobbed the whole view); across, it stays exactly on her head
+        if (this.eyeY === null || Math.abs(pos.y - this.eyeY) > 0.5 * U) this.eyeY = pos.y;
+        else this.eyeY += (pos.y - this.eyeY) * (1 - Math.exp(-STYLE.eyeSteady * dt));
+        pos.y = this.eyeY;
         lookAlong(a, pitchDeg);
         at.copy(pos).addScaledVector(this.look, 10 * U);
         break;
