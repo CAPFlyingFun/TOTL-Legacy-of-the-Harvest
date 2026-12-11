@@ -194,9 +194,9 @@ export class HumanCharacter {
   readonly liveSkin: LiveSkin | null = null;
   private kickOwn: THREE.Material | null = null;
   /** v0.3.56: a settled reading of her hidden live body: her exact shape (liveSkin.ts), and her skin measured again. */
-  applyLive(shape: LiveShape, pointsAtBase: Float32Array, weightsAtBase?: Readonly<Record<string, number>>): void {
+  applyLive(shape: LiveShape, pointsAtBase: Float32Array, weightsAtBase: Readonly<Record<string, number>>, linker: (P: Float32Array, N: Float32Array) => { at: Uint32Array; w: Float32Array; found: number }): void {
     if (!this.liveSkin) return;
-    this.liveSkin.applyLive(shape, pointsAtBase, weightsAtBase);
+    this.liveSkin.applyLive(shape, pointsAtBase, weightsAtBase, linker);
     if (this.clear) this.clear.measure([]);
   }
   /** v0.3.53 first-person camera: her head (and the hair on it) hidden from her own camera */

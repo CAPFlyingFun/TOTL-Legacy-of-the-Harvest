@@ -77,7 +77,7 @@ export class LiveSession {
     const step = Math.min(this.owed, 0.1); this.owed = 0;
     this.stepMs += (b.step(step) - this.stepMs) / 10;
     const shape = b.takeShape();
-    if (shape) { this.ch.applyLive(shape, b.pointsAtBase, b.weightsAtBase); this.readings++; this.last = { ...shape, points: shape.points.slice() }; }
+    if (shape) { this.ch.applyLive(shape, b.pointsAtBase, b.weightsAtBase, (P, N) => b.link(P, N)); this.readings++; this.last = { ...shape, points: shape.points.slice() }; }
     skin.setKicks(b.kickAt, b.kickDir);
   }
 

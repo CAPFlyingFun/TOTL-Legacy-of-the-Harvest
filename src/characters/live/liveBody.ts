@@ -24,6 +24,7 @@ import { navelOffsetOf } from '@ccbs/sarahlab/navelSoft';
 import { jiggleOf, jiggleAt } from '@ccbs/sarahlab/softBody';
 import { gameShapeWeights } from '@ccbs/sarahlab/gameSkin/gameShapes';
 import { parseShape } from '@ccbs/actor/bodyShape';
+import { SurfaceGrid } from '@ccbs/sarahlab/gameSkin/surfaceGrid';
 import { SARAH_LAB_ACTION, SARAH_LAB_FIELD } from '@ccbs/sarahlab/sarahLabTool';
 import type { CharacterBook } from '@ccbs/sarahlab/characterSaves';
 import { openCcbsRoom, type CcbsRoom } from './ccbsRoom';
@@ -67,6 +68,13 @@ export interface LiveBody {
   takeShape(): LiveShape | null;
   /** Seconds it took to open. */
   readonly openedIn: number;
+  /**
+   * EACH OF `points` FOUND ON HER LIVE SKIN, BY PLACE (the builder's own way of laying a game skin on her:
+   * gameSkin/surfaceGrid.ts, link.ts): the triangle of her live skin, at her base, nearest each point (facing her way,
+   * within 4 cm), as its three corners and their weights. Whatever her live skin's points do, a point so linked does
+   * too, however the builder numbers them. `normals` (her own, three a point) keep a point on its side of her.
+   */
+  link(points: Float32Array, normals: Float32Array): { at: Uint32Array; w: Float32Array; found: number };
   /** The builder's own rule for a game skin's shape weights at a belly (gameSkin/gameShapes.ts), for her body controls. */
   gameWeights(belly: number): Record<string, number>;
   /** (tests) how far the builder's shader moves each of her points now, as its own CPU readers add it (jiggleAt). */
@@ -166,6 +174,24 @@ export async function openLiveBody(renderer: THREE.WebGLRenderer, belly: number,
         jiggleAt(j, v, o, x, y, z); out[v * 3] = o.x; out[v * 3 + 1] = o.y; out[v * 3 + 2] = o.z;
       }
       return out;
+    },
+    link: (P: Float32Array, N: Float32Array) => {
+      const index = body.geometry.getIndex();
+      const tris = index ? (index.array as ArrayLike<number>) : Uint32Array.from({ length: base.points.length / 3 }, (_, i) => i);
+      const grid = new SurfaceGrid(base.points, tris);
+      const n = P.length / 3, at = new Uint32Array(n * 3), w = new Float32Array(n * 3);
+      let found = 0;
+      for (let v = 0; v < n; v++) {
+        const x = P[v * 3], y = P[v * 3 + 1], z = P[v * 3 + 2];
+        const way: [number, number, number] = [N[v * 3], N[v * 3 + 1], N[v * 3 + 2]];
+        const hit = grid.closest(x, y, z, 0.04, way, 0) ?? grid.closest(x, y, z, 0.1);
+        if (!hit) continue;
+        const t = hit.tri * 3;
+        at[v * 3] = tris[t]; at[v * 3 + 1] = tris[t + 1]; at[v * 3 + 2] = tris[t + 2];
+        w[v * 3] = hit.u; w[v * 3 + 1] = hit.v; w[v * 3 + 2] = hit.w;
+        found++;
+      }
+      return { at, w, found };
     },
     gameWeights: (b: number) => gameShapeWeights(b, parseShape(String((MARY_BODY as { shape?: unknown }).shape ?? ''))), openedIn: (performance.now() - began) / 1000,
     takeShape(): LiveShape | null { const s = fresh; fresh = null; return s; },

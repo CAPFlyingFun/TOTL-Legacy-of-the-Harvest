@@ -102,58 +102,26 @@ export class LiveSkin {
     this.body.geometry.computeBoundingSphere();
   }
 
-  /** A settled reading of her live body: her exact shape. */
   /**
-   * HER POINTS FOUND AGAIN ON THE LIVE BODY (measured 2026-12-10): the export numbers each of her points as GDM's live
-   * body (builder v0.9.79) numbered it; the builder's newer main numbers its skin's points differently (the same body
-   * file, the same places, other numbers: her point 5,000 was its 13,260 there and is 13,259 here), and lays a few
-   * places of her (round her belly and navel) a little differently at her base. So, once, when her live body has opened
-   * at her base, each of her points is found on it by PLACE: where a live point sits exactly where hers does (under
-   * 0.5 mm), that one; elsewhere the four nearest within 4 cm, each counted by how near it is, so neighbours move
-   * together (one nearest point alone left small steps between neighbours: jagged stripes on her suit).
+   * HER POINTS FOUND ON THE LIVE BODY BY PLACE (2026-12-10): the export numbers each of her points as GDM's live body
+   * (builder v0.9.79) numbered it, and the builder's newer main numbers its skin's points differently (the same body
+   * file and places, other numbers). So, once, when her live body has opened at her base, each of her points is laid on
+   * the live skin's nearest triangle by the builder's own tool (liveBody.ts `link`: gameSkin/surfaceGrid.ts) and
+   * follows that triangle's three corners from then on, whatever the builder's numbering.
    */
   private follow: { at: Uint32Array; w: Float32Array } | null = null;
-  matched: { exact: number; near: number; none: number } | null = null;
-  private remap(pointsAtBase: Float32Array): void {
+  matched: { found: number; of: number } | null = null;
+  private remap(linker: (P: Float32Array, N: Float32Array) => { at: Uint32Array; w: Float32Array; found: number }): void {
     if (this.follow) return;
-    const P = this.base, nv = P.length / 3, n = pointsAtBase.length / 3, cell = 0.004;
-    const key = (x: number, y: number, z: number) => `${Math.floor(x / cell)},${Math.floor(y / cell)},${Math.floor(z / cell)}`;
-    const grid = new Map<string, number[]>();
-    for (let i = 0; i < n; i++) { const k = key(pointsAtBase[i * 3], pointsAtBase[i * 3 + 1], pointsAtBase[i * 3 + 2]); let c = grid.get(k); if (!c) grid.set(k, c = []); c.push(i); }
-    const at = new Uint32Array(nv * 4), w = new Float32Array(nv * 4);
-    let exact = 0, near = 0, none = 0;
-    const best: { d: number; i: number }[] = [];
-    for (let v = 0; v < nv; v++) {
-      const x = P[v * 3], y = P[v * 3 + 1], z = P[v * 3 + 2];
-      const cx = Math.floor(x / cell), cy = Math.floor(y / cell), cz = Math.floor(z / cell);
-      best.length = 0;
-      for (const r of [1, 3, 10]) {
-        best.length = 0;
-        for (let a = -r; a <= r; a++) for (let b = -r; b <= r; b++) for (let c = -r; c <= r; c++) {
-          const list = grid.get(`${cx + a},${cy + b},${cz + c}`); if (!list) continue;
-          for (const q of list) {
-            const d = Math.hypot(pointsAtBase[q * 3] - x, pointsAtBase[q * 3 + 1] - y, pointsAtBase[q * 3 + 2] - z);
-            if (d > 0.04) continue;
-            if (best.length < 4) { best.push({ d, i: q }); best.sort((p, o) => p.d - o.d); }
-            else if (d < best[3].d) { best[3] = { d, i: q }; best.sort((p, o) => p.d - o.d); }
-          }
-        }
-        if (best.length >= 4 || (best.length && best[0].d < 0.0005)) break;
-      }
-      if (!best.length) { none++; continue; }
-      if (best[0].d < 0.0005) { at[v * 4] = best[0].i; w[v * 4] = 1; exact++; continue; }
-      let sum = 0; for (const b of best) sum += 1 / (b.d + 0.0005);
-      best.forEach((b, k) => { at[v * 4 + k] = b.i; w[v * 4 + k] = 1 / (b.d + 0.0005) / sum; });
-      near++;
-    }
-    this.follow = { at, w };
-    this.matched = { exact, near, none };
+    const r = linker(this.base, this.baseNormal);
+    this.follow = { at: r.at, w: r.w };
+    this.matched = { found: r.found, of: this.base.length / 3 };
   }
 
   /** A settled reading of her live body: her exact shape. */
-  applyLive(shape: LiveShape, pointsAtBase: Float32Array, weightsAtBase?: Readonly<Record<string, number>>): void {
-    this.remap(pointsAtBase);
-    if (weightsAtBase) for (const [name, w] of Object.entries(weightsAtBase)) this.meta.baseWeights[name] = w;
+  applyLive(shape: LiveShape, pointsAtBase: Float32Array, weightsAtBase: Readonly<Record<string, number>>, linker: (P: Float32Array, N: Float32Array) => { at: Uint32Array; w: Float32Array; found: number }): void {
+    this.remap(linker);
+    for (const [name, w] of Object.entries(weightsAtBase)) this.meta.baseWeights[name] = w;
     // her body shapes (WITH her motion shapes, her bump's resting tilt among them: GDM leaves them out because its own
     // motion moves them; TOTL has no belly motion of its own, so the builder's resting tilt is hers too)...
     this.shapes.apply(shape.weights, null, null, true);
@@ -162,9 +130,9 @@ export class LiveSkin {
     const now = shape.points, m = this.meta.toExport, nv = A.length / 3;
     for (let v = 0; v < nv; v++) {
       let dx = 0, dy = 0, dz = 0;
-      for (let k = 0; k < 4; k++) {
-        const wk = f.w[v * 4 + k]; if (!wk) continue;
-        const s = f.at[v * 4 + k] * 3;
+      for (let k = 0; k < 3; k++) {
+        const wk = f.w[v * 3 + k]; if (!wk) continue;
+        const s = f.at[v * 3 + k] * 3;
         dx += wk * (now[s] - pointsAtBase[s]); dy += wk * (now[s + 1] - pointsAtBase[s + 1]); dz += wk * (now[s + 2] - pointsAtBase[s + 2]);
       }
       if (!dx && !dy && !dz) continue;
