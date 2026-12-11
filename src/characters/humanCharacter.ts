@@ -120,6 +120,21 @@ const _q1 = new THREE.Quaternion(), _q2 = new THREE.Quaternion(), _q3 = new THRE
 const _m1 = new THREE.Matrix4(), _m2 = new THREE.Matrix4();
 const _s = new THREE.Vector3();
 function worldPos(o: THREE.Object3D, out: THREE.Vector3): THREE.Vector3 { return out.setFromMatrixPosition(o.matrixWorld); }
+/** v0.3.58: a skinned point's normal as its bones carry it now (world, unit): PocketForge's `skinned`, for a normal */
+function skinnedNormal(mesh: THREE.SkinnedMesh, v: number, out: THREE.Vector3): THREE.Vector3 {
+  mesh.skeleton.update();
+  const g = mesh.geometry.attributes, nrm = g.normal, si = g.skinIndex, sw = g.skinWeight, M = mesh.skeleton.boneMatrices!;
+  const b = new THREE.Vector3(nrm.getX(v), nrm.getY(v), nrm.getZ(v)).transformDirection(mesh.bindMatrix);
+  let x = 0, y = 0, z = 0;
+  for (let k = 0; k < 4; k++) {
+    const wt = sw.getComponent(v, k); if (!wt) continue;
+    const o = 16 * si.getComponent(v, k);
+    x += wt * (M[o] * b.x + M[o + 4] * b.y + M[o + 8] * b.z);
+    y += wt * (M[o + 1] * b.x + M[o + 5] * b.y + M[o + 9] * b.z);
+    z += wt * (M[o + 2] * b.x + M[o + 6] * b.y + M[o + 10] * b.z);
+  }
+  return out.set(x, y, z).transformDirection(mesh.bindMatrixInverse).transformDirection(mesh.matrixWorld);
+}
 function worldQuat(o: THREE.Object3D, out: THREE.Quaternion): THREE.Quaternion { o.matrixWorld.decompose(_v4, out, _s); return out; }
 /** give a bone this world turn (its parent's world matrix already current), and bring its children along */
 function setWorldQuat(bone: THREE.Object3D, q: THREE.Quaternion): void {
@@ -289,12 +304,10 @@ export class HumanCharacter {
     body.getVertexPosition(t.vertex, this.touchSpot).applyMatrix4(body.matrixWorld);
     const mid = worldPos(this.bones.get('spine') ?? this.bones.get('hips')!, _v4);
     this.touchOut.copy(this.touchSpot).sub(mid); this.touchOut.y *= 0.3; this.touchOut.normalize();
-    // (the way out of her skin there, read from her skin itself when it can be: bodyClear.ts)
-    if (this.clear && this.clear.samples > 0) {
-      this.clear.place(['torso'], U);
-      const n = new THREE.Vector3();
-      if (this.clear.surface(this.touchSpot, ['torso'], n) !== null && n.dot(this.touchOut) > 0.2) this.touchOut.copy(n);
-    }
+    // (the way out of her skin there: her skin's own normal at that point, carried by her bones as she is posed now)
+    const sn = skinnedNormal(body, t.vertex, new THREE.Vector3());
+    if (sn.dot(this.touchOut) > 0.1) this.touchOut.copy(sn);
+    void U;
   }
   /** Her head and neck turned down toward the kick by her look (after her bands are laid on). */
   private lookAtTouch(): void {
@@ -845,18 +858,49 @@ export class HumanCharacter {
     const outward = bodyLeft.clone().multiplyScalar(sgn);   // (her hand's own side)
     const bodyFwd = new THREE.Vector3().crossVectors(bodyLeft, UP).normalize();
     const rest: HandRest = this.asset.hands[side];
+    const lay = (v: THREE.Vector3) => v.addScaledVector(out, -v.dot(out)).normalize();
     // (the hand's contact point is the middle of a grip, PALM_SKIN in from her palm's skin: library.ts)
     const palm = this.touchSpot.clone().addScaledVector(out, (TOUCH_GAP - PALM_SKIN) * unit);
-    const n = out.clone().negate();
-    const inward = outward.clone().negate().addScaledVector(UP, -0.45);
-    const turnFor = (dir: THREE.Vector3) => new THREE.Quaternion().setFromRotationMatrix(frameOf(dir.addScaledVector(n, -dir.dot(n)).normalize(), n, new THREE.Matrix4()).multiply(frameOf(rest.d, rest.n, new THREE.Matrix4()).transpose()));
-    const P = point.clone().lerp(palm, w), T = turn.clone().slerp(turnFor(inward.clone()), w);
-    const Q = pole.clone().lerp(new THREE.Vector3().addScaledVector(outward, 1).addScaledVector(UP, -0.35).addScaledVector(bodyFwd, -0.5), w);
-    this.reachHand(side, P, T, Q);
+    const press = out.clone().negate();
+    const inward = outward.clone().negate();
+    // POCKETFORGE'S WAY (kickTouch.ts pose): her elbow anywhere round the line from her shoulder to her wrist, put where
+    // her forearm lies most nearly ALONG her skin there (not into her, nor standing off her), never inside her, as near as
+    // that lets it to out, down and back; on her side her forearm coming forward round her belly. Her fingers then carry
+    // straight on from her forearm along her skin, turned a little in toward her middle (her wrist straight), and her
+    // palm flat on her skin with its thumb's edge lifted a little (18 degrees). Worked out twice (her wrist is a hand's
+    // length short of her palm).
+    const S = worldPos(this.bones.get(`upperArm_${side}`)!, new THREE.Vector3());
     const E0 = worldPos(this.bones.get(`lowerArm_${side}`)!, new THREE.Vector3()), W0 = worldPos(this.bones.get(`hand_${side}`)!, new THREE.Vector3());
-    const fore = W0.sub(E0).normalize(), inN = inward.clone().addScaledVector(n, -inward.dot(n)).normalize();
-    const d2 = fore.addScaledVector(n, -fore.dot(n)).normalize().multiplyScalar(1 - TOUCH_TURN_IN).addScaledVector(inN, TOUCH_TURN_IN);
-    T.copy(turn).slerp(turnFor(d2), w);
+    const la = E0.distanceTo(S), lb = W0.distanceTo(E0), handLen = rest.contact.length() * unit;
+    const usual = outward.clone().addScaledVector(UP, -0.6).addScaledVector(bodyFwd, -0.5).normalize();
+    const sideOn = THREE.MathUtils.smoothstep(Math.abs(out.dot(bodyLeft)), 0.5, 0.85);
+    const fwdLay = lay(bodyFwd.clone());
+    let along = lay(palm.clone().sub(S).normalize().addScaledVector(inward, TOUCH_TURN_IN));
+    let bestPole = usual.clone();
+    const cl = this.clear && this.clear.samples > 0 ? this.clear : null;
+    if (cl) cl.place(['torso'], unit);
+    const m0 = new THREE.Vector3();
+    for (let pass = 0; pass < 2; pass++) {
+      const Wt = palm.clone().addScaledVector(along, -handLen);
+      const D = Wt.clone().sub(S), d = Math.min(Math.max(D.length(), Math.abs(la - lb) + 1e-6), (la + lb) * 0.999), Dn = D.normalize();
+      const cosA = Math.max(-1, Math.min(1, (la * la + d * d - lb * lb) / (2 * la * d)));
+      const C = S.clone().addScaledVector(Dn, la * cosA), r = la * Math.sqrt(1 - cosA * cosA);
+      const u = usual.clone().addScaledVector(Dn, -usual.dot(Dn)).normalize(), v = new THREE.Vector3().crossVectors(Dn, u);
+      let best = Infinity;
+      for (let k = 0; k < 24; k++) {
+        const ph = (k / 24) * Math.PI * 2, n = u.clone().multiplyScalar(Math.cos(ph)).addScaledVector(v, Math.sin(ph));
+        const E = C.clone().addScaledVector(n, r), fore = Wt.clone().sub(E).normalize();
+        let cost = Math.abs(fore.dot(out)) + 0.8 * (1 - Math.cos(ph)) / 2 + sideOn * 0.6 * (1 - lay(fore.clone()).dot(fwdLay)) / 2;
+        if (cl) { const h = cl.surface(E, ['torso'], m0); if (h !== null && h < (cl.radius[side].upper + 0.03)) cost += 10; }
+        if (cost < best) { best = cost; bestPole.copy(n); along = lay(fore.clone().addScaledVector(inward, TOUCH_TURN_IN)); }
+      }
+    }
+    // her palm flat on her skin, its thumb's edge lifted (her thumb is on her hand's -(palm × fingers) side: library.ts)
+    const thumb = new THREE.Vector3().crossVectors(press, along).negate().normalize();
+    const palmN = press.clone().multiplyScalar(Math.cos(TOUCH_THUMB_LIFT)).addScaledVector(thumb, Math.sin(TOUCH_THUMB_LIFT)).normalize();
+    const flat = new THREE.Quaternion().setFromRotationMatrix(frameOf(along.clone(), palmN, new THREE.Matrix4()).multiply(frameOf(rest.d, rest.n, new THREE.Matrix4()).transpose()));
+    const P = point.clone().lerp(palm, w), T = turn.clone().slerp(flat, w);
+    const Q = pole.clone().lerp(bestPole, w);
     this.reachHand(side, P, T, Q);
     if (!this.clear || this.clear.samples <= 0) return;
     const c = this.clear, hand = this.bones.get(`hand_${side}`)!, m = new THREE.Vector3(), best = new THREE.Vector3();
@@ -1212,9 +1256,11 @@ const TOUCH_MIDDLE = 0.12, TOUCH_CROSS = 0.6 * 1.0;
 const TOUCH_HEIGHT = [0.86, 1.1] as const;
 /** her fingers turned in from the line of her forearm toward her middle (GDM's 0.35) */
 const TOUCH_TURN_IN = 0.35;
+/** her hand rolled about its length, its thumb's edge lifted off her skin (PocketForge's: 18 degrees) */
+const TOUCH_THUMB_LIFT = (18 * Math.PI) / 180;
 /** how far in from her palm's skin a hand's contact point is (library.ts lays it 2.5 cm out from her palm's bones) */
 const PALM_SKIN = 0.013;
-const BELLY_HOLD: HandHold = { n: [0, 1, 0], d: [0, 0, 1], curl: { index: [8, 10, 6], fingers: [10, 12, 8], thumb: [5, 8, 6] } };
+const BELLY_HOLD: HandHold = { n: [0, 1, 0], d: [0, 0, 1], curl: { index: [3, 0, 0], fingers: [4, 2, 0], thumb: [0, 0, 0] } };
 const MAG_HOLD: HandHold = { n: [0, 1, 0], d: [0, 0, 1], curl: { index: [40, 50, 30], fingers: [45, 55, 35], thumb: [10, 20, 15] } };
 
 /** v0.3.52: walk / run clips' foot-down tables, measured once per character (by its id) */
