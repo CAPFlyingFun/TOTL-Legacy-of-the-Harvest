@@ -110,15 +110,15 @@
     "seconds": 0.5
   },
   "rapid-gun-reload": {
-    "credits": 16,
-    "fingerprint": "50dca340f01ee2d5",
+    "credits": 50,
+    "fingerprint": "61b1bf02fcb87d3c",
     "loop": false,
     "made": "2026-12-11",
     "model": "eleven_text_to_sound_v3",
     "outputFormat": "mp3_44100_128",
-    "prompt": "Sci-fi paint blaster reload: magazine clicks out, new paint canister slides in and locks with a satisfying mechanical clack, close up, video game",
+    "prompt": "Slow deliberate 5 second sci-fi paint blaster reload in order: at the start a magazine release click and the empty paint canister sliding out, then quiet cloth and gear handling as it is swapped at the belt, a soft rattle of a fresh canister, then the new canister sliding into the gun and locking with a solid mechanical clack near the end, finishing with a short soft ready click, close up, no music, video game",
     "promptInfluence": 0.5,
-    "seconds": 1.6
+    "seconds": 5
   },
   "rapid-gun-shot": {
     "credits": 6,
