@@ -403,6 +403,19 @@ export class Battlefield {
   }
 
   private readonly subjectHead = new THREE.Vector3();
+  /** v0.3.58: who led last frame (for the cinematic camera's "the lead changed hands"). */
+  private leader = 0;
+  /** v0.3.58: the cinematic camera hears what is worth a cut: equipment destroyed, a big hit, the lead changing hands. */
+  private noteForFilm(): void {
+    const m = this.match;
+    if (!m || this.rig.style !== 'cinematic' || !this.rig.onCharacter) return;
+    const cam = this.rig.styleCam;
+    for (const ev of m.equipment.events) if (ev.type === 'down') cam.note({ kind: 'down', x: ev.e.x, z: ev.e.y });
+    for (const ev of m.events) if (ev.type === 'impact' && (ev.splash > 0 || ev.flipped >= 8)) cam.note({ kind: 'impact', x: ev.x, z: ev.y });
+    const p = m.percents(), lead = Math.sign(p.orange - p.lettuce);
+    if (lead && this.leader && lead !== this.leader) cam.note({ kind: 'lead', x: this.rig.worldW / 2, z: this.rig.worldH / 2 });
+    if (lead) this.leader = lead;
+  }
   /** Draw one frame. dt in seconds. */
   render(dt: number): void {
     if (!this.match || !this.resize()) return;
@@ -411,6 +424,7 @@ export class Battlefield {
 
     this.territory.sync();
     this.territory.setDetail(CONFIG.grid.tile * this.rig.scale);
+    this.noteForFilm();   // v0.3.58: what the cinematic camera might cut to (before the events are drained)
     this.overlay.equipEvents(this.match.equipment.events);   // v0.3.31: damage numbers (before the view drains them)
     this.equipmentView.events(this.match.equipment.events);
     this.equipmentView.sync(this.match.equipment.list, dt, this.rig.camera.quaternion);
@@ -465,7 +479,12 @@ export class Battlefield {
       const pl = m.player, ch = this.humans.characterOf(pl), lift = this.lifts.get(c) ?? 0;
       this.humans.firstPerson = this.rig.style === 'first' ? pl : null;
       const head = ch ? ch.headWorld(this.subjectHead) : null;
-      this.rig.updateStyle(dt, { x: cp.x, z: cp.y, ground: lift, facing: ch ? ch.facing : (this.shownFacing ?? c.facing ?? 0), aim: ch?.aimYaw ?? (c.facing || 0), head });
+      // v0.3.58: the others, for the cinematic director (the opponent first)
+      const others = this.rig.style === 'cinematic' ? m.commanders.filter(o => o !== pl).map(o => {
+        const e = o.entity, dp = m.drawPos(e), och = this.humans.characterOf(o);
+        return { x: dp.x, z: dp.y, ground: this.lifts.get(e) ?? 0, facing: och ? och.facing : (e.facing || 0), aim: e.facing || 0, head: null };
+      }) : [];
+      this.rig.updateStyle(dt, { x: cp.x, z: cp.y, ground: lift, facing: ch ? ch.facing : (this.shownFacing ?? c.facing ?? 0), aim: ch?.aimYaw ?? (c.facing || 0), head }, { others });
     } else this.humans.firstPerson = null;
     // v0.3.54: what stands between the 3D camera and her (or that the camera is right up against) goes see-through
     if (this.rig.mode === 'tactical') {

@@ -26,7 +26,9 @@ import { automation } from './ui/automationSettings';
 import { showBattleDetails } from './ui/battleReport';
 import { saveMatch, loadSavedMatch, clearSavedMatch, savedSummary, describeSaved, askBeforeClear, setAskBeforeClear } from './progression/savedMatch';
 import { groupsFor } from './pwa/deviceFiles';
-import { prepareMatch } from './ui/matchLoading';
+import { prepareMatch, holdForLive } from './ui/matchLoading';
+import { visual } from './ui/visualSettings';
+const clamp1 = (v: number): number => Math.max(-1, Math.min(1, v));
 
 const VIEW_KEY = 'tovl-view';
 /** v0.3.32: camera follow mode (auto / on / off). */
@@ -171,8 +173,22 @@ export class Game {
     const h = this.field.humans.settings;
     const groups = groupsFor(h.on, [h.player, h.opponent]);
     this.loadingFiles = true;
-    prepareMatch(groups).catch(() => {}).then(() => { this.loadingFiles = false; go(); });
+    prepareMatch(groups).catch(() => {}).then(() => {
+      go();
+      // v0.3.58: a pregnant Mary's live body opened last, behind the loading screen, with the match clock held
+      if (!groups.includes('live') || !this.match) { this.loadingFiles = false; return; }
+      this.holdStart = true;
+      const h = this.field.humans;
+      holdForLive(() => {
+        const live = h.live, failed = h.failed.length > 0;
+        // (ready once her first two settled readings are on her: laying them on takes a moment too)
+        const ready = failed || (h.active && (!live || live.state === 'failed' || live.state === 'closed' || live.readings >= 2));
+        return { ready, stage: live?.stage && live.stage !== 'ready' ? live.stage : h.active ? '' : 'Drawing the characters' };
+      }).then(() => { this.holdStart = false; this.loadingFiles = false; this.last = performance.now(); });
+    });
   }
+  /** v0.3.58: the match clock held while her live body opens behind the loading screen. */
+  private holdStart = false;
 
   start(opts: MatchOptions): void {
     this.equipPanel?.close();
@@ -305,7 +321,7 @@ export class Game {
       const m = this.match!;
       this.frameDt = dt;
       this.applyControls(m);
-      m.update(dt);
+      if (!this.holdStart) m.update(dt);
       // v0.3.45: keep a fresh save (iOS can close the app in the background without warning)
       if (!m.paused && m.phase === 'running' && (this.saveTimer += dt) >= 5) { this.saveTimer = 0; this.saveNow(); }
       this.updateFireButton(m);
@@ -318,6 +334,8 @@ export class Game {
       if (this.placement.active || this.equipPress?.moved) this.field.rig.detach();
       this.updateFollowButton();
       this.updateCrosshair(m);
+      this.updateDrone();
+      this.updateHudMode();
       const cp = m.drawPos(m.commander);   // v0.3.23: follow the smoothly drawn spot (no camera judder)
       this.field.rig.follow(cp.x, cp.y, dt);
       this.placement.update();
@@ -883,6 +901,8 @@ export class Game {
     b.addEventListener('contextmenu', e => { e.preventDefault(); });
     document.addEventListener('pointerdown', e => { if (!menu.contains(e.target as Node) && e.target !== b) close(); }, true);
     this.updateCamButton();
+    this.bindDronePad();   // v0.3.58
+    this.bindHudReveal();
   }
   private showCamMenu(): void {
     const menu = document.getElementById('cam-menu');
@@ -896,6 +916,89 @@ export class Game {
     const name = this.view === 'tactical' ? CAM_NAMES[this.field.rig.style] : '2D';
     b.replaceChildren('CAM', Object.assign(document.createElement('small'), { textContent: name }));
     b.title = 'Camera: tap for the next one, hold for the list';
+  }
+
+  /* ---------------- v0.3.58 the drone's controls ---------------- */
+
+  private readonly dronePad = { x: 0, y: 0, climb: 0 };
+  private droneShown: boolean | null = null;
+  /** The fly stick (drag inside its ring), ▲ ▼ (held), 👁 Track her, ⟲ Back to her. */
+  private bindDronePad(): void {
+    const stick = document.getElementById('dp-stick'), knob = stick?.querySelector('i') as HTMLElement | null;
+    if (stick && knob) {
+      let id: number | null = null;
+      const set = (e: PointerEvent) => {
+        const r = stick.getBoundingClientRect(), R = r.width / 2;
+        let x = (e.clientX - r.left - R) / R, y = (e.clientY - r.top - R) / R;
+        const l = Math.hypot(x, y); if (l > 1) { x /= l; y /= l; }
+        this.dronePad.x = x; this.dronePad.y = -y;
+        knob.style.transform = `translate(${x * R * 0.6}px, ${y * R * 0.6}px)`;
+      };
+      const end = () => { id = null; this.dronePad.x = this.dronePad.y = 0; knob.style.transform = ''; };
+      stick.addEventListener('pointerdown', e => { e.preventDefault(); e.stopPropagation(); id = e.pointerId; stick.setPointerCapture(e.pointerId); set(e); });
+      stick.addEventListener('pointermove', e => { if (e.pointerId === id) { e.preventDefault(); set(e); } });
+      for (const ev of ['pointerup', 'pointercancel', 'lostpointercapture']) stick.addEventListener(ev, e => { if ((e as PointerEvent).pointerId === id) end(); });
+    }
+    const hold = (btn: string, v: number) => {
+      const b = document.getElementById(btn);
+      if (!b) return;
+      b.addEventListener('pointerdown', e => { e.preventDefault(); e.stopPropagation(); this.dronePad.climb = v; b.setPointerCapture(e.pointerId); });
+      for (const ev of ['pointerup', 'pointercancel', 'lostpointercapture']) b.addEventListener(ev, () => { if (this.dronePad.climb === v) this.dronePad.climb = 0; });
+    };
+    hold('dp-up', 1); hold('dp-down', -1);
+    const track = document.getElementById('dp-track');
+    track?.addEventListener('click', () => {
+      const cam = this.field.rig.styleCam;
+      cam.droneTrack = !cam.droneTrack;
+      track.classList.toggle('on', cam.droneTrack); track.setAttribute('aria-pressed', String(cam.droneTrack));
+      shell().setStatus(cam.droneTrack ? 'Drone: tracking her.' : 'Drone: looking where you turn it.');
+    });
+    document.getElementById('dp-home')?.addEventListener('click', () => { this.field.rig.styleCam.droneHome(); shell().setStatus('Drone: back behind her.'); });
+  }
+  /** Each frame: the pad shown with the drone camera; its stick, ▲ ▼ and I J K L / U O fly it. */
+  private updateDrone(): void {
+    const r = this.field.rig, on = this.view === 'tactical' && r.style === 'drone';
+    if (on !== this.droneShown) { this.droneShown = on; document.getElementById('drone-pad')?.classList.toggle('hidden', !on); }
+    const inp = this.input, key = (k: string) => (inp.isHeld(k) ? 1 : 0);
+    const kx = key('l') - key('j'), ky = key('i') - key('k'), kc = key('u') - key('o');
+    r.styleCam.droneInput.x = on ? clamp1(this.dronePad.x + kx) : 0;
+    r.styleCam.droneInput.y = on ? clamp1(this.dronePad.y + ky) : 0;
+    r.droneClimb = on ? clamp1(this.dronePad.climb + kc) : 0;
+  }
+
+  /* ---------------- v0.3.58 the HUD by camera ---------------- */
+  private hudMode = '';
+  private revealUntil = 0;
+  private hintUntil = 0;
+  private wasCine = false;
+  /**
+   * Tactical, Top and 2D: the full HUD. The close cameras (Follow, Shoulder, 1st Person, Orbit, Side, Drone): compact
+   * (Settings → Cameras). Cinematic: watch mode, only the score and timer (and CAM); a tap shows the rest for 4 s.
+   */
+  private updateHudMode(): void {
+    const r = this.field.rig, now = performance.now(), m = this.match;
+    const threeD = this.view === 'tactical', cine = threeD && r.style === 'cinematic';
+    const close = threeD && r.style !== 'tactical' && r.style !== 'top';
+    let mode = '';
+    if (cine && visual.hudCine === 'watch' && now > this.revealUntil && !m?.paused && !this.placement.active) mode = 'hud-watch';
+    else if (close && visual.hudClose === 'compact') mode = 'hud-compact';
+    const el = document.getElementById('battle');
+    if (!el) return;
+    if (mode !== this.hudMode) {
+      if (mode === 'hud-watch' && !this.wasCine) this.hintUntil = now + 3500;   // (just switched to Cinematic: say how to get the controls)
+      el.classList.remove('hud-watch', 'hud-compact');
+      if (mode === 'hud-watch') el.classList.add('hud-watch', 'hud-compact');   // (watch is compact too)
+      else if (mode) el.classList.add(mode);
+      this.hudMode = mode;
+    }
+    el.classList.toggle('watch-hint-on', mode === 'hud-watch' && now < this.hintUntil);
+    this.wasCine = cine;
+  }
+  /** Watch mode: a tap anywhere on the battle screen shows the controls for 4 s (the tap still does what it does). */
+  private bindHudReveal(): void {
+    document.getElementById('battle')?.addEventListener('pointerdown', () => {
+      if (this.hudMode === 'hud-watch' || this.field.rig.style === 'cinematic') this.revealUntil = performance.now() + 4000;
+    }, true);
   }
 
   /** v0.3.54: the crosshair in the middle of the picture: Manual, with the shoulder or first-person camera. */

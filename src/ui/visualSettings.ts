@@ -30,6 +30,9 @@
 export type HpBarMode = 'always' | 'damaged' | 'selected' | 'off';
 export type HpPctMode = 'auto' | 'always' | 'off';
 export type RoofMode = 'hidden' | 'under' | 'off';
+/** v0.3.58 the HUD with the close cameras, and with the cinematic camera (game.ts updateHudMode). */
+export type HudCloseMode = 'compact' | 'full';
+export type HudCineMode = 'watch' | 'full';
 
 export interface VisualSettings {
   damage: boolean;
@@ -51,6 +54,10 @@ export interface VisualSettings {
   camSmooth: number;
   /** v0.3.55 close cameras' field of view: degrees added to the usual (negative = narrower) */
   camFov: number;
+  /** v0.3.58 HUD with the close cameras: compact (the status line and the Art / − / + / Fit / 2D buttons hidden) or full */
+  hudClose: HudCloseMode;
+  /** v0.3.58 HUD with the cinematic camera: watch (only the score and timer; a tap shows the rest) or full */
+  hudCine: HudCineMode;
 }
 
 const KEY = 'tovl-visual';
@@ -58,7 +65,7 @@ export const VISUAL_DEFAULTS: Readonly<VisualSettings> = Object.freeze({
   damage: true, energy: true, tiles: false, opponent: true, flashes: true,
   textSize: 1, linger: 1, fade: 0.3, hpBars: 'always',
   rings: true, hpPct: 'auto', adaptive: true, oppIndicators: true, indicatorSize: 1, roofs: 'hidden',
-  camSmooth: 1, camFov: 0
+  camSmooth: 1, camFov: 0, hudClose: 'compact', hudCine: 'watch'
 });
 
 const clamp = (v: unknown, lo: number, hi: number, d: number) => { const n = Number(v); return Number.isFinite(n) ? Math.max(lo, Math.min(hi, n)) : d; };
@@ -82,7 +89,8 @@ function load(): VisualSettings {
       hpPct: (['auto', 'always', 'off'] as const).includes(s.hpPct as HpPctMode) ? s.hpPct as HpPctMode : d.hpPct,
       indicatorSize: clamp(s.indicatorSize, 0.8, 1.4, d.indicatorSize),
       roofs: (['hidden', 'under', 'off'] as const).includes(s.roofs as RoofMode) ? s.roofs as RoofMode : d.roofs,
-      camSmooth: clamp(s.camSmooth, 0.3, 3, d.camSmooth), camFov: clamp(s.camFov, -15, 20, d.camFov)
+      camSmooth: clamp(s.camSmooth, 0.3, 3, d.camSmooth), camFov: clamp(s.camFov, -15, 20, d.camFov),
+      hudClose: s.hudClose === 'full' ? 'full' : 'compact', hudCine: s.hudCine === 'full' ? 'full' : 'watch'
     };
   } catch { return d; }
 }
@@ -114,7 +122,7 @@ export function bindVisualPanel(root: ParentNode = document): void {
       const k = el.dataset.visual as keyof VisualSettings;
       const rec = visual as unknown as Record<string, unknown>;
       if (el instanceof HTMLInputElement && el.type === 'checkbox') rec[k] = el.checked;
-      else if (k === 'hpBars' || k === 'hpPct' || k === 'roofs') rec[k] = el.value;
+      else if (k === 'hpBars' || k === 'hpPct' || k === 'roofs' || k === 'hudClose' || k === 'hudCine') rec[k] = el.value;
       else rec[k] = Number(el.value);
       saveVisual(); show();
     });

@@ -1011,6 +1011,25 @@
    background: radial-gradient(circle, #fff 0 2px, transparent 2.5px), linear-gradient(#fff, #fff) center 0 / 2px 8px no-repeat, linear-gradient(#fff, #fff) center 100% / 2px 8px no-repeat, linear-gradient(#fff, #fff) 0 center / 8px 2px no-repeat, linear-gradient(#fff, #fff) 100% center / 8px 2px no-repeat;
    filter: drop-shadow(0 0 1.5px #000) drop-shadow(0 0 1px #000) }
   .crosshair.hidden { display: none }
+  /* v0.3.58 the HUD by camera (game.ts updateHudMode): compact with the close cameras, watch mode with Cinematic */
+  .battle-screen.hud-compact #art-toggle, .battle-screen.hud-compact #zoom-out, .battle-screen.hud-compact #zoom,
+  .battle-screen.hud-compact #fit, .battle-screen.hud-compact #view-toggle, .battle-screen.hud-compact #battle-status,
+  .battle-screen.hud-compact .demo-tag { display: none !important }
+  .battle-screen.hud-watch :is(.battle-controls, .controls, #battle-mission, #battle-mode, .map-tools > :not(#cam-toggle), #drone-pad) { opacity: 0; pointer-events: none; transition: opacity .35s }
+  .battle-screen.hud-watch .battle-controls { visibility: hidden; transition: opacity .35s, visibility 0s .35s }
+  .battle-screen :is(.battle-controls, .controls, #battle-mission, #battle-mode, .map-tools > *) { transition: opacity .25s }
+  .battle-screen .watch-hint { position: absolute; left: 50%; bottom: 10px; transform: translateX(-50%); z-index: 12; padding: 5px 12px; border-radius: 999px; background: rgba(6,16,28,.7); color: #bfefff; font-size: 12px; pointer-events: none; opacity: 0; transition: opacity .4s }
+  .battle-screen.hud-watch.watch-hint-on .watch-hint { opacity: 1 }
+
+  /* v0.3.58 the drone's own controls (game.ts bindDronePad): a fly stick, height, track her, back to her */
+  .drone-pad { position: absolute; left: 8px; top: 34px; z-index: 12; display: flex; gap: 6px; align-items: center; padding: 6px; border-radius: 14px; background: rgba(6, 16, 28, .55); border: 1px solid #36c8ff55; touch-action: none; user-select: none; -webkit-user-select: none }
+  .drone-pad.hidden { display: none }
+  .dp-stick { position: relative; width: 84px; height: 84px; border-radius: 50%; background: radial-gradient(circle, rgba(54,200,255,.18), rgba(6,16,28,.6)); border: 2px solid #36c8ffaa; touch-action: none }
+  .dp-stick i { position: absolute; left: 50%; top: 50%; width: 34px; height: 34px; margin: -17px 0 0 -17px; border-radius: 50%; background: #36c8ff; box-shadow: 0 0 10px #36c8ff; pointer-events: none }
+  .dp-col { display: flex; flex-direction: column; gap: 6px }
+  .dp-col button { min-width: 44px; min-height: 36px; padding: 4px 8px; border-radius: 10px; border: 1px solid #36c8ff88; background: rgba(8, 21, 35, .9); color: #e6f6ff; font-weight: 700; font-size: 13px; touch-action: none }
+  .dp-col button.on { background: #0e6f93; border-color: #5fe3ff }
+
   .cam-menu button.on { border-color: #ffd23a; color: #ffe89a }
 
   .controls {
@@ -3029,7 +3048,7 @@
   <div class="sp-art"></div>
   <div class="sp-load"><div class="sp-bar"><i id="sp-fill"></i></div><b class="sp-t1" id="sp-text">Loading…</b><span class="sp-t2" id="sp-sub">Loading game systems… 0%</span></div>
   <div class="sp-black" id="sp-black"></div>
-  <div class="sp-ver" id="sp-ver">v0.3.57</div>
+  <div class="sp-ver" id="sp-ver">v0.3.58</div>
  </div>
  <main class="app" id="app">
   <header class="top" id="top">
@@ -3044,7 +3063,7 @@
   <section id="home" class="screen home active">
    <div class="hero" role="img" aria-label="Team Orange versus Team Lettuce, futuristic arena artwork from approved concept"></div>
    <div class="home-menu"><button class="menu orange" data-go="campaign"><span class="mi">⚑</span><span class="mt"><strong>Campaign</strong><small>Battle through story operations</small></span><span class="arrow">›</span></button><button class="menu green" data-go="quick"><span class="mi">⚔</span><span class="mt"><strong>Quick Battle</strong><small>Jump into a territory battle</small></span><span class="arrow">›</span></button><button class="menu purple" data-go="upgrades"><span class="mi">⬡</span><span class="mt"><strong>Upgrades</strong><small>Research and strengthen your team</small></span><span class="arrow">›</span></button><button class="menu blue" data-go="settings"><span class="mi">⚙</span><span class="mt"><strong>Settings</strong><small>Customize your experience</small></span><span class="arrow">›</span></button></div>
-   <div class="foot">HD retro tactical · <span id="build-version">v0.3.57</span> · 3D arena</div>
+   <div class="foot">HD retro tactical · <span id="build-version">v0.3.58</span> · 3D arena</div>
   </section>
   <section id="campaign" class="screen">
    <header class="head"><button class="iconbtn" data-back aria-label="Back">‹</button>
@@ -3137,6 +3156,8 @@
        <h2>Cameras</h2>
        <label class="setting-row"><span>Close cameras: smoothing</span><input type="range" min="0.3" max="3" step="0.1" data-visual="camSmooth"><output></output></label>
        <label class="setting-row"><span>Close cameras: field of view</span><input type="range" min="-15" max="20" step="1" data-visual="camFov"><output></output></label>
+       <label class="setting-row"><span>HUD with close cameras <small class="muted">Follow, Shoulder, 1st Person, Orbit, Side, Drone</small></span><select data-visual="hudClose"><option value="compact">Compact</option><option value="full">Full</option></select></label>
+       <label class="setting-row"><span>HUD with Cinematic</span><select data-visual="hudCine"><option value="watch">Watch mode (tap to show)</option><option value="full">Full</option></select></label>
        <p class="muted">CAM (top of the arena): tap for the next camera, hold for the list. Follow, Shoulder, Orbit, Top, Side, Drone: drag to turn and tilt, pinch to zoom.</p>
       </div>
       <div class="panel" id="char-panel">
@@ -3199,7 +3220,7 @@
      <div class="setting-page" data-setting-page="account">
       <div class="panel">
        <h2>⟳ App updates</h2>
-       <div class="setting-row"><span>Installed version</span><strong id="app-version">v0.3.57</strong></div>
+       <div class="setting-row"><span>Installed version</span><strong id="app-version">v0.3.58</strong></div>
        <p class="muted" id="update-status" role="status">Checks automatically when the app opens, when you come back to it, and every 30 minutes.</p><button class="primary cyan full" id="check-updates">Check for updates</button>
       </div>
       <div class="panel" id="device-panel">
@@ -3257,7 +3278,7 @@
    <div class="battle-meta"><span class="pill" id="battle-mission">DEMO / 1v1</span><span class="clock" id="timer">◷ 2:10</span><span class="pill" id="battle-mode">AUTO</span></div>
    <div class="battle-body">
     <div class="arena-wrap" id="arena-wrap"><canvas id="arena" class="arena" aria-label="Interactive mock territory arena"></canvas><canvas id="arena3d" class="arena3d" aria-label="Live 3D battlefield"></canvas><img class="arena-ref" src="assets/ui/arena-concept.webp" alt="Static arena art cropped from the approved design"><span class="arena-label" id="arena-label">MOCK BATTLE · NO AI</span>
-     <div class="map-tools"><button id="art-toggle" title="Toggle reference artwork">Art</button><button id="zoom-out" title="Zoom out" aria-label="Zoom out">－</button><button id="zoom" title="Zoom in" aria-label="Zoom in">＋</button><button id="fit" title="Fit arena">Fit</button><button id="follow-toggle" class="hidden" title="Follow your character again" aria-label="Follow your character">◎ Follow</button><button id="view-toggle" class="hidden" title="Switch top-down / tactical view">3D</button><button id="cam-toggle" class="hidden" title="Camera: tap for the next one, hold for the list">CAM</button><button id="dev-open" title="Developer menu" aria-label="Developer menu">🛠</button></div><div id="cam-menu" class="cam-menu hidden" role="menu" aria-label="Camera"></div><div id="crosshair" class="crosshair hidden" aria-hidden="true"></div>
+     <div class="map-tools"><button id="art-toggle" title="Toggle reference artwork">Art</button><button id="zoom-out" title="Zoom out" aria-label="Zoom out">－</button><button id="zoom" title="Zoom in" aria-label="Zoom in">＋</button><button id="fit" title="Fit arena">Fit</button><button id="follow-toggle" class="hidden" title="Follow your character again" aria-label="Follow your character">◎ Follow</button><button id="view-toggle" class="hidden" title="Switch top-down / tactical view">3D</button><button id="cam-toggle" class="hidden" title="Camera: tap for the next one, hold for the list">CAM</button><button id="dev-open" title="Developer menu" aria-label="Developer menu">🛠</button></div><div id="cam-menu" class="cam-menu hidden" role="menu" aria-label="Camera"></div><div id="crosshair" class="crosshair hidden" aria-hidden="true"></div><div class="watch-hint" aria-hidden="true">🎬 Tap to show the controls</div><div id="drone-pad" class="drone-pad hidden" aria-label="Drone controls"><div class="dp-stick" id="dp-stick" aria-label="Fly the drone"><i></i></div><div class="dp-col"><button type="button" id="dp-up" aria-label="Drone up">▲</button><button type="button" id="dp-down" aria-label="Drone down">▼</button></div><div class="dp-col"><button type="button" id="dp-track" class="on" aria-pressed="true">👁 Track</button><button type="button" id="dp-home">⟲ Back</button></div></div>
      <div class="controls" id="controls">
       <div class="joy" id="joystick" role="group" aria-label="Demo movement joystick">
        <div class="stick" id="stick"></div>

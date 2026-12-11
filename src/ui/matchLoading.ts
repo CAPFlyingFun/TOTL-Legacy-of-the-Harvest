@@ -33,6 +33,41 @@ function title(groups: readonly FileGroup[]): string {
 let busy = false;
 
 /**
+ * v0.3.58 HER LIVE BODY OPENED BEHIND THE LOADING SCREEN (Joshua: "there is a slight lag starting a game for about
+ * 2-3s … delay the live until the game starts … stagger the loading order and live last"). Opening the Character
+ * Builder's body stops the page for a few seconds (its body file read and set up in one go, the builder's own code).
+ * So the order is: the files (above), then the match and its characters drawn, then her live body LAST, all behind
+ * this screen with the match clock held (game.ts); the match starts once she's ready, so play is smooth from the
+ * first second. `state()` says how far she is; resolves when ready (or after `limitS`, whatever happened).
+ */
+export function holdForLive(state: () => { ready: boolean; stage: string }, limitS = 45): Promise<void> {
+  const el = screen(), t1 = el.querySelector<HTMLElement>('.sp-t1')!, t2 = el.querySelector<HTMLElement>('.sp-t2')!;
+  const fill = el.querySelector<HTMLElement>('.sp-bar i')!, ask = el.querySelector<HTMLElement>('.ml-ask')!;
+  ask.hidden = true;
+  el.classList.remove('gone'); el.style.display = '';
+  t1.textContent = 'Getting Mary’s live body ready';
+  const began = performance.now();
+  return new Promise((done) => {
+    const tick = () => {
+      const s = state(), t = (performance.now() - began) / 1000;
+      if (s.ready || t > limitS) {
+        fill.style.width = '100%';
+        el.classList.add('gone');
+        setTimeout(() => { if (el.classList.contains('gone')) el.style.display = 'none'; }, 350);
+        done();
+        return;
+      }
+      // (no byte count to show: the bar eases toward the end as the seconds go by)
+      const p = 1 - Math.exp(-t / 5);
+      fill.style.width = `${Math.round(p * 95)}%`;
+      t2.textContent = `${s.stage ? 'Opening: ' + s.stage : 'Opening the Character Builder'} · ${Math.round(t)} s`;
+      requestAnimationFrame(tick);
+    };
+    tick();
+  });
+}
+
+/**
  * Before a match: download what these groups need and isn't kept yet, behind the loading screen. Resolves when the
  * match can start (at once when everything is on the device).
  */

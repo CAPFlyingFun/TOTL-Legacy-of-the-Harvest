@@ -11,7 +11,7 @@
    ===================================================================== */
 import * as THREE from 'three';
 import { CONFIG } from '../sim/config';
-import { StyleCamera, STYLE_PITCH, STYLE_ZOOM, STYLE, type CamStyle, type CamSubject } from './cameraStyles';
+import { StyleCamera, STYLE_PITCH, STYLE_ZOOM, STYLE, type CamStyle, type CamSubject, type CamScene } from './cameraStyles';
 import { UNITS_PER_METRE } from '../characters/humanMath';
 
 
@@ -58,6 +58,8 @@ export class CameraRig {
   /** v0.3.55 Settings → Cameras: smoothing (1 = normal) and degrees added to the close cameras' lens (set each frame). */
   styleSmooth = 1;
   fovAdd = 0;
+  /** v0.3.58 DRONE: ▲ ▼ / U O held this frame (+1 up, -1 down): its height is the style's zoom. */
+  droneClimb = 0;
   /** The 3D view is on and a character style is chosen. */
   get onCharacter(): boolean { return this.mode === 'tactical' && this.style !== 'tactical'; }
   /** The way the picture really looks (game angle): what the stick and Manual aim go by. */
@@ -407,8 +409,9 @@ export class CameraRig {
   }
 
   /** v0.3.53: each frame (after the characters have moved): put a character style's camera on `subject`. */
-  updateStyle(dt: number, subject: CamSubject | null): void {
+  updateStyle(dt: number, subject: CamSubject | null, scene: CamScene | null = null): void {
     if (!this.onCharacter || !subject) return;
+    if (this.style === 'drone' && this.droneClimb) this.styleZoom = THREE.MathUtils.clamp(this.styleZoom + this.droneClimb * STYLE.droneClimb * dt, 0, 1);
     const p = this.persp;
     p.aspect = this.viewW / this.viewH;
     // (a wider lens close to her, as in GDM: tall screens see more)
@@ -417,7 +420,7 @@ export class CameraRig {
     p.near = (this.style === 'first' ? 0.02 : 0.08) * UNITS_PER_METRE;
     p.far = 9000;
     if (this.followAim && (this.style === 'first' || this.style === 'shoulder')) this.yaw = this.yawTarget = subject.aim;
-    this.styleCam.place(dt, p, this.style as Exclude<CamStyle, 'tactical'>, subject, this.yaw, this.pitch, this.styleZoom, { w: this.worldW, h: this.worldH }, this.styleSmooth);
+    this.styleCam.place(dt, p, this.style as Exclude<CamStyle, 'tactical'>, subject, this.yaw, this.pitch, this.styleZoom, { w: this.worldW, h: this.worldH }, this.styleSmooth, scene);
     p.updateProjectionMatrix();
     p.updateMatrixWorld();
     this.cx = subject.x; this.cz = subject.z;
