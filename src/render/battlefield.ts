@@ -28,6 +28,7 @@ import { RING_PX, TierMemory, type Rect } from './indicatorDetail';
 import { visual } from '../ui/visualSettings';
 import { UNITS_PER_METRE } from '../characters/humanMath';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
+import { OverlaySprites } from './overlaySprites';
 
 const SCRATCH = new THREE.Vector3();
 const MUZZLE = new THREE.Vector3();
@@ -95,7 +96,8 @@ export class Battlefield {
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.setClearColor(0x081523);
     this.overlay = new CombatOverlay(canvas.parentElement ?? document.body, canvas);
-    this.renderer.info.autoReset = true;
+    this.renderer.info.autoReset = false;   // (v0.3.58: reset once a frame, the picture takes three passes)
+    this.overlay.gl = true;
 
     const room = CONFIG.room;
     this.rig = new CameraRig(room.width, room.height);
@@ -108,8 +110,11 @@ export class Battlefield {
     pmrem.dispose();
 
     // Lighting: cheap hemisphere fill + one sun. No shadow maps (blob shadows instead).
-    this.scene.add(new THREE.HemisphereLight(0xcfe6ff, 0x1c2b3a, 1.1));
+    const sky = new THREE.HemisphereLight(0xcfe6ff, 0x1c2b3a, 1.1);
+    sky.layers.enableAll();   // (v0.3.58: the lights light both passes: the world and the characters)
+    this.scene.add(sky);
     const sun = new THREE.DirectionalLight(0xfff1dc, 2.0);
+    sun.layers.enableAll();
     sun.position.set(-500, 1200, 400);
     this.scene.add(sun, sun.target);
     sun.target.position.set(room.width / 2, 0, room.height / 2);
@@ -403,6 +408,36 @@ export class Battlefield {
   }
 
   private readonly subjectHead = new THREE.Vector3();
+  /** v0.3.58: the HP bars, % and floating numbers, drawn inside the 3D picture (overlaySprites.ts) */
+  readonly sprites = new OverlaySprites();
+  /**
+   * v0.3.58 THE PICTURE IN THREE PASSES (characters in front of every bar and number): the world (layer 0); the bars and
+   * numbers over it; then the characters (layer 1) against the world's depth, so walls still hide them and they cover
+   * whatever bar or number is behind them.
+   */
+  private draw(): void {
+    const r = this.renderer, cam = this.rig.camera;
+    for (const o of this.characterRoots()) o.traverse(n => { if (n.layers.mask !== 2) n.layers.set(1); });
+    r.info.reset();
+    r.autoClear = false;
+    r.clear();
+    cam.layers.set(0);
+    r.render(this.scene, cam);
+    const ox = this.canvas.offsetLeft, oy = this.canvas.offsetTop;
+    this.sprites.setSize(this.rig.viewW, this.rig.viewH, r.getPixelRatio());
+    this.sprites.sync((function* (list) { for (const s of list) yield { ...s, x: s.x - ox, y: s.y - oy }; })(this.overlay.sprites()));
+    if (this.sprites.shown) r.render(this.sprites.scene, this.sprites.camera);
+    cam.layers.set(1);
+    r.render(this.scene, cam);
+    cam.layers.set(0);
+  }
+  /** what counts as a character: the humans, and the robot commanders while they're drawn */
+  private characterRoots(): THREE.Object3D[] {
+    const out: THREE.Object3D[] = [...this.humans.roots()];
+    if (this.commander) out.push(this.commander);
+    for (const o of this.others) out.push(o.obj);
+    return out;
+  }
   /** v0.3.58: who led last frame (for the cinematic camera's "the lead changed hands"). */
   private leader = 0;
   /** v0.3.58: the cinematic camera hears what is worth a cut: equipment destroyed, a big hit, the lead changing hands. */
@@ -500,7 +535,6 @@ export class Battlefield {
         this.rig.onCharacter ? 0.45 * U : 0, visual.roofs !== 'off' && this.rig.style !== 'first');
     } else this.seeThrough.update(dt, this.rig.camera, [], [], 0, false);
     this.updateRings(dt);
-    this.renderer.render(this.scene, this.rig.camera);
     const wrap = this.overlay.root;
     this.overlay.update(this.match.paused ? 0 : dt, (x, h, y) =>   // frozen while paused
        this.toScreen(x, h, y), this.canvas.offsetLeft, this.canvas.offsetTop, this.selectedUid, {
@@ -509,6 +543,7 @@ export class Battlefield {
       safe: this.safeAreas(dt),
       width: wrap.clientWidth || this.rig.viewW, height: wrap.clientHeight || this.rig.viewH
     });
+    this.draw();
     this.rig.changed = false;
     this.stats.drawCalls = this.renderer.info.render.calls;
     this.stats.triangles = this.renderer.info.render.triangles;

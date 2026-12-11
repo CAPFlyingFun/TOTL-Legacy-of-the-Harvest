@@ -92,6 +92,16 @@
   #match-load .ml-ask { position: absolute; left: 50%; transform: translateX(-50%); bottom: calc(max(26px, 3.5vh) + env(safe-area-inset-bottom, 0px) + min(28vw, 190px)); display: flex; gap: 10px; width: min(86vw, 420px) }
   @media (orientation: landscape) { #match-load .ml-ask { bottom: calc(max(14px, 4vh) + env(safe-area-inset-bottom, 0px) + min(14vw, 180px)) } }
   #match-load .ml-ask[hidden] { display: none }
+  /* v0.3.58 the fade to black and the countdown (src/ui/matchLoading.ts) */
+  #match-black { position: fixed; inset: 0; z-index: 9500; background: #000; opacity: 0; pointer-events: none; transition: opacity .45s ease }
+  #match-black.on { opacity: 1; pointer-events: auto }
+  #match-count { position: absolute; left: 0; right: 0; top: 38%; z-index: 20; text-align: center; pointer-events: none; display: none;
+   font-family: 'Exo 2', system-ui, sans-serif; font-style: italic; font-weight: 800; font-size: clamp(72px, 26vw, 160px); line-height: 1; color: #f4f8ff;
+   text-shadow: 0 4px 14px rgba(0,0,0,.75), 0 0 22px rgba(255,140,40,.7), 0 0 40px rgba(110,255,90,.45); -webkit-text-stroke: 3px rgba(5,12,22,.85); paint-order: stroke fill }
+  #match-count.on { display: block }
+  #match-count.pop { animation: mc-pop 1s ease-out both }
+  #match-count.go { color: #ffe14a }
+  @keyframes mc-pop { 0% { transform: scale(1.8); opacity: 0 } 15% { transform: scale(1); opacity: 1 } 80% { transform: scale(.96); opacity: 1 } 100% { transform: scale(.9); opacity: .15 } }
   #match-load .ml-ask button { flex: 1; padding: 12px 10px; border-radius: 12px; border: 1px solid #29d3ff88; background: rgba(8, 21, 35, .9); color: #e6f6ff; font-weight: 700 }
   #match-load .ml-ask button.primary { background: #0e6f93 }
   #splash .sp-ver {
@@ -1015,20 +1025,18 @@
   .battle-screen.hud-compact #art-toggle, .battle-screen.hud-compact #zoom-out, .battle-screen.hud-compact #zoom,
   .battle-screen.hud-compact #fit, .battle-screen.hud-compact #view-toggle, .battle-screen.hud-compact #battle-status,
   .battle-screen.hud-compact .demo-tag { display: none !important }
-  .battle-screen.hud-watch :is(.battle-controls, .controls, #battle-mission, #battle-mode, .map-tools > :not(#cam-toggle), #drone-pad) { opacity: 0; pointer-events: none; transition: opacity .35s }
+  .battle-screen.hud-watch :is(.battle-controls, .controls, #battle-mission, #battle-mode, .map-tools > :not(#cam-toggle)) { opacity: 0; pointer-events: none; transition: opacity .35s }
   .battle-screen.hud-watch .battle-controls { visibility: hidden; transition: opacity .35s, visibility 0s .35s }
   .battle-screen :is(.battle-controls, .controls, #battle-mission, #battle-mode, .map-tools > *) { transition: opacity .25s }
   .battle-screen .watch-hint { position: absolute; left: 50%; bottom: 10px; transform: translateX(-50%); z-index: 12; padding: 5px 12px; border-radius: 999px; background: rgba(6,16,28,.7); color: #bfefff; font-size: 12px; pointer-events: none; opacity: 0; transition: opacity .4s }
   .battle-screen.hud-watch.watch-hint-on .watch-hint { opacity: 1 }
 
-  /* v0.3.58 the drone's own controls (game.ts bindDronePad): a fly stick, height, track her, back to her */
-  .drone-pad { position: absolute; left: 8px; top: 34px; z-index: 12; display: flex; gap: 6px; align-items: center; padding: 6px; border-radius: 14px; background: rgba(6, 16, 28, .55); border: 1px solid #36c8ff55; touch-action: none; user-select: none; -webkit-user-select: none }
-  .drone-pad.hidden { display: none }
-  .dp-stick { position: relative; width: 84px; height: 84px; border-radius: 50%; background: radial-gradient(circle, rgba(54,200,255,.18), rgba(6,16,28,.6)); border: 2px solid #36c8ffaa; touch-action: none }
-  .dp-stick i { position: absolute; left: 50%; top: 50%; width: 34px; height: 34px; margin: -17px 0 0 -17px; border-radius: 50%; background: #36c8ff; box-shadow: 0 0 10px #36c8ff; pointer-events: none }
-  .dp-col { display: flex; flex-direction: column; gap: 6px }
-  .dp-col button { min-width: 44px; min-height: 36px; padding: 4px 8px; border-radius: 10px; border: 1px solid #36c8ff88; background: rgba(8, 21, 35, .9); color: #e6f6ff; font-weight: 700; font-size: 13px; touch-action: none }
-  .dp-col button.on { background: #0e6f93; border-color: #5fe3ff }
+  /* v0.3.58 the drone: the usual stick flies it (game.ts), the right half turns and tilts it, ▲ ▼ its height */
+  .drone-height { position: absolute; right: 8px; bottom: 34%; z-index: 12; display: flex; flex-direction: column; gap: 8px; touch-action: none; user-select: none; -webkit-user-select: none }
+  .drone-height.hidden { display: none }
+  .drone-height button { width: 48px; height: 44px; border-radius: 12px; border: 1px solid #36c8ff99; background: rgba(8, 21, 35, .82); color: #e6f6ff; font-weight: 800; font-size: 16px; touch-action: none }
+  .drone-height button:active { background: #0e6f93 }
+  .arena-wrap.drone-on #joystick { visibility: visible }
 
   .cam-menu button.on { border-color: #ffd23a; color: #ffe89a }
 
@@ -3278,7 +3286,7 @@
    <div class="battle-meta"><span class="pill" id="battle-mission">DEMO / 1v1</span><span class="clock" id="timer">◷ 2:10</span><span class="pill" id="battle-mode">AUTO</span></div>
    <div class="battle-body">
     <div class="arena-wrap" id="arena-wrap"><canvas id="arena" class="arena" aria-label="Interactive mock territory arena"></canvas><canvas id="arena3d" class="arena3d" aria-label="Live 3D battlefield"></canvas><img class="arena-ref" src="assets/ui/arena-concept.webp" alt="Static arena art cropped from the approved design"><span class="arena-label" id="arena-label">MOCK BATTLE · NO AI</span>
-     <div class="map-tools"><button id="art-toggle" title="Toggle reference artwork">Art</button><button id="zoom-out" title="Zoom out" aria-label="Zoom out">－</button><button id="zoom" title="Zoom in" aria-label="Zoom in">＋</button><button id="fit" title="Fit arena">Fit</button><button id="follow-toggle" class="hidden" title="Follow your character again" aria-label="Follow your character">◎ Follow</button><button id="view-toggle" class="hidden" title="Switch top-down / tactical view">3D</button><button id="cam-toggle" class="hidden" title="Camera: tap for the next one, hold for the list">CAM</button><button id="dev-open" title="Developer menu" aria-label="Developer menu">🛠</button></div><div id="cam-menu" class="cam-menu hidden" role="menu" aria-label="Camera"></div><div id="crosshair" class="crosshair hidden" aria-hidden="true"></div><div class="watch-hint" aria-hidden="true">🎬 Tap to show the controls</div><div id="drone-pad" class="drone-pad hidden" aria-label="Drone controls"><div class="dp-stick" id="dp-stick" aria-label="Fly the drone"><i></i></div><div class="dp-col"><button type="button" id="dp-up" aria-label="Drone up">▲</button><button type="button" id="dp-down" aria-label="Drone down">▼</button></div><div class="dp-col"><button type="button" id="dp-track" class="on" aria-pressed="true">👁 Track</button><button type="button" id="dp-home">⟲ Back</button></div></div>
+     <div class="map-tools"><button id="art-toggle" title="Toggle reference artwork">Art</button><button id="zoom-out" title="Zoom out" aria-label="Zoom out">－</button><button id="zoom" title="Zoom in" aria-label="Zoom in">＋</button><button id="fit" title="Fit arena">Fit</button><button id="follow-toggle" class="hidden" title="Follow your character again" aria-label="Follow your character">◎ Follow</button><button id="view-toggle" class="hidden" title="Switch top-down / tactical view">3D</button><button id="cam-toggle" class="hidden" title="Camera: tap for the next one, hold for the list">CAM</button><button id="dev-open" title="Developer menu" aria-label="Developer menu">🛠</button></div><div id="cam-menu" class="cam-menu hidden" role="menu" aria-label="Camera"></div><div id="crosshair" class="crosshair hidden" aria-hidden="true"></div><div class="watch-hint" aria-hidden="true">🎬 Tap to show the controls</div><div id="drone-height" class="drone-height hidden" aria-label="Drone height"><button type="button" id="dp-up" aria-label="Drone up">▲</button><button type="button" id="dp-down" aria-label="Drone down">▼</button></div>
      <div class="controls" id="controls">
       <div class="joy" id="joystick" role="group" aria-label="Demo movement joystick">
        <div class="stick" id="stick"></div>

@@ -26,7 +26,7 @@ import { automation } from './ui/automationSettings';
 import { showBattleDetails } from './ui/battleReport';
 import { saveMatch, loadSavedMatch, clearSavedMatch, savedSummary, describeSaved, askBeforeClear, setAskBeforeClear } from './progression/savedMatch';
 import { groupsFor } from './pwa/deviceFiles';
-import { prepareMatch, holdForLive } from './ui/matchLoading';
+import { startMatch, starting } from './ui/matchLoading';
 import { visual } from './ui/visualSettings';
 const clamp1 = (v: number): number => Math.max(-1, Math.min(1, v));
 
@@ -166,28 +166,21 @@ export class Game {
     this.whenFilesReady(() => this.start({ duration: s.duration, difficulty: s.difficulty, mode: s.mode, label: 'QUICK / 1v1' }));
   }
 
-  /** v0.3.57: run `go` once this match's characters (and a pregnant Mary's live body) are kept on the device. */
-  private loadingFiles = false;
+  /**
+   * v0.3.57 / v0.3.58 THE START OF EVERY MATCH (ui/matchLoading.ts): "Preparing the match" (the files not on the
+   * device yet, the characters, a pregnant Mary's live body last; 4 s at least), a fade, then 5-4-3-2-1-GO! with the
+   * clock held. `go` puts the match on screen.
+   */
   private whenFilesReady(go: () => void): void {
-    if (this.loadingFiles) return;
-    const h = this.field.humans.settings;
-    const groups = groupsFor(h.on, [h.player, h.opponent]);
-    this.loadingFiles = true;
-    prepareMatch(groups).catch(() => {}).then(() => {
-      go();
-      // v0.3.58: a pregnant Mary's live body opened last, behind the loading screen, with the match clock held
-      if (!groups.includes('live') || !this.match) { this.loadingFiles = false; return; }
-      this.holdStart = true;
-      const h = this.field.humans;
-      holdForLive(() => {
-        const live = h.live, failed = h.failed.length > 0;
-        // (ready once her first two settled readings are on her: laying them on takes a moment too)
-        const ready = failed || (h.active && (!live || live.state === 'failed' || live.state === 'closed' || live.readings >= 2));
-        return { ready, stage: live?.stage && live.stage !== 'ready' ? live.stage : h.active ? '' : 'Drawing the characters' };
-      }).then(() => { this.holdStart = false; this.loadingFiles = false; this.last = performance.now(); });
-    });
+    if (starting()) return;
+    const h = this.field.humans;
+    const groups = groupsFor(h.settings.on, [h.settings.player, h.settings.opponent]);
+    void startMatch(groups, () => { go(); return !!this.match; }, () => ({
+      characters: !h.settings.on || h.active || h.failed.length > 0,
+      live: h.liveWaiting(),
+    }), (on) => { this.holdStart = on; if (!on) this.last = performance.now(); });
   }
-  /** v0.3.58: the match clock held while her live body opens behind the loading screen. */
+  /** v0.3.58: the match clock held while the match is made ready and counted down. */
   private holdStart = false;
 
   start(opts: MatchOptions): void {
@@ -223,10 +216,8 @@ export class Game {
     this.pushHud(true);
     shell().setStatus(MODE_TEXT[this.match.mode]);
     shell().emit('engine-match-start', { duration: this.match.duration, difficulty: this.match.difficulty, mode: this.match.mode });
-    if (resumed) {
-      // back where it froze, paused, with the pause menu up so you can get your bearings
-      requestAnimationFrame(() => document.getElementById('pause')?.click());
-    }
+    // (v0.3.58: a resumed match no longer opens paused: the countdown gives you your bearings)
+    void resumed;
   }
 
   /* ---------------- v0.3.45 saved competition ---------------- */
@@ -446,7 +437,7 @@ export class Game {
   /** Joystick + WASD → walking; current aim → facing + reticle. */
   private applyControls(m: Match): void {
     const j = this.stick ?? shell().getJoystick(), k = this.input.keyMove();
-    const walk = m.mode !== 'auto';   // Auto drives itself
+    const walk = m.mode !== 'auto' && !this.droneOn;   // Auto drives itself; v0.3.58: the stick flies the drone
     // Joystick / keys are camera-relative ("up" = the way the camera faces).
     // v0.3.16: only YOU turn the camera now, so this is always steady.
     const rig = this.field.rig;
@@ -564,7 +555,7 @@ export class Game {
   /** Left half of the arena (Manual / Semi-Auto) drives the movement stick. */
   private stickZone(p: { x: number; y: number }): boolean {
     const m = this.match;
-    if (!m || m.mode === 'auto' || this.devBrush.on || this.hudEditor.open || m.paused) return false;
+    if (!m || (m.mode === 'auto' && !this.droneOn) || this.devBrush.on || this.hudEditor.open || m.paused) return false;
     if (this.placement.claims(this.input.worldAt(p))) return false;   // a press on the planned equipment moves it
     if (this.equipUnder(this.input.worldAt(p))) return false;          // a tap on deployed gear opens its panel
     return p.x < this.field.rig.viewW / 2;
@@ -579,7 +570,7 @@ export class Game {
     if (!joy || !knob) return;
     if (phase === 'down') {
       const now = performance.now();
-      if (now - this.lastJoyTap < 320) this.match?.dash();   // double-tap = dash (Strict + Dash)
+      if (now - this.lastJoyTap < 320 && !this.droneOn) this.match?.dash();   // double-tap = dash (Strict + Dash)
       this.lastJoyTap = now;
       if (this.stickFloating()) {
         // slide the joystick under the thumb (an offset from its home spot, so
@@ -918,52 +909,37 @@ export class Game {
     b.title = 'Camera: tap for the next one, hold for the list';
   }
 
-  /* ---------------- v0.3.58 the drone's controls ---------------- */
-
-  private readonly dronePad = { x: 0, y: 0, climb: 0 };
+  /* ---------------- v0.3.58 the drone ---------------- */
+  /**
+   * Kept simple (Joshua): your usual stick (floating or fixed, as Settings has it) flies it forward / back and sideways,
+   * the right half of the screen turns and tilts it (as every close camera), ▲ ▼ set its height. While it flies she
+   * stands still (Manual / Semi-Auto); in Auto she plays by herself. On a PC: W A S D fly it, U / O its height.
+   */
+  private droneClimb = 0;
   private droneShown: boolean | null = null;
-  /** The fly stick (drag inside its ring), ▲ ▼ (held), 👁 Track her, ⟲ Back to her. */
+  private get droneOn(): boolean { return this.view === 'tactical' && this.field.rig.style === 'drone'; }
   private bindDronePad(): void {
-    const stick = document.getElementById('dp-stick'), knob = stick?.querySelector('i') as HTMLElement | null;
-    if (stick && knob) {
-      let id: number | null = null;
-      const set = (e: PointerEvent) => {
-        const r = stick.getBoundingClientRect(), R = r.width / 2;
-        let x = (e.clientX - r.left - R) / R, y = (e.clientY - r.top - R) / R;
-        const l = Math.hypot(x, y); if (l > 1) { x /= l; y /= l; }
-        this.dronePad.x = x; this.dronePad.y = -y;
-        knob.style.transform = `translate(${x * R * 0.6}px, ${y * R * 0.6}px)`;
-      };
-      const end = () => { id = null; this.dronePad.x = this.dronePad.y = 0; knob.style.transform = ''; };
-      stick.addEventListener('pointerdown', e => { e.preventDefault(); e.stopPropagation(); id = e.pointerId; stick.setPointerCapture(e.pointerId); set(e); });
-      stick.addEventListener('pointermove', e => { if (e.pointerId === id) { e.preventDefault(); set(e); } });
-      for (const ev of ['pointerup', 'pointercancel', 'lostpointercapture']) stick.addEventListener(ev, e => { if ((e as PointerEvent).pointerId === id) end(); });
-    }
     const hold = (btn: string, v: number) => {
       const b = document.getElementById(btn);
       if (!b) return;
-      b.addEventListener('pointerdown', e => { e.preventDefault(); e.stopPropagation(); this.dronePad.climb = v; b.setPointerCapture(e.pointerId); });
-      for (const ev of ['pointerup', 'pointercancel', 'lostpointercapture']) b.addEventListener(ev, () => { if (this.dronePad.climb === v) this.dronePad.climb = 0; });
+      b.addEventListener('pointerdown', e => { e.preventDefault(); e.stopPropagation(); this.droneClimb = v; b.setPointerCapture(e.pointerId); });
+      for (const ev of ['pointerup', 'pointercancel', 'lostpointercapture']) b.addEventListener(ev, () => { if (this.droneClimb === v) this.droneClimb = 0; });
     };
     hold('dp-up', 1); hold('dp-down', -1);
-    const track = document.getElementById('dp-track');
-    track?.addEventListener('click', () => {
-      const cam = this.field.rig.styleCam;
-      cam.droneTrack = !cam.droneTrack;
-      track.classList.toggle('on', cam.droneTrack); track.setAttribute('aria-pressed', String(cam.droneTrack));
-      shell().setStatus(cam.droneTrack ? 'Drone: tracking her.' : 'Drone: looking where you turn it.');
-    });
-    document.getElementById('dp-home')?.addEventListener('click', () => { this.field.rig.styleCam.droneHome(); shell().setStatus('Drone: back behind her.'); });
   }
-  /** Each frame: the pad shown with the drone camera; its stick, ▲ ▼ and I J K L / U O fly it. */
+  /** Each frame: ▲ ▼ shown with the drone, and the stick / keys flying it. */
   private updateDrone(): void {
-    const r = this.field.rig, on = this.view === 'tactical' && r.style === 'drone';
-    if (on !== this.droneShown) { this.droneShown = on; document.getElementById('drone-pad')?.classList.toggle('hidden', !on); }
-    const inp = this.input, key = (k: string) => (inp.isHeld(k) ? 1 : 0);
-    const kx = key('l') - key('j'), ky = key('i') - key('k'), kc = key('u') - key('o');
-    r.styleCam.droneInput.x = on ? clamp1(this.dronePad.x + kx) : 0;
-    r.styleCam.droneInput.y = on ? clamp1(this.dronePad.y + ky) : 0;
-    r.droneClimb = on ? clamp1(this.dronePad.climb + kc) : 0;
+    const r = this.field.rig, on = this.droneOn;
+    if (on !== this.droneShown) {
+      this.droneShown = on;
+      document.getElementById('drone-height')?.classList.toggle('hidden', !on);
+      document.getElementById('arena-wrap')?.classList.toggle('drone-on', on);
+      if (!on) this.droneClimb = 0;
+    }
+    const j = this.stick ?? shell().getJoystick(), k = this.input.keyMove(), key = (c: string) => (this.input.isHeld(c) ? 1 : 0);
+    r.styleCam.droneInput.x = on ? clamp1((j?.x || 0) + k.x) : 0;
+    r.styleCam.droneInput.y = on ? clamp1(-((j?.y || 0) + k.y)) : 0;
+    r.droneClimb = on ? clamp1(this.droneClimb + key('u') - key('o')) : 0;
   }
 
   /* ---------------- v0.3.58 the HUD by camera ---------------- */

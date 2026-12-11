@@ -43,6 +43,7 @@ import { BodyTurn } from './bodyTurn';
 import { TurnSmoother } from './turnSmoother';
 import { FootPlant } from './footPlant';
 import { LiveSkin } from './live/liveSkin';
+import { KickSim } from './live/kickSim';
 import type { LiveShape } from './live/liveBody';
 
 /** What the game tells a character each frame (room units; TOTL's facing angles: 0 = up the field). */
@@ -198,7 +199,96 @@ export class HumanCharacter {
     if (!this.liveSkin) return;
     this.liveSkin.applyLive(shape, pointsAtBase, weightsAtBase, linker);
     if (this.clear) this.clear.measure([]);
+    this.shapeVersion++;
   }
+  /** v0.3.58: the game's own kicks and breathing (a pregnant Mary drawn as the live version), and whether her live body
+   *  gives her kicks this frame (set by humanUnits.ts) */
+  readonly kickSim: KickSim | null = null;
+  kicksFromLive = false;
+  private shapeVersion = 0;
+
+  /* ---- v0.3.58 HER HAND TO A KICK, AND SOMETIMES A LOOK DOWN (Joshua: "trigger the hand moment and look depending on
+   *      activity level like PocketForge set it up"; PocketForge's kickTouch.ts, GDM's numbers). Her LEFT hand (her right
+   *      one keeps the gun): RELAXED (standing still, not shooting) every kick calls it, BALANCED (walking) half,
+   *      BUSY (running, shooting) 30 %; she notices, reaches 3-7 s later, rests it there 3-7 s, and some of the time
+   *      (relaxed 75 %, else half; never running) looks down at it 2-3 s after it lands: down over 1 s, 0.5 s there, up
+   *      over 1 s, letting go as she looks up. A reload, a shot or a sprint lets go at once. ---- */
+  private touch = { phase: 'idle' as 'idle' | 'wait' | 'reach' | 'rest' | 'letgo', timer: 0, cooldown: 0, w: 0, vertex: -1, look: false, lookAt: 0, landed: 0, lookT: -1 };
+  private readonly touchSpot = new THREE.Vector3();
+  private readonly touchOut = new THREE.Vector3();
+  private lookW = 0;
+  /** (tests, the readout) what her hand is doing about a kick */
+  get kickTouchPhase(): string { return this.touch.phase; }
+  private kickMood(): 'relaxed' | 'balanced' | 'busy' {
+    const p = this.shown.pace;
+    if (p === 'run' || p === 'sprint' || p === 'jog' || this.sinceShot < 1.5) return 'busy';
+    return p === 'idle' ? 'relaxed' : 'balanced';
+  }
+  private noticeKick(vertex: number): void {
+    const t = this.touch;
+    if (t.phase !== 'idle' || t.cooldown > 0 || !this.near.visible) return;
+    const mood = this.kickMood(), reach = mood === 'relaxed' ? 1 : mood === 'balanced' ? 0.5 : 0.3;
+    if (Math.random() > reach) return;
+    t.phase = 'wait'; t.timer = 3 + Math.random() * 4; t.vertex = vertex;
+    t.look = this.shown.pace !== 'run' && this.shown.pace !== 'sprint' && Math.random() < (mood === 'relaxed' ? 0.75 : 0.5);
+  }
+  /** Each frame (after her pose): where the kick is on her now, and how far her hand and her look are along. */
+  private stepTouch(dt: number, reload: number | null, shot: boolean): void {
+    const t = this.touch, U = UNITS_PER_METRE;
+    t.cooldown = Math.max(0, t.cooldown - dt);
+    const stop = reload !== null || shot || this.shown.pace === 'sprint' || this.shown.pace === 'run' || !this.look.pregnant || !this.liveSkin;
+    if (stop && t.phase !== 'idle') { if (t.phase === 'wait') t.phase = 'idle'; else t.phase = 'letgo'; t.lookT = -1; }
+    switch (t.phase) {
+      case 'wait': t.timer -= dt; if (t.timer <= 0) { t.phase = 'reach'; } break;
+      case 'reach': t.w = Math.min(1, t.w + dt / 0.9); if (t.w >= 1) { t.phase = 'rest'; t.timer = 3 + Math.random() * 4; t.landed = 0; t.lookAt = 2 + Math.random(); t.lookT = -1; } break;
+      case 'rest': {
+        t.landed += dt; t.timer -= dt;
+        if (t.look && t.lookT < 0 && t.landed >= t.lookAt) t.lookT = 0;
+        if (t.lookT >= 0) { t.lookT += dt; if (t.lookT >= 1.5) t.phase = 'letgo'; }   // (she lets go as her look comes up)
+        else if (t.timer <= 0) t.phase = 'letgo';
+        break;
+      }
+      case 'letgo': t.w = Math.max(0, t.w - dt / 0.8); if (t.lookT >= 0) t.lookT += dt; if (t.w <= 0) { t.phase = 'idle'; t.cooldown = 1.5; } break;
+    }
+    // her look: down over 1 s, held 0.5 s, up over 1 s
+    const lt = t.lookT;
+    const want = lt < 0 ? 0 : lt < 1 ? ease(lt) : lt < 1.5 ? 1 : Math.max(0, 1 - ease(lt - 1.5));
+    this.lookW = lt < 0 ? Math.max(0, this.lookW - dt) : want;
+    if (lt >= 2.5) t.lookT = -1;
+    if ((t.w <= 0 && this.lookW <= 0) || t.vertex < 0) return;
+    // the spot on her skin as she is posed now, and the way out of her there (from her middle)
+    const body = this.liveSkin!.body;
+    body.getVertexPosition(t.vertex, this.touchSpot).applyMatrix4(body.matrixWorld);
+    const mid = worldPos(this.bones.get('spine') ?? this.bones.get('hips')!, _v4);
+    this.touchOut.copy(this.touchSpot).sub(mid); this.touchOut.y *= 0.3; this.touchOut.normalize();
+    void U;
+  }
+  /** Her head and neck turned down toward the kick by her look (after her bands are laid on). */
+  private lookAtTouch(): void {
+    if (this.lookW <= 0.001) return;
+    const neck = this.bones.get('neck'), head = this.bones.get('head');
+    if (!neck || !head) return;
+    const H = worldPos(head, new THREE.Vector3());
+    const gaze = new THREE.Vector3(Math.sin(this.bands.head), 0, -Math.cos(this.bands.head));
+    const to = this.touchSpot.clone().sub(H).normalize();
+    const full = new THREE.Quaternion().setFromUnitVectors(gaze, to);
+    // (at most 40 degrees in all, 75 % of the way: PocketForge's look)
+    const angle = 2 * Math.acos(Math.min(1, Math.abs(full.w)));
+    const share = Math.min(0.75, angle > 0 ? (40 * Math.PI / 180) / angle : 0) * this.lookW;
+    for (const [b, part] of [[neck, 0.4], [head, 0.6]] as const) {
+      const q = new THREE.Quaternion().slerp(full, share * part);
+      worldQuat(b, _q2); setWorldQuat(b, _q2.premultiply(q)); b.updateMatrixWorld(true);
+    }
+  }
+  /** v0.3.58: a kept shape laid on her (a frozen character, or yours before her live body opens) */
+  setLiveShape(points: Float32Array, normals: Float32Array): boolean {
+    if (!this.liveSkin || !this.liveSkin.setShape(points, normals)) return false;
+    if (this.clear) this.clear.measure([]);
+    this.shapeVersion++;
+    return true;
+  }
+  /** v0.3.58: her look changed with no shape kept for it: her belly keys again, until one is */
+  unfreezeLive(): void { if (this.liveSkin) { this.liveSkin.unfreeze(); this.layShape(); } }
   /** v0.3.53 first-person camera: her head (and the hair on it) hidden from her own camera */
   hideHead = false;
   /** v0.3.53: the way her feet face (game angle), for the side and cinematic cameras */
@@ -237,7 +327,12 @@ export class HumanCharacter {
     shareSkeleton(this.near);
     this.nearBoots = this.mergeBoots(this.near, this.nearMeshes, 'near');
     // v0.3.56: the live version (Mary pregnant): every target off her body before she is first drawn (liveSkin.ts)
-    if (asset.live) this.liveSkin = new LiveSkin(this.near, asset.live);
+    if (asset.live) {
+      this.liveSkin = new LiveSkin(this.near, asset.live);
+      // v0.3.58: the game's own kicks and her breathing (kickSim.ts); each kick told to her (her hand, her look)
+      this.kickSim = new KickSim(this.liveSkin);
+      this.kickSim.onKick = (vertex) => this.noticeKick(vertex);
+    }
     for (const [name, b] of this.bones) {
       const q = asset.restLocal.get(name), p = asset.restPosition.get(name);
       if (q && p) this.rests.push([b, q, p]);
@@ -509,6 +604,14 @@ export class HumanCharacter {
     // ---- 4c) v0.3.52 MOVING: the foot that carries her is held to the spot it landed on (GDM's footGround, moving part)
     this.lockStride(dt, pace.name !== 'idle');
 
+    // ---- 4d) v0.3.58 her baby's kicks (the game's own when her live body isn't giving them), her breathing, her hand
+    //      to a kick and her look down at it
+    if (this.kickSim) {
+      this.kickSim.update(dt, this.kicksFromLive, pace.name !== 'idle', this.look.pregnant, this.look.belly, `${this.shapeVersion}|${this.look.belly}|${this.look.pregnant}`);
+      this.stepTouch(dt, f.reload, f.shot);
+      this.lookAtTouch();
+    }
+
     // ---- 5) the weapon placed
     this.sinceShot = f.shot ? 0 : this.sinceShot + dt;
     if (f.shot) this.recoil = 1;
@@ -669,8 +772,23 @@ export class HumanCharacter {
     //  under her breast rather than across it)
     const over = this.def.hold === 'overShoulder';
     const lPole = new THREE.Vector3().addScaledVector(left, (over ? 0.25 : 0.6) + 0.5 * belly).addScaledVector(UP, -1).addScaledVector(fwd, over ? 0.5 : -0.15);
+    // v0.3.58 her left hand to her baby's kick (stepTouch): her palm on her skin, her fingers toward her middle and down
+    let onBelly = 0;
+    if (reload === null && this.touch.w > 0 && this.touch.vertex >= 0) {
+      onBelly = ease(this.touch.w);
+      const out = this.touchOut, bodyLeft = new THREE.Vector3().crossVectors(UP, new THREE.Vector3(Math.sin(this.facing), 0, -Math.cos(this.facing))).normalize();
+      const palm = this.touchSpot.clone().addScaledVector(out, 0.023 * unit);
+      const n = out.clone().negate();
+      const d = bodyLeft.clone().multiplyScalar(-0.8).addScaledVector(UP, -0.45);
+      d.addScaledVector(n, -d.dot(n)).normalize();
+      const rest: HandRest = this.asset.hands.L;
+      const tq = new THREE.Quaternion().setFromRotationMatrix(frameOf(d, n, new THREE.Matrix4()).multiply(frameOf(rest.d, rest.n, new THREE.Matrix4()).transpose()));
+      lPoint.lerp(palm, onBelly);
+      lTurn.slerp(tq, onBelly);
+      lPole.lerp(new THREE.Vector3().addScaledVector(bodyLeft, 0.9).addScaledVector(UP, -1).addScaledVector(fwd, -0.35), onBelly);
+    }
     this.reachHand('L', lPoint, lTurn, lPole);
-    this.curl('L', reload !== null ? MAG_HOLD : this.def.left);
+    this.curl('L', reload !== null ? MAG_HOLD : onBelly > 0.5 ? BELLY_HOLD : this.def.left);
 
     // the magazine: in her hand while she carries it, else in its well
     if (this.magazine) {
@@ -998,6 +1116,8 @@ function shareSkeleton(model: THREE.Object3D): void {
 }
 
 /** The support hand on a magazine: palm up under it, fingers forward. */
+/** v0.3.58 her hand on her belly: fingers nearly straight, a little curved round it */
+const BELLY_HOLD: HandHold = { n: [0, 1, 0], d: [0, 0, 1], curl: { index: [8, 10, 6], fingers: [10, 12, 8], thumb: [5, 8, 6] } };
 const MAG_HOLD: HandHold = { n: [0, 1, 0], d: [0, 0, 1], curl: { index: [40, 50, 30], fingers: [45, 55, 35], thumb: [10, 20, 15] } };
 
 /** v0.3.52: walk / run clips' foot-down tables, measured once per character (by its id) */

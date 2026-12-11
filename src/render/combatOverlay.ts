@@ -41,6 +41,7 @@ import type { Equip, EquipEvent } from '../sim/equipment';
 import type { Match, MatchEvent } from '../sim/match';
 import { visual } from '../ui/visualSettings';
 import { BAR, BAR_NORMAL_PCT, NUMBER_SCALE, TierMemory, overlapFrac, type Rect, type Tier } from './indicatorDetail';
+import type { OverlaySprite } from './overlaySprites';
 
 type Kind = 'damage' | 'energy' | 'tile' | 'disabled';
 
@@ -57,6 +58,8 @@ interface Counter {
   pulse: number;
   /** Extra screen-space lift (px) so a piece's energy sits above its damage. */
   lift: number;
+  /** v0.3.58: where it is drawn this frame (its bottom middle, CSS px), its size (without the pulse) and the pulse */
+  view: { x: number; y: number; size: number; pop: number; opacity: number } | null;
 }
 
 interface Bar {
@@ -66,6 +69,8 @@ interface Bar {
   look: string; fillKey: string;
   /** stagger level, time it could have dropped a level, smoothed screen y */
   level: number; calm: number; sy: number; soff: number; fresh: boolean;
+  /** v0.3.58: what it looks like and where it is this frame (overlaySprites.ts draws it) */
+  view: { x: number; y: number; w: number; h: number; opacity: number; z: number; tier: Tier; k: number; pct: boolean; heart: boolean; sel: boolean; enemy: boolean; f: number; pctTxt: string } | null;
 }
 
 /** What the battlefield adds each frame (v0.3.46). All optional so tests can skip it. */
@@ -182,7 +187,7 @@ export class CombatOverlay {
       const el = this.take();
       if (!el) return;
       el.className = `cfx cfx-${kind}`;
-      c = { el, key, kind, value: 0, x, h, y, follow, idle: 0, pulse: 0, lift };
+      c = { el, key, kind, value: 0, x, h, y, follow, idle: 0, pulse: 0, lift, view: null };
       this.live.set(key, c);
       this.created++;
     }
@@ -241,10 +246,11 @@ export class CombatOverlay {
       const top = Number.isFinite(uid) ? this.barTop.get(uid) : undefined;
       let sx: number, sy: number;
       if (top) { sx = top.x; sy = top.y - 2; }
-      else { const s = project(c.x, c.h, c.y); if (!s) { c.el.style.opacity = '0'; continue; } sx = ox + s.x; sy = oy + s.y - 14 * k; }
+      else { const s = project(c.x, c.h, c.y); if (!s) { c.el.style.opacity = '0'; c.view = null; continue; } sx = ox + s.x; sy = oy + s.y - 14 * k; }
       const fa = c.idle > life ? 1 - (c.idle - life) / fade : 1;
       c.el.style.opacity = fa.toFixed(2);
       const sz = scale * k * (1 + c.pulse * 0.25);
+      c.view = { x: sx, y: sy - c.lift * scale * k, size: scale * k, pop: 1 + c.pulse * 0.25, opacity: fa };
       c.el.style.transform = `translate(${sx.toFixed(1)}px, ${(sy - c.lift * scale * k).toFixed(1)}px) translate(-50%, -100%) scale(${sz.toFixed(2)})`;
     }
     if (f.tilePx) this.numTiers.forget(seenNum as Set<string | number>);
@@ -335,7 +341,11 @@ export class CombatOverlay {
         b.sy = rectAt(0).y + b.soff;
         this.paint(b, it.e, it.tier, it.simple, it.e.uid === selectedUid);
         b.el.style.opacity = hide ? '0' : '1';
-        b.el.style.zIndex = String(z--);
+        b.el.style.zIndex = String(z);
+        { const d = this.dims(it.tier), k = visual.indicatorSize, f = Math.max(0, Math.min(1, it.e.hp / (it.e.maxHp || 1)));
+          const pct = !it.simple && d.font > 0 && visual.hpPct !== 'off' && (it.tier === 2 || visual.hpPct === 'always');
+          b.view = { x: r.x, y: b.sy, w: it.w, h: it.h, opacity: hide ? 0 : 1, z, tier: it.tier, k, pct, heart: !it.simple && d.heart > 0, sel: it.e.uid === selectedUid, enemy: it.e.team !== TEAM.ORANGE, f, pctTxt: `${Math.round(f * 100)}%` }; }
+        z--;
         b.el.style.transform = `translate(${r.x.toFixed(1)}px, ${b.sy.toFixed(1)}px)`;
         if (!hide) this.barTop.set(it.e.uid, { x: r.x + r.w / 2, y: Math.min(b.sy, below ? it.top : b.sy) });
       }
@@ -387,10 +397,38 @@ export class CombatOverlay {
       el.innerHTML = '<svg class="hph" viewBox="0 0 10 10" aria-hidden="true"><path d="M5 9 1.2 5.3A2.3 2.3 0 0 1 5 2.3a2.3 2.3 0 0 1 3.8 3Z"/></svg><div class="hpt"><i class="hpf"></i><b class="hpp"></b></div>';
       this.root.appendChild(el);
       b = { el, fill: el.querySelector('.hpf') as HTMLElement, pct: el.querySelector('.hpp') as HTMLElement, heart: el.querySelector('.hph') as unknown as HTMLElement,
-        track: el.querySelector('.hpt') as HTMLElement, uid, lastHit: -99, used: true, look: '', fillKey: '', level: 0, calm: 0, sy: 0, soff: 0, fresh: true };
+        track: el.querySelector('.hpt') as HTMLElement, uid, lastHit: -99, used: true, look: '', fillKey: '', level: 0, calm: 0, sy: 0, soff: 0, fresh: true, view: null };
     }
-    b.uid = uid; b.used = true; b.lastHit = -99; b.el.hidden = false; b.level = 0; b.calm = 0; b.soff = 0; b.fresh = true; b.look = ''; b.fillKey = '';
+    b.uid = uid; b.used = true; b.lastHit = -99; b.el.hidden = false; b.level = 0; b.calm = 0; b.soff = 0; b.fresh = true; b.look = ''; b.fillKey = ''; b.view = null;
     return b;
+  }
+
+  /**
+   * v0.3.58 DRAWN IN THE 3D PICTURE (overlaySprites.ts): the page elements stay hidden (`gl`), and each bar and number is
+   * given to the battlefield as a sprite to draw between the world and the characters.
+   */
+  set gl(on: boolean) { this.root.style.display = on ? 'none' : ''; }
+  *sprites(): Generator<OverlaySprite> {
+    for (const [uid, b] of this.bars) {
+      const v = b.view;
+      if (!v || v.opacity <= 0) continue;
+      yield {
+        id: `b${uid}`, look: `${v.tier}|${v.k}|${v.pct}|${v.heart}|${v.sel}|${v.enemy}|${v.pctTxt}|${v.w.toFixed(1)}|${v.h.toFixed(1)}`,
+        x: v.x - 2, y: v.y - 2, w: v.w + 4, h: v.h + 4, opacity: v.opacity, z: 1000 + v.z, pop: 1,
+        draw: (ctx) => drawBar(ctx, v, this.dims(v.tier)),
+      };
+    }
+    for (const c of this.live.values()) {
+      const v = c.view;
+      if (!v || v.opacity <= 0.01) continue;
+      const text = c.el.textContent ?? '', font = NUMBER_FONT[c.kind] * v.size, stroke = 3 * v.size;
+      const w = textWidth(text, font, c.kind) + stroke * 2 + 8, h = font * 1.25 + stroke * 2 + 6;
+      yield {
+        id: `n${c.key}`, look: `${c.kind}|${text}|${font.toFixed(2)}`,
+        x: v.x - w / 2, y: v.y - h + 3, w, h, opacity: v.opacity, z: 5000, pop: v.pop,
+        draw: (ctx, cw, ch) => drawNumber(ctx, text, c.kind, font, stroke, cw, ch),
+      };
+    }
   }
 
   /** Test read-back: bar tier / staggering level / hidden, by piece uid. */
@@ -401,4 +439,62 @@ export class CombatOverlay {
 }
 
 function fmtInt(v: number): string { return String(Math.round(v)); }
+
+/* ---- v0.3.58: the bars and numbers drawn as the page drew them (index.html .eqbar, .cfx) ---- */
+const NUMBER_FONT: Record<Kind, number> = { damage: 16, energy: 15, tile: 13, disabled: 14 };
+const NUMBER_COLOR: Record<Kind, string> = { damage: '#ff4d3d', energy: '#ffe14a', tile: '#ffffff', disabled: '#ff9a2e' };
+const FONT = (px: number) => `900 ${px.toFixed(2)}px system-ui, -apple-system, "Segoe UI", sans-serif`;
+let measurer: CanvasRenderingContext2D | null = null;
+function textWidth(text: string, px: number, kind: Kind): number {
+  measurer ??= document.createElement('canvas').getContext('2d');
+  if (!measurer) return text.length * px * 0.6;
+  measurer.font = FONT(px);
+  return measurer.measureText(text).width + (kind === 'disabled' ? text.length * px * 0.08 : 0);
+}
+function drawNumber(ctx: CanvasRenderingContext2D, text: string, kind: Kind, px: number, stroke: number, w: number, h: number): void {
+  ctx.font = FONT(px);
+  ctx.textAlign = 'center'; ctx.textBaseline = 'alphabetic';
+  if (kind === 'disabled') (ctx as CanvasRenderingContext2D & { letterSpacing?: string }).letterSpacing = `${(px * 0.08).toFixed(1)}px`;
+  const x = w / 2, y = h - stroke - 3 - px * 0.12;
+  ctx.lineJoin = 'round';
+  ctx.shadowColor = 'rgba(0,0,0,0.65)'; ctx.shadowBlur = 6; ctx.shadowOffsetY = 1;
+  ctx.lineWidth = stroke; ctx.strokeStyle = '#0b0f14'; ctx.strokeText(text, x, y);
+  ctx.shadowColor = 'transparent';
+  ctx.fillStyle = NUMBER_COLOR[kind]; ctx.fillText(text, x, y);
+}
+function drawBar(ctx: CanvasRenderingContext2D, v: NonNullable<Bar['view']>, d: { w: number; h: number; border: number; radius: number; heart: number; font: number }): void {
+  const k = v.k, pad = 2;
+  let x = pad;
+  const midY = pad + v.h / 2;
+  if (v.heart) {
+    const s = d.heart * k;
+    ctx.save(); ctx.translate(x, midY - s / 2); ctx.scale(s / 10, s / 10);
+    const p = new Path2D('M5 9 1.2 5.3A2.3 2.3 0 0 1 5 2.3a2.3 2.3 0 0 1 3.8 3Z');
+    ctx.fillStyle = '#ff4d5e'; ctx.fill(p); ctx.lineWidth = 0.9; ctx.strokeStyle = '#000'; ctx.stroke(p);
+    ctx.restore();
+    x += s + 2;
+  }
+  const tw = d.w * k, th = d.h * k, ty = midY - th / 2, r = d.radius;
+  // the outline glow (white, an enemy's orange, the selected piece's brighter white)
+  ctx.lineWidth = v.sel ? 2 : 1; ctx.strokeStyle = v.sel ? '#ffffff' : v.enemy ? 'rgba(255,138,106,0.67)' : 'rgba(255,255,255,0.4)';
+  round(ctx, x - 0.5, ty - 0.5, tw + 1, th + 1, r + 0.5); ctx.stroke();
+  ctx.fillStyle = '#000'; round(ctx, x, ty, tw, th, r); ctx.fill();
+  const b = d.border;
+  ctx.fillStyle = '#0b1218'; round(ctx, x + b, ty + b, tw - 2 * b, th - 2 * b, Math.max(0, r - b)); ctx.fill();
+  if (v.f > 0) {
+    ctx.fillStyle = v.f <= 0.25 ? '#ff4436' : v.f <= 0.5 ? '#ffd23a' : '#5fe04a';
+    round(ctx, x + b, ty + b, Math.max(1, (tw - 2 * b) * v.f), th - 2 * b, 1); ctx.fill();
+  }
+  if (v.pct) {
+    const px = d.font * k;
+    ctx.font = `800 ${px.toFixed(2)}px system-ui, sans-serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.lineJoin = 'round'; ctx.lineWidth = 2; ctx.strokeStyle = '#000'; ctx.strokeText(v.pctTxt, x + tw / 2, midY + 0.5);
+    ctx.fillStyle = '#fff'; ctx.fillText(v.pctTxt, x + tw / 2, midY + 0.5);
+  }
+}
+function round(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, r: number): void {
+  const q = Math.min(r, w / 2, h / 2);
+  ctx.beginPath(); ctx.moveTo(x + q, y); ctx.arcTo(x + w, y, x + w, y + h, q); ctx.arcTo(x + w, y + h, x, y + h, q);
+  ctx.arcTo(x, y + h, x, y, q); ctx.arcTo(x, y, x + w, y, q); ctx.closePath();
+}
 

@@ -50,8 +50,13 @@ export class HumanUnits {
    */
   live: import('../characters/live/liveSession').LiveSession | null = null;
   renderer: THREE.WebGLRenderer | null = null;
-  /** The competitor who gets the live body: you, when you play a pregnant woman; otherwise the other, if she is one. */
+  /** The competitor who gets the live body: you, when you play a pregnant woman (v0.3.58: nobody else). */
   liveFor(m: Match): Commander | null { return liveCompetitor(m, (cm) => this.lookOf(cm)); }
+  /** v0.3.58: is this competitor a pregnant Mary (a live body's shape: live for you, frozen for the others)? */
+  private shaped(cm: Commander): boolean { const l = this.lookOf(cm); return l.character === 'mary' && l.pregnant; }
+  /** v0.3.58: what the start screen still waits for from the live body ('' = nothing) */
+  liveWaiting(): string { return this.shaping ? 'Shaping the characters…' : this.live?.waiting ?? ''; }
+  private shaping = false;
   private layer: THREE.Object3D | null = null;
   private building = 0;
   private readonly shadow: { geometry: THREE.BufferGeometry; material: THREE.Material };
@@ -79,9 +84,21 @@ export class HumanUnits {
     // (v0.3.56: who gets the live body changed: built again, the live version for her and the light one for the rest)
     const liveWas = this.match && was.on ? this.liveKey(was) : '', liveNow = this.match ? this.liveKey(this.settings) : '';
     const rebuild = this.settings.on !== was.on || this.settings.player.character !== was.player.character || this.settings.opponent.character !== was.opponent.character || liveWas !== liveNow;
-    if (rebuild) this.build();
-    else if (this.live && this.match) { const cm = this.liveFor(this.match); if (cm) { const l = this.lookOf(cm); this.live.setLook(l.belly, l.pregnant); } }
-    else for (const e of this.entries) { const l = this.lookOf(e.cm); e.ch.setLook({ pregnant: l.pregnant, belly: l.belly }); }
+    if (rebuild) { this.build(); return; }
+    for (const e of this.entries) {
+      const l = this.lookOf(e.cm), was = e.ch.currentLook;
+      if (l.pregnant === was.pregnant && l.belly === was.belly) continue;
+      if (this.live && e.ch === this.live.ch) { this.live.setLook(l.belly, l.pregnant); continue; }
+      // v0.3.58: a frozen one: her kept shape at the new belly, else her belly keys until the live body shapes her
+      e.ch.setLook({ pregnant: l.pregnant, belly: l.belly });
+      if (!e.ch.liveSkin) continue;
+      e.ch.unfreezeLive();
+      void import('../characters/live/shapeCache').then(async ({ keptShape }) => {
+        const k = await keptShape(l.belly, l.pregnant);
+        if (k) e.ch.setLiveShape(k.points, k.normals);
+        else if (this.live) this.live.shapeAlso({ ch: e.ch, belly: l.belly, pregnant: l.pregnant, frozen: true });
+      });
+    }
   }
 
   /** v0.3.33: a commander's weapon muzzle in the world (room units), or null while robots are drawn. */
@@ -111,8 +128,9 @@ export class HumanUnits {
 
   /** which competitor would get the live body under these settings (for telling whether it moved) */
   private liveKey(s: HumanSettings): string {
+    // (v0.3.58: who is drawn with a live body's shape: you live, the others frozen; changing who is rebuilds)
     const ok = (l: CompetitorLook) => l.character === 'mary' && l.pregnant;
-    return ok(s.player) ? 'player' : ok(s.opponent) ? 'opponent' : '';
+    return `${ok(s.player) ? 'P' : ''}${ok(s.opponent) ? 'O' : ''}`;
   }
 
   private clear(): void {
@@ -127,35 +145,72 @@ export class HumanUnits {
     const m = this.match, s = this.settings;
     if (!m || !s.on || !this.layer) return;
     const liveCm = this.liveFor(m);
-    const want = new Set(m.commanders.map((cm) => `${this.lookOf(cm).character}${cm === liveCm ? '-live' : ''}`));
+    // v0.3.58: every pregnant Mary is drawn as the live version (live for you, frozen for the others)
+    const want = new Set(m.commanders.map((cm) => `${this.lookOf(cm).character}${this.shaped(cm) ? '-live' : ''}`));
     const job = ++this.building;
     loadHumanCode().then(async (code) => {
       const lib = (this.library ??= new code.HumanLibrary(this.baseUrl));
       await Promise.all([...want].map((k) => lib.load(k.replace('-live', '') as 'mary' | 'john', k.endsWith('-live'))));
       if (job !== this.building || this.match !== m || !this.layer) return;   // (the match or the setting changed meanwhile)
+      const targets: import('../characters/live/liveSession').LiveTarget[] = [];
+      this.shaping = m.commanders.some(cm => this.shaped(cm));
       for (const cm of m.commanders) {
-        const l = this.lookOf(cm), asset = lib.get(l.character, cm === liveCm)!;
+        const l = this.lookOf(cm), asset = lib.get(l.character, this.shaped(cm))!;
         const ch = new code.HumanCharacter(asset, { palette: teamPalette(cm.team), pregnant: l.pregnant, belly: l.belly, weapon: cm.weapon.id }, this.shadow);
         this.layer.add(ch.root);
         ch.bodyContact = this.bodyContact;
         this.entries.push({ cm, ch, cooldown: cm.weapon.cooldown, ammo: cm.weapon.ammo });
-        // v0.3.56: her hidden live body, opened now that she is drawn (it downloads the builder's files the first time)
-        if (cm === liveCm && ch.liveSkin && this.renderer) {
-          const { LiveSession } = await import('../characters/live/liveSession');
-          if (job !== this.building) { return; }
-          this.live = new LiveSession(ch, this.renderer, l.belly, l.pregnant);
+        // v0.3.58: her shape kept on the device, laid on at once; who still needs the live body (yours always: it runs)
+        if (ch.liveSkin) {
+          const { keptShape } = await import('../characters/live/shapeCache');
+          const k = await keptShape(l.belly, l.pregnant);
+          if (job !== this.building) return;
+          if (k) ch.setLiveShape(k.points, k.normals);
+          if (cm === liveCm || !k) targets.push({ ch, belly: l.belly, pregnant: l.pregnant, frozen: cm !== liveCm, kept: !!k });
         }
       }
       this.active = this.entries.length > 0;
-    }).catch(() => { /* the robots stay: library.failed says why */ });
+      // v0.3.58: ONE hidden live body shapes them in turn (the frozen ones first), opened last of all
+      if (targets.length && this.renderer) {
+        const { LiveSession } = await import('../characters/live/liveSession');
+        if (job !== this.building) return;
+        this.live = new LiveSession(this.renderer, targets);
+      }
+      this.shaping = false;
+    }).catch(() => { this.shaping = false; /* the robots stay: library.failed says why */ });
   }
+
+  /**
+   * v0.3.58 FPS SAFETY NET (Joshua): your live body is switched off quietly when the frames drop below 25 a second for
+   * more than 3 s, and back on once they're above 30 for more than 5 s. (Only while the match is played; the frames
+   * are measured eased, so one slow frame doesn't count.)
+   */
+  liveOff = false;
+  private fps = 60; private lowFor = 0; private goodFor = 0;
+  private fpsGuard(dt: number, playing: boolean): void {
+    if (!playing || dt <= 0 || (globalThis as { __TOTL_NO_FPS_GUARD__?: boolean }).__TOTL_NO_FPS_GUARD__) { this.lowFor = this.goodFor = 0; return; }
+    this.fps += (Math.min(120, 1 / dt) - this.fps) * Math.min(1, dt * 2);
+    if (!this.liveOff) { this.lowFor = this.fps < 25 ? this.lowFor + dt : 0; if (this.lowFor > 3) { this.liveOff = true; this.goodFor = 0; } }
+    else { this.goodFor = this.fps > 30 ? this.goodFor + dt : 0; if (this.goodFor > 5) { this.liveOff = false; this.lowFor = 0; } }
+  }
+
+  /** v0.3.58: every human's root (drawn in the characters' pass: battlefield.ts draw) */
+  roots(): THREE.Object3D[] { return this.active ? this.entries.map(e => e.ch.root) : []; }
 
   /** Each frame: every human to where its commander is drawn, aiming where it aims. */
   sync(dt: number, camera: THREE.Camera, viewW: number, viewH: number, liftOf?: (cm: Commander) => number, running = true): void {
     const m = this.match;
     if (!this.active || !m) return;
-    // v0.3.56: the live body runs only while the match is played (frozen otherwise: no work a frame)
-    this.live?.step(dt, running && m.phase === 'running' && !m.paused);
+    // v0.3.56: the live body runs only while the match is played (frozen otherwise: no work a frame);
+    // v0.3.58: yours only while she stands still and the device keeps up (fpsGuard)
+    const playing = running && m.phase === 'running' && !m.paused;
+    this.fpsGuard(dt, playing);
+    if (this.live) {
+      this.live.step(dt, playing, !m.moving && !this.liveOff);
+      if (this.live.state === 'closed' && !this.live.ch) this.live = null;   // (only frozen ones: shaped, let go)
+    }
+    // (whose kicks come from the live body this frame: yours while it runs; everyone else has the game's own)
+    for (const e of this.entries) e.ch.kicksFromLive = !!this.live && this.live.ch === e.ch && this.live.kicksLive;
     for (const e of this.entries) {
       const cm = e.cm, w = cm.weapon, p = m.drawPos(cm.entity);
       // a shot since last frame: the magazine went down, or the fire interval started again
@@ -174,10 +229,10 @@ export class HumanUnits {
   }
 }
 
-/** v0.3.56: who gets the one live body: you, when you play a pregnant woman; otherwise the first other who is one. */
+/** v0.3.58: who gets the live body: you, when you play a pregnant woman; nobody else (the others are frozen). */
 export function liveCompetitor(m: Pick<Match, 'commanders' | 'player'>, lookOf: (cm: Commander) => CompetitorLook): Commander | null {
   const ok = (cm: Commander) => { const l = lookOf(cm); return l.character === 'mary' && l.pregnant; };
-  return m.commanders.find(cm => cm === m.player && ok(cm)) ?? m.commanders.find(ok) ?? null;
+  return m.commanders.find(cm => cm === m.player && ok(cm)) ?? null;
 }
 
 /** How many screen pixels one metre across is, at a character's chest (works for the top and the tactical camera). */

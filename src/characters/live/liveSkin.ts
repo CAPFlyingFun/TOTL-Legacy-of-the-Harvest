@@ -38,6 +38,8 @@ export class LiveSkin {
   /** the kicks now (her rest frame, metres): where and how far out (w), and which way and how wide (w) */
   readonly kickAt = { value: Array.from({ length: LIVE_KICKS }, () => new THREE.Vector4()) };
   readonly kickDir = { value: Array.from({ length: LIVE_KICKS }, () => new THREE.Vector4(0, 0, 1, 0.03)) };
+  /** v0.3.58 her breathing (kickSim.ts): x how far in the breath (0..1), y her chest's rise, z her belly's (metres) */
+  readonly breath = { value: new THREE.Vector4(0, 0, 0, 0) };
   /** her belly keys from mary.glb (belly_N, pregnant_N), kept sparse on the processor for before the live body opens */
   private keys = new Map<string, KeyShape>();
   private base: Float32Array; private baseNormal: Float32Array;
@@ -235,6 +237,26 @@ export class LiveSkin {
     return out;
   }
 
+  /**
+   * v0.3.58 HER SHAPE KEPT AND LAID BACK ON (shapeCache.ts): her drawn points and normals as the live body last shaped
+   * them, and those laid on her again (a frozen character, or your own before her live body opens).
+   */
+  shape(): { points: Float32Array; normals: Float32Array } {
+    const g = this.body.geometry;
+    return { points: (g.getAttribute('position').array as Float32Array).slice(), normals: (g.getAttribute('normal').array as Float32Array).slice() };
+  }
+  setShape(points: Float32Array, normals: Float32Array): boolean {
+    const g = this.body.geometry, P = g.getAttribute('position') as THREE.BufferAttribute, N = g.getAttribute('normal') as THREE.BufferAttribute;
+    if (points.length !== P.array.length || normals.length !== N.array.length) return false;
+    (P.array as Float32Array).set(points); (N.array as Float32Array).set(normals);
+    P.needsUpdate = true; N.needsUpdate = true;
+    g.computeBoundingSphere();
+    this.live = true;
+    return true;
+  }
+  /** Back to her belly keys (her look changed and no shape is kept for it yet). */
+  unfreeze(): void { this.live = false; }
+
   /** This frame's kicks (from the live body), or none. */
   setKicks(at: readonly THREE.Vector4[] | null, dir: readonly THREE.Vector4[] | null): void {
     for (let k = 0; k < LIVE_KICKS; k++) {
@@ -247,16 +269,16 @@ export class LiveSkin {
   kickMaterial(shared: THREE.Material): THREE.Material {
     const own = shared.clone();
     const before = shared.onBeforeCompile, key = shared.customProgramCacheKey;
-    const at = this.kickAt, dir = this.kickDir;
+    const at = this.kickAt, dir = this.kickDir, breath = this.breath;
     // her skin's own units into her rest frame (metres, her soles on the floor, facing +Z) and back: where her body
     // mesh sits in the glTF scene (GDM skinBreath.ts `toRest` / `toUnits`)
     const toRest = { value: this.toRest.clone() }, toMesh = { value: new THREE.Matrix3().setFromMatrix4(this.toRest).invert() };
     own.onBeforeCompile = (shader, renderer) => {
       before.call(shared, shader, renderer);
       shader.uniforms.uLiveKickAt = at; shader.uniforms.uLiveKickDir = dir;
-      shader.uniforms.uLiveRest = toRest; shader.uniforms.uLiveMesh = toMesh;
+      shader.uniforms.uLiveRest = toRest; shader.uniforms.uLiveMesh = toMesh; shader.uniforms.uLiveBreath = breath;
       shader.vertexShader = shader.vertexShader
-        .replace('#include <common>', `#include <common>\nuniform vec4 uLiveKickAt[${LIVE_KICKS}];\nuniform vec4 uLiveKickDir[${LIVE_KICKS}];\nuniform mat4 uLiveRest;\nuniform mat3 uLiveMesh;`)
+        .replace('#include <common>', `#include <common>\nuniform vec4 uLiveKickAt[${LIVE_KICKS}];\nuniform vec4 uLiveKickDir[${LIVE_KICKS}];\nuniform mat4 uLiveRest;\nuniform mat3 uLiveMesh;\nuniform vec4 uLiveBreath;`)
         // (on her points as shaped, before her bones move her: the builder's own sum, softBody.ts)
         .replace('#include <morphtarget_vertex>', `#include <morphtarget_vertex>
 {
@@ -266,10 +288,18 @@ export class LiveSkin {
     vec3 kd = restPoint - uLiveKickAt[k].xyz;
     restMove += uLiveKickDir[k].xyz * (uLiveKickAt[k].w * exp(-dot(kd, kd) / (uLiveKickDir[k].w * uLiveKickDir[k].w)));
   }
+  // v0.3.58 her breathing: her chest and belly's front rise and fall (her rest frame: y up from the floor, z forward)
+  if (uLiveBreath.x > 0.0) {
+    float chest = smoothstep(1.02, 1.16, restPoint.y) * (1.0 - smoothstep(1.36, 1.48, restPoint.y));
+    float belly = smoothstep(0.80, 0.92, restPoint.y) * (1.0 - smoothstep(1.08, 1.20, restPoint.y));
+    float front = smoothstep(-0.04, 0.06, restPoint.z);
+    vec3 outward = normalize(vec3(restPoint.x * 0.6, 0.0, max(0.02, restPoint.z + 0.02)));
+    restMove += outward * (uLiveBreath.x * front * (chest * uLiveBreath.y + belly * uLiveBreath.z));
+  }
   transformed += uLiveMesh * restMove;
 }`);
     };
-    own.customProgramCacheKey = () => `${key.call(shared)}|livekick`;
+    own.customProgramCacheKey = () => `${key.call(shared)}|livekick2`;
     return own;
   }
 }

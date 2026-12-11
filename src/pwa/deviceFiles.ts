@@ -153,6 +153,8 @@ export async function tidyKept(): Promise<void> {
 /** Let go of every kept file (downloaded again when a match needs it). */
 export async function clearKept(): Promise<void> {
   if (supported()) await inTurn(() => caches.delete(STORE));
+  // (v0.3.58: and her kept live shapes: characters/live/shapeCache.ts)
+  if (supported()) await caches.delete('totl-shapes');
 }
 
 /** The groups a match needs for these looks: each character's, and the live body's for a pregnant Mary. */

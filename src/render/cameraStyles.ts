@@ -14,9 +14,8 @@
      cinematic  film shots of her, cut to the next every few seconds
 
    v0.3.58 (Joshua: "Do all of them"):
-     drone      its own fly stick, ▲ ▼ height and "Back to her" (game.ts, the
-                drone pad), I J K L / U O on a keyboard; TRACK HER (on by
-                default) keeps it looking at her wherever it flies
+     drone      your usual stick flies it, the right half turns and tilts it,
+                ▲ ▼ its height (game.ts); W A S D / U O on a keyboard
      cinematic  a DIRECTOR that follows the match: her, the opponent, both of
                 them, the whole arena, and a cut to the action (a big hit,
                 equipment destroyed, the lead changing hands); 3–8 s a shot
@@ -139,7 +138,8 @@ export class StyleCamera {
   private readonly look = new THREE.Vector3();
   /** v0.3.58 DRONE: the fly stick this frame (x right, y forward, -1..1, game.ts), and whether it keeps looking at her. */
   readonly droneInput = { x: 0, y: 0 };
-  droneTrack = true;
+  /** (v0.3.58: kept simple, Joshua: it looks where you turn it) */
+  droneTrack = false;
   private homeNext = false;
   /** v0.3.58 CINEMATIC DIRECTOR: the kind of shot on, how long it lasts, where it is in its plan, the event waiting. */
   shotKind: ShotKind = 'hero';

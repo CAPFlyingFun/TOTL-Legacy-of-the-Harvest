@@ -1,24 +1,39 @@
 // characters/live/liveSession.ts
 // ------------------------------------------------------------
 // v0.3.56 (Phase 5) ONE LIVE BODY AT A TIME, and only while it is wanted (an iPhone closes the game on memory).
+// v0.3.58 (Joshua: "only the main character … should be live, everyone else would be frozen"; "it runs live only while
+// idle and not moving"):
 //
-//   • ONE awake: a live body is about 200 MB while it runs. TOTL gives it to the character you play when she is a
-//     pregnant woman (otherwise the other competitor, if she is); every other pregnant woman is the light model.
-//   • FROZEN (no work a frame) whenever the match isn't running: at its start, on a win or a loss, while paused, off
-//     the battle screen (humanUnits.ts passes `running`).
-//   • LET GO completely when it is no longer needed (the match ends or is left, her pregnancy is turned off, another
-//     character is chosen): the room disposed (its page listeners taken off: ccbsRoom.ts), nothing kept. The next time
-//     it opens again from the files kept on the device (the service worker's `ccbs-files-v<version>` cache).
+//   • ONE hidden Character Builder body, in one room, shapes every pregnant Mary in the match, in turn (`targets`):
+//       FROZEN first (the others): her shape read once at her belly (its two settled readings), laid on her, and kept
+//         on the device (shapeCache.ts), so the next match takes it from there without opening the builder for her;
+//       LIVE last (yours): her shape follows the live body, and her baby's kicks come from it.
+//     With no live target (you aren't a pregnant Mary) the room is let go of as soon as the frozen ones are shaped.
+//   • YOURS RUNS ONLY WHILE SHE STANDS STILL (`still`, humanUnits.ts): walking or dashing, it waits (her shape kept;
+//     the game's own kicks take over: kickSim.ts); and only while the match is played (frozen otherwise).
+//   • LET GO completely when no longer needed (the match ends or is left, her look changes who it's for): the room
+//     disposed (its page listeners taken off: ccbsRoom.ts), nothing kept but the shapes.
 //   • The builder's code itself (ccbs/, a few MB) is only loaded the first time a live body is wanted.
 // ------------------------------------------------------------
 import type * as THREE from 'three';
 import type { HumanCharacter } from '../humanCharacter';
 import type { LiveBody } from './liveBody';
+import { keepShape } from './shapeCache';
 
 /** How many times a second the live body is stepped while awake. */
 export const LIVE_HZ = 20;
+/** A target's shape is taken once this many settled readings of it are in (the builder's 0.2 s and 0.9 s readings). */
+const READINGS = 2;
 
 export type LiveState = 'opening' | 'awake' | 'frozen' | 'failed' | 'closed';
+
+/** A pregnant Mary shaped by the live body: frozen (shaped once) or live (followed while she stands still). */
+export interface LiveTarget {
+  ch: HumanCharacter; belly: number; pregnant: boolean; frozen: boolean;
+  /** v0.3.58: her shape at this look is already on her (kept on the device): its first readings are the same, so they
+   *  aren't laid on again (laying one on stops the page a moment); later ones (her belly changing) are */
+  kept?: boolean;
+}
 
 export class LiveSession {
   state: LiveState = 'opening';
@@ -26,7 +41,7 @@ export class LiveSession {
   error = '';
   /** what the room is doing while it opens */
   stage = '';
-  /** ms the last step took (eased), seconds it took to open, readings applied */
+  /** ms the last step took (eased), seconds it took to open, readings applied (to the live target) */
   stepMs = 0;
   openedIn = 0;
   readings = 0;
@@ -43,32 +58,87 @@ export class LiveSession {
   get roomScene(): THREE.Scene | null { return this.body?.roomScene ?? null; }
   private closed = false;
   private owed = 0;
-  private belly: number;
-  private pregnant: boolean;
+  /** the targets still to shape (frozen first), the one being shaped, and its readings so far */
+  private queue: LiveTarget[];
+  private at: LiveTarget | null = null;
+  private taken = 0;
+  /** your own character (the live target), or null */
+  readonly ch: HumanCharacter | null;
+  /** her kicks from the live body are on her now (false: the game's own kicks, kickSim.ts) */
+  kicksLive = false;
 
-  constructor(readonly ch: HumanCharacter, renderer: THREE.WebGLRenderer, belly: number, pregnant: boolean) {
-    this.belly = belly; this.pregnant = pregnant;
+  constructor(renderer: THREE.WebGLRenderer, targets: LiveTarget[]) {
+    // (frozen ones first: they're shaped behind the start screen, and the room is then the live one's)
+    this.queue = [...targets.filter(t => t.frozen), ...targets.filter(t => !t.frozen)];
+    this.ch = targets.find(t => !t.frozen)?.ch ?? null;
+    const first = this.queue[0];
     // (the builder's code, loaded now: only a live body needs it)
-    import('./liveBody').then((m) => m.openLiveBody(renderer, belly, pregnant, (s) => { this.stage = s; }))
+    import('./liveBody').then((m) => m.openLiveBody(renderer, first?.belly ?? 0, first?.pregnant ?? true, (s) => { this.stage = s; }))
       .then((body) => {
         if (this.closed) { body.dispose(); return; }
         this.body = body; this.openedIn = body.openedIn; this.state = 'frozen';
-        body.setBelly(this.belly); body.setPregnant(this.pregnant);
+        this.next();
       })
       .catch((e) => { this.state = 'failed'; this.error = String(e?.message ?? e); });
   }
 
-  /** Her belly or pregnancy changed in the game: the live body follows (once it settles). */
-  setLook(belly: number, pregnant: boolean): void {
-    this.belly = belly; this.pregnant = pregnant;
-    this.body?.setBelly(belly); this.body?.setPregnant(pregnant);
+  /** what is still to come before it's done shaping (for the start screen), '' when nothing is */
+  get waiting(): string {
+    if (this.closed || this.state === 'failed') return '';
+    if (this.state === 'opening') return 'Opening the Character Builder…';
+    if (this.at?.frozen || this.queue.some(t => t.frozen)) return 'Shaping the other characters…';
+    if (this.at && !this.at.frozen && this.taken < READINGS) return 'Getting Mary’s live body ready…';
+    return '';
   }
 
-  /** Each frame. `running`: the match is being played (otherwise frozen: no work at all). */
-  step(dt: number, running: boolean): void {
-    const b = this.body, skin = this.ch.liveSkin;
-    if (!b || !skin || this.closed) return;
-    if (!running) { if (this.state === 'awake') { this.state = 'frozen'; skin.setKicks(null, null); } return; }
+  /** On to the next target (the room set to her look). */
+  private next(): void {
+    const b = this.body;
+    if (!b) return;
+    const was = this.at;
+    this.at = this.queue.shift() ?? null;
+    this.taken = 0;
+    if (!this.at) { if (!this.ch) this.close(); return; }   // (no live one: the room is let go of)
+    // the room is already in her look (the one before had the same belly): no new readings would come, so she takes
+    // that one's shape as it is
+    if (was && was !== this.at && was.belly === this.at.belly && was.pregnant === this.at.pregnant && was.ch.liveSkin && this.at.ch.liveSkin) {
+      const sh = was.ch.liveSkin.shape();
+      this.at.ch.setLiveShape(sh.points, sh.normals);
+      if (this.at.frozen) { this.next(); return; }
+      this.taken = READINGS;
+    }
+    b.setBelly(this.at.belly); b.setPregnant(this.at.pregnant);
+  }
+
+  /** Her belly or pregnancy changed in the game (the live one): the live body follows (once it settles). */
+  setLook(belly: number, pregnant: boolean): void {
+    const live = this.at && !this.at.frozen ? this.at : null;
+    if (live) { live.belly = belly; live.pregnant = pregnant; this.taken = 0; live.kept = false; }
+    if (live) { this.body?.setBelly(belly); this.body?.setPregnant(pregnant); }
+  }
+  /** v0.3.58: another one to shape once (a frozen character's look changed, with no shape kept for it) */
+  shapeAlso(t: LiveTarget): void {
+    if (this.closed) return;
+    const live = this.at && !this.at.frozen ? this.at : null;
+    this.queue.unshift(t);
+    if (live) { this.queue.push(live); this.next(); }
+    else if (!this.at && this.body) this.next();
+  }
+
+  /**
+   * Each frame. `playing`: the match is being played (or held for its start); `still`: your character stands still and
+   * the device keeps up (humanUnits.ts). Frozen targets are shaped whenever it plays; yours runs only while still too.
+   */
+  step(dt: number, playing: boolean, still: boolean): void {
+    const b = this.body, t = this.at;
+    if (!b || this.closed || !t) { this.kicksLive = false; return; }
+    const run = playing && (t.frozen || still);
+    const skin = t.ch.liveSkin;
+    if (!run || !skin) {
+      if (this.state === 'awake') this.state = 'frozen';
+      this.kicksLive = false;
+      return;
+    }
     this.state = 'awake';
     // (at most LIVE_HZ steps a second: a step of the builder's whole room took 30-50 ms on the test machine, too much
     //  for every frame; her kicks and springs are slow enough for this)
@@ -77,8 +147,17 @@ export class LiveSession {
     const step = Math.min(this.owed, 0.1); this.owed = 0;
     this.stepMs += (b.step(step) - this.stepMs) / 10;
     const shape = b.takeShape();
-    if (shape) { this.ch.applyLive(shape, b.pointsAtBase, b.weightsAtBase, (P, N) => b.link(P, N)); this.readings++; this.last = { ...shape, points: shape.points.slice() }; }
-    skin.setKicks(b.kickAt, b.kickDir);
+    if (shape) {
+      if (!(t.kept && this.taken < READINGS)) t.ch.applyLive(shape, b.pointsAtBase, b.weightsAtBase, (P, N) => b.link(P, N));
+      this.taken++;
+      if (!t.frozen) { this.readings++; this.last = { ...shape, points: shape.points.slice() }; }
+      if (this.taken === READINGS) {
+        if (!t.kept) void keepShape(t.belly, t.pregnant, t.ch.liveSkin!.shape());
+        if (t.frozen) { this.next(); return; }
+      }
+    }
+    // (her baby's kicks from the live body: yours only; a frozen one has the game's own)
+    if (!t.frozen) { skin.setKicks(b.kickAt, b.kickDir); this.kicksLive = true; }
   }
 
   /** How many kicks show on her now. */
@@ -87,8 +166,7 @@ export class LiveSession {
   /** Let it go completely. */
   close(): void {
     if (this.closed) return;
-    this.closed = true; this.state = 'closed';
+    this.closed = true; this.state = 'closed'; this.kicksLive = false;
     this.body?.dispose(); this.body = null;
-    this.ch.liveSkin?.setKicks(null, null);
   }
 }

@@ -10,9 +10,8 @@ describe('the live body goes to one pregnant woman (v0.3.56)', () => {
   it('you, when you play a pregnant woman', () => {
     expect(liveCompetitor(m, looks({ character: 'mary', pregnant: true }, { character: 'mary', pregnant: true }))).toBe(m.player);
   });
-  it('the other competitor, when only she is', () => {
-    const cm = liveCompetitor(m, looks({ character: 'mary', pregnant: false }, { character: 'mary', pregnant: true }));
-    expect(cm).toBeTruthy(); expect(cm).not.toBe(m.player);
+  it('v0.3.58: nobody when only the other competitor is (she is frozen, not live)', () => {
+    expect(liveCompetitor(m, looks({ character: 'mary', pregnant: false }, { character: 'mary', pregnant: true }))).toBe(null);
   });
   it('nobody without pregnancy on (the light model, unchanged)', () => {
     expect(liveCompetitor(m, looks({ character: 'mary', pregnant: false, belly: 150 }, { character: 'john' }))).toBe(null);

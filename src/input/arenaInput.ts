@@ -198,8 +198,8 @@ export class ArenaInput {
     if (!this.hooks.isActive() || (e.target as HTMLElement).matches?.('input, select, textarea')) return;
     const k = e.key.toLowerCase();
     if (MOVE_KEYS[k] || k === 'q' || k === 'e') { e.preventDefault(); this.held.add(k); return; }
-    // v0.3.58: the drone camera flies with I J K L, U / O up and down (read while held: game.ts)
-    if ('ijkluo'.includes(k) && k.length === 1) { e.preventDefault(); this.held.add(k); return; }
+    // v0.3.58: the drone camera's height: U / O (read while held: game.ts)
+    if (k === 'u' || k === 'o') { e.preventDefault(); this.held.add(k); return; }
     if (e.key === ' ') { e.preventDefault(); if (!e.repeat) this.hooks.onKey(' '); return; }
     if (e.key === 'Shift') { if (!e.repeat) this.hooks.onKey('Shift'); return; }
     if (k === 'r') { if (!e.repeat) this.hooks.onKey('r'); return; }
