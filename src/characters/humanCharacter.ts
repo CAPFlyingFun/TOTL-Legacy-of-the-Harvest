@@ -1047,7 +1047,12 @@ export class HumanCharacter {
     _q1.setFromUnitVectors(_v1.copy(E).sub(S).normalize(), _v2.copy(elbow).sub(S).normalize());
     worldQuat(upper, _q2);
     setWorldQuat(upper, _q2.premultiply(_q1));
-    // the forearm: toward the wrist's target
+    // the forearm: from its REST under the upper arm (v0.3.69, Joshua: "the arms are twisting"), then toward the wrist's
+    //   target. It had started from wherever it was left, and the half-twist below is measured from there: this runs 1-7
+    //   times a frame (the body-contact loop, the gun's glide), each pass adding half of what was left, so her forearm
+    //   rolled between 50 % and 99 % of her wrist's twist from frame to frame (up to 28 degrees a frame at 60 fps).
+    const lr = this.asset.restLocal.get(`lowerArm_${side}`);
+    if (lr) { lower.quaternion.copy(lr); lower.updateMatrixWorld(true); }
     const E2 = worldPos(lower, new THREE.Vector3()), W2 = worldPos(hand, new THREE.Vector3());
     const reach = S.clone().addScaledVector(dir, d);
     _q1.setFromUnitVectors(_v1.copy(W2).sub(E2).normalize(), _v2.copy(reach).sub(E2).normalize());
