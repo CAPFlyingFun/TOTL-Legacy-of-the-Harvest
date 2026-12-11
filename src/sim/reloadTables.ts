@@ -74,8 +74,8 @@ export function fixedTables(): ReloadTable[] {
   const half = Math.floor((g.rows / 2 + g.rows) / 2);   // halfway up Orange's half
   const orange: [number, number, number, number, number][] = [
     // col, row, w, h, facing — the base table: BESIDE the base on the room's middle side (not in front: that is the
-    //   base's way in and out), used facing up the field
-    [base.col + base.w + 1, base.row + 1, W, H, 0],
+    //   base's way in and out), used from the FIELD side (where she comes from), facing down toward her base
+    [base.col + base.w + 1, base.row + 1, W, H, Math.PI],
     // by the left wall (turned: long side along the wall), used facing the wall
     [1, half - 1, H, W, -Math.PI / 2],
     // by the right wall
@@ -91,11 +91,14 @@ export function fixedTables(): ReloadTable[] {
   return out;
 }
 
-/** a card table's own facing: used from the side toward its team's base (turned: from the side toward the room's middle) */
+/**
+ * a card table's own facing: used from the FIELD side (the side away from its team's base, where its characters come
+ * from), facing back toward its base; turned, from the side toward the room's middle
+ */
 export function cardFacing(team: TeamId, rot: number): number {
   const along = rot % 2 === 0;
-  if (team === TEAM.ORANGE) return along ? 0 : Math.PI / 2;
-  return along ? Math.PI : -Math.PI / 2;
+  if (team === TEAM.ORANGE) return along ? Math.PI : Math.PI / 2;
+  return along ? 0 : -Math.PI / 2;
 }
 
 /** The nearest of `tables` (one team's) to (x, y), by its spot, or null. */
@@ -130,4 +133,55 @@ export function pushOutOfTable(t: ReloadTable, c: { x: number; y: number; r: num
   }
   dx /= d; dy /= d;
   c.x = nx + dx * c.r; c.y = ny + dy * c.r;
+}
+
+/**
+ * v0.3.75 THE WAY TO A TABLE: a short route over the tiles (8 ways), round every unit, every fixed table and the
+ * other team's base, kept a tile clear of them (a character is a 17-unit circle, more than a tile). The game has no
+ * path-finding of its own; steering alone walked into pockets between units and stayed there. Returns room-unit
+ * points from the next step to `to`, or null when there is no way.
+ */
+export function routeTo(
+  grid: { cols: number; rows: number }, blocked: (col: number, row: number) => boolean,
+  fromX: number, fromY: number, toX: number, toY: number,
+): { x: number; y: number }[] | null {
+  const g = CONFIG.grid, C = grid.cols, R = grid.rows;
+  const cellOf = (x: number, y: number) => ({ c: Math.max(0, Math.min(C - 1, Math.floor((x - g.originX) / g.tile))), r: Math.max(0, Math.min(R - 1, Math.floor((y - g.originY) / g.tile))) });
+  const a = cellOf(fromX, fromY), b = cellOf(toX, toY);
+  // hard walls, and a one-tile margin round them (soft: used only when nothing else gets there)
+  const hard = new Uint8Array(C * R), soft = new Uint8Array(C * R);
+  for (let r = 0; r < R; r++) for (let c = 0; c < C; c++) if (blocked(c, r)) hard[r * C + c] = 1;
+  for (let r = 0; r < R; r++) for (let c = 0; c < C; c++) {
+    if (hard[r * C + c]) continue;
+    for (let dr = -1; dr <= 1 && !soft[r * C + c]; dr++) for (let dc = -1; dc <= 1; dc++) {
+      const rr = r + dr, cc = c + dc;
+      if (rr < 0 || cc < 0 || rr >= R || cc >= C || hard[rr * C + cc]) { soft[r * C + c] = 1; break; }
+    }
+  }
+  const start = a.r * C + a.c, goal = b.r * C + b.c;
+  for (const margin of [true, false]) {
+    const prev = new Int32Array(C * R).fill(-1);
+    prev[start] = start;
+    const q = [start];
+    for (let h = 0; h < q.length; h++) {
+      const i = q[h];
+      if (i === goal) break;
+      const r = Math.floor(i / C), c = i % C;
+      for (const [dc, dr] of [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -1]]) {
+        const cc = c + dc, rr = r + dr;
+        if (cc < 0 || rr < 0 || cc >= C || rr >= R) continue;
+        const j = rr * C + cc;
+        if (prev[j] >= 0) continue;
+        const ok = (k: number) => k === goal || k === start || (!hard[k] && (!margin || !soft[k]));
+        if (!ok(j)) continue;
+        if (dc && dr && (!ok(r * C + cc) || !ok(rr * C + c))) continue;   // (no cutting a corner)
+        prev[j] = i; q.push(j);
+      }
+    }
+    if (prev[goal] < 0) continue;
+    const out: { x: number; y: number }[] = [{ x: toX, y: toY }];
+    for (let i = prev[goal]; i !== start; i = prev[i]) out.push({ x: g.originX + ((i % C) + 0.5) * g.tile, y: g.originY + (Math.floor(i / C) + 0.5) * g.tile });
+    return out.reverse();
+  }
+  return null;
 }

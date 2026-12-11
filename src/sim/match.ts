@@ -140,6 +140,15 @@ export class Match {
       out.push(makeTable(e.uid, e.team, e.col, e.row, e.w, e.h, cardFacing(e.team, e.w >= e.h ? 0 : 1), false));
     return out;
   }
+  /** v0.3.75 a point (with `pad` round it) on a fixed table: walking steers round them */
+  tableBlockedAt(x: number, y: number, pad: number): boolean {
+    const g = CONFIG.grid;
+    for (const t of this.tables) {
+      const l = g.originX + t.col * g.tile - pad, tp = g.originY + t.row * g.tile - pad;
+      if (x >= l && y >= tp && x <= l + t.w * g.tile + 2 * pad && y <= tp + t.h * g.tile + 2 * pad) return true;
+    }
+    return false;
+  }
   /** v0.3.75 a fixed table on this tile (cards can't go on one) */
   tableAt(col: number, row: number): ReloadTable | null {
     for (const t of this.tables) if (col >= t.col && col < t.col + t.w && row >= t.row && row < t.row + t.h) return t;

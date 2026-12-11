@@ -31,7 +31,7 @@ export const TABLE_LOOK = {
   thick: 0.035, leg: 0.05, inset: 0.05,
   /** the holders: side to side from the middle (drain on her left, fill on her right), toward her from the middle
    *  (near her edge: in her reach), size */
-  holderSide: 0.1, holderIn: 0.28, holderW: 0.11, holderH: 0.3, holderD: 0.16,
+  holderSide: 0.1, holderIn: 0.31, holderW: 0.11, holderH: 0.3, holderD: 0.16,
   /** the gun on a holder: its own origin this far above the holder's top (its magazine stands down in the well) */
   gunAbove: 0.045,
   /** and this far toward her (its magazine is 3 cm ahead of its origin: that is what goes over the well) */

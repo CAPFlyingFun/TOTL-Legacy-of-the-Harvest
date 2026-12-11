@@ -32,7 +32,8 @@ import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment
 import { OverlaySprites } from './overlaySprites';
 import { ReloadTablesView } from './reloadTablesView';
 import { sound } from '../audio/sound';
-import { hearMatch } from '../audio/matchSounds';
+import { hearMatch, distanceLevel } from '../audio/matchSounds';
+import { routineStep } from '../sim/reloadTables';
 
 const SCRATCH = new THREE.Vector3();
 const MUZZLE = new THREE.Vector3();
@@ -486,6 +487,8 @@ export class Battlefield {
   }
   /** v0.3.72 your gun was reloading last frame (its empty click as a reload starts) */
   private wasReloading = false;
+  /** v0.3.75 each character's reload-table step last frame (its sounds play as a step starts) */
+  private tableStep: string[] = [];
   /** v0.3.72 THE MATCH'S SOUNDS (audio/matchSounds.ts): this frame's shots, impacts and units, heard from where you are. */
   private hear(): void {
     const m = this.match;
@@ -493,10 +496,20 @@ export class Battlefield {
     const me = m.player, tile = CONFIG.grid.tile, at = me.entity;
     for (const h of hearMatch(m.events, m.equipment.events, { x: at.x, y: at.y, team: me.team, index: m.commanders.indexOf(me), tile, kindOf: (uid) => m.equipment.get(uid)?.kind }))
       sound.play(h.id, h.level);
-    // your magazine ran dry: the empty click as the reload starts (the reload's own sound waits for its new animation)
-    const reloading = me.weapon.reloading;
-    if (reloading && !this.wasReloading) sound.play('rapid-gun-empty');
-    this.wasReloading = reloading;
+    // your gun ran dry: the empty click (v0.3.75: as it hits 0 — it is refilled at a reload table now, not by itself)
+    const dry = me.weapon.reloading || (!me.weapon.unlimited && me.weapon.ammo <= 0);
+    if (dry && !this.wasReloading) sound.play('rapid-gun-empty');
+    this.wasReloading = dry;
+    // v0.3.75 the reload table: the gun seated on the drain holder, then on the fill holder (anyone, by distance)
+    m.commanders.forEach((c, k) => {
+      const step = c.table.phase === 'using' ? routineStep(c.table.t).step : 'none', was = this.tableStep[k];
+      if (step !== was) {
+        const tb = c.table.at, l = tb ? (c === me ? 1 : distanceLevel(tb.x - at.x, tb.y - at.y, tile)) : 1;
+        if (step === 'drain') sound.play('table-drain', l);
+        else if (step === 'fill') sound.play('table-fill', l);
+      }
+      this.tableStep[k] = step;
+    });
     // (scout-move is made and waiting: scouts can't be placed yet — 'card' status in sim/config.ts)
   }
   /** Draw one frame. dt in seconds. */

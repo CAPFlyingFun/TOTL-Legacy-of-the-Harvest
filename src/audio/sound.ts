@@ -16,7 +16,7 @@
    ===================================================================== */
 
 export type SoundId =
-  | 'rapid-gun-shot' | 'rapid-gun-empty' | 'rapid-gun-reload'
+  | 'rapid-gun-shot' | 'rapid-gun-empty' | 'rapid-gun-reload' | 'table-drain' | 'table-fill'
   | 'paint-splat' | 'tile-capture' | 'tile-steal'
   | 'turret-shot' | 'turret-deploy' | 'cannon-shot' | 'cannon-impact'
   | 'shield-wall-up' | 'shield-hit' | 'scout-move' | 'unit-destroyed'
@@ -33,6 +33,8 @@ export const SOUNDS: Record<SoundId, { vol: number; gap: number; most: number; m
   'rapid-gun-shot': { vol: 0.55, gap: 0.05, most: 4 },
   'rapid-gun-empty': { vol: 0.6, gap: 0.3, most: 1 },
   'rapid-gun-reload': { vol: 0.6, gap: 1, most: 1, off: true },
+  'table-drain': { vol: 0.7, gap: 0.3, most: 2 },   // v0.3.75 the reload table: the gun seated on the drain holder
+  'table-fill': { vol: 0.7, gap: 0.3, most: 2 },    // …and on the fill holder
   'paint-splat': { vol: 0.3, gap: 0.07, most: 4 },
   'tile-capture': { vol: 0.32, gap: 0.14, most: 2 },
   'tile-steal': { vol: 0.4, gap: 0.22, most: 2 },

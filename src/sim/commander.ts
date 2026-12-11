@@ -13,7 +13,7 @@
    ===================================================================== */
 import { CONFIG, STARTING_WEAPON, type TeamId, type WeaponStats } from './config';
 import type { TargetMode } from './equipment';
-import { TABLES, ROUTINE_TOTAL, nearestTable, type ReloadTable } from './reloadTables';
+import { TABLES, ROUTINE_TOTAL, nearestTable, routeTo, type ReloadTable } from './reloadTables';
 import { Weapon } from './weapon';
 import { newMover, stepMover, tryDash, type Mover } from './movement';
 import { AIController } from './ai';
@@ -43,6 +43,9 @@ export class Commander {
    * `hint`: the nearest of its team's tables while its gun is low (the player's 🍊 / 🥬 marker and floor arrows).
    */
   readonly table: { phase: 'none' | 'going' | 'using'; at: ReloadTable | null; t: number; hint: ReloadTable | null } = { phase: 'none', at: null, t: 0, hint: null };
+  /** v0.3.75 Auto's route to its table (reloadTables.ts routeTo), how old it is, and whether it is still getting closer */
+  private route: { x: number; y: number }[] | null = null;
+  private routeAge = 0; private routeFor = 0; private routeStall = 0; private routeBest = Infinity;
   moving = false;
   /** What the AI is aiming at (Semi-Auto / Auto), for the aim line. */
   autoTarget: Pt | null = null;
@@ -104,14 +107,17 @@ export class Commander {
    * blocked by gear, turn (in 22.5° steps) to the nearest free heading — the
    * same side as last time for a moment, so it walks round instead of dithering.
    */
-  private steerAround(m: Match, mx: number, my: number, dt: number): [number, number] {
+  private steerAround(m: Match, mx: number, my: number, dt: number, goal?: number): [number, number] {
     this.steerHold -= dt;
     const l = Math.hypot(mx, my), list = m.equipment.list;
-    if (l < 0.05 || !list.length) return [mx, my];
-    const c = this.entity, T = CONFIG.grid.tile, look = c.r + T * 1.2;
+    if (l < 0.05 || (!list.length && !m.tables.length)) return [mx, my];
+    const c = this.entity, T = CONFIG.grid.tile;
+    // (v0.3.75: never looking past where it is going — a reload table's spot is right beside the table)
+    const look = Math.min(c.r + T * 1.2, goal ?? Infinity);
+    const blocked = (x: number, y: number, pad: number) => m.equipment.blockedAt(x, y, pad) || m.tableBlockedAt(x, y, pad);   // (v0.3.75: + the fixed tables)
     const free = (a: number) => {
       const dx = Math.cos(a), dy = Math.sin(a);
-      return !m.equipment.blockedAt(c.x + dx * look, c.y + dy * look, c.r * 0.7) && !m.equipment.blockedAt(c.x + dx * look * 0.5, c.y + dy * look * 0.5, c.r * 0.7);
+      return !blocked(c.x + dx * look, c.y + dy * look, c.r * 0.7) && !blocked(c.x + dx * look * 0.5, c.y + dy * look * 0.5, c.r * 0.7);
     };
     const a0 = Math.atan2(my, mx);
     if (free(a0)) return [mx, my];
@@ -187,11 +193,29 @@ export class Commander {
       // v0.3.75: Auto with an empty (or low, near a table) gun walks to its reload table instead
       const go = this.table.phase === 'going' && this.control === 'auto' ? this.table.at : null;
       if (go) {
-        const dx = go.spot.x - c.x, dy = go.spot.y - c.y, d = Math.hypot(dx, dy) || 1;
-        const sp = Math.min(1, d / (2 * CONFIG.grid.tile));   // (slows into the spot)
-        [mx, my] = this.steerAround(m, (dx / d) * sp, (dy / d) * sp, dt);
+        // the route there (planned again every second, or at once if it stops getting closer)
+        const T = CONFIG.grid.tile, dGoal = Math.hypot(go.spot.x - c.x, go.spot.y - c.y);
+        this.routeAge += dt;
+        if (dGoal < this.routeBest - T * 0.5) { this.routeBest = dGoal; this.routeStall = 0; } else this.routeStall += dt;
+        if (!this.route || this.routeAge > 1 || this.routeStall > 0.6 || this.routeFor !== go.id) {
+          this.route = routeTo(m.grid, (cl, rw) => {
+            const i = m.grid.index(cl, rw);
+            return !!m.equipment.occupied[i] || !!m.tableAt(cl, rw) || (!!m.locked[i] && m.locked[i] !== c.team);
+          }, c.x, c.y, go.spot.x, go.spot.y);
+          this.routeAge = 0; this.routeFor = go.id; this.routeStall = 0; this.routeBest = dGoal;
+        }
+        // head for the furthest of the next few route points (smooth, not tile by tile)
+        let wx = go.spot.x, wy = go.spot.y;
+        if (this.route && this.route.length) {
+          while (this.route.length > 1 && Math.hypot(this.route[0].x - c.x, this.route[0].y - c.y) < T * 0.9) this.route.shift();
+          const p = this.route[Math.min(2, this.route.length - 1)]; wx = p.x; wy = p.y;
+        }
+        const dx = wx - c.x, dy = wy - c.y, d = Math.hypot(dx, dy) || 1;
+        const sp = Math.min(1, dGoal / (2 * T));   // (slows into the spot)
+        // (the route already goes round things: steering on top of it pushed her back and forth at a table's corner)
+        if (this.route) { mx = (dx / d) * sp; my = (dy / d) * sp; } else [mx, my] = this.steerAround(m, (dx / d) * sp, (dy / d) * sp, dt, d);
         this.autoTarget = null;
-      }
+      } else this.route = null;
     } else { this.autoTarget = null; this.ai.reset(); }
     let ml = Math.hypot(mx, my);
     if (ml > 1) { mx /= ml; my /= ml; ml = 1; }

@@ -796,6 +796,7 @@ describe('the playbook (v0.3.24)', () => {
       const m = new Match({ mode: 'auto', seed: 500 + s });
       m.bot!.ai.coach.lock = 'standard';
       m.autoDeploy[TEAM.LETTUCE] = false;   // commanders only (equipment is tested separately)
+      for (const c of m.commanders) c.weapon.needsTable = false;   // (v0.3.75: the old self-reload, so this compares coaching only — the 30-ball splash gun would otherwise walk to a table every 15 s)
       while (m.phase === 'running') m.update(1 / 30);
       if (m.result!.winner === 'orange') coach++; else std++;
     }

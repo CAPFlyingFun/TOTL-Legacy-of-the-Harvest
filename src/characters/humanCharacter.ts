@@ -705,9 +705,9 @@ export class HumanCharacter {
 
     // ---- place the root and pose from the clip
     this.root.position.set(this.drawn!.x, 0, this.drawn!.y);   // (v0.3.60: where her steps have taken her)
-    // v0.3.75 at a reload table, pregnant: she stands back a little more (up to 12 cm), so her belly clears the holders
+    // v0.3.75 at a reload table, pregnant: she stands back a little more (up to 8 cm), so her belly clears the holders
     if (f.table && this.look.pregnant) {
-      const back = 0.12 * Math.min(1, this.look.belly / 200) * UNITS_PER_METRE;
+      const back = 0.08 * Math.min(1, this.look.belly / 200) * UNITS_PER_METRE;
       this.root.position.x -= Math.sin(f.table.facing) * back; this.root.position.z += Math.cos(f.table.facing) * back;
     }
     this.root.rotation.set(0, Math.PI - this.legsShown, 0);   // (v0.3.62: all three set: only ever a turn about up)
