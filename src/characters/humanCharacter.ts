@@ -91,6 +91,8 @@ const LOW_CARRY_AFTER = 0.8;
  * Mary). Radians, TOTL facing (positive = clockwise from above = to the right). Standing, her feet turn most of it.
  */
 const BLADE = (28 * Math.PI) / 180, BLADE_FEET = 0.7;
+/** GAME TUNING v0.3.59 the pre-battle ready stance (metres, bounces a second) */
+const READY = { width: 0.26, crouch: 0.035, bounce: 0.02, hz: 1.6 } as const;
 
 // ---- shared weapon models and materials (one per weapon id and palette colour) ----
 const weaponMaterials = new Map<string, WeaponMaterials>();
@@ -355,6 +357,7 @@ export class HumanCharacter {
   private lowCarry = 0;
   /** v0.3.59 the pre-battle screen: standing easy, the gun carried low (friendly, not aimed at anyone) */
   relaxed = false;
+  private readyT = Math.random() * 10;
   private reloadTilt = 0;
   /** what the pose did this frame, for tests and the preview's readout */
   readonly shown = { pace: 'idle' as PaceName, timeScale: 1, backwards: false, twistDeg: 0, near: true, clip: 'idle', reloadStage: '', missCm: { L: 0, R: 0 }, aimLagDeg: 0, footSteps: 0, heldSlideCmS: 0, feetDown: 0, lockOffCm: 0, bandsDeg: { head: 0, shoulders: 0, belly: 0, feet: 0, base: 0 }, standoffCm: 0, swingDeg: { L: 0, R: 0 }, insideCm: 0 };
@@ -648,7 +651,8 @@ export class HumanCharacter {
 
     // ---- 4b) v0.3.51 PLANTED FEET (footPlant.ts, GDM's footGround rules): standing, each foot stays where it was put
     //      down and she turns over them, stepping round a foot at a time; walking / running, the clip's feet
-    this.plantFeet(dt, pace.name === 'idle');
+    if (this.relaxed && pace.name === 'idle') this.readyStance(dt);   // v0.3.59 the pre-battle screen
+    else this.plantFeet(dt, pace.name === 'idle');
     // ---- 4c) v0.3.52 MOVING: the foot that carries her is held to the spot it landed on (GDM's footGround, moving part)
     this.lockStride(dt, pace.name !== 'idle');
 
@@ -986,6 +990,31 @@ export class HumanCharacter {
     if (palm && pr) { palm.quaternion.copy(pr); palm.updateMatrixWorld(true); }
     // (how far the palm's contact is from where it was sent, cm: 0 when the arm reaches)
     this.shown.missCm[side] = Math.round((rest.contact.clone().applyMatrix4(hand.matrixWorld).distanceTo(point) / scale) * 1000) / 10;
+  }
+
+  /**
+   * v0.3.59 THE READY STANCE (the pre-battle screen, Joshua: "stand and move up and down a little bit like waiting to
+   * play a tennis game"): her feet set square under her hips, a little wider than her shoulders (not where the idle
+   * clip crosses them), her knees bent a little, bouncing gently on them.
+   */
+  private readyStance(dt: number): void {
+    const hips = this.bones.get('hips'), fl = this.bones.get('foot_L'), fr = this.bones.get('foot_R');
+    if (!hips || !fl || !fr || !hips.parent || this.legsShown === null) return;
+    this.readyT += dt;
+    const u = UNITS_PER_METRE, yaw = this.legsShown;
+    const left = this.leftG.set(-Math.cos(yaw), 0, -Math.sin(yaw));   // (her left, from the way she faces)
+    // where her feet go: under each hip, pushed out to a stance, at the clip's ankle height
+    const ankleY = Math.min(worldPos(fl, this.homeL).y, worldPos(fr, this.homeR).y);
+    const mid = worldPos(hips, new THREE.Vector3());
+    const tl = mid.clone().addScaledVector(left, READY.width / 2 * u).setY(ankleY);
+    const tr = mid.clone().addScaledVector(left, -READY.width / 2 * u).setY(ankleY);
+    // her hips lowered: knees bent, bouncing
+    const dip = (READY.crouch + READY.bounce * (0.5 + 0.5 * Math.sin(this.readyT * READY.hz * 2 * Math.PI))) * u;
+    mid.y -= dip;
+    hips.position.copy(hips.parent.worldToLocal(mid));
+    hips.updateMatrixWorld(true);
+    this.reachLeg('L', tl, 0, fl);
+    this.reachLeg('R', tr, 0, fr);
   }
 
   /** v0.3.51: standing, her legs reach down to her planted feet (footPlant.ts); moving, the clip's feet. */
