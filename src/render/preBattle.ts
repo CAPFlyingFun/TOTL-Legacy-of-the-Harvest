@@ -16,7 +16,8 @@
    low, an orange rim light from the left, a green one from the right, cyan
    from the middle, soft contact shadows (their own). The camera is placed so
    their feet stand on each picture's floor at its horizon (STAND below).
-   Cinematic (Settings): a slow push-in, the background easing in with it.
+   Cinematic (Settings): a slow push-in, the background zooming with it
+   (v0.3.65: exactly, about the horizon; no sideways sway: they slid).
 
    Made for more later (2v2, more teams, faces and names, the league…):
    `draw` takes any number of competitors by team, spread across each side.
@@ -56,8 +57,8 @@ export const STAND: Record<PreDesign, Record<Orient, Stand>> = {
     landscape: { feet: 0.87, tall: 0.6, horizon: 0.58, apart: 0.58, turn: 0.7 }
   }
 };
-/** GAME TUNING: the cinematic push-in (how much closer by the end, over how many seconds) and the background's ease-in */
-export const PRE_CINE = { push: 0.05, over: 8, bgZoom: 0.025, sway: 0.12 } as const;
+/** GAME TUNING: the cinematic push-in (how much closer by the end, over how many seconds; the background zooms with it) */
+export const PRE_CINE = { push: 0.05, over: 8 } as const;
 
 const U = UNITS_PER_METRE, HEIGHT = 1.7, FOV = 30;
 const ease = (t: number) => t * t * (3 - 2 * t);
@@ -150,18 +151,24 @@ export class PreBattleStage {
     // the background, cover-fitted (and easing in a little with the cinematic camera)
     if (tex) {
       const img = tex.image as { width: number; height: number }, ia = img.width / img.height, va = W / H;
-      const zoom = 1 + PRE_CINE.bgZoom * k;
-      tex.repeat.set(va > ia ? 1 : va / ia, va > ia ? ia / va : 1).multiplyScalar(1 / zoom);
-      tex.offset.set((1 - tex.repeat.x) / 2, (1 - tex.repeat.y) / 2);
+      // (v0.3.65: the background zooms exactly as the camera pushes in, so they stay on its floor: zoomed less, they
+      //  slid across it)
+      const zoom = 1 / (1 - PRE_CINE.push * k);
+      // cover-fitted, then zoomed about the picture's horizon point (where the camera's push-in grows things from), so
+      // the floor under their feet stays put
+      const rx = va > ia ? 1 : va / ia, ry = va > ia ? ia / va : 1, ox = (1 - rx) / 2, oy = (1 - ry) / 2;
+      const hv = 1 - st.horizon;   // (the horizon on the screen, from the bottom: texture v runs upward)
+      tex.repeat.set(rx / zoom, ry / zoom);
+      tex.offset.set(ox + 0.5 * (rx - rx / zoom), oy + hv * (ry - ry / zoom));
       this.scene.background = tex;
     } else this.scene.background = null;
     // the camera: a 1.7 m competitor `tall` of the screen, feet at `feet`, the floor's horizon at `horizon`
     const cam = this.camera, tn = Math.tan((FOV * Math.PI) / 360);
-    const dist = HEIGHT / (2 * tn * st.tall) * (1 - PRE_CINE.push * k);
-    const eye = Math.max(0.2, (st.feet - st.horizon) * 2 * dist * tn);
+    const dist0 = HEIGHT / (2 * tn * st.tall), dist = dist0 * (1 - PRE_CINE.push * k);
+    const eye = Math.max(0.2, (st.feet - st.horizon) * 2 * dist0 * tn);   // (v0.3.65: from where it started: the camera only moves forward, so their feet and the floor zoom together)
     const shift = st.horizon - 0.5;
     cam.aspect = W / H;
-    cam.position.set((this.cine ? Math.sin(this.t * 0.3) * PRE_CINE.sway : 0) * U, eye * U, dist * U);
+    cam.position.set(0, eye * U, dist * U);   // (v0.3.65: no sideways sway: it slid them ~60 px across the picture)
     cam.lookAt(cam.position.x, eye * U, 0);
     cam.setViewOffset(W, H, 0, -shift * H, W, H);
     cam.updateProjectionMatrix();

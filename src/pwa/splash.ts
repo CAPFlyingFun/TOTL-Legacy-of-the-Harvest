@@ -13,7 +13,7 @@
                meanwhile downloads quietly; the bar holds at 99 % until it's
                in, or until TIMEOUT_MS (8 s) — then we go on without it and
                the normal "Update ready" prompt handles it later.
-     4 – 5 s   fade to black (FADE_MS)
+     4 – 4.5 s fade to black (FADE_MS)
      at black  an update that's ready is installed right there: the page
                reloads, and the new page starts BLACK (an inline script in
                index.html sees STATE_KEY before anything is drawn)
@@ -30,7 +30,7 @@ import { VERSION } from '../sim/config';
 const MIN_MS = 4000;         // the bar reaches 100 % at 4 s
 const TIMEOUT_MS = 8000;     // stop waiting for an answer / a download after this long
 const HOLD_AT = 99;          // the most the bar shows while still waiting
-const FADE_MS = 1000;        // fade to black, and fade in again
+const FADE_MS = 500;         // fade to black, and fade in again (v0.3.65: 0.5 s, was 1 s)
 const UPDATING_MS = 3000;    // the "Updating…" screen
 const STATE_KEY = 'tovl-splash';   // sessionStorage: "start black" across the update reload
 
@@ -129,7 +129,7 @@ function frame(now: number): void {
   requestAnimationFrame(frame);
 }
 
-/** 1 s to black; at black install the update (if one is ready) or hide the splash and fade in. */
+/** 0.5 s to black; at black install the update (if one is ready) or hide the splash and fade in. */
 function fadeOut(): void {
   const go = install;
   phase = 'fading';
@@ -145,7 +145,7 @@ function fadeOut(): void {
   });
 }
 
-/** Black → the menu: hide the splash art, then fade the black away over 1 s. */
+/** Black → the menu: hide the splash art, then fade the black away over 0.5 s. */
 function fadeIn(): void {
   const el = $('splash');
   if (!el) { phase = 'done'; splashDone(); return; }
@@ -171,7 +171,10 @@ function animate(a: number, b: number, done: () => void): void {
   requestAnimationFrame(step);
 }
 
-function black(o: number): void { const b = $('sp-black'); if (b) b.style.opacity = String(o); }
+function black(o: number): void {
+  const b = $('sp-black'); if (b) b.style.opacity = String(o);
+  document.documentElement.classList.toggle('tovl-dark', o > 0.01);   // v0.3.65: the page behind black too
+}
 
 function setPhase(ph: Phase): void {
   phase = ph;

@@ -57,6 +57,7 @@
   #splash.sp-blackout .sp-art, #splash.sp-blackout .sp-load, #splash.sp-blackout .sp-ver { display: none }
   /* just updated (set by the inline script before anything is drawn): start black */
   html.sp-from-update #splash { background: #000 }
+  html.sp-from-update, html.sp-from-update body { background: #000 !important }   /* (v0.3.65) */
   html.sp-from-update #splash .sp-art, html.sp-from-update #splash .sp-load, html.sp-from-update #splash .sp-ver { display: none }
   html.sp-from-update #splash .sp-black { opacity: 1 }
   :is(#splash, #match-load) .sp-art {
@@ -111,6 +112,13 @@
   /* v0.3.58 the fade to black and the countdown (src/ui/matchLoading.ts) */
   #match-black { position: fixed; inset: 0; z-index: 9500; background: #000; opacity: 0; pointer-events: none; transition: opacity .45s ease }
   #match-black.on { opacity: 1; pointer-events: auto }
+  /* v0.3.65 every full-screen layer sized from the device's reported screen (src/ui/screenSize.ts), not inset: 0,
+     which on an iPhone home-screen app can stop short of the home bar strip at the bottom */
+  #splash, #match-load, #match-art, #match-black, canvas.pre-canvas, .battle-screen.cine-full .arena-wrap {
+   top: 0 !important; left: 0 !important; right: auto !important; bottom: auto !important;
+   width: var(--app-w, 100vw) !important; height: var(--app-h, 100dvh) !important; max-height: none !important }
+  /* ... and while any of them fades through black, the page behind is black too */
+  html.tovl-dark, html.tovl-dark body { background: #000 !important }
   #match-count { position: absolute; left: 0; right: 0; top: 38%; z-index: 20; text-align: center; pointer-events: none; display: none;
    font-family: 'Exo 2', system-ui, sans-serif; font-style: italic; font-weight: 800; font-size: clamp(72px, 26vw, 160px); line-height: 1; color: #f4f8ff;
    text-shadow: 0 4px 14px rgba(0,0,0,.75), 0 0 22px rgba(255,140,40,.7), 0 0 40px rgba(110,255,90,.45); -webkit-text-stroke: 3px rgba(5,12,22,.85); paint-order: stroke fill }
@@ -3082,7 +3090,7 @@
   <div class="sp-art"></div>
   <div class="sp-load"><div class="sp-bar"><i id="sp-fill"></i></div><b class="sp-t1" id="sp-text">Loading…</b><span class="sp-t2" id="sp-sub">Loading game systems… 0%</span></div>
   <div class="sp-black" id="sp-black"></div>
-  <div class="sp-ver" id="sp-ver">v0.3.64</div>
+  <div class="sp-ver" id="sp-ver">v0.3.65</div>
  </div>
  <main class="app" id="app">
   <header class="top" id="top">
@@ -3097,7 +3105,7 @@
   <section id="home" class="screen home active">
    <div class="hero" role="img" aria-label="Team Orange versus Team Lettuce, futuristic arena artwork from approved concept"></div>
    <div class="home-menu"><button class="menu orange" data-go="campaign"><span class="mi">⚑</span><span class="mt"><strong>Campaign</strong><small>Battle through story operations</small></span><span class="arrow">›</span></button><button class="menu green" data-go="quick"><span class="mi">⚔</span><span class="mt"><strong>Quick Battle</strong><small>Jump into a territory battle</small></span><span class="arrow">›</span></button><button class="menu purple" data-go="upgrades"><span class="mi">⬡</span><span class="mt"><strong>Upgrades</strong><small>Research and strengthen your team</small></span><span class="arrow">›</span></button><button class="menu blue" data-go="settings"><span class="mi">⚙</span><span class="mt"><strong>Settings</strong><small>Customize your experience</small></span><span class="arrow">›</span></button></div>
-   <div class="foot">HD retro tactical · <span id="build-version">v0.3.64</span> · 3D arena</div>
+   <div class="foot">HD retro tactical · <span id="build-version">v0.3.65</span> · 3D arena</div>
   </section>
   <section id="campaign" class="screen">
    <header class="head"><button class="iconbtn" data-back aria-label="Back">‹</button>
@@ -3262,7 +3270,7 @@
      <div class="setting-page" data-setting-page="account">
       <div class="panel">
        <h2>⟳ App updates</h2>
-       <div class="setting-row"><span>Installed version</span><strong id="app-version">v0.3.64</strong></div>
+       <div class="setting-row"><span>Installed version</span><strong id="app-version">v0.3.65</strong></div>
        <p class="muted" id="update-status" role="status">Checks automatically when the app opens, when you come back to it, and every 30 minutes.</p><button class="primary cyan full" id="check-updates">Check for updates</button>
       </div>
       <div class="panel" id="device-panel">

@@ -5,6 +5,7 @@
    3. Developer menu, models (background) and PWA
    ===================================================================== */
 import './shell/shell.js';
+import { watchScreen } from './ui/screenSize';
 import { Game } from './game';
 import { DevMenu } from './dev/devMenu';
 import { setupPwa } from './pwa/pwa';
@@ -51,6 +52,7 @@ const dev = new DevMenu(game);
 game.setDevOpener(() => dev.open());
 game.loadAssets();
 new UpgradesPanel(game.progress);   // v0.3.26: real permanent upgrades on the Upgrades screen
+watchScreen();   // v0.3.65: the device's screen size, kept up to date for every full-screen layer
 setupPwa();
 // v0.3.45: a competition you left mid-match? Ask once the splash has faded into the menu.
 whenSplashDone(() => { if (shell().currentScreen() === 'home') game.offerResume(); });

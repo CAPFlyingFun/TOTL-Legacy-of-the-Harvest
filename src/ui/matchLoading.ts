@@ -176,7 +176,7 @@ export async function startMatch(groups: readonly FileGroup[], go: () => boolean
     bar(1);
     // 2. fade to black, and out of it into the arena
     const b = black();
-    b.classList.add('on');
+    b.classList.add('on'); document.documentElement.classList.add('tovl-dark');   // (v0.3.65: the page behind black too)
     await wait(START.fade);
     el.classList.add('gone'); el.style.display = 'none';
     art.classList.add('gone'); art.style.display = 'none';
@@ -184,7 +184,7 @@ export async function startMatch(groups: readonly FileGroup[], go: () => boolean
     // 3. the countdown, the clock held
     const c = countEl();
     c.classList.add('on');
-    b.classList.remove('on');
+    b.classList.remove('on'); document.documentElement.classList.remove('tovl-dark');
     for (let n = START.count; n >= 1; n--) {
       c.textContent = String(n); c.classList.remove('pop'); void c.offsetWidth; c.classList.add('pop');
       await wait(1);
@@ -201,6 +201,6 @@ export async function startMatch(groups: readonly FileGroup[], go: () => boolean
     art.classList.add('gone'); art.style.display = 'none';
     hold(false);
     if (!el.classList.contains('gone')) { el.classList.add('gone'); el.style.display = 'none'; }
-    black().classList.remove('on');
+    black().classList.remove('on'); document.documentElement.classList.remove('tovl-dark');
   }
 }
