@@ -62,7 +62,7 @@ export interface MatchResult {
 
 /** Things that happened this step, for sounds / effects. Renderer drains them. */
 export type MatchEvent =
-  | { type: 'shot'; team: TeamId; x: number; y: number; dx: number; dy: number }
+  | { type: 'shot'; team: TeamId; x: number; y: number; dx: number; dy: number; /** v0.3.72 who fired: unit uid (0 = a character), character index */ src?: number; by?: number }
   | ({ type: 'impact' } & Impact)
   /** v0.3.31: Capture Energy actually CREDITED (after the cap) — src = equipment uid, by = commander index. */
   | { type: 'energy'; team: TeamId; amount: number; src: number; by: number };
@@ -513,7 +513,7 @@ export class Match {
       speed: w.projectileSpeed, power: atk, atk, splash: w.splash, damage: w.damage, src, lob, by,
       traveled: 0, maxRange: lob && land > 0 ? Math.min(land, w.range * CONFIG.grid.tile) : w.range * CONFIG.grid.tile, lastCell: -1, alive: true
     });
-    this.events.push({ type: 'shot', team, x, y, dx, dy });
+    this.events.push({ type: 'shot', team, x, y, dx, dy, src, by });
   }
 
   /**

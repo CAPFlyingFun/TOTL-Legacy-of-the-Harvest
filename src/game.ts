@@ -28,6 +28,7 @@ import { saveMatch, loadSavedMatch, clearSavedMatch, savedSummary, describeSaved
 import { groupsFor, missingOf } from './pwa/deviceFiles';
 import { startMatch, starting } from './ui/matchLoading';
 import { visual } from './ui/visualSettings';
+import { sound } from './audio/sound';
 const clamp1 = (v: number): number => Math.max(-1, Math.min(1, v));
 
 const VIEW_KEY = 'tovl-view';
@@ -141,7 +142,12 @@ export class Game {
     this.bindCamButton();
     shell().registerEngine(this);
     // v0.3.26: the wallet on the home screen shows your real ⬢ coins
-    const syncWallet = () => shell().updateProgress(s => { s.coins = this.progress.state.coins; });
+    let coinsWas = this.progress.state.coins;
+    const syncWallet = () => {
+      shell().updateProgress(s => { s.coins = this.progress.state.coins; });
+      if (this.progress.state.coins > coinsWas) sound.play('coins');   // v0.3.72: ⬢ earned
+      coinsWas = this.progress.state.coins;
+    };
     syncWallet(); this.progress.onChange(syncWallet);
     const v = document.getElementById('build-version');
     if (v) v.textContent = 'v' + VERSION;
@@ -300,6 +306,8 @@ export class Game {
     this.placement.cancel(); this.equipPanel.close();
     clearSavedMatch();   // v0.3.45: it's over — nothing to resume
     const title = r.winner === 'orange' ? 'Victory' : r.winner === 'lettuce' ? 'Defeat' : 'Draw';
+    sound.loop('arena-crowd', false);
+    sound.play(r.winner === 'lettuce' ? 'match-lose' : 'match-win');   // v0.3.72 (a draw gets the cheerful one)
     this.progress.inCompetition = false;
     // v0.3.26: competition reward, paid once and only for a completed match
     const prize = CONFIG.rewards.prize, coins = this.progress.award(this.match!.id, r, prize);
@@ -317,6 +325,10 @@ export class Game {
   private loop(now: number): void {
     const dt = Math.min(0.25, (now - this.last) / 1000 || 0);
     this.last = now;
+    // v0.3.72: the match's sounds only with a real match on screen; the arena's crowd while it is being played
+    const live = this.isActive() && !this.hudPreview && shell().currentScreen() === 'battle' && !document.hidden;
+    sound.inMatch = live && !this.holdStart;
+    sound.loop('arena-crowd', live && !this.holdStart && this.match!.phase === 'running');
     if (this.isActive() && shell().currentScreen() === 'battle' && !document.hidden) {
       const m = this.match!;
       this.frameDt = dt;

@@ -9,6 +9,7 @@ import { watchScreen } from './ui/screenSize';
 import { Game } from './game';
 import { DevMenu } from './dev/devMenu';
 import { setupPwa } from './pwa/pwa';
+import { sound, setupSound } from './audio/sound';
 import { shell } from './shell/shellApi';
 import { whenSplashDone } from './pwa/splash';
 import { askBeforeClear, setAskBeforeClear } from './progression/savedMatch';
@@ -54,6 +55,7 @@ game.loadAssets();
 new UpgradesPanel(game.progress);   // v0.3.26: real permanent upgrades on the Upgrades screen
 watchScreen();   // v0.3.65: the device's screen size, kept up to date for every full-screen layer
 setupPwa();
+setupSound(() => shell().getSettings() as { sfx?: unknown; music?: unknown });   // v0.3.72 the ElevenLabs sounds (audio/sound.ts)
 // v0.3.45: a competition you left mid-match? Ask once the splash has faded into the menu.
 whenSplashDone(() => { if (shell().currentScreen() === 'home') game.offerResume(); });
 // v0.3.57: the big files kept on the device: old copies let go of, the missing ones downloaded ahead (once the game is up)
@@ -75,4 +77,4 @@ addEventListener('tovl:action', e => {
 });
 
 // Handy in the browser console while testing: TOVL.game.match.grid.counts
-(window as unknown as { TOVL: unknown }).TOVL = { game, dev };
+(window as unknown as { TOVL: unknown }).TOVL = { game, dev, sound };

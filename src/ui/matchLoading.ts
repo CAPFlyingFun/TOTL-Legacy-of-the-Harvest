@@ -26,6 +26,7 @@
    No 3D (setting off, robots, or it fails): the picture and the bar alone.
    ===================================================================== */
 import { visual } from './visualSettings';
+import { sound } from '../audio/sound';
 import { PRE_DESIGNS, PreBattleStage, orientOf, type PreDesign } from '../render/preBattle';
 import { keepFiles, missingOf, type FileGroup } from '../pwa/deviceFiles';
 
@@ -187,9 +188,11 @@ export async function startMatch(groups: readonly FileGroup[], go: () => boolean
     b.classList.remove('on'); document.documentElement.classList.remove('tovl-dark');
     for (let n = START.count; n >= 1; n--) {
       c.textContent = String(n); c.classList.remove('pop'); void c.offsetWidth; c.classList.add('pop');
+      sound.play('countdown-beep');   // v0.3.72
       await wait(1);
     }
     c.textContent = 'GO!'; c.classList.remove('pop'); void c.offsetWidth; c.classList.add('pop', 'go');
+    sound.play('go-horn');   // v0.3.72
     hold(false);
     await wait(START.go);
     c.classList.remove('on', 'pop', 'go'); c.textContent = '';

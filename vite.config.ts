@@ -138,7 +138,7 @@ export default defineConfig({
       },
       workbox: {
         // Everything the game needs is cached for offline play.
-        globPatterns: ['**/*.{js,css,html,webp,png,svg,glb,json,woff2}'],
+        globPatterns: ['**/*.{js,css,html,webp,png,svg,glb,json,woff2,mp3}'],   // (v0.3.72: + the sounds, ~1 MB)
         // version.json: always ask the network for this one. v0.3.30: the human
         // characters' files (about 3.5 MB) are NOT stored for offline play while
         // they are experimental: only a device that turns them on downloads them.

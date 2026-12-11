@@ -30,6 +30,8 @@ import { UNITS_PER_METRE } from '../characters/humanMath';
 import { PreBattleStage, type PreDesign } from './preBattle';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { OverlaySprites } from './overlaySprites';
+import { sound } from '../audio/sound';
+import { hearMatch } from '../audio/matchSounds';
 
 const SCRATCH = new THREE.Vector3();
 const MUZZLE = new THREE.Vector3();
@@ -478,6 +480,21 @@ export class Battlefield {
     if (lead && this.leader && lead !== this.leader) cam.note({ kind: 'lead', x: this.rig.worldW / 2, z: this.rig.worldH / 2 });
     if (lead) this.leader = lead;
   }
+  /** v0.3.72 your gun was reloading last frame (its empty click as a reload starts) */
+  private wasReloading = false;
+  /** v0.3.72 THE MATCH'S SOUNDS (audio/matchSounds.ts): this frame's shots, impacts and units, heard from where you are. */
+  private hear(): void {
+    const m = this.match;
+    if (!m || !sound.inMatch) { this.wasReloading = false; return; }
+    const me = m.player, tile = CONFIG.grid.tile, at = me.entity;
+    for (const h of hearMatch(m.events, m.equipment.events, { x: at.x, y: at.y, team: me.team, index: m.commanders.indexOf(me), tile, kindOf: (uid) => m.equipment.get(uid)?.kind }))
+      sound.play(h.id, h.level);
+    // your magazine ran dry: the empty click as the reload starts (the reload's own sound waits for its new animation)
+    const reloading = me.weapon.reloading;
+    if (reloading && !this.wasReloading) sound.play('rapid-gun-empty');
+    this.wasReloading = reloading;
+    // (scout-move is made and waiting: scouts can't be placed yet — 'card' status in sim/config.ts)
+  }
   /** Draw one frame. dt in seconds. */
   render(dt: number): void {
     if (!this.match || !this.resize()) return;
@@ -487,6 +504,7 @@ export class Battlefield {
     this.territory.sync();
     this.territory.setDetail(CONFIG.grid.tile * this.rig.scale);
     this.noteForFilm();   // v0.3.58: what the cinematic camera might cut to (before the events are drained)
+    this.hear();          // v0.3.72: the match's sounds (before the events are drained)
     this.overlay.equipEvents(this.match.equipment.events);   // v0.3.31: damage numbers (before the view drains them)
     this.equipmentView.events(this.match.equipment.events);
     this.equipmentView.sync(this.match.equipment.list, dt, this.rig.camera.quaternion);
