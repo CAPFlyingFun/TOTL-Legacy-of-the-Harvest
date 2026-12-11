@@ -26,7 +26,14 @@
      roofs      see-through headquarters roofs: hidden (when one hides a
                 character, or you stand under it) · under (only when you
                 stand under it) · off (always solid)        (default hidden)
+   v0.3.59 the pre-battle screen (ui/matchLoading.ts, render/preBattle.ts):
+     preBg      background: random (a new one each competition) ·
+                championship · rival · arch                  (default random)
+     pre3d      the competitors shown on it in 3D            (default ON)
+     preCine    its slow cinematic push-in                   (default ON)
+     preLeast   the least it shows, seconds (3–10)           (default 4)
    ===================================================================== */
+export type PreBgMode = 'random' | 'championship' | 'rival' | 'arch';
 export type HpBarMode = 'always' | 'damaged' | 'selected' | 'off';
 export type HpPctMode = 'auto' | 'always' | 'off';
 export type RoofMode = 'hidden' | 'under' | 'off';
@@ -58,6 +65,11 @@ export interface VisualSettings {
   hudClose: HudCloseMode;
   /** v0.3.58 HUD with the cinematic camera: watch (only the score and timer; a tap shows the rest) or full */
   hudCine: HudCineMode;
+  /** v0.3.59 the pre-battle screen's background, its 3D competitors, its cinematic camera, the least it shows (s) */
+  preBg: PreBgMode;
+  pre3d: boolean;
+  preCine: boolean;
+  preLeast: number;
 }
 
 const KEY = 'tovl-visual';
@@ -65,7 +77,8 @@ export const VISUAL_DEFAULTS: Readonly<VisualSettings> = Object.freeze({
   damage: true, energy: true, tiles: false, opponent: true, flashes: true,
   textSize: 1, linger: 1, fade: 0.3, hpBars: 'always',
   rings: true, hpPct: 'auto', adaptive: true, oppIndicators: true, indicatorSize: 1, roofs: 'hidden',
-  camSmooth: 1, camFov: 0, hudClose: 'compact', hudCine: 'watch'
+  camSmooth: 1, camFov: 0, hudClose: 'compact', hudCine: 'watch',
+  preBg: 'random', pre3d: true, preCine: true, preLeast: 4
 });
 
 const clamp = (v: unknown, lo: number, hi: number, d: number) => { const n = Number(v); return Number.isFinite(n) ? Math.max(lo, Math.min(hi, n)) : d; };
@@ -90,7 +103,9 @@ function load(): VisualSettings {
       indicatorSize: clamp(s.indicatorSize, 0.8, 1.4, d.indicatorSize),
       roofs: (['hidden', 'under', 'off'] as const).includes(s.roofs as RoofMode) ? s.roofs as RoofMode : d.roofs,
       camSmooth: clamp(s.camSmooth, 0.3, 3, d.camSmooth), camFov: clamp(s.camFov, -15, 20, d.camFov),
-      hudClose: s.hudClose === 'full' ? 'full' : 'compact', hudCine: s.hudCine === 'full' ? 'full' : 'watch'
+      hudClose: s.hudClose === 'full' ? 'full' : 'compact', hudCine: s.hudCine === 'full' ? 'full' : 'watch',
+      preBg: (['random', 'championship', 'rival', 'arch'] as const).includes(s.preBg as PreBgMode) ? s.preBg as PreBgMode : d.preBg,
+      pre3d: b(s.pre3d, d.pre3d), preCine: b(s.preCine, d.preCine), preLeast: clamp(s.preLeast, 3, 10, d.preLeast)
     };
   } catch { return d; }
 }
@@ -122,7 +137,7 @@ export function bindVisualPanel(root: ParentNode = document): void {
       const k = el.dataset.visual as keyof VisualSettings;
       const rec = visual as unknown as Record<string, unknown>;
       if (el instanceof HTMLInputElement && el.type === 'checkbox') rec[k] = el.checked;
-      else if (k === 'hpBars' || k === 'hpPct' || k === 'roofs' || k === 'hudClose' || k === 'hudCine') rec[k] = el.value;
+      else if (k === 'hpBars' || k === 'hpPct' || k === 'roofs' || k === 'hudClose' || k === 'hudCine' || k === 'preBg') rec[k] = el.value;
       else rec[k] = Number(el.value);
       saveVisual(); show();
     });

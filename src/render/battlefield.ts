@@ -27,6 +27,7 @@ import { IndicatorRings, ammoRingColor, ammoRingProgress } from './indicatorRing
 import { RING_PX, TierMemory, type Rect } from './indicatorDetail';
 import { visual } from '../ui/visualSettings';
 import { UNITS_PER_METRE } from '../characters/humanMath';
+import { PreBattleStage, type PreDesign } from './preBattle';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { OverlaySprites } from './overlaySprites';
 
@@ -89,6 +90,31 @@ export class Battlefield {
   private others: { cm: Commander; obj: THREE.Group; bar: THREE.Group; fill: THREE.Mesh; facing: number }[] = [];
   private quality: Quality = 'High';
   stats = { drawCalls: 0, triangles: 0, frameMs: 0 };
+  /** v0.3.59 the pre-battle screen's 3D: the competitors on the chosen picture (preBattle.ts) */
+  readonly pre: PreBattleStage;
+  private canvasHome: { parent: Node; next: Node | null } | null = null;
+  /**
+   * v0.3.59: the pre-battle screen on (the canvas moved over the loading screen, full screen, drawing the picture) or
+   * off (the canvas back in the arena, its own size again).
+   */
+  presentOn(design: PreDesign, cinematic: boolean): void {
+    if (this.pre.on) return;
+    const c = this.canvas;
+    this.canvasHome = { parent: c.parentNode!, next: c.nextSibling };
+    c.classList.add('pre-canvas');
+    document.body.appendChild(c);
+    this.pre.begin(design, cinematic);
+  }
+  presentOff(): void {
+    if (!this.pre.on && !this.canvasHome) return;
+    this.pre.end();
+    const c = this.canvas, home = this.canvasHome;
+    c.classList.remove('pre-canvas', 'on');
+    if (home) home.parent.insertBefore(c, home.next && home.next.parentNode === home.parent ? home.next : null);
+    this.canvasHome = null;
+    this.humans.presenting = false;
+    this.rig.changed = true;
+  }
 
   constructor(readonly canvas: HTMLCanvasElement) {
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
@@ -108,6 +134,7 @@ export class Battlefield {
     this.scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
     this.scene.environmentIntensity = 0.35;
     pmrem.dispose();
+    this.pre = new PreBattleStage(this.scene.environment);
 
     // Lighting: cheap hemisphere fill + one sun. No shadow maps (blob shadows instead).
     const sky = new THREE.HemisphereLight(0xcfe6ff, 0x1c2b3a, 1.1);
@@ -503,6 +530,7 @@ export class Battlefield {
     this.showcase?.children.forEach(u => animateUnit(u, this.clock));
 
     // v0.3.30: the human characters (when on and loaded) take the robots' place
+    this.humans.presenting = this.pre.on;   // v0.3.59
     this.humans.sync(dt, this.rig.camera, this.rig.viewW, this.rig.viewH, cm => this.lifts.get(cm.entity) ?? 0, !document.hidden);
     const robots = !this.humans.active;
     if (this.commander) this.commander.visible = robots;
@@ -543,7 +571,8 @@ export class Battlefield {
       safe: this.safeAreas(dt),
       width: wrap.clientWidth || this.rig.viewW, height: wrap.clientHeight || this.rig.viewH
     });
-    this.draw();
+    // v0.3.59: the pre-battle screen draws in the world's place while it shows (preBattle.ts)
+    if (!(this.pre.on && this.pre.draw(this.renderer, this.humans.presentList(), dt))) this.draw();
     this.rig.changed = false;
     this.stats.drawCalls = this.renderer.info.render.calls;
     this.stats.triangles = this.renderer.info.render.triangles;

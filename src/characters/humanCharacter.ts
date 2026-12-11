@@ -353,6 +353,8 @@ export class HumanCharacter {
   private frameDt = 1 / 60;
   private sinceShot = 99;
   private lowCarry = 0;
+  /** v0.3.59 the pre-battle screen: standing easy, the gun carried low (friendly, not aimed at anyone) */
+  relaxed = false;
   private reloadTilt = 0;
   /** what the pose did this frame, for tests and the preview's readout */
   readonly shown = { pace: 'idle' as PaceName, timeScale: 1, backwards: false, twistDeg: 0, near: true, clip: 'idle', reloadStage: '', missCm: { L: 0, R: 0 }, aimLagDeg: 0, footSteps: 0, heldSlideCmS: 0, feetDown: 0, lockOffCm: 0, bandsDeg: { head: 0, shoulders: 0, belly: 0, feet: 0, base: 0 }, standoffCm: 0, swingDeg: { L: 0, R: 0 }, insideCm: 0 };
@@ -662,7 +664,7 @@ export class HumanCharacter {
     this.sinceShot = f.shot ? 0 : this.sinceShot + dt;
     if (f.shot) this.recoil = 1;
     this.recoil *= Math.exp(-16 * dt);
-    const lowWanted = (pace.name === 'sprint' && this.sinceShot > LOW_CARRY_AFTER && f.reload === null) || (this.touch.side === 'R' && this.touch.w > 0) ? 1 : 0;   // (v0.3.58: her right hand on her belly: the gun low in her left)
+    const lowWanted = (pace.name === 'sprint' && this.sinceShot > LOW_CARRY_AFTER && f.reload === null) || (this.touch.side === 'R' && this.touch.w > 0) || this.relaxed ? 1 : 0;   // (v0.3.58: her right hand on her belly: the gun low in her left)
     this.lowCarry += (lowWanted - this.lowCarry) * (1 - Math.exp(-8 * dt));
     const reloadW = f.reload === null ? 0 : Math.sin(Math.PI * Math.min(1, f.reload));
     this.reloadTilt += (reloadW - this.reloadTilt) * (1 - Math.exp(-12 * dt));

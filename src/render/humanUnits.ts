@@ -194,6 +194,10 @@ export class HumanUnits {
     else { this.goodFor = this.fps > 30 ? this.goodFor + dt : 0; if (this.goodFor > 5) { this.liveOff = false; this.lowFor = 0; } }
   }
 
+  /** v0.3.59 the pre-battle screen shows them close up: the near models, guns carried low (preBattle.ts) */
+  presenting = false;
+  /** v0.3.59: every competitor's root and team, for the pre-battle screen (lent, never copied) */
+  presentList(): { root: THREE.Object3D; team: number }[] { return this.active ? this.entries.map(e => ({ root: e.ch.root, team: e.cm.team })) : []; }
   /** v0.3.58: every human's root (drawn in the characters' pass: battlefield.ts draw) */
   roots(): THREE.Object3D[] { return this.active ? this.entries.map(e => e.ch.root) : []; }
 
@@ -219,10 +223,11 @@ export class HumanUnits {
       if (e.ch.currentLook.weapon !== w.id) e.ch.setLook({ weapon: w.id });
       const first = cm === this.firstPerson;
       e.ch.view = first ? 'first' : 'third'; e.ch.hideHead = first;
+      e.ch.relaxed = this.presenting;
       e.ch.update({
         dt, x: p.x, y: p.y, aim: cm.entity.facing || 0, shot,
         reload: w.reloading ? w.reloadProgress : null,
-        pixelsPerMetre: pixelsPerMetre(p.x, p.y, camera, viewW, viewH),
+        pixelsPerMetre: this.presenting ? null : pixelsPerMetre(p.x, p.y, camera, viewW, viewH),
       });
       if (liftOf) e.ch.root.position.y = liftOf(cm);   // v0.3.44: standing on a base floor
     }

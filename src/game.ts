@@ -163,7 +163,7 @@ export class Game {
     if (this.offerResume(() => this.startQuickBattle())) return;
     const s = shell().getQuickSetup();
     // v0.3.57: the files this match needs that aren't on the device yet, downloaded first behind a loading screen
-    this.whenFilesReady(() => this.start({ duration: s.duration, difficulty: s.difficulty, mode: s.mode, label: 'QUICK / 1v1' }));
+    this.whenFilesReady(() => this.start({ duration: s.duration, difficulty: s.difficulty, mode: s.mode, label: 'QUICK / 1v1' }), 'Quick Battle · 1v1');
   }
 
   /**
@@ -171,14 +171,17 @@ export class Game {
    * device yet, the characters, a pregnant Mary's live body last; 4 s at least), a fade, then 5-4-3-2-1-GO! with the
    * clock held. `go` puts the match on screen.
    */
-  private whenFilesReady(go: () => void): void {
+  private whenFilesReady(go: () => void, type = 'Quick Battle · 1v1'): void {
     if (starting()) return;
-    const h = this.field.humans;
+    const h = this.field.humans, f = this.field;
     const groups = groupsFor(h.settings.on, [h.settings.player, h.settings.opponent]);
     void startMatch(groups, () => { go(); return !!this.match; }, () => ({
       characters: !h.settings.on || h.active || h.failed.length > 0,
       live: h.liveWaiting(),
-    }), (on) => { this.holdStart = on; if (!on) this.last = performance.now(); });
+      shown: h.active,
+    }), (on) => { this.holdStart = on; if (!on) this.last = performance.now(); }, { type },
+    // v0.3.59 the pre-battle screen's 3D: the game's own canvas and characters (battlefield.ts / preBattle.ts)
+    { on: (d, cine) => f.presentOn(d, cine), off: () => f.presentOff(), ready: () => f.pre.ready && f.pre.shown > 0, canvas: f.canvas });
   }
   /** v0.3.58: the match clock held while the match is made ready and counted down. */
   private holdStart = false;
@@ -234,7 +237,7 @@ export class Game {
     const m = loadSavedMatch();
     if (!m) { shell().toast('That saved competition couldn’t be loaded'); return; }
     m.collisionMode = this.collisionMode;
-    this.whenFilesReady(() => this.attach(m, true));
+    this.whenFilesReady(() => this.attach(m, true), 'Resuming competition · 1v1');
   }
 
   /**
