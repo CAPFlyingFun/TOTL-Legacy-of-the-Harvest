@@ -30,6 +30,7 @@ import { UNITS_PER_METRE } from '../characters/humanMath';
 import { PreBattleStage, type PreDesign } from './preBattle';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { OverlaySprites } from './overlaySprites';
+import { ReloadTablesView } from './reloadTablesView';
 import { sound } from '../audio/sound';
 import { hearMatch } from '../audio/matchSounds';
 
@@ -65,6 +66,8 @@ export class Battlefield {
   readonly effects = new CombatEffects();
   /** v0.3.27: deployed turrets / shield walls and the placement preview. */
   readonly equipmentView = new EquipmentView();
+  /** v0.3.75 the reload tables, and the player's 🍊 / 🥬 way to one */
+  readonly tablesView = new ReloadTablesView();
   /** v0.3.30: the commanders as human characters (experimental; off by default) */
   readonly humans = new HumanUnits(import.meta.env.BASE_URL);
   /** v0.3.31: screen-space HP bars and cumulative floating numbers (HTML over the canvas). */
@@ -149,7 +152,7 @@ export class Battlefield {
     sun.target.position.set(room.width / 2, 0, room.height / 2);
 
     this.room = buildRoom();
-    this.scene.add(this.room, this.territory.mesh, this.matchLayer, this.effects.group, this.equipmentView.group, this.rings.mesh);
+    this.scene.add(this.room, this.territory.mesh, this.matchLayer, this.effects.group, this.equipmentView.group, this.tablesView.group, this.rings.mesh);
 
     // Dev paint-brush outline
     this.brush = new THREE.Mesh(
@@ -263,6 +266,7 @@ export class Battlefield {
     this.shownFacing = null;
     this.effects.clear();
     this.equipmentView.clear();
+    this.tablesView.setMatch(match);
     this.overlay.setMatch(match);
     if (!match) { this.humans.setMatch(null, this.matchLayer); return; }
 
@@ -508,6 +512,7 @@ export class Battlefield {
     this.overlay.equipEvents(this.match.equipment.events);   // v0.3.31: damage numbers (before the view drains them)
     this.equipmentView.events(this.match.equipment.events);
     this.equipmentView.sync(this.match.equipment.list, dt, this.rig.camera.quaternion);
+    this.tablesView.sync(this.match, dt, (uid) => this.equipmentView.objectOf(uid));   // v0.3.75
 
     const m = this.match, c = m.commander;
     // v0.3.23: draw where the commander is between sim steps (smooth at 60+ fps)

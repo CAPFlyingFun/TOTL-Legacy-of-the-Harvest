@@ -177,7 +177,7 @@ export class CombatOverlay {
     }
   }
 
-  private barHeight(e: Equip): number { return e.kind === 'shieldWall' ? 30 : e.kind === 'cannon' ? 46 : 40; }
+  private barHeight(e: Equip): number { return e.kind === 'shieldWall' ? 30 : e.kind === 'cannon' ? 46 : e.kind === 'reloadTable' ? 40 : 40; }
 
   /** Add to a counter (or start one). */
   private bump(key: string, kind: Kind, amount: number, x: number, h: number, y: number, follow: Counter['follow'], lift: number): void {

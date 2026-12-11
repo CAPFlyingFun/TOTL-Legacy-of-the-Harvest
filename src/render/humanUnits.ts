@@ -307,6 +307,8 @@ export class HumanUnits {
       e.ch.update({
         dt, x: p.x, y: p.y, aim: cm.entity.facing || 0, shot,
         reload: w.reloading ? w.reloadProgress : null,
+        // v0.3.75 at a reload table
+        table: cm.table.phase === 'using' && cm.table.at ? { x: cm.table.at.x, y: cm.table.at.y, facing: cm.table.at.facing, t: cm.table.t } : null,
         pixelsPerMetre: this.presenting ? null : pixelsPerMetre(p.x, p.y, camera, viewW, viewH),
       });
       if (liftOf) e.ch.root.position.y = liftOf(cm);   // v0.3.44: standing on a base floor

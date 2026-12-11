@@ -24,10 +24,11 @@ import { CONFIG, TEAM, type TeamId } from './config';
 export const TABLES = {
   /** a table's size in tiles (wide × deep, before turning) */
   footW: 3, footH: 2,
-  /** the spot: this far back from the table's near edge (room units) */
-  standBack: 9,
-  /** close enough to the spot to start using it (room units) */
-  useRadius: 12,
+  /** the spot: this far back from the table's near edge (room units, ~19 cm: she stands right at it; walking, her
+   *  17-unit body is kept off it, so she steps in for the routine) */
+  standBack: 7,
+  /** close enough to the spot to start using it (room units: more than her body's radius, as walking keeps her off) */
+  useRadius: 22,
   /** at the table (seconds): set the gun on the drain holder, drain, lift it across, fill, lift it up */
   routine: { place: 0.5, drain: 1.0, shift: 0.4, fill: 1.2, lift: 0.4 },
   /** walking up to a table with less than this share of the magazine left starts a reload (a full-ish gun walks by) */

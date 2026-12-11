@@ -31,6 +31,18 @@
       "prompt": "Dry trigger click of an empty sci-fi paint blaster, small hollow plastic click, video game"
     },
     {
+      "id": "table-drain",
+      "group": "weapons",
+      "seconds": 1.0,
+      "prompt": "A sci-fi paint blaster set down into a metal cradle with a solid clunk, then a quick gurgling drain of thick paint through a valve, close up, no music, video game sound effect"
+    },
+    {
+      "id": "table-fill",
+      "group": "weapons",
+      "seconds": 1.2,
+      "prompt": "A sci-fi paint blaster clicked into a filling cradle, then a short pressurized whoosh of paint filling a canister rising in pitch, ending with a soft bright ready beep, close up, no music, video game sound effect"
+    },
+    {
       "id": "paint-splat",
       "group": "paint",
       "seconds": 0.6,

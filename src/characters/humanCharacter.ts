@@ -37,6 +37,8 @@ import * as THREE from 'three';
 import * as SkeletonUtils from 'three/examples/jsm/utils/SkeletonUtils.js';
 import type { HandRest, HumanAsset, HumanId } from './library';
 import { bellyWeights, bodyYaw, ease, LodChooser, nearestClipBelly, paceForSticky, reloadStage, STAND_BELOW, TIME_SCALE_RANGE, UNITS_PER_METRE, wrapAngle, type HumanPalette, type PaceName } from './humanMath';
+import { routineStep } from '../sim/reloadTables';
+import { gunOnHolder, TABLE_LOOK } from '../render/reloadTableModel';
 import { weaponDef, type HandHold, type WeaponDef, type WeaponMaterials } from './weapons';
 import { BodyClear, BODY_CLEAR, type BodyGroup } from './bodyClear';
 import { BodyTurn } from './bodyTurn';
@@ -61,6 +63,8 @@ export interface HumanFrame {
   readonly reload: number | null;
   /** how many screen pixels a metre of the character is (chooses near or far model); null: keep the near model */
   readonly pixelsPerMetre: number | null;
+  /** v0.3.75 at a reload table: its centre (room units), the way she faces it, seconds into the routine */
+  readonly table?: { x: number; y: number; facing: number; t: number } | null;
 }
 
 /** The character's look and body, each its own setting (Joshua, 2026-12-09: pregnancy is NOT the belly slider). */
@@ -701,6 +705,11 @@ export class HumanCharacter {
 
     // ---- place the root and pose from the clip
     this.root.position.set(this.drawn!.x, 0, this.drawn!.y);   // (v0.3.60: where her steps have taken her)
+    // v0.3.75 at a reload table, pregnant: she stands back a little more (up to 12 cm), so her belly clears the holders
+    if (f.table && this.look.pregnant) {
+      const back = 0.12 * Math.min(1, this.look.belly / 200) * UNITS_PER_METRE;
+      this.root.position.x -= Math.sin(f.table.facing) * back; this.root.position.z += Math.cos(f.table.facing) * back;
+    }
     this.root.rotation.set(0, Math.PI - this.legsShown, 0);   // (v0.3.62: all three set: only ever a turn about up)
     this.root.updateMatrixWorld(true);
 
@@ -732,6 +741,10 @@ export class HumanCharacter {
     }
 
     // ---- 5) the weapon placed
+    // v0.3.75 AT A RELOAD TABLE (render/reloadTableModel.ts): the gun goes down onto the drain holder, across to the
+    //   fill holder, and back up — she holds it by its own two grips all the while (holdWeapon follows it), so her hands
+    //   never handle a clip and her wrists never twist
+    this.tableGun(f.table ?? null);
     this.sinceShot = f.shot ? 0 : this.sinceShot + dt;
     if (f.shot) this.recoil = 1;
     this.recoil *= Math.exp(-16 * dt);
@@ -851,10 +864,32 @@ export class HumanCharacter {
     const a = this.def.points.anchor;
     const offset = new THREE.Vector3(a[0], a[1], a[2]).multiplyScalar(unit).applyQuaternion(q);
     const pos = anchor.sub(offset);
+    // v0.3.75: at a reload table, on (or on its way to) a holder
+    if (this.tableBlend > 0) { pos.lerp(this.tablePos, this.tableBlend); q.slerp(this.tableQ, this.tableBlend); }
     // as the root's child: its local matrix is root^-1 * world
     _m2.compose(pos, q, _s.set(unit, unit, unit));
     this.weapon.matrix.copy(_m1.copy(this.root.matrixWorld).invert().multiply(_m2));
     this.weapon.updateMatrixWorld(true);
+  }
+
+  /** v0.3.75 how much the gun is on the table (0..1), and where (room units) */
+  private tableBlend = 0;
+  private readonly tablePos = new THREE.Vector3();
+  private readonly tableQ = new THREE.Quaternion();
+  private tableGun(tb: { x: number; y: number; facing: number; t: number } | null): void {
+    if (!tb) { this.tableBlend = 0; return; }
+    const { step, k } = routineStep(tb.t), U = UNITS_PER_METRE, arc = TABLE_LOOK.arc * U;
+    const drain = gunOnHolder(tb.x, tb.y, tb.facing, 'drain'), fill = gunOnHolder(tb.x, tb.y, tb.facing, 'fill');
+    let b = 1;
+    const p = this.tablePos;
+    if (step === 'place') { b = ease(k); p.copy(drain.pos).addScaledVector(UP, arc * (1 - ease(k))); }   // down onto the drain holder
+    else if (step === 'drain') p.copy(drain.pos);
+    else if (step === 'shift') p.copy(drain.pos).lerp(fill.pos, ease(k)).addScaledVector(UP, arc * Math.sin(Math.PI * k));   // lifted across
+    else if (step === 'fill') p.copy(fill.pos);
+    else if (step === 'lift') { b = 1 - ease(k); p.copy(fill.pos).addScaledVector(UP, arc * ease(k)); }   // up, full
+    else b = 0;
+    this.tableBlend = b;
+    this.tableQ.copy(drain.q);
   }
 
   /** A weapon point in the world (room units). */

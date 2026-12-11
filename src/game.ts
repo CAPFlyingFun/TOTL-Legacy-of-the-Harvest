@@ -8,6 +8,7 @@
                            HUD snapshots, and serves the dev menu
    ===================================================================== */
 import { CONFIG, VERSION, TEAM, type TeamId } from './sim/config';
+import { ROUTINE_TOTAL } from './sim/reloadTables';
 import { Match, type ControlMode, type MatchOptions, type MatchResult } from './sim/match';
 import { Battlefield, turnToward, type Quality } from './render/battlefield';
 import { CameraRig, type ViewMode } from './render/cameraRig';
@@ -746,29 +747,36 @@ export class Game {
   /** FIRE ring + ammo counter: only touch the DOM when something shown changed. */
   private updateFireButton(m: Match): void {
     const w = m.weapon;
-    const p = w.reloadProgress;
-    const key = [p.toFixed(2), w.reloadLeft.toFixed(1), w.ammo, w.magazine, m.mode].join('|');
+    // v0.3.75 the reload table: at one (its progress), or empty (go to one)
+    const tb = m.player.table, atTable = tb.phase === 'using';
+    const reloading = w.reloading || atTable;
+    const p = atTable ? Math.min(1, tb.t / ROUTINE_TOTAL) : w.reloadProgress;
+    const empty = !reloading && !w.unlimited && w.ammo <= 0;
+    const fruit = m.player.team === TEAM.LETTUCE ? '🥬' : '🍊';
+    const key = [p.toFixed(2), w.reloadLeft.toFixed(1), w.ammo, w.magazine, m.mode, tb.phase].join('|');
     if (key === this.fireUiKey) return;
     this.fireUiKey = key;
     const btn = document.getElementById('fire');
     if (btn) {
       btn.style.setProperty('--reload', p.toFixed(2));
-      btn.classList.toggle('reloading', w.reloading);
+      btn.classList.toggle('reloading', reloading);
     }
     // ammo counter (all modes): rounds left / magazine, or reload progress
     const hud = this.ensureAmmoHud();
     const text = hud.querySelector('.ammo-text') as HTMLElement, bar = hud.querySelector('.ammo-bar s') as HTMLElement;
     if (w.unlimited) { text.textContent = '∞'; bar.style.width = '100%'; }
+    else if (atTable) { text.textContent = `${fruit} RELOADING AT TABLE`; bar.style.width = (p * 100).toFixed(0) + '%'; }
     else if (w.reloading) { text.textContent = `RELOADING ${w.reloadLeft.toFixed(1)}s`; bar.style.width = (p * 100).toFixed(0) + '%'; }
+    else if (empty) { text.textContent = `EMPTY · ${fruit} Go to a reload table`; bar.style.width = '0%'; }
     else { text.innerHTML = `<small class="ammo-weapon">${w.stats.short}</small> <b>${w.ammo}</b> / ${w.magazine}`; bar.style.width = (w.ammo / w.magazine * 100).toFixed(0) + '%'; }   // v0.3.29: weapon name too
     // colours scale with magazine size: yellow at 1/3 (6-10 of 30), red at 1/6 (1-5 of 30)
-    const counting = !w.reloading && !w.unlimited;
+    const counting = !reloading && !w.unlimited;
     const crit = counting && w.ammo <= Math.max(1, Math.round(w.magazine / 6));
     const warn = counting && !crit && w.ammo <= Math.max(2, Math.round(w.magazine / 3));
-    hud.classList.toggle('reloading', w.reloading);
+    hud.classList.toggle('reloading', reloading);
     hud.classList.toggle('crit', crit);
     hud.classList.toggle('warn', warn);
-    hud.setAttribute('aria-label', w.reloading ? 'Reloading' : `Ammo ${w.ammo} of ${w.magazine}. Tap to reload.`);
+    hud.setAttribute('aria-label', reloading ? 'Reloading' : empty ? 'Empty: go to a reload table' : `Ammo ${w.ammo} of ${w.magazine}.`);
     (hud as HTMLButtonElement).disabled = m.mode !== 'manual';
   }
 

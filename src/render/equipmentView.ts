@@ -12,6 +12,8 @@ import { CONFIG, TEAM, type TeamId } from '../sim/config';
 import type { Equip, DeployKind, EquipEvent } from '../sim/equipment';
 import { visual } from '../ui/visualSettings';
 import { headOutline, baseOutline } from '../sim/hitShapes';
+import { cardFacing } from '../sim/reloadTables';
+import { buildReloadTable, tableSize } from './reloadTableModel';
 
 const T = () => CONFIG.grid.tile;
 
@@ -99,6 +101,11 @@ export function build(kind: DeployKind, w: number, h: number, team: TeamId, ghos
     if (!ghost) { const bore = new THREE.Mesh(G.cannonBore, BORE); bore.scale.setScalar(13); bore.position.z = -32.1; bore.rotation.y = Math.PI; gun.add(bore); }
     head.add(carriage, hub, gun);
     g.add(head);
+  } else if (kind === 'reloadTable') {
+    // v0.3.75 the Reload Table card (render/reloadTableModel.ts): turned the way its team uses it
+    const facing = cardFacing(team, w >= h ? 0 : 1), { width, depth } = tableSize(w, h, facing);
+    const table = buildReloadTable(team, width, depth, ghost); table.name = 'table'; table.rotation.y = -facing;
+    g.add(table);
   } else {
     const wall = new THREE.Mesh(G.wall, pick(m.wall)); wall.scale.set(w * t * 0.96, 26, h * t * 0.96); wall.position.y = 13;
     const cap = new THREE.Mesh(G.pad, pick(m.trim)); cap.scale.set(w * t * 0.96, 3, h * t * 0.96); cap.position.y = 27.5;
@@ -162,6 +169,8 @@ export class EquipmentView {
     return b;
   }
 
+  /** v0.3.75: a piece's drawn model (the reload tables' view animates the card tables' tanks) */
+  objectOf(uid: number): THREE.Object3D | null { return this.shown.get(uid)?.obj ?? null; }
   /** v0.3.29: highlight the piece whose panel is open (0 = none). */
   setSelected(uid: number): void { this.selUid = uid; }
 

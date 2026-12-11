@@ -514,7 +514,8 @@ describe('Auto never stalls (v0.3.14 fix)', () => {
     }
     expect(gap).toBeLessThan(WEAPONS.rapidGun.reloadTime + 5);   // reload pauses + walking to far tiles, never a stall
     // v0.3.25: one tile per hit (no splash) paints slower: ~66% alone in 7 min (was 75%+ with the 3x3 splash)
-    expect(m.percents().orange).toBeGreaterThan(60);
+    // v0.3.75: ~57% — the trips to a reload table take time (Joshua: "would add some extra time but that's realistic")
+    expect(m.percents().orange).toBeGreaterThan(50);
   });
 
   it('walks toward ground it can hit when everything close is behind a base', () => {
