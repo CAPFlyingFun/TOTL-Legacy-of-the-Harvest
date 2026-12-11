@@ -13,7 +13,7 @@ import type { CollisionMode, Mover } from './movement';
 import { Commander } from './commander';
 import type { Weapon } from './weapon';
 import { advanceProjectile, traceShot, walkCells, cellAt, type Impact, type Projectile, type TeamStats } from './combat';
-import { segmentHitsHead, reach } from './hitShapes';
+import { segmentHitsShape, reach } from './hitShapes';
 import { TUNING } from './tuning';
 import type { Loadout } from '../progression/progression';
 import { EquipmentSystem } from './equipment';
@@ -525,10 +525,10 @@ export class Match {
     const bx = p.x + p.dx * step, by = p.y + p.dy * step, pad = 1.5;
     let best: { uid: number; d: number; x: number; y: number } | null = null;
     for (const e of this.equipment.list) {
-      if (e.team === p.team || !e.weapon) continue;
+      if (e.team === p.team) continue;   // (v0.3.72: every unit, the Shield Wall too: its shape, not its tiles)
       const r = reach(e) + step + pad;
       if (Math.abs(e.x - p.x) > r || Math.abs(e.y - p.y) > r) continue;
-      const t = segmentHitsHead(e, p.x, p.y, bx, by, pad);
+      const t = segmentHitsShape(e, p.x, p.y, bx, by, pad);
       if (t === null) continue;
       const d = t * step;
       if (!best || d < best.d) best = { uid: e.uid, d, x: p.x + p.dx * d, y: p.y + p.dy * d };
@@ -539,7 +539,9 @@ export class Match {
   private stepProjectiles(dt: number): void {
     const eq = this.equipment;
     // an OPPOSING piece of equipment on the tile stops the shot (friendly gear lets it through)
-    const hitEquip = (i: number, p: Projectile) => (eq.teamAt[i] && eq.teamAt[i] !== p.team ? eq.occupied[i] : 0);
+    // v0.3.72: a STRAIGHT shot stops on a unit's real shape (headHit: base + head, the model's own outline), not on
+    //   its floor tiles; a cannon SHELL still lands on the tiles it comes down on
+    const hitEquip = (i: number, p: Projectile) => (p.lob && eq.teamAt[i] && eq.teamAt[i] !== p.team ? eq.occupied[i] : 0);
     for (const p of this.projectiles) {
       // v0.3.43: a straight shot stops where it touches an enemy unit's turning
       // head / barrel (src/sim/hitShapes.ts) — those stick out past its tiles

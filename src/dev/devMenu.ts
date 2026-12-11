@@ -128,7 +128,7 @@ export class DevMenu {
             <label class="setting-row"><span>🍊 AI manages your equipment (deploy + retire, this match; Settings → Controls has them apart)</span><input class="switch" type="checkbox" id="dev-autodeploy"></label>
             <label class="setting-row"><span>🥬 Bot deploys equipment</span><input class="switch" type="checkbox" id="dev-botdeploy"></label>
             <div class="dev-grid" data-match-only><button id="dev-retire">Retire my newest equipment</button><button id="dev-retire-bot">Retire bot's newest</button></div>
-            <label class="setting-row"><span>Show hit outlines (v0.3.43: floor tiles cyan, turning head / barrel yellow)</span><input class="switch" type="checkbox" id="dev-outlines"></label>
+            <label class="setting-row"><span>Show hit outlines (v0.3.72: exactly what shots hit — the model's base cyan, its turning head / barrel yellow)</span><input class="switch" type="checkbox" id="dev-outlines"></label>
             <label class="setting-row"><span>Character full turn (s for 360°; smaller turns in proportion — v0.3.50)</span><input type="number" min="0.5" max="10" step="0.1" id="dev-turn360"></label>
             <label class="setting-row"><span>Pregnant breathing size (× the builder's; 0 = none — v0.3.63)</span><input type="number" min="0" max="4" step="0.1" id="dev-breath"></label>
             <label class="setting-row"><span>Character body contact (arms 2 cm off the body — v0.3.48)</span><input class="switch" type="checkbox" id="dev-contact"></label>

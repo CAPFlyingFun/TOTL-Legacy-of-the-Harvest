@@ -11,7 +11,7 @@ import * as THREE from 'three';
 import { CONFIG, TEAM, type TeamId } from '../sim/config';
 import type { Equip, DeployKind, EquipEvent } from '../sim/equipment';
 import { visual } from '../ui/visualSettings';
-import { headParts, headOutline } from '../sim/hitShapes';
+import { headOutline, baseOutline } from '../sim/hitShapes';
 
 const T = () => CONFIG.grid.tile;
 
@@ -113,7 +113,7 @@ export class EquipmentView {
   // each piece has a white hit-flash shell here instead
   /** v0.3.54: the deployed pieces themselves (for the see-through camera; they can turn) */
   solids(): THREE.Object3D[] { const out: THREE.Object3D[] = []; for (const v of this.shown.values()) { v.obj.userData.seeMoving = true; out.push(v.obj); } return out; }
-  private shown = new Map<number, { obj: THREE.Group; head: THREE.Object3D | null; facing: number; flashMesh: THREE.Mesh; flashMat: THREE.MeshBasicMaterial; flash: number }>();
+  private shown = new Map<number, { obj: THREE.Group; head: THREE.Object3D | null; facing: number; flashes: THREE.Mesh[]; flashMat: THREE.MeshBasicMaterial; flash: number }>();
   /** v0.3.29: shutdown effects (a piece sinking and shrinking + a burst ring). */
   private fx: { obj: THREE.Group; ring: THREE.Mesh; mat: THREE.MeshBasicMaterial; t: number; life: number }[] = [];
   private sel = new THREE.Mesh(G.selRing, SEL_MAT);
@@ -173,7 +173,7 @@ export class EquipmentView {
       else if (ev.type === 'down' && s) {
         // the piece itself becomes the effect: it sinks, shrinks and is gone
         // (v0.3.31: destroyed = a bright orange burst; retired = a soft blue one)
-        this.group.remove(s.flashMesh); s.flashMat.dispose();
+        s.flashMat.dispose();
         this.shown.delete(ev.e.uid);
         const mat = new THREE.MeshBasicMaterial({ color: ev.e.gone?.reason === 'retired' ? 0x9fdcff : 0xff8a2a, transparent: true, opacity: 1, side: THREE.DoubleSide, depthWrite: false, blending: THREE.AdditiveBlending });
         const ring = new THREE.Mesh(G.burst, mat);
@@ -200,7 +200,7 @@ export class EquipmentView {
       this.outline.renderOrder = 30; this.outline.frustumCulled = false;
       this.group.add(this.outline);
     }
-    const pos: number[] = [], col: number[] = [], g = CONFIG.grid, y = 1.5;
+    const pos: number[] = [], col: number[] = [], y = 1.5;
     const loop = (pts: { x: number; y: number }[], r: number, gg: number, b: number) => {
       for (let i = 0; i < pts.length; i++) {
         const a = pts[i], c = pts[(i + 1) % pts.length];
@@ -208,8 +208,8 @@ export class EquipmentView {
       }
     };
     for (const e of list) {
-      const l = g.originX + e.col * g.tile, t = g.originY + e.row * g.tile, r = l + e.w * g.tile, b = t + e.h * g.tile;
-      loop([{ x: l, y: t }, { x: r, y: t }, { x: r, y: b }, { x: l, y: b }], 0.2, 0.9, 1);
+      // (v0.3.72: what shots really hit: the model's base outline cyan, its turning head / barrel yellow)
+      loop(baseOutline(e), 0.2, 0.9, 1);
       for (const pts of headOutline(e)) loop(pts, 1, 0.85, 0.1);
     }
     this.outline.geometry.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
@@ -226,22 +226,21 @@ export class EquipmentView {
       if (!s) {
         const obj = build(e.kind, e.w, e.h, e.team);
         obj.position.set(e.x, 0, e.y);
-        // v0.3.31 hit flash: a white glowing shell over the piece, shown for a moment per hit
-        const flashMat = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending });
-        const flashMesh = new THREE.Mesh(G.pad, flashMat);
-        const fh = e.kind === 'shieldWall' ? 26 : e.kind === 'cannon' ? 30 : 26;
-        flashMesh.scale.set(e.w * T() * 1.08, fh, e.h * T() * 1.08); flashMesh.position.set(e.x, fh / 2, e.y);
-        flashMesh.visible = false; flashMesh.renderOrder = 15;
-        // v0.3.43: the flash also covers the turning head / barrel (the same shapes shots now hit)
-        const headObj = obj.getObjectByName('head');
-        if (headObj) for (const p of headParts(e.kind, e.w, e.h)) {
-          const hm = new THREE.Mesh(G.pad, flashMat);
-          hm.scale.set(p.x1 - p.x0 + 2, 16, p.z1 - p.z0 + 2); hm.position.set((p.x0 + p.x1) / 2, 2, (p.z0 + p.z1) / 2);
-          hm.renderOrder = 15; hm.name = 'headFlash'; headObj.add(hm);
+        // v0.3.31 hit flash, v0.3.72 ON THE MODEL'S OWN SURFACE (Joshua: "exact the same size and shape"): a white
+        //   glowing copy of every part of the piece (its own shape, laid over it, turning with its head), shown for a
+        //   moment per hit — it had been a box 8 % wider than the piece's floor tiles, a big glowing cube round a turret
+        const flashMat = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 });
+        const flashes: THREE.Mesh[] = [];
+        const parts: THREE.Mesh[] = [];
+        obj.traverse(o => { if ((o as THREE.Mesh).isMesh) parts.push(o as THREE.Mesh); });
+        for (const part of parts) {
+          const f = new THREE.Mesh(part.geometry, flashMat);
+          f.name = 'hitFlash'; f.renderOrder = 15; f.visible = false;
+          part.add(f);   // (a child with no offset of its own: exactly where the part is, its exact shape)
+          flashes.push(f);
         }
-        obj.traverse(o => { if (o.name === 'headFlash') o.visible = false; });
-        this.group.add(obj, flashMesh);
-        s = { obj, head: obj.getObjectByName('head') ?? null, facing: e.facing, flashMesh, flashMat, flash: 0 };
+        this.group.add(obj);
+        s = { obj, head: obj.getObjectByName('head') ?? null, facing: e.facing, flashes, flashMat, flash: 0 };
         this.shown.set(e.uid, s);
       }
       if (s.head) {
@@ -254,13 +253,12 @@ export class EquipmentView {
         s.flash -= dt;
         const f = Math.max(0, s.flash / FLASH_TIME);
         const k = 1 + f * 0.1; s.obj.scale.set(k, 2 - k, k);
-        s.flashMesh.visible = true; s.flashMat.opacity = 0.75 * f;
-        s.head?.traverse(o => { if (o.name === 'headFlash') o.visible = true; });
+        s.flashMat.opacity = 0.75 * f;
+        if (!s.flashes[0]?.visible) for (const m of s.flashes) m.visible = true;
       } else {
         if (s.flash > 0) s.flash = 0;
         if (s.obj.scale.x !== 1) s.obj.scale.set(1, 1, 1);
-        if (s.flashMesh.visible) s.head?.traverse(o => { if (o.name === 'headFlash') o.visible = false; });
-        s.flashMesh.visible = false;
+        if (s.flashes[0]?.visible) for (const m of s.flashes) m.visible = false;
       }
       if (e.uid === this.selUid && this.showSelRing) {
         this.sel.visible = true;
@@ -270,7 +268,7 @@ export class EquipmentView {
     }
     if (!this.selUid || !alive.has(this.selUid)) this.sel.visible = false;
     this.drawOutlines(list);
-    for (const [uid, s] of this.shown) if (!alive.has(uid)) { this.group.remove(s.obj, s.flashMesh); s.flashMat.dispose(); this.shown.delete(uid); }
+    for (const [uid, s] of this.shown) if (!alive.has(uid)) { this.group.remove(s.obj); s.flashMat.dispose(); this.shown.delete(uid); }
     // shutdown effects
     for (let i = this.fx.length - 1; i >= 0; i--) {
       const f = this.fx[i]; f.t += dt;
@@ -311,7 +309,7 @@ export class EquipmentView {
   }
 
   clear(): void {
-    for (const s of this.shown.values()) { this.group.remove(s.obj, s.flashMesh); s.flashMat.dispose(); }
+    for (const s of this.shown.values()) { this.group.remove(s.obj); s.flashMat.dispose(); }
     this.shown.clear();
     for (const f of this.fx) { this.group.remove(f.obj, f.ring); f.mat.dispose(); }
     this.fx.length = 0;

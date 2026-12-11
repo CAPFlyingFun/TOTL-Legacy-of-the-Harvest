@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import { Match } from '../src/sim/match';
 import { CONFIG, TEAM } from '../src/sim/config';
 import { cellCenter } from '../src/sim/combat';
-import { headParts, segmentHitsHead, pushOutOfHead, reach } from '../src/sim/hitShapes';
+import { headParts, segmentHitsHead, pushOutOfHead, reach, baseHalf, segmentHitsBase, segmentHitsShape } from '../src/sim/hitShapes';
 import { build } from '../src/render/equipmentView';
 
 /** v0.3.43: shots and bodies follow the unit's real shape (the turning head / barrel stick out past its tiles). */
@@ -85,5 +85,51 @@ describe('shots and bodies hit the real shape (v0.3.43)', () => {
     m.keepInArena(m.commander);
     expect(Math.hypot(m.commander.x - (t.x + 0.5), m.commander.y - (t.y + 17))).toBeGreaterThan(1);
     void body;
+  });
+});
+
+describe('v0.3.72: the base is the model\'s own outline, not its floor tiles', () => {
+  for (const [kind, w, h] of [['rapidGunTurret', 2, 2], ['cannon', 3, 3], ['shieldWall', 3, 1]] as const) {
+    it(`${kind}: the base rectangle is the model's widest part outside its head, seen from above`, () => {
+      const g = build(kind, w, h, TEAM.ORANGE);
+      g.updateMatrixWorld(true);
+      const head = g.getObjectByName('head');
+      const box = new THREE.Box3();
+      g.traverse(o => {
+        if (!(o as THREE.Mesh).isMesh) return;
+        let inHead = false; for (let p: THREE.Object3D | null = o; p; p = p.parent) if (p === head) inHead = true;
+        if (!inHead) box.expandByObject(o);
+      });
+      const { hx, hz } = baseHalf(kind, w, h);
+      expect(Math.abs(hx - box.max.x)).toBeLessThan(0.05);
+      expect(Math.abs(hz - box.max.z)).toBeLessThan(0.05);
+      expect(hx).toBeLessThan(w * T / 2);   // smaller than its tiles: the old box was too big
+    });
+  }
+
+  it('a ball that just misses a Shield Wall\'s face flies past; one that just touches it stops there', () => {
+    const shoot = (dy: number) => {
+      const m = new Match({ bot: false, seed: 4 });
+      m.autoDeploy[TEAM.ORANGE] = false; m.autoDeploy[TEAM.LETTUCE] = false;
+      for (let r = 60; r <= 66; r++) for (let c = 28; c <= 40; c++) m.grid.setCell(c, r, TEAM.LETTUCE, 1);
+      m.points[TEAM.LETTUCE] = 20;
+      const wall = m.equipment.place(TEAM.LETTUCE, 'shieldWall', 33, 64)!;
+      const { hz } = baseHalf('shieldWall', wall.w, wall.h);
+      const y = wall.y + hz + 1.5 + dy;   // 1.5 = the ball's own size
+      const row = Math.floor((y - CONFIG.grid.originY) / T);
+      for (let c = 10; c <= 50; c++) m.grid.setCell(c, row, TEAM.ORANGE, 1);   // (nothing to paint on the way)
+      const hp = wall.hp;
+      m.spawnShot(TEAM.ORANGE, wall.x - 70, y, 1, 0, m.defs.rapidGun);
+      for (let i = 0; i < 30; i++) m.update(1 / 30);
+      return wall.hp < hp;
+    };
+    expect(shoot(0.3)).toBe(false);    // misses the face by 0.3 units: flies past
+    expect(shoot(-0.3)).toBe(true);    // touches it: stopped and the wall takes the hit
+  });
+
+  it('a cannon shell still lands on the tiles', () => {
+    const e = { kind: 'shieldWall', x: 0, y: 0, w: 3, h: 1, facing: 0 };
+    expect(segmentHitsShape(e, -40, 0, 40, 0)).not.toBeNull();
+    expect(segmentHitsBase(e, -40, 6.9, 40, 6.9)).toBeNull();   // past the wall's 6.72 half depth, inside its 7-unit tile
   });
 });

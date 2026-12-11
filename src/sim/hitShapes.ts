@@ -60,6 +60,44 @@ export function headParts(kind: string, w: number, h: number): Part[] {
   return [];
 }
 
+/**
+ * v0.3.72 THE BASE, AS THE MODEL HAS IT (Joshua: "the collision boxes are still too big… exact the same size and
+ * shape, off the object's surface"): seen from above, each unit's base is the model's own widest low part, not its
+ * floor tiles — Rapid Turret pad 92 % of its tiles, Cannon bottom step 94 %, Shield Wall 96 % (equipmentView.ts
+ * build()). A rectangle about the unit's centre, square to the room (bases don't turn). Straight shots stop on this
+ * and the head parts; cannon shells still land on the tiles.
+ */
+export function baseHalf(kind: string, w: number, h: number): { hx: number; hz: number } {
+  const T = CONFIG.grid.tile, k = kind === 'rapidGunTurret' ? 0.92 : kind === 'cannon' ? 0.94 : 0.96;
+  return { hx: (w * T * k) / 2, hz: (h * T * k) / 2 };
+}
+
+/** Where along a→b (0..1) it first touches the unit's base rectangle (padded), or null. */
+export function segmentHitsBase(e: HasHead, ax: number, ay: number, bx: number, by: number, pad = 0): number | null {
+  const { hx, hz } = baseHalf(e.kind, e.w, e.h);
+  let t0 = 0, t1 = 1;
+  for (const [o, d, lo, hi] of [[ax, bx - ax, e.x - hx - pad, e.x + hx + pad], [ay, by - ay, e.y - hz - pad, e.y + hz + pad]] as const) {
+    if (Math.abs(d) < 1e-9) { if (o < lo || o > hi) return null; continue; }
+    let u = (lo - o) / d, v = (hi - o) / d;
+    if (u > v) [u, v] = [v, u];
+    t0 = Math.max(t0, u); t1 = Math.min(t1, v);
+    if (t0 > t1) return null;
+  }
+  return t0;
+}
+
+/** v0.3.72 where along a→b it first touches ANY of the unit's shape (base or turning head / barrel), or null. */
+export function segmentHitsShape(e: HasHead, ax: number, ay: number, bx: number, by: number, pad = 0): number | null {
+  const a = segmentHitsBase(e, ax, ay, bx, by, pad), b = segmentHitsHead(e, ax, ay, bx, by, pad);
+  return a === null ? b : b === null ? a : Math.min(a, b);
+}
+
+/** The base's outline in the world (the dev "show hit outlines" view). */
+export function baseOutline(e: HasHead): { x: number; y: number }[] {
+  const { hx, hz } = baseHalf(e.kind, e.w, e.h);
+  return [{ x: e.x - hx, y: e.y - hz }, { x: e.x + hx, y: e.y - hz }, { x: e.x + hx, y: e.y + hz }, { x: e.x - hx, y: e.y + hz }];
+}
+
 /** How far a unit's shape reaches from its centre (cheap first check). */
 export function reach(e: HasHead): number {
   let r = Math.hypot(e.w, e.h) * CONFIG.grid.tile / 2;
