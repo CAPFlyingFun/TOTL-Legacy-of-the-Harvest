@@ -1,7 +1,7 @@
 {
   "name": "team-orange-vs-team-lettuce",
   "private": true,
-  "version": "0.3.66",
+  "version": "0.3.67",
   "type": "module",
   "scripts": {
     "dev": "vite",

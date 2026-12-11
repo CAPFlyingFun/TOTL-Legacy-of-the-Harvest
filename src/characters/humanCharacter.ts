@@ -77,6 +77,8 @@ export interface HumanLook {
 const UP = new THREE.Vector3(0, 1, 0);
 /** v0.3.48: how fast the gun comes back in once her hands are clear of her (metres a second), and an elbow's swing back (per second) */
 const STANDOFF_BACK = 0.04, SWING_BACK = 1.5;
+/** GAME TUNING v0.3.67: the gun's push out of her body waits this long (s) before easing back, and is followed this quickly (a second) */
+const STANDOFF_WAIT = 0.6, STANDOFF_GLIDE = 10;
 /** GAME TUNING v0.3.63: how quickly an elbow's swing clear of her body follows where it should be (a second) */
 const SWING_EASE = 10;
 /** v0.3.48: the furthest out the gun is ever held for that (metres) */
@@ -92,7 +94,7 @@ const LOW_CARRY_AFTER = 0.8;
  */
 const BLADE = (28 * Math.PI) / 180, BLADE_FEET = 0.7;
 /** GAME TUNING v0.3.59 the pre-battle ready stance (metres, bounces a second) */
-const READY = { width: 0.26, crouch: 0.035, bounce: 0.02, hz: 1.6 } as const;
+const READY = { width: 0.26, crouch: 0.035, bounce: 0.02, hz: 1 / 1.5 } as const;   // (v0.3.67: one up-and-down every 1.5 s, was 1.6 a second)
 
 // ---- shared weapon models and materials (one per weapon id and palette colour) ----
 const weaponMaterials = new Map<string, WeaponMaterials>();
@@ -180,6 +182,8 @@ export class HumanCharacter {
   private clear: BodyClear | null = null;
   /** v0.3.48: how much further out the gun is held to keep her hands clear of her (metres), and each elbow's swing (rad) */
   private standoff = new THREE.Vector3();   // (x forward along the aim, y up, z her left), metres
+  private standoffShown = new THREE.Vector3();   // v0.3.67 what the gun is drawn at (glides to standoff)
+  private standoffWait = 0;
   private swing = { L: 0, R: 0 };
   /** the way out of her skin where a hand was deepest (world) */
   private pushOut = new THREE.Vector3();
@@ -369,6 +373,7 @@ export class HumanCharacter {
   faceAll(yaw: number): void {
     this.legsShown = yaw; this.aimShown = yaw; this.aimIn = yaw;
     this.smooth.reset(yaw); this.bands.reset(yaw);
+    this.lowCarry = 1;   // (v0.3.67: the gun already carried low: easing down into it moved her arms ~6 cm at the start)
   }
   /** v0.3.60 where she is drawn (room units): where her steps have taken her, at most a short stride behind the game */
   private drawn: { x: number; y: number } | null = null;
@@ -731,7 +736,10 @@ export class HumanCharacter {
     const contact = this.bodyContact && near && !!this.clear && this.clear.samples > 0;
     // the gun's standoff eases back in when it can (a 3D offset: out of her skin, the way her skin faces where it touched)
     const so = this.standoff, len = so.length();
-    if (len > 0) so.multiplyScalar(Math.max(0, len - STANDOFF_BACK * dt) / len);
+    // (v0.3.67: it eases back only once nothing has pushed it for STANDOFF_WAIT: easing back every frame, it touched
+    //  again a few frames later and jumped out again, a sawtooth: the gun and her hands jittered ~0.2 cm every frame)
+    this.standoffWait = Math.max(0, this.standoffWait - dt);
+    if (len > 0 && this.standoffWait <= 0) so.multiplyScalar(Math.max(0, len - STANDOFF_BACK * dt) / len);
     let inside = 0;
     // v0.3.60 THE GUN GOES WITH HER SHOULDERS (GDM bodyTurn.ts: "which way her shoulders, arms and hands point (and her
     //   guns)"): her head turns to the aim first, then her shoulders bring her arms and the gun round with them (it had
@@ -748,8 +756,15 @@ export class HumanCharacter {
       const n = this.pushOut, fw = _v1.set(Math.sin(this.aimShown), 0, -Math.cos(this.aimShown)), lf = _v2.crossVectors(UP, fw).normalize();
       so.x += n.dot(fw) * (inside + 0.004); so.y += n.y * (inside + 0.004); so.z += n.dot(lf) * (inside + 0.004);
       if (so.length() > STANDOFF_MOST) so.setLength(STANDOFF_MOST);
+      this.standoffWait = STANDOFF_WAIT;
     }
     if (!contact) so.set(0, 0, 0);
+    // v0.3.67 the gun SHOWN glides to that standoff (STANDOFF_GLIDE a second) instead of jumping to it; her hands follow
+    {
+      const sh = this.standoffShown, k = 1 - Math.exp(-STANDOFF_GLIDE * dt);
+      if (sh.distanceTo(so) > 0.15) sh.copy(so); else sh.lerp(so, k);   // (a big jump, e.g. a new pose: straight there)
+      if (contact && sh.distanceToSquared(so) > 1e-8) { this.placeWeapon(gunYaw, sh); this.holdWeapon(f.reload); }
+    }
     this.shown.standoffCm = Math.round(so.length() * 1000) / 10;
     this.shown.insideCm = Math.round(inside * 1000) / 10;
 
