@@ -14,6 +14,7 @@
 // ------------------------------------------------------------
 import * as THREE from 'three';
 import { LIVE_KICKS, type LiveSkin } from './liveSkin';
+import { BREATH } from './breath';
 
 /** GAME TUNING (seconds, metres, belly %). */
 export const KICK_SIM = {
@@ -30,7 +31,7 @@ export const KICK_SIM = {
   /** where on her belly (her rest frame: y up from the floor, z forward): height band and how far round her front */
   low: 0.82, high: 1.16, round: 0.75,
   /** BREATHING: a breath's length standing and moving (s), and how far her chest and belly rise (m) */
-  breathStill: 4.2, breathMoving: 2.6, chest: 0.0035, belly: 0.0028,
+  breathStill: 4.2, breathMoving: 2.6, chest: 0.0035, belly: 0.0028,   // (× BREATH.scale: v0.3.63)
 } as const;
 
 interface Kick { slot: number; t: number; out: number; at: THREE.Vector4; dir: THREE.Vector4; vertex: number }
@@ -56,7 +57,7 @@ export class KickSim {
     const s = this.skin;
     // breathing (always)
     this.breath = (this.breath + dt / (moving ? KICK_SIM.breathMoving : KICK_SIM.breathStill)) % 1;
-    s.breath.value.set(0.5 - 0.5 * Math.cos(this.breath * Math.PI * 2), KICK_SIM.chest, KICK_SIM.belly, 0);
+    s.breath.value.set(0.5 - 0.5 * Math.cos(this.breath * Math.PI * 2), KICK_SIM.chest * BREATH.scale, KICK_SIM.belly * BREATH.scale, 0);
     if (own) {
       // her live body's own kicks: each new one told to her too (the nearest point of her belly's front to it)
       this.kicks.length = 0;

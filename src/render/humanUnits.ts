@@ -51,7 +51,7 @@ export class HumanUnits {
   live: import('../characters/live/liveSession').LiveSession | null = null;
   renderer: THREE.WebGLRenderer | null = null;
   /** The competitor who gets the live body: you, when you play a pregnant woman (v0.3.58: nobody else). */
-  liveFor(m: Match): Commander | null { return liveCompetitor(m, (cm) => this.lookOf(cm)); }
+  liveFor(m: Match): Commander | null { return LIVE_IN_MATCHES ? liveCompetitor(m, (cm) => this.lookOf(cm)) : null; }
   /** v0.3.58: is this competitor a pregnant Mary (a live body's shape: live for you, frozen for the others)? */
   private shaped(cm: Commander): boolean { const l = this.lookOf(cm); return l.character === 'mary' && l.pregnant; }
   /** v0.3.58: what the start screen still waits for from the live body ('' = nothing) */
@@ -175,7 +175,8 @@ export class HumanUnits {
         const { keptShape } = await import('../characters/live/shapeCache');
         const k = await keptShape(l.belly, l.pregnant);
         if (k) ch.setLiveShape(k.points, k.normals);
-        if (mine || !k) targets.push({ ch, belly: l.belly, pregnant: l.pregnant, frozen: !mine, kept: !!k });
+        const live = mine && LIVE_IN_MATCHES;
+        if (live || !k) targets.push({ ch, belly: l.belly, pregnant: l.pregnant, frozen: !live, kept: !!k });
       }
       if (job !== this.preparing || this.inPlay()) { player.dispose(); opponent.dispose(); return; }
       // (v0.3.62, Joshua: the live body is NOT opened here: opening it stops the page for a few seconds and the menu
@@ -302,6 +303,7 @@ export class HumanUnits {
       const first = cm === this.firstPerson;
       e.ch.view = first ? 'first' : 'third'; e.ch.hideHead = first;
       e.ch.relaxed = this.presenting;
+      if (this.presenting) e.ch.faceAll(cm.entity.facing || 0);   // v0.3.63: no twist on the pre-battle screen
       e.ch.update({
         dt, x: p.x, y: p.y, aim: cm.entity.facing || 0, shot,
         reload: w.reloading ? w.reloadProgress : null,
@@ -313,6 +315,14 @@ export class HumanUnits {
 }
 
 /** v0.3.58: who gets the live body: you, when you play a pregnant woman; nobody else (the others are frozen). */
+/**
+ * v0.3.63 (Joshua): NO LIVE BODY IN MATCHES OR LOADING SCREENS. A match has plenty going on; every pregnant Mary is
+ * drawn frozen, breathing (like Anthill Airways), in her shape kept on the device. The live body opens only to read a
+ * shape not kept yet (the first time a belly size is used: behind the loading screen, then closed), never to follow
+ * her. The live body itself and its code stay, for the farm/house room to come. true = yours live again in matches.
+ */
+export const LIVE_IN_MATCHES = false;
+
 export function liveCompetitor(m: Pick<Match, 'commanders' | 'player'>, lookOf: (cm: Commander) => CompetitorLook): Commander | null {
   const ok = (cm: Commander) => { const l = lookOf(cm); return l.character === 'mary' && l.pregnant; };
   return m.commanders.find(cm => cm === m.player && ok(cm)) ?? null;

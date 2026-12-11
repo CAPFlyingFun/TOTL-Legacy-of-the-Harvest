@@ -77,6 +77,8 @@ export interface HumanLook {
 const UP = new THREE.Vector3(0, 1, 0);
 /** v0.3.48: how fast the gun comes back in once her hands are clear of her (metres a second), and an elbow's swing back (per second) */
 const STANDOFF_BACK = 0.04, SWING_BACK = 1.5;
+/** GAME TUNING v0.3.63: how quickly an elbow's swing clear of her body follows where it should be (a second) */
+const SWING_EASE = 10;
 /** v0.3.48: the furthest out the gun is ever held for that (metres) */
 const STANDOFF_MOST = 0.15;
 /** a clip change fades over this long (seconds) */
@@ -358,6 +360,14 @@ export class HumanCharacter {
   private readyT = Math.random() * 10;
   /** v0.3.62 the game's aim, filtered (what her turning follows) */
   private aimIn: number | null = null;
+  /**
+   * v0.3.63 the pre-battle screen: legs, body, head and gun all facing one way at once (no twist left over from where
+   * she was aiming in the arena: turned to face the camera with it, her head and gun pointed off to the side).
+   */
+  faceAll(yaw: number): void {
+    this.legsShown = yaw; this.aimShown = yaw; this.aimIn = yaw;
+    this.smooth.reset(yaw); this.bands.reset(yaw);
+  }
   /** v0.3.60 where she is drawn (room units): where her steps have taken her, at most a short stride behind the game */
   private drawn: { x: number; y: number } | null = null;
   private reloadTilt = 0;
@@ -1243,6 +1253,10 @@ export class HumanCharacter {
           if (cost < best - 1e-4) { best = cost; chosen = deg; }
         }
       }
+      // v0.3.63 THE ELBOW'S SWING GLIDES (Joshua: "an up and down jitter"): the search's answer can jump ~10° from one
+      //   frame to the next while she stands (34 → 30 → 37 → 40…), moving her arm and pushing the gun with it; it is
+      //   followed smoothly instead (SWING_EASE a second), so her arm settles where the search keeps pointing
+      if (Math.abs(chosen) > 1e-3 || Math.abs(prev) > 1e-3) chosen = prev + (chosen - prev) * (1 - Math.exp(-SWING_EASE * Math.max(1e-3, this.frameDt)));
       this.swing[side] = (chosen * Math.PI) / 180;
       this.shown.swingDeg[side] = Math.round(chosen);
       if (Math.abs(chosen) > 1e-3) this.swingElbow(side, at(chosen, new THREE.Vector3()), W);
