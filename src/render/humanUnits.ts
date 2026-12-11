@@ -51,10 +51,7 @@ export class HumanUnits {
   live: import('../characters/live/liveSession').LiveSession | null = null;
   renderer: THREE.WebGLRenderer | null = null;
   /** The competitor who gets the live body: you, when you play a pregnant woman; otherwise the other, if she is one. */
-  liveFor(m: Match): Commander | null {
-    const ok = (cm: Commander) => { const l = this.lookOf(cm); return l.character === 'mary' && l.pregnant; };
-    return m.commanders.find(cm => cm === m.player && ok(cm)) ?? m.commanders.find(ok) ?? null;
-  }
+  liveFor(m: Match): Commander | null { return liveCompetitor(m, (cm) => this.lookOf(cm)); }
   private layer: THREE.Object3D | null = null;
   private building = 0;
   private readonly shadow: { geometry: THREE.BufferGeometry; material: THREE.Material };
@@ -175,6 +172,12 @@ export class HumanUnits {
       if (liftOf) e.ch.root.position.y = liftOf(cm);   // v0.3.44: standing on a base floor
     }
   }
+}
+
+/** v0.3.56: who gets the one live body: you, when you play a pregnant woman; otherwise the first other who is one. */
+export function liveCompetitor(m: Pick<Match, 'commanders' | 'player'>, lookOf: (cm: Commander) => CompetitorLook): Commander | null {
+  const ok = (cm: Commander) => { const l = lookOf(cm); return l.character === 'mary' && l.pregnant; };
+  return m.commanders.find(cm => cm === m.player && ok(cm)) ?? m.commanders.find(ok) ?? null;
 }
 
 /** How many screen pixels one metre across is, at a character's chest (works for the top and the tactical camera). */

@@ -15,6 +15,9 @@ import type * as THREE from 'three';
 import type { HumanCharacter } from '../humanCharacter';
 import type { LiveBody } from './liveBody';
 
+/** How many times a second the live body is stepped while awake. */
+export const LIVE_HZ = 20;
+
 export type LiveState = 'opening' | 'awake' | 'frozen' | 'failed' | 'closed';
 
 export class LiveSession {
@@ -32,7 +35,14 @@ export class LiveSession {
   last: import('./liveBody').LiveShape | null = null;
   get pointsAtBase(): Float32Array | null { return this.body?.pointsAtBase ?? null; }
   get weightsAtBase(): Readonly<Record<string, number>> | null { return this.body?.weightsAtBase ?? null; }
+  /** (tests) the builder's shader moves now */
+  shaderMoves(): Float32Array | null { return this.body?.shaderMoves() ?? null; }
+  /** (tests) the builder's game-skin weights at a belly */
+  gameWeights(b: number): Record<string, number> | null { return this.body?.gameWeights(b) ?? null; }
+  /** (tests) the hidden room's scene */
+  get roomScene(): THREE.Scene | null { return this.body?.roomScene ?? null; }
   private closed = false;
+  private owed = 0;
   private belly: number;
   private pregnant: boolean;
 
@@ -60,7 +70,12 @@ export class LiveSession {
     if (!b || !skin || this.closed) return;
     if (!running) { if (this.state === 'awake') { this.state = 'frozen'; skin.setKicks(null, null); } return; }
     this.state = 'awake';
-    this.stepMs += (b.step(Math.min(dt, 0.1)) - this.stepMs) / 20;
+    // (at most LIVE_HZ steps a second: a step of the builder's whole room took 30-50 ms on the test machine, too much
+    //  for every frame; her kicks and springs are slow enough for this)
+    this.owed += dt;
+    if (this.owed < 1 / LIVE_HZ) return;
+    const step = Math.min(this.owed, 0.1); this.owed = 0;
+    this.stepMs += (b.step(step) - this.stepMs) / 10;
     const shape = b.takeShape();
     if (shape) { this.ch.applyLive(shape, b.pointsAtBase, b.weightsAtBase); this.readings++; this.last = { ...shape, points: shape.points.slice() }; }
     skin.setKicks(b.kickAt, b.kickDir);

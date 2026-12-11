@@ -41,10 +41,6 @@ export class LiveSkin {
   private base: Float32Array; private baseNormal: Float32Array;
   /** true once the live body has given her its shape */
   live = false;
-  /** the highest of her points' numbers in the builder's body file, and how many of hers are past the live body's last */
-  readonly maxSource: number;
-  outside = 0;
-  private padNow: Float32Array | null = null; private padBase: Float32Array | null = null;
   /** bytes kept in the page for her shapes (body shapes + belly keys) */
   readonly bytes: number;
 
@@ -84,8 +80,6 @@ export class LiveSkin {
     this.base = (b.geometry.getAttribute('position').array as Float32Array).slice();
     this.baseNormal = (b.geometry.getAttribute('normal').array as Float32Array).slice();
     this.bytes = this.shapes.bytes + keyBytes + this.base.byteLength * 2;
-    let mx = 0; for (const v of this.shapes.sourceIndex) mx = Math.max(mx, v);
-    this.maxSource = mx;
   }
 
   /** Before the live body opens: her shape at a belly as mary.glb has it (its belly keys blended). */
@@ -112,54 +106,71 @@ export class LiveSkin {
   /**
    * HER POINTS FOUND AGAIN ON THE LIVE BODY (measured 2026-12-10): the export numbers each of her points as GDM's live
    * body (builder v0.9.79) numbered it; the builder's newer main numbers its skin's points differently (the same body
-   * file, the same places, other numbers: her point 5,000 was its 13,260 there and is 13,259 here). So, once, when her
-   * live body has opened at her base, each of her points is matched to the live point in the same place (the nearest,
-   * within a hash of 2 mm cells): `sourceIndex` rewritten in place. How many matched exactly (under 0.5 mm) is kept.
+   * file, the same places, other numbers: her point 5,000 was its 13,260 there and is 13,259 here), and lays a few
+   * places of her (round her belly and navel) a little differently at her base. So, once, when her live body has opened
+   * at her base, each of her points is found on it by PLACE: where a live point sits exactly where hers does (under
+   * 0.5 mm), that one; elsewhere the four nearest within 4 cm, each counted by how near it is, so neighbours move
+   * together (one nearest point alone left small steps between neighbours: jagged stripes on her suit).
    */
-  remap(pointsAtBase: Float32Array): void {
-    if (this.remapped) return;
-    this.remapped = true;
-    const src = this.shapes.sourceIndex, P = this.base, n = pointsAtBase.length / 3, cell = 0.002;
+  private follow: { at: Uint32Array; w: Float32Array } | null = null;
+  matched: { exact: number; near: number; none: number } | null = null;
+  private remap(pointsAtBase: Float32Array): void {
+    if (this.follow) return;
+    const P = this.base, nv = P.length / 3, n = pointsAtBase.length / 3, cell = 0.004;
     const key = (x: number, y: number, z: number) => `${Math.floor(x / cell)},${Math.floor(y / cell)},${Math.floor(z / cell)}`;
     const grid = new Map<string, number[]>();
     for (let i = 0; i < n; i++) { const k = key(pointsAtBase[i * 3], pointsAtBase[i * 3 + 1], pointsAtBase[i * 3 + 2]); let c = grid.get(k); if (!c) grid.set(k, c = []); c.push(i); }
-    let exact = 0, near = 0, far = 0;
-    for (let v = 0; v < src.length; v++) {
+    const at = new Uint32Array(nv * 4), w = new Float32Array(nv * 4);
+    let exact = 0, near = 0, none = 0;
+    const best: { d: number; i: number }[] = [];
+    for (let v = 0; v < nv; v++) {
       const x = P[v * 3], y = P[v * 3 + 1], z = P[v * 3 + 2];
       const cx = Math.floor(x / cell), cy = Math.floor(y / cell), cz = Math.floor(z / cell);
-      let best = Infinity, bi = -1;
-      for (let r = 1; r <= 6 && bi < 0; r += 5) {   // (the 27 cells round it; then, missing, a wider look)
-        for (let i = -r; i <= r; i++) for (let j = -r; j <= r; j++) for (let k = -r; k <= r; k++) {
-          const c = grid.get(`${cx + i},${cy + j},${cz + k}`); if (!c) continue;
-          for (const q of c) { const d = (pointsAtBase[q * 3] - x) ** 2 + (pointsAtBase[q * 3 + 1] - y) ** 2 + (pointsAtBase[q * 3 + 2] - z) ** 2; if (d < best) { best = d; bi = q; } }
+      best.length = 0;
+      for (const r of [1, 3, 10]) {
+        best.length = 0;
+        for (let a = -r; a <= r; a++) for (let b = -r; b <= r; b++) for (let c = -r; c <= r; c++) {
+          const list = grid.get(`${cx + a},${cy + b},${cz + c}`); if (!list) continue;
+          for (const q of list) {
+            const d = Math.hypot(pointsAtBase[q * 3] - x, pointsAtBase[q * 3 + 1] - y, pointsAtBase[q * 3 + 2] - z);
+            if (d > 0.04) continue;
+            if (best.length < 4) { best.push({ d, i: q }); best.sort((p, o) => p.d - o.d); }
+            else if (d < best[3].d) { best[3] = { d, i: q }; best.sort((p, o) => p.d - o.d); }
+          }
         }
+        if (best.length >= 4 || (best.length && best[0].d < 0.0005)) break;
       }
-      if (bi < 0) { far++; src[v] = n; continue; }   // (no live point within 12 mm: no point moves of its own, its weights alone)
-      src[v] = bi;
-      if (best < 0.0005 ** 2) exact++; else near++;
+      if (!best.length) { none++; continue; }
+      if (best[0].d < 0.0005) { at[v * 4] = best[0].i; w[v * 4] = 1; exact++; continue; }
+      let sum = 0; for (const b of best) sum += 1 / (b.d + 0.0005);
+      best.forEach((b, k) => { at[v * 4 + k] = b.i; w[v * 4 + k] = 1 / (b.d + 0.0005) / sum; });
+      near++;
     }
-    this.matched = { exact, near, far };
+    this.follow = { at, w };
+    this.matched = { exact, near, none };
   }
-  private remapped = false;
-  /** how her points matched the live body's (remap) */
-  matched: { exact: number; near: number; far: number } | null = null;
 
+  /** A settled reading of her live body: her exact shape. */
   applyLive(shape: LiveShape, pointsAtBase: Float32Array, weightsAtBase?: Readonly<Record<string, number>>): void {
     this.remap(pointsAtBase);
     if (weightsAtBase) for (const [name, w] of Object.entries(weightsAtBase)) this.meta.baseWeights[name] = w;
-    // (a few of her points are numbered past the live body's last one -- 115,712 against its 115,710: measured
-    //  2026-12-10 -- and so have no live point to follow: they keep her shape from the weights alone, their point
-    //  moves read as none)
-    let mxs = 0; for (const v of this.shapes.sourceIndex) if (v > mxs) mxs = v;
-    const need = (mxs + 1) * 3;
-    let now = shape.points, base = pointsAtBase;
-    if (now.length < need) {
-      if (!this.padNow || this.padNow.length !== need) { this.padNow = new Float32Array(need); this.padBase = new Float32Array(need); }
-      this.padNow.fill(0); this.padNow.set(now); this.padBase!.fill(0); this.padBase!.set(base);
-      now = this.padNow; base = this.padBase!;
-      if (!this.outside) { const last = shape.points.length / 3; for (const v of this.shapes.sourceIndex) if (v >= last) this.outside++; }
+    // her body shapes (WITH her motion shapes, her bump's resting tilt among them: GDM leaves them out because its own
+    // motion moves them; TOTL has no belly motion of its own, so the builder's resting tilt is hers too)...
+    this.shapes.apply(shape.weights, null, null, true);
+    // ...and the points the live body moves itself, followed as found by `remap` (the export's toExport: identity)
+    const f = this.follow!, P = this.body.geometry.getAttribute('position') as THREE.BufferAttribute, A = P.array as Float32Array;
+    const now = shape.points, m = this.meta.toExport, nv = A.length / 3;
+    for (let v = 0; v < nv; v++) {
+      let dx = 0, dy = 0, dz = 0;
+      for (let k = 0; k < 4; k++) {
+        const wk = f.w[v * 4 + k]; if (!wk) continue;
+        const s = f.at[v * 4 + k] * 3;
+        dx += wk * (now[s] - pointsAtBase[s]); dy += wk * (now[s + 1] - pointsAtBase[s + 1]); dz += wk * (now[s + 2] - pointsAtBase[s + 2]);
+      }
+      if (!dx && !dy && !dz) continue;
+      A[v * 3] += m[0] * dx + m[3] * dy + m[6] * dz; A[v * 3 + 1] += m[1] * dx + m[4] * dy + m[7] * dz; A[v * 3 + 2] += m[2] * dx + m[5] * dy + m[8] * dz;
     }
-    this.shapes.apply(shape.weights, now, base);
+    P.needsUpdate = true;
     this.body.geometry.computeBoundingSphere();
     this.live = true;
   }

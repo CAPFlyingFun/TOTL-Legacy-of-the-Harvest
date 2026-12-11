@@ -21,6 +21,9 @@ import { KICKS } from '@ccbs/sarahlab/softBody';
 import { HAIR_STYLE_NONE } from '@ccbs/sarahlab/hairStyles';
 import { readPregnancy } from '@ccbs/sarahlab/pregnancy';
 import { navelOffsetOf } from '@ccbs/sarahlab/navelSoft';
+import { jiggleOf, jiggleAt } from '@ccbs/sarahlab/softBody';
+import { gameShapeWeights } from '@ccbs/sarahlab/gameSkin/gameShapes';
+import { parseShape } from '@ccbs/actor/bodyShape';
 import { SARAH_LAB_ACTION, SARAH_LAB_FIELD } from '@ccbs/sarahlab/sarahLabTool';
 import type { CharacterBook } from '@ccbs/sarahlab/characterSaves';
 import { openCcbsRoom, type CcbsRoom } from './ccbsRoom';
@@ -64,6 +67,12 @@ export interface LiveBody {
   takeShape(): LiveShape | null;
   /** Seconds it took to open. */
   readonly openedIn: number;
+  /** The builder's own rule for a game skin's shape weights at a belly (gameSkin/gameShapes.ts), for her body controls. */
+  gameWeights(belly: number): Record<string, number>;
+  /** (tests) how far the builder's shader moves each of her points now, as its own CPU readers add it (jiggleAt). */
+  shaderMoves(): Float32Array | null;
+  /** The hidden room's own scene (never drawn by the game: for a test that draws it to check her shape against it). */
+  readonly roomScene: THREE.Scene;
   dispose(): void;
 }
 
@@ -126,6 +135,12 @@ export async function openLiveBody(renderer: THREE.WebGLRenderer, belly: number,
       const k = navel.out.value, d = navel.delta, n = Math.min(position.count, Math.floor(d.length / 4));
       for (let v = 0; v < n; v++) { const o = v * 4; if (d[o] || d[o + 1] || d[o + 2]) { points[v * 3] += k * d[o]; points[v * 3 + 1] += k * d[o + 1]; points[v * 3 + 2] += k * d[o + 2]; } }
     }
+    // HER WOMB'S PUSH (builder v0.9.93, measured 2026-12-10): the builder fits her womb and baby inside her and pushes
+    // her skin out round them in its shader (softBody.ts `setPush`: the push laid on her points, geometry units, three a
+    // point). At 200 % this is most of her belly (it was missing: her belly came out far smaller than the builder's).
+    // Its resting push is read here as the builder's own CPU readers read it (`jiggleAt`'s `push`), her springs left out.
+    const jig = jiggleOf(body);
+    if (jig && jig.push.length >= position.count * 3) { const q = jig.push; for (let i = 0; i < position.count * 3; i++) points[i] += q[i]; }
     return { belly, pregnant, weights, points };
   };
   // (her skin's own points are in her body file's units, metres: the room scales her model by 100 to its centimetres,
@@ -140,7 +155,19 @@ export async function openLiveBody(renderer: THREE.WebGLRenderer, belly: number,
   const later = new Float32Array(base.points.length);
   const readSoon = () => { readAt = SHAPE_SETTLE.map((s) => clock + s); };
   return {
-    kickAt, kickDir, pointsAtBase: base.points, weightsAtBase: base.weights, openedIn: (performance.now() - began) / 1000,
+    kickAt, kickDir, pointsAtBase: base.points, weightsAtBase: base.weights, roomScene: room.scene,
+    shaderMoves: () => {
+      const j = jiggleOf(body); if (!j) return null;
+      const P = body.geometry.getAttribute('position'), M = body.geometry.morphAttributes.position ?? [], inf = body.morphTargetInfluences ?? [];
+      const out = new Float32Array(P.count * 3), o = { x: 0, y: 0, z: 0 };
+      for (let v = 0; v < P.count; v++) {
+        let x = P.getX(v), y = P.getY(v), z = P.getZ(v);
+        for (let t = 0; t < M.length; t++) { const w = inf[t]; if (w) { x += M[t].getX(v) * w; y += M[t].getY(v) * w; z += M[t].getZ(v) * w; } }
+        jiggleAt(j, v, o, x, y, z); out[v * 3] = o.x; out[v * 3 + 1] = o.y; out[v * 3 + 2] = o.z;
+      }
+      return out;
+    },
+    gameWeights: (b: number) => gameShapeWeights(b, parseShape(String((MARY_BODY as { shape?: unknown }).shape ?? ''))), openedIn: (performance.now() - began) / 1000,
     takeShape(): LiveShape | null { const s = fresh; fresh = null; return s; },
     step(dt: number): number {
       if (disposed) return 0;

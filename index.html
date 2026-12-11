@@ -991,13 +991,13 @@
   }
   /* v0.3.32 camera follow button: On / Auto / Off; dimmed while Auto is paused */
   #follow-toggle { white-space: nowrap; border-color: #38d9fa; color: #bff3ff }
-  /* v0.3.55 camera styles: CAM (tap = next, hold = the list) */
+  /* v0.3.56 camera styles: CAM (tap = next, hold = the list) */
   #cam-toggle { display: flex; flex-direction: column; align-items: center; justify-content: center; line-height: 1.05; padding: 2px 6px; min-width: 48px; border-color: #ffd23a; color: #ffe89a }
   #cam-toggle.hidden { display: none }
   #cam-toggle small { font-size: 8px; font-weight: 700; color: #fff; opacity: .9; white-space: nowrap }
   .cam-menu { position: absolute; right: 7px; top: 44px; z-index: 30; display: grid; grid-template-columns: 1fr 1fr; gap: 4px; padding: 6px; background: rgba(6, 16, 28, .94); border: 1px solid #36c8ff; border-radius: 10px; box-shadow: 0 6px 18px rgba(0,0,0,.5) }
   .cam-menu button { min-height: 32px; padding: 4px 8px; font-size: 11px; text-align: left }
-  /* v0.3.55 crosshair (Manual, shoulder / first person): where the shots go */
+  /* v0.3.56 crosshair (Manual, shoulder / first person): where the shots go */
   .crosshair { position: absolute; left: 50%; top: 50%; width: 26px; height: 26px; margin: -13px 0 0 -13px; pointer-events: none; z-index: 6;
    background: radial-gradient(circle, #fff 0 2px, transparent 2.5px), linear-gradient(#fff, #fff) center 0 / 2px 8px no-repeat, linear-gradient(#fff, #fff) center 100% / 2px 8px no-repeat, linear-gradient(#fff, #fff) 0 center / 8px 2px no-repeat, linear-gradient(#fff, #fff) 100% center / 8px 2px no-repeat;
    filter: drop-shadow(0 0 1.5px #000) drop-shadow(0 0 1px #000) }
@@ -3015,7 +3015,7 @@
   <div class="sp-art"></div>
   <div class="sp-load"><div class="sp-bar"><i id="sp-fill"></i></div><b class="sp-t1" id="sp-text">Loading…</b><span class="sp-t2" id="sp-sub">Loading game systems… 0%</span></div>
   <div class="sp-black" id="sp-black"></div>
-  <div class="sp-ver" id="sp-ver">v0.3.55</div>
+  <div class="sp-ver" id="sp-ver">v0.3.56</div>
  </div>
  <main class="app" id="app">
   <header class="top" id="top">
@@ -3030,7 +3030,7 @@
   <section id="home" class="screen home active">
    <div class="hero" role="img" aria-label="Team Orange versus Team Lettuce, futuristic arena artwork from approved concept"></div>
    <div class="home-menu"><button class="menu orange" data-go="campaign"><span class="mi">⚑</span><span class="mt"><strong>Campaign</strong><small>Battle through story operations</small></span><span class="arrow">›</span></button><button class="menu green" data-go="quick"><span class="mi">⚔</span><span class="mt"><strong>Quick Battle</strong><small>Jump into a territory battle</small></span><span class="arrow">›</span></button><button class="menu purple" data-go="upgrades"><span class="mi">⬡</span><span class="mt"><strong>Upgrades</strong><small>Research and strengthen your team</small></span><span class="arrow">›</span></button><button class="menu blue" data-go="settings"><span class="mi">⚙</span><span class="mt"><strong>Settings</strong><small>Customize your experience</small></span><span class="arrow">›</span></button></div>
-   <div class="foot">HD retro tactical · <span id="build-version">v0.3.55</span> · 3D arena</div>
+   <div class="foot">HD retro tactical · <span id="build-version">v0.3.56</span> · 3D arena</div>
   </section>
   <section id="campaign" class="screen">
    <header class="head"><button class="iconbtn" data-back aria-label="Back">‹</button>
@@ -3185,7 +3185,7 @@
      <div class="setting-page" data-setting-page="account">
       <div class="panel">
        <h2>⟳ App updates</h2>
-       <div class="setting-row"><span>Installed version</span><strong id="app-version">v0.3.55</strong></div>
+       <div class="setting-row"><span>Installed version</span><strong id="app-version">v0.3.56</strong></div>
        <p class="muted" id="update-status" role="status">Checks automatically when the app opens, when you come back to it, and every 30 minutes.</p><button class="primary cyan full" id="check-updates">Check for updates</button>
       </div>
       <div class="panel">
