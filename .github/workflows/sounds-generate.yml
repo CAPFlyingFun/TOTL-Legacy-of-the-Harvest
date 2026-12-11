@@ -1,0 +1,91 @@
+name: Generate TOTL sounds
+
+# MANUAL ONLY (v0.3.71): never triggered by a push, because a run can spend ElevenLabs
+# credits. Start it from the Actions tab (or Claude starts it). The sounds it makes are
+# committed to the work branch, never to main: nothing reaches the live game until a
+# version is pushed to main as usual. Based on TMB-Story's audio-generate.yml.
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: 'What to do'
+        required: true
+        default: 'dry-run'
+        type: choice
+        options:
+          - dry-run    # list what would be made; makes no request, costs nothing
+          - missing    # make only sounds that are missing or whose prompt/length changed
+          - force      # make every chosen sound again
+      only:
+        description: 'Optional: only these sounds, e.g. rapid-gun-shot,paint-splat (blank = all)'
+        required: false
+        default: ''
+      branch:
+        description: 'Branch to read the sound list from and commit the sounds to'
+        required: true
+        default: 'claude/typescript'
+
+concurrency:
+  group: totl-sounds
+  cancel-in-progress: false
+
+jobs:
+  sounds:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.branch }}
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Offline tests (a fake ElevenLabs; no request, no credits)
+        run: python3 scripts/test_sounds.py
+
+      - name: What would be made
+        run: python3 scripts/sounds.py plan --only "${{ inputs.only }}" ${{ inputs.mode == 'force' && '--force' || '' }}
+
+      - name: Make the sounds
+        id: make
+        if: inputs.mode != 'dry-run'
+        # continue-on-error so the sounds already paid for are still committed when one fails;
+        # the last step marks the run failed afterwards
+        continue-on-error: true
+        env:
+          # The only place the secret is used: in this process's environment, never in a file or a log.
+          ELEVENLABS_API_KEY: ${{ secrets.ELEVENLABS_API_KEY }}
+        run: python3 scripts/sounds.py generate --only "${{ inputs.only }}" ${{ inputs.mode == 'force' && '--force' || '' }}
+
+      - name: Check that no secret reached the files
+        if: inputs.mode != 'dry-run'
+        env:
+          ELEVENLABS_API_KEY: ${{ secrets.ELEVENLABS_API_KEY }}
+        run: |
+          if [ -n "${ELEVENLABS_API_KEY:-}" ] && grep -rqF "$ELEVENLABS_API_KEY" --exclude-dir=.git . 2>/dev/null; then
+            echo "::error::The API key appears in the files. Refusing to commit."
+            exit 1
+          fi
+          echo "No secret in the files."
+
+      - name: Commit the sounds
+        if: inputs.mode != 'dry-run'
+        run: |
+          git config user.name  "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add public/audio/sfx sounds/generated.json
+          if git diff --cached --quiet; then
+            echo "Nothing new: every sound was already made."
+          else
+            git commit -m "Generate TOTL sounds (${{ inputs.mode }}${{ inputs.only != '' && format(': {0}', inputs.only) || '' }})"
+            git push origin HEAD:${{ inputs.branch }}
+          fi
+
+      - name: Report a failed sound
+        if: always() && steps.make.outcome == 'failure'
+        run: |
+          echo "::error::Some sounds failed. Everything that was made has been committed; run again to retry only what is missing."
+          exit 1
