@@ -1,30 +1,150 @@
 {
   "_about": "TOTL sound effects. Each entry is generated ONCE by the 'Generate TOTL sounds' Action (ElevenLabs) into public/audio/sfx/<id>.mp3. Change a prompt, length or loop and only that sound is made again. seconds: 0.5-30. loop: a sound that repeats seamlessly (ambience, engines).",
+  "_kept": {
+    "rapid-gun-reload-short.mp3": {
+      "note": "The first reload (1.6 s), kept on hold with the 5 s rapid-gun-reload.mp3 while the reload animation is reworked (Joshua, 2026-12-11). Not made by the Action; nothing re-makes or deletes it.",
+      "seconds": 1.6,
+      "credits": 16,
+      "prompt": "Sci-fi paint blaster reload: magazine clicks out, new paint canister slides in and locks with a satisfying mechanical clack, close up, video game"
+    }
+  },
   "model": "eleven_text_to_sound_v3",
   "outputFormat": "mp3_44100_128",
   "promptInfluence": 0.5,
   "sounds": [
-    { "id": "rapid-gun-shot", "group": "weapons", "seconds": 0.6, "prompt": "Single shot from a futuristic compressed-air paint blaster, punchy pneumatic thwip with a wet paint pellet release, clean, no echo, video game sound effect" },
-    { "id": "rapid-gun-reload", "group": "weapons", "seconds": 5, "prompt": "Slow deliberate 5 second sci-fi paint blaster reload in order: at the start a magazine release click and the empty paint canister sliding out, then quiet cloth and gear handling as it is swapped at the belt, a soft rattle of a fresh canister, then the new canister sliding into the gun and locking with a solid mechanical clack near the end, finishing with a short soft ready click, close up, no music, video game" },
-    { "id": "rapid-gun-empty", "group": "weapons", "seconds": 0.5, "prompt": "Dry trigger click of an empty sci-fi paint blaster, small hollow plastic click, video game" },
-    { "id": "paint-splat", "group": "paint", "seconds": 0.6, "prompt": "Paint pellet hitting a hard metal floor and bursting, short wet juicy splat, video game sound effect" },
-    { "id": "tile-capture", "group": "paint", "seconds": 0.7, "prompt": "Bright cheerful sci-fi chime as a floor tile changes team color, soft shimmering pop with a rising sparkle, arcade game" },
-    { "id": "tile-steal", "group": "paint", "seconds": 0.8, "prompt": "Floor tile flipped from the enemy team's color, quick swooshing color-wipe with a playful zap, arcade game" },
-    { "id": "turret-shot", "group": "units", "seconds": 0.5, "prompt": "Small automatic sci-fi turret firing one paint round, crisp mechanical pop with a short servo whir, video game" },
-    { "id": "turret-deploy", "group": "units", "seconds": 1.5, "prompt": "Compact robotic turret unfolding and locking into place, hydraulic hiss, servo motors, metal clunk, sci-fi video game" },
-    { "id": "cannon-shot", "group": "units", "seconds": 1.2, "prompt": "Heavy sci-fi paint cannon firing, deep thump with a big wet paint ball launching, low boom, video game" },
-    { "id": "cannon-impact", "group": "units", "seconds": 1.2, "prompt": "Large paint ball exploding on impact over a wide area, heavy splash with splatter raining down, video game" },
-    { "id": "shield-wall-up", "group": "units", "seconds": 1.2, "prompt": "Energy shield wall powering up, rising electric hum into a solid force-field shimmer, sci-fi video game" },
-    { "id": "shield-hit", "group": "units", "seconds": 0.6, "prompt": "Paint pellet striking an energy shield, short electric deflection zap with a soft ripple, sci-fi video game" },
-    { "id": "scout-move", "group": "units", "seconds": 4, "loop": true, "prompt": "Small fast hovering scout robot moving, light electric whir and soft hover hum, steady, seamless loop" },
-    { "id": "unit-destroyed", "group": "units", "seconds": 1.5, "prompt": "Small robot unit breaking apart, electric sparks, metal parts clattering, short power-down whine, video game" },
-    { "id": "countdown-beep", "group": "match", "seconds": 0.5, "prompt": "Clean digital countdown beep for a sports arena scoreboard, single short tone, video game" },
-    { "id": "go-horn", "group": "match", "seconds": 1.5, "prompt": "Energetic arena start horn with a bright synth hit, match begins, sports video game" },
-    { "id": "match-win", "group": "match", "seconds": 4, "prompt": "Triumphant short victory fanfare, upbeat brass and synth with sparkles, cheerful futuristic sports game, ending cleanly" },
-    { "id": "match-lose", "group": "match", "seconds": 3, "prompt": "Short gentle defeat jingle, descending playful synth notes, not sad, light-hearted sports video game, ending cleanly" },
-    { "id": "arena-crowd", "group": "ambience", "seconds": 20, "loop": true, "prompt": "Large indoor futuristic sports arena crowd, steady excited murmur and occasional distant cheers, no music, seamless loop" },
-    { "id": "ui-tap", "group": "ui", "seconds": 0.5, "prompt": "Soft clean user interface tap, small glassy click, mobile game menu button" },
-    { "id": "ui-confirm", "group": "ui", "seconds": 0.7, "prompt": "Positive user interface confirm sound, two quick rising soft chimes, mobile game menu" },
-    { "id": "coins", "group": "ui", "seconds": 1.2, "prompt": "Reward coins collected, a quick cascade of bright metallic coin clinks with a sparkle, mobile game" }
+    {
+      "id": "rapid-gun-shot",
+      "group": "weapons",
+      "seconds": 0.6,
+      "prompt": "Single shot from a futuristic compressed-air paint blaster, punchy pneumatic thwip with a wet paint pellet release, clean, no echo, video game sound effect"
+    },
+    {
+      "id": "rapid-gun-reload",
+      "group": "weapons",
+      "seconds": 5,
+      "prompt": "Slow deliberate 5 second sci-fi paint blaster reload in order: at the start a magazine release click and the empty paint canister sliding out, then quiet cloth and gear handling as it is swapped at the belt, a soft rattle of a fresh canister, then the new canister sliding into the gun and locking with a solid mechanical clack near the end, finishing with a short soft ready click, close up, no music, video game"
+    },
+    {
+      "id": "rapid-gun-empty",
+      "group": "weapons",
+      "seconds": 0.5,
+      "prompt": "Dry trigger click of an empty sci-fi paint blaster, small hollow plastic click, video game"
+    },
+    {
+      "id": "paint-splat",
+      "group": "paint",
+      "seconds": 0.6,
+      "prompt": "Paint pellet hitting a hard metal floor and bursting, short wet juicy splat, video game sound effect"
+    },
+    {
+      "id": "tile-capture",
+      "group": "paint",
+      "seconds": 0.7,
+      "prompt": "Bright cheerful sci-fi chime as a floor tile changes team color, soft shimmering pop with a rising sparkle, arcade game"
+    },
+    {
+      "id": "tile-steal",
+      "group": "paint",
+      "seconds": 0.8,
+      "prompt": "Floor tile flipped from the enemy team's color, quick swooshing color-wipe with a playful zap, arcade game"
+    },
+    {
+      "id": "turret-shot",
+      "group": "units",
+      "seconds": 0.5,
+      "prompt": "Small automatic sci-fi turret firing one paint round, crisp mechanical pop with a short servo whir, video game"
+    },
+    {
+      "id": "turret-deploy",
+      "group": "units",
+      "seconds": 1.5,
+      "prompt": "Compact robotic turret unfolding and locking into place, hydraulic hiss, servo motors, metal clunk, sci-fi video game"
+    },
+    {
+      "id": "cannon-shot",
+      "group": "units",
+      "seconds": 1.2,
+      "prompt": "Heavy sci-fi paint cannon firing, deep thump with a big wet paint ball launching, low boom, video game"
+    },
+    {
+      "id": "cannon-impact",
+      "group": "units",
+      "seconds": 1.2,
+      "prompt": "Large paint ball exploding on impact over a wide area, heavy splash with splatter raining down, video game"
+    },
+    {
+      "id": "shield-wall-up",
+      "group": "units",
+      "seconds": 1.2,
+      "prompt": "Energy shield wall powering up, rising electric hum into a solid force-field shimmer, sci-fi video game"
+    },
+    {
+      "id": "shield-hit",
+      "group": "units",
+      "seconds": 0.6,
+      "prompt": "Paint pellet striking an energy shield, short electric deflection zap with a soft ripple, sci-fi video game"
+    },
+    {
+      "id": "scout-move",
+      "group": "units",
+      "seconds": 4,
+      "loop": true,
+      "prompt": "Small fast hovering scout robot moving, light electric whir and soft hover hum, steady, seamless loop"
+    },
+    {
+      "id": "unit-destroyed",
+      "group": "units",
+      "seconds": 1.5,
+      "prompt": "Small robot unit breaking apart, electric sparks, metal parts clattering, short power-down whine, video game"
+    },
+    {
+      "id": "countdown-beep",
+      "group": "match",
+      "seconds": 0.5,
+      "prompt": "Clean digital countdown beep for a sports arena scoreboard, single short tone, video game"
+    },
+    {
+      "id": "go-horn",
+      "group": "match",
+      "seconds": 1.5,
+      "prompt": "Energetic arena start horn with a bright synth hit, match begins, sports video game"
+    },
+    {
+      "id": "match-win",
+      "group": "match",
+      "seconds": 4,
+      "prompt": "Triumphant short victory fanfare, upbeat brass and synth with sparkles, cheerful futuristic sports game, ending cleanly"
+    },
+    {
+      "id": "match-lose",
+      "group": "match",
+      "seconds": 3,
+      "prompt": "Short gentle defeat jingle, descending playful synth notes, not sad, light-hearted sports video game, ending cleanly"
+    },
+    {
+      "id": "arena-crowd",
+      "group": "ambience",
+      "seconds": 20,
+      "loop": true,
+      "prompt": "Large indoor futuristic sports arena crowd, steady excited murmur and occasional distant cheers, no music, seamless loop"
+    },
+    {
+      "id": "ui-tap",
+      "group": "ui",
+      "seconds": 0.5,
+      "prompt": "Soft clean user interface tap, small glassy click, mobile game menu button"
+    },
+    {
+      "id": "ui-confirm",
+      "group": "ui",
+      "seconds": 0.7,
+      "prompt": "Positive user interface confirm sound, two quick rising soft chimes, mobile game menu"
+    },
+    {
+      "id": "coins",
+      "group": "ui",
+      "seconds": 1.2,
+      "prompt": "Reward coins collected, a quick cascade of bright metallic coin clinks with a sparkle, mobile game"
+    }
   ]
 }
