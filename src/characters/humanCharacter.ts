@@ -999,22 +999,29 @@ export class HumanCharacter {
    */
   private readyStance(dt: number): void {
     const hips = this.bones.get('hips'), fl = this.bones.get('foot_L'), fr = this.bones.get('foot_R');
-    if (!hips || !fl || !fr || !hips.parent || this.legsShown === null) return;
+    const hl = this.bones.get('upperLeg_L'), hr = this.bones.get('upperLeg_R');
+    if (!hips || !fl || !fr || !hl || !hr || !hips.parent) return;
     this.readyT += dt;
-    const u = UNITS_PER_METRE, yaw = this.legsShown;
-    const left = this.leftG.set(-Math.cos(yaw), 0, -Math.sin(yaw));   // (her left, from the way she faces)
-    // where her feet go: under each hip, pushed out to a stance, at the clip's ankle height
+    const u = UNITS_PER_METRE;
+    // her own left and forward, from her hip joints (no sign to get wrong): left = right hip → left hip, flat;
+    // forward = left × up
+    const HL = worldPos(hl, new THREE.Vector3()), HR = worldPos(hr, new THREE.Vector3());
+    const left = this.leftG.copy(HL).sub(HR).setY(0).normalize();
+    const fwd = this.fwdG.crossVectors(left, UP).normalize();
+    // where her feet go: either side of the middle of her hips, a stance wide, at the clip's ankle height
     const ankleY = Math.min(worldPos(fl, this.homeL).y, worldPos(fr, this.homeR).y);
-    const mid = worldPos(hips, new THREE.Vector3());
+    const mid = HL.clone().add(HR).multiplyScalar(0.5);
     const tl = mid.clone().addScaledVector(left, READY.width / 2 * u).setY(ankleY);
     const tr = mid.clone().addScaledVector(left, -READY.width / 2 * u).setY(ankleY);
     // her hips lowered: knees bent, bouncing
     const dip = (READY.crouch + READY.bounce * (0.5 + 0.5 * Math.sin(this.readyT * READY.hz * 2 * Math.PI))) * u;
-    mid.y -= dip;
-    hips.position.copy(hips.parent.worldToLocal(mid));
+    const hp = worldPos(hips, new THREE.Vector3());
+    hp.y -= dip;
+    hips.position.copy(hips.parent.worldToLocal(hp));
     hips.updateMatrixWorld(true);
-    this.reachLeg('L', tl, 0, fl);
-    this.reachLeg('R', tr, 0, fr);
+    // (her knees bend FORWARD, the way she faces: told, not taken from the idle clip's nearly straight legs)
+    this.reachLeg('L', tl, 0, fl, fwd);
+    this.reachLeg('R', tr, 0, fr, fwd);
   }
 
   /** v0.3.51: standing, her legs reach down to her planted feet (footPlant.ts); moving, the clip's feet. */
@@ -1117,7 +1124,7 @@ export class HumanCharacter {
 
   /** Two-bone reach for a leg: its ankle to `ankle` (world), the knee bending the way the pose bends it, the foot turned
    *  about the world's up by `turnBy` from the pose's. */
-  private reachLeg(side: 'L' | 'R', ankle: THREE.Vector3, turnBy: number, foot: THREE.Bone): void {
+  private reachLeg(side: 'L' | 'R', ankle: THREE.Vector3, turnBy: number, foot: THREE.Bone, kneeWay?: THREE.Vector3): void {
     const upper = this.bones.get(`upperLeg_${side}`), lower = this.bones.get(`lowerLeg_${side}`);
     if (!upper || !lower) return;
     const footTurn = worldQuat(foot, new THREE.Quaternion());
@@ -1126,6 +1133,7 @@ export class HumanCharacter {
     // the pose's knee direction (out from the hip-ankle line) as the pole
     const ha = A.clone().sub(H), pole = K.clone().sub(H).addScaledVector(ha.clone().normalize(), -K.clone().sub(H).dot(ha.clone().normalize()));
     if (pole.lengthSq() < 1e-8) pole.copy(this.fwdG);
+    if (kneeWay) pole.copy(kneeWay);   // (v0.3.59: the knee told which way to go: forward, the way she faces)
     pole.normalize();
     const toT = ankle.clone().sub(H);
     const d = Math.min(a + b - 1e-4, Math.max(Math.abs(a - b) + 1e-3, toT.length()));
