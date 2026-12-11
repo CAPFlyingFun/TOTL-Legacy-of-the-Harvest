@@ -356,6 +356,8 @@ export class HumanCharacter {
   /** v0.3.59 the pre-battle screen: standing easy, the gun carried low (friendly, not aimed at anyone) */
   relaxed = false;
   private readyT = Math.random() * 10;
+  /** v0.3.62 the game's aim, filtered (what her turning follows) */
+  private aimIn: number | null = null;
   /** v0.3.60 where she is drawn (room units): where her steps have taken her, at most a short stride behind the game */
   private drawn: { x: number; y: number } | null = null;
   private reloadTilt = 0;
@@ -630,8 +632,13 @@ export class HumanCharacter {
     //      (Visual only: the gun still points exactly along the aim, so shots never leave a gun pointing elsewhere.)
     // v0.3.50 SMOOTH TURNING (turnSmoother.ts): the shown aim turns on a slow-fast-slow curve, a full 360° in 3 s
     //   (Developer menu), the short way; a new target bends the turn under way. First person stays immediate.
-    if (this.view === 'first') { this.aimShown = f.aim; this.smooth.reset(f.aim); }
-    else this.aimShown = this.smooth.step(dt, f.aim);
+    // v0.3.62 THE AIM SHE SEES, FILTERED (Joshua: "the gun and head shudder"): the game's aim (Auto's especially) can
+    //   jump between targets every few frames, up to ~45° from one frame to the next; her drawn aim follows it through a
+    //   quick smooth filter (AIM_FILTER a second, ~0.1 s), so first person stays quick without jumping, and her head
+    //   doesn't start a new turn at every jump. The game's own aim and shots are unchanged.
+    this.aimIn = this.aimIn === null ? f.aim : wrapAngle(this.aimIn + wrapAngle(f.aim - this.aimIn) * (1 - Math.exp(-AIM_FILTER * dt)));
+    if (this.view === 'first') { this.aimShown = this.aimIn; this.smooth.reset(this.aimIn); }
+    else this.aimShown = this.smooth.step(dt, this.aimIn);
     this.shown.aimLagDeg = Math.round(Math.abs(wrapAngle(f.aim - this.aimShown)) * 180 / Math.PI);
     const want = bodyYaw(this.aimShown, move);
     this.bands.step(dt, { view: this.view, look: this.aimShown, move: move === null ? null : want.legs, smooth: this.view === 'third' });
@@ -664,7 +671,7 @@ export class HumanCharacter {
 
     // ---- place the root and pose from the clip
     this.root.position.set(this.drawn!.x, 0, this.drawn!.y);   // (v0.3.60: where her steps have taken her)
-    this.root.rotation.y = Math.PI - this.legsShown;
+    this.root.rotation.set(0, Math.PI - this.legsShown, 0);   // (v0.3.62: all three set: only ever a turn about up)
     this.root.updateMatrixWorld(true);
 
     // ---- 4) the bands laid on her spine, neck and head (TOTL's facing turns clockwise seen from above: the world turn is
@@ -1332,6 +1339,8 @@ const MAG_HOLD: HandHold = { n: [0, 1, 0], d: [0, 0, 1], curl: { index: [40, 50,
 /** v0.3.52: walk / run clips' foot-down tables, measured once per character (by its id) */
 const STRIDES = new Map<string, Map<string, { L: Uint8Array; R: Uint8Array; n: number; speed: number }>>();
 /** v0.3.52: a held foot may be this far (metres) from where the clip puts it before it slips (GDM's lockMost) */
+/** GAME TUNING v0.3.62: how quickly her drawn aim follows the game's (a second: 10 ≈ 0.1 s) */
+const AIM_FILTER = 10;
 const FOOT_LOCK_MOST = 0.25;   // (v0.3.60: a foot that's down stays down: was 7 cm of slip)
 /**
  * GAME TUNING v0.3.60 her feet drive her (metres, seconds): how fast her legs change her speed (m/s²), how quickly she

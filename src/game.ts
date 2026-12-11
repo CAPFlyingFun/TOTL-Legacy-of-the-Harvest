@@ -179,7 +179,7 @@ export class Game {
       characters: !h.settings.on || h.active || h.failed.length > 0,
       live: h.liveWaiting(),
       shown: h.active,
-    }), (on) => { this.holdStart = on; if (!on) this.last = performance.now(); }, { type },
+    }), (on) => { this.holdStart = on; h.held = on; if (!on) this.last = performance.now(); }, { type },
     // v0.3.59 the pre-battle screen's 3D: the game's own canvas and characters (battlefield.ts / preBattle.ts)
     { on: (d, cine) => f.presentOn(d, cine), off: () => f.presentOff(), ready: () => f.pre.ready && f.pre.shown > 0, canvas: f.canvas });
   }

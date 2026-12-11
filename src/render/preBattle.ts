@@ -81,7 +81,7 @@ export class PreBattleStage {
   ready = false;
   /** competitors drawn in the last frame */
   shown = 0;
-  private readonly saved: { parent: THREE.Object3D | null; p: THREE.Vector3; q: THREE.Quaternion }[] = [];
+  private readonly saved: { parent: THREE.Object3D | null; p: THREE.Vector3; r: THREE.Euler }[] = [];
 
   constructor(environment: THREE.Texture | null) {
     this.scene.environment = environment;
@@ -175,7 +175,7 @@ export class PreBattleStage {
       const side = teams.length === 1 ? 0 : ti === 0 ? -1 : 1, group = sides.get(team)!;
       group.forEach((c, i) => {
         const root = c.root;
-        this.saved.push({ parent: root.parent, p: root.position.clone(), q: root.quaternion.clone() });
+        this.saved.push({ parent: root.parent, p: root.position.clone(), r: root.rotation.clone() });
         const spread = (i - (group.length - 1) / 2) * 0.75;
         root.position.set((side * half + spread * (side || 1)) * U, 0, -Math.abs(spread) * 0.6 * U);
         root.rotation.set(0, -side * st.turn, 0);
@@ -192,7 +192,15 @@ export class PreBattleStage {
     for (const team of teams) for (const c of sides.get(team)!) {
       const s = this.saved[n++];
       if (s.parent) s.parent.add(c.root); else this.scene.remove(c.root);
-      c.root.position.copy(s.p); c.root.quaternion.copy(s.q);
+      // (her turn put back as the same Euler angles, not as a quaternion: a 160° turn read back from one comes out as
+      //  "flip, 20°, flip", and her next frame sets only the 20° part: she faced the other way every other frame, her
+      //  gun and arms flashing back and forth. v0.3.62)
+      c.root.position.copy(s.p); c.root.rotation.copy(s.r);
+      // (and her world positions with it: drawing her here left them in this picture's space, and her next frame read
+      //  them: her gun flipped between two places every frame. v0.3.62)
+      c.root.updateMatrixWorld(true);
+      //  ... and her skin's bone matrices (drawing sets them; her body contact reads them next frame)
+      c.root.traverse((o) => { if ((o as THREE.SkinnedMesh).isSkinnedMesh) (o as THREE.SkinnedMesh).skeleton.update(); });
     }
     cam.clearViewOffset();
     return true;

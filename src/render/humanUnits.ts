@@ -143,14 +143,15 @@ export class HumanUnits {
   /**
    * v0.3.60 MADE READY BEFORE THE MATCH (Joshua: "as soon as you press the battle button, it goes ahead and loads it in
    * the background … if you go back to the main menu, will clear it"): both competitors made (you Team Orange, the other
-   * Team Lettuce) with their kept shapes, and your live body opened, held off the field until the match takes them.
+   * Team Lettuce) with their kept shapes (the frozen look), held off the field until the match takes them.
    */
-  private prepared: { key: string; player: HumanCharacter; opponent: HumanCharacter; live: import('../characters/live/liveSession').LiveSession | null } | null = null;
+  private prepared: { key: string; player: HumanCharacter; opponent: HumanCharacter; targets: import('../characters/live/liveSession').LiveTarget[] } | null = null;
   private preparing = 0;
   /** a match being played (a finished one, on the results screen, doesn't count) */
   private inPlay(): boolean { return !!this.match && this.match.phase !== 'ended'; }
   private lookKey(): string { const s = this.settings; return JSON.stringify([s.on, s.player, s.opponent]); }
-  /** Make both competitors ready in the background (nothing happens if they already are, or the setting is off). */
+  /** Make both competitors ready in the background (nothing happens if they already are, or the setting is off). The
+   *  live body is opened later, when the match takes them (v0.3.62). */
   async prepare(): Promise<void> {
     const s = this.settings, key = this.lookKey();
     if (!s.on || this.prepared?.key === key || this.inPlay()) return;
@@ -177,10 +178,11 @@ export class HumanUnits {
         if (mine || !k) targets.push({ ch, belly: l.belly, pregnant: l.pregnant, frozen: !mine, kept: !!k });
       }
       if (job !== this.preparing || this.inPlay()) { player.dispose(); opponent.dispose(); return; }
-      let live: import('../characters/live/liveSession').LiveSession | null = null;
-      if (targets.length && this.renderer) { const { LiveSession } = await import('../characters/live/liveSession'); live = new LiveSession(this.renderer, targets); }
-      if (job !== this.preparing || this.inPlay()) { live?.close(); player.dispose(); opponent.dispose(); return; }
-      this.prepared = { key, player, opponent, live };
+      // (v0.3.62, Joshua: the live body is NOT opened here: opening it stops the page for a few seconds and the menu
+      //  must stay usable; it opens when the match takes them, behind the loading screen. Meanwhile they wear their kept
+      //  shapes: the frozen look)
+      if (job !== this.preparing || this.inPlay()) { player.dispose(); opponent.dispose(); return; }
+      this.prepared = { key, player, opponent, targets };
     } catch { /* made when the match starts instead */ }
   }
   /** Let go of what was made ready (back to the main menu). */
@@ -188,7 +190,7 @@ export class HumanUnits {
     this.preparing++;
     const p = this.prepared; this.prepared = null;
     if (!p) return;
-    p.live?.close(); p.player.dispose(); p.opponent.dispose();
+    p.player.dispose(); p.opponent.dispose();
   }
   /** v0.3.60: the match takes what was made ready, if it is for these looks (a 1v1: you and the other side) */
   private adopt(m: Match): boolean {
@@ -201,8 +203,12 @@ export class HumanUnits {
       ch.bodyContact = this.bodyContact;
       this.entries.push({ cm, ch, cooldown: cm.weapon.cooldown, ammo: cm.weapon.ammo });
     }
-    this.live = p.live;
     this.active = true;
+    // v0.3.62: the live body opened now (the match is starting: behind the loading screen)
+    if (p.targets.length && this.renderer) {
+      const r = this.renderer, m0 = m;
+      void import('../characters/live/liveSession').then(({ LiveSession }) => { if (this.match === m0 && !this.live) this.live = new LiveSession(r, p.targets); });
+    }
     return true;
   }
 
@@ -262,6 +268,9 @@ export class HumanUnits {
     else { this.goodFor = this.fps > 30 ? this.goodFor + dt : 0; if (this.goodFor > 5) { this.liveOff = false; this.lowFor = 0; } }
   }
 
+  /** v0.3.62 the match is held (the loading screen and the countdown): your live body doesn't run yet (the frozen look
+   *  stays on until GO; the others are still shaped behind it) */
+  held = false;
   /** v0.3.59 the pre-battle screen shows them close up: the near models, guns carried low (preBattle.ts) */
   presenting = false;
   /** v0.3.59: every competitor's root and team, for the pre-battle screen (lent, never copied) */
@@ -279,7 +288,7 @@ export class HumanUnits {
     const playing = running && m.phase === 'running' && !m.paused;
     this.fpsGuard(dt, playing);
     if (this.live) {
-      this.live.step(dt, playing, !this.liveOff);
+      this.live.step(dt, playing, !this.liveOff && !this.held);
       if (this.live.state === 'closed' && !this.live.ch) this.live = null;   // (only frozen ones: shaped, let go)
     }
     // (whose kicks come from the live body this frame: yours while it runs; everyone else has the game's own)
