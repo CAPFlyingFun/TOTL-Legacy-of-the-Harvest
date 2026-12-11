@@ -51,7 +51,10 @@ export class TurnSmoother {
   private cur = 0;   // unwrapped current angle
 
   reset(a: number): void {
-    this.angle = this.cur = this.aimFor = wrap(a);
+    // (v0.3.69: the turn's start too: left where an old turn began, the next step jumped back there — 0 for a new
+    //  character — so on the pre-battle screen of a resumed match, facing anywhere but ~0, her aim snapped to 0 every
+    //  frame while her shoulders and gun faced the real way: her arms pushed through her body and jittered)
+    this.angle = this.cur = this.aimFor = this.p0 = wrap(a);
     this.vel = this.v0 = this.d = 0; this.T = this.t = 0; this.started = true;
   }
 

@@ -66,4 +66,10 @@ describe('smooth turning (v0.3.50)', () => {
     TURN_SMOOTH.full = 6;
     expect(turnTime(0, 90 * DEG).s).toBeCloseTo(1.5, 1);
   });
+  it('v0.3.69: after a reset it stays where it was reset to (it had jumped back to where an old turn began)', () => {
+    const t = new TurnSmoother(); t.reset(0); for (let i = 0; i < 60; i++) t.step(1 / 60, 0);
+    for (const a of [2, -2, 3, 1.34]) { t.reset(a); expect(t.step(1 / 60, a)).toBeCloseTo(a, 6); }
+    // reset every frame (the pre-battle screen's faceAll), as a resumed match facing 115 degrees
+    for (let i = 0; i < 30; i++) { t.reset(2); expect(t.step(1 / 60, 2)).toBeCloseTo(2, 6); }
+  });
 });
