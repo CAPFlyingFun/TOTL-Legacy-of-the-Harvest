@@ -5,7 +5,7 @@
   "promptInfluence": 0.5,
   "sounds": [
     { "id": "rapid-gun-shot", "group": "weapons", "seconds": 0.6, "prompt": "Single shot from a futuristic compressed-air paint blaster, punchy pneumatic thwip with a wet paint pellet release, clean, no echo, video game sound effect" },
-    { "id": "rapid-gun-reload", "group": "weapons", "seconds": 1.6, "prompt": "Sci-fi paint blaster reload: magazine clicks out, new paint canister slides in and locks with a satisfying mechanical clack, close up, video game" },
+    { "id": "rapid-gun-reload", "group": "weapons", "seconds": 5, "prompt": "Slow deliberate 5 second sci-fi paint blaster reload in order: at the start a magazine release click and the empty paint canister sliding out, then quiet cloth and gear handling as it is swapped at the belt, a soft rattle of a fresh canister, then the new canister sliding into the gun and locking with a solid mechanical clack near the end, finishing with a short soft ready click, close up, no music, video game" },
     { "id": "rapid-gun-empty", "group": "weapons", "seconds": 0.5, "prompt": "Dry trigger click of an empty sci-fi paint blaster, small hollow plastic click, video game" },
     { "id": "paint-splat", "group": "paint", "seconds": 0.6, "prompt": "Paint pellet hitting a hard metal floor and bursting, short wet juicy splat, video game sound effect" },
     { "id": "tile-capture", "group": "paint", "seconds": 0.7, "prompt": "Bright cheerful sci-fi chime as a floor tile changes team color, soft shimmering pop with a rising sparkle, arcade game" },
