@@ -703,8 +703,13 @@ export class HumanCharacter {
     const so = this.standoff, len = so.length();
     if (len > 0) so.multiplyScalar(Math.max(0, len - STANDOFF_BACK * dt) / len);
     let inside = 0;
+    // v0.3.60 THE GUN GOES WITH HER SHOULDERS (GDM bodyTurn.ts: "which way her shoulders, arms and hands point (and her
+    //   guns)"): her head turns to the aim first, then her shoulders bring her arms and the gun round with them (it had
+    //   followed the aim itself, ahead of her shoulders, so her arms reached across her while she turned). First
+    //   person: the aim, at once.
+    const gunYaw = this.view === 'first' ? this.aimShown : this.bands.shoulders;
     for (let i = 0; i < 6; i++) {
-      this.placeWeapon(this.aimShown, so);
+      this.placeWeapon(gunYaw, so);
       this.holdWeapon(f.reload);
       if (!contact) break;
       inside = this.clearArms(f.reload !== null);   // (v0.3.58: a hand on her belly is meant to be there: clearArms skips it)
