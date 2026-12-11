@@ -18,6 +18,8 @@ import type { LiveShape } from './liveBody';
 
 /** How many kicks at once (the builder's KICKS; kept here so the light code needs none of the builder's). */
 export const LIVE_KICKS = 3;
+/** How many times the live body's own point moves are smoothed over her skin (each time: the mean with her neighbours). */
+export const LIVE_MOVE_SMOOTHING = 4;
 
 interface KeyShape { points: Uint32Array; moves: Float32Array; turns: Float32Array }
 
@@ -111,23 +113,27 @@ export class LiveSkin {
    */
   private follow: { at: Uint32Array; w: Float32Array } | null = null;
   matched: { found: number; of: number } | null = null;
-  private remap(linker: (P: Float32Array, N: Float32Array) => { at: Uint32Array; w: Float32Array; found: number }): void {
+  /** (tests) her points the link found no skin near */
+  missed: number[] = [];
+  private remap(linker: (P: Float32Array, N: Float32Array) => { at: Uint32Array; w: Float32Array; found: number; missed?: number[] }): void {
     if (this.follow) return;
     const r = linker(this.base, this.baseNormal);
     this.follow = { at: r.at, w: r.w };
-    this.matched = { found: r.found, of: this.base.length / 3 };
+    this.matched = { found: r.found, of: this.base.length / 3 }; this.missed = r.missed ?? [];
   }
 
   /** A settled reading of her live body: her exact shape. */
-  applyLive(shape: LiveShape, pointsAtBase: Float32Array, weightsAtBase: Readonly<Record<string, number>>, linker: (P: Float32Array, N: Float32Array) => { at: Uint32Array; w: Float32Array; found: number }): void {
+  applyLive(shape: LiveShape, pointsAtBase: Float32Array, weightsAtBase: Readonly<Record<string, number>>, linker: (P: Float32Array, N: Float32Array) => { at: Uint32Array; w: Float32Array; found: number; missed?: number[] }): void {
     this.remap(linker);
     for (const [name, w] of Object.entries(weightsAtBase)) this.meta.baseWeights[name] = w;
     // her body shapes (WITH her motion shapes, her bump's resting tilt among them: GDM leaves them out because its own
     // motion moves them; TOTL has no belly motion of its own, so the builder's resting tilt is hers too)...
     this.shapes.apply(shape.weights, null, null, true);
+    this.beforeMoves = this.workedNow();
     // ...and the points the live body moves itself, followed as found by `remap` (the export's toExport: identity)
     const f = this.follow!, P = this.body.geometry.getAttribute('position') as THREE.BufferAttribute, A = P.array as Float32Array;
     const now = shape.points, m = this.meta.toExport, nv = A.length / 3;
+    const D = (this.moves ??= new Float32Array(nv * 3));
     for (let v = 0; v < nv; v++) {
       let dx = 0, dy = 0, dz = 0;
       for (let k = 0; k < 3; k++) {
@@ -135,12 +141,98 @@ export class LiveSkin {
         const s = f.at[v * 3 + k] * 3;
         dx += wk * (now[s] - pointsAtBase[s]); dy += wk * (now[s + 1] - pointsAtBase[s + 1]); dz += wk * (now[s + 2] - pointsAtBase[s + 2]);
       }
-      if (!dx && !dy && !dz) continue;
-      A[v * 3] += m[0] * dx + m[3] * dy + m[6] * dz; A[v * 3 + 1] += m[1] * dx + m[4] * dy + m[7] * dz; A[v * 3 + 2] += m[2] * dx + m[5] * dy + m[8] * dz;
+      D[v * 3] = m[0] * dx + m[3] * dy + m[6] * dz; D[v * 3 + 1] = m[1] * dx + m[4] * dy + m[7] * dz; D[v * 3 + 2] = m[2] * dx + m[5] * dy + m[8] * dz;
     }
+    // (the moves smoothed a little over her skin: her body is a coarser mesh than the live skin, and a move followed point
+    //  by point left small dents between neighbours -- a lumpy shine over her hips)
+    this.smoothMoves(D, LIVE_MOVE_SMOOTHING);
+    for (let i = 0; i < A.length; i++) A[i] += D[i];
     P.needsUpdate = true;
+    this.relight();
     this.body.geometry.computeBoundingSphere();
     this.live = true;
+  }
+
+  /**
+   * HER SKIN'S LIGHTING FOLLOWS THE LIVE SHAPE (2026-12-10: at 200 % her belly showed dark creases and ragged stripe
+   * edges). Her body shapes carry their own turns of her normals, but the points the live body moves itself carried
+   * none. So the turn those moves make is worked out from her points (each point's normal from the triangles round
+   * every copy of it: copies at her picture's seams share one, so no seam shows) and added to her normals.
+   */
+  private weld: { group: Uint32Array; groups: number } | null = null;
+  private moves: Float32Array | null = null;
+  private ring: { start: Uint32Array; list: Uint32Array } | null = null;
+  /** Each move made the mean of itself and its neighbours' (`times` over), copies of one place kept together. */
+  private smoothMoves(D: Float32Array, times: number): void {
+    const g = this.body.geometry, index = g.getIndex(); if (!index || times <= 0) return;
+    this.workedNow();   // (makes the weld)
+    const { group, groups } = this.weld!, n = group.length, I = index.array as ArrayLike<number>;
+    if (!this.ring) {
+      const sets: Set<number>[] = Array.from({ length: groups }, () => new Set());
+      for (let t = 0; t < I.length; t += 3) for (let a = 0; a < 3; a++) for (let b = 0; b < 3; b++) if (a !== b) sets[group[I[t + a]]].add(group[I[t + b]]);
+      const start = new Uint32Array(groups + 1); sets.forEach((s, i) => { start[i + 1] = start[i] + s.size; });
+      const list = new Uint32Array(start[groups]); sets.forEach((s, i) => { let k = start[i]; for (const q of s) list[k++] = q; });
+      this.ring = { start, list };
+    }
+    const { start, list } = this.ring;
+    let G = new Float32Array(groups * 3), H = new Float32Array(groups * 3); const count = new Uint32Array(groups);
+    for (let i = 0; i < n; i++) { const k = group[i] * 3; G[k] += D[i * 3]; G[k + 1] += D[i * 3 + 1]; G[k + 2] += D[i * 3 + 2]; count[group[i]]++; }
+    for (let q = 0; q < groups; q++) { const c = count[q] || 1; G[q * 3] /= c; G[q * 3 + 1] /= c; G[q * 3 + 2] /= c; }
+    for (let it = 0; it < times; it++) {
+      for (let q = 0; q < groups; q++) {
+        let x = G[q * 3], y = G[q * 3 + 1], z = G[q * 3 + 2], c = 1;
+        for (let k = start[q]; k < start[q + 1]; k++) { const r = list[k] * 3; x += G[r]; y += G[r + 1]; z += G[r + 2]; c++; }
+        H[q * 3] = x / c; H[q * 3 + 1] = y / c; H[q * 3 + 2] = z / c;
+      }
+      [G, H] = [H, G];
+    }
+    for (let i = 0; i < n; i++) { const k = group[i] * 3; D[i * 3] = G[k]; D[i * 3 + 1] = G[k + 1]; D[i * 3 + 2] = G[k + 2]; }
+  }
+  private beforeMoves: Float32Array | null = null;
+  /** her normals worked out from her points as they are now (null without triangles) */
+  private workedNow(): Float32Array | null {
+    const g = this.body.geometry, index = g.getIndex(); if (!index) return null;
+    const P = g.getAttribute('position').array as Float32Array, n = P.length / 3;
+    if (!this.weld) {
+      // (her points that are copies of one place, found once on her base points)
+      const ids = new Map<string, number>(), group = new Uint32Array(n);
+      for (let i = 0; i < n; i++) {
+        const k = `${Math.round(this.base[i * 3] * 1e5)},${Math.round(this.base[i * 3 + 1] * 1e5)},${Math.round(this.base[i * 3 + 2] * 1e5)}`;
+        let id = ids.get(k); if (id === undefined) { id = ids.size; ids.set(k, id); } group[i] = id;
+      }
+      this.weld = { group, groups: ids.size };
+    }
+    return this.worked(P, index.array as ArrayLike<number>, this.weld.group, this.weld.groups);
+  }
+  /**
+   * The normals her body shapes give her are kept (their own turns, authored on her fine body), and only what the
+   * live body's own point moves change is added: (worked out after the moves) - (worked out before them).
+   */
+  private relight(): void {
+    const before = this.beforeMoves, after = this.workedNow();
+    if (!before || !after) return;
+    const N = this.body.geometry.getAttribute('normal') as THREE.BufferAttribute, A = N.array as Float32Array;
+    for (let i = 0; i < A.length; i += 3) {
+      const x = A[i] + after[i] - before[i], y = A[i + 1] + after[i + 1] - before[i + 1], z = A[i + 2] + after[i + 2] - before[i + 2], l = Math.hypot(x, y, z) || 1;
+      A[i] = x / l; A[i + 1] = y / l; A[i + 2] = z / l;
+    }
+    N.needsUpdate = true;
+  }
+  /** Each point's normal from the area of the triangles round every copy of its place (unit length). */
+  private worked(P: ArrayLike<number>, I: ArrayLike<number>, group: Uint32Array, groups: number): Float32Array {
+    const acc = new Float32Array(groups * 3), n = group.length;
+    for (let t = 0; t < I.length; t += 3) {
+      const a = I[t] * 3, b = I[t + 1] * 3, c = I[t + 2] * 3;
+      const ux = P[b] - P[a], uy = P[b + 1] - P[a + 1], uz = P[b + 2] - P[a + 2], vx = P[c] - P[a], vy = P[c + 1] - P[a + 1], vz = P[c + 2] - P[a + 2];
+      const nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx;
+      for (const k of [I[t], I[t + 1], I[t + 2]]) { const gk = group[k] * 3; acc[gk] += nx; acc[gk + 1] += ny; acc[gk + 2] += nz; }
+    }
+    const out = new Float32Array(n * 3);
+    for (let i = 0; i < n; i++) {
+      const gk = group[i] * 3, l = Math.hypot(acc[gk], acc[gk + 1], acc[gk + 2]) || 1;
+      out[i * 3] = acc[gk] / l; out[i * 3 + 1] = acc[gk + 1] / l; out[i * 3 + 2] = acc[gk + 2] / l;
+    }
+    return out;
   }
 
   /** This frame's kicks (from the live body), or none. */

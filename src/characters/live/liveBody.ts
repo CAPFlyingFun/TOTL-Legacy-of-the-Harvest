@@ -74,7 +74,7 @@ export interface LiveBody {
    * within 4 cm), as its three corners and their weights. Whatever her live skin's points do, a point so linked does
    * too, however the builder numbers them. `normals` (her own, three a point) keep a point on its side of her.
    */
-  link(points: Float32Array, normals: Float32Array): { at: Uint32Array; w: Float32Array; found: number };
+  link(points: Float32Array, normals: Float32Array): { at: Uint32Array; w: Float32Array; found: number; missed: number[] };
   /** The builder's own rule for a game skin's shape weights at a belly (gameSkin/gameShapes.ts), for her body controls. */
   gameWeights(belly: number): Record<string, number>;
   /** (tests) how far the builder's shader moves each of her points now, as its own CPU readers add it (jiggleAt). */
@@ -180,18 +180,20 @@ export async function openLiveBody(renderer: THREE.WebGLRenderer, belly: number,
       const tris = index ? (index.array as ArrayLike<number>) : Uint32Array.from({ length: base.points.length / 3 }, (_, i) => i);
       const grid = new SurfaceGrid(base.points, tris);
       const n = P.length / 3, at = new Uint32Array(n * 3), w = new Float32Array(n * 3);
-      let found = 0;
+      let found = 0; const missed: number[] = [];
       for (let v = 0; v < n; v++) {
         const x = P[v * 3], y = P[v * 3 + 1], z = P[v * 3 + 2];
         const way: [number, number, number] = [N[v * 3], N[v * 3 + 1], N[v * 3 + 2]];
-        const hit = grid.closest(x, y, z, 0.04, way, 0) ?? grid.closest(x, y, z, 0.1);
-        if (!hit) continue;
+        // (nearest facing her way within 4 cm; else the nearest at all: 407 of her points, a flat piece inside her belly
+        //  on her root bone, lie 10-16 cm under her skin at her base, and go where the skin in front of them goes)
+        const hit = grid.closest(x, y, z, 0.04, way, 0) ?? grid.closest(x, y, z);
+        if (!hit) { missed.push(v); continue; }
         const t = hit.tri * 3;
         at[v * 3] = tris[t]; at[v * 3 + 1] = tris[t + 1]; at[v * 3 + 2] = tris[t + 2];
         w[v * 3] = hit.u; w[v * 3 + 1] = hit.v; w[v * 3 + 2] = hit.w;
         found++;
       }
-      return { at, w, found };
+      return { at, w, found, missed };
     },
     gameWeights: (b: number) => gameShapeWeights(b, parseShape(String((MARY_BODY as { shape?: unknown }).shape ?? ''))), openedIn: (performance.now() - began) / 1000,
     takeShape(): LiveShape | null { const s = fresh; fresh = null; return s; },
