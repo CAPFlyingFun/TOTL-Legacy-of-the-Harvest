@@ -313,9 +313,16 @@ export class HumanUnits {
         pixelsPerMetre: this.presenting ? null : pixelsPerMetre(p.x, p.y, camera, viewW, viewH),
       });
       if (liftOf) e.ch.root.position.y = liftOf(cm);   // v0.3.44: standing on a base floor
+      // v0.3.85 her drawn barrel told to the game (Auto fires once a ray down it hits its target)
+      if (!this.presenting && cm.table.phase !== 'using' && (e.ch.root.updateMatrixWorld(true), e.ch.barrelIn(_muzzle, _barrel))) {
+        const l = Math.hypot(_barrel.x, _barrel.z);
+        cm.barrel = l > 1e-6 ? { x: _muzzle.x, y: _muzzle.z, dx: _barrel.x / l, dy: _barrel.z / l, at: m.elapsed } : null;
+      } else cm.barrel = null;
     }
   }
 }
+
+const _muzzle = new THREE.Vector3(), _barrel = new THREE.Vector3();
 
 /** v0.3.58: who gets the live body: you, when you play a pregnant woman; nobody else (the others are frozen). */
 /**

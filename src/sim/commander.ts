@@ -15,6 +15,7 @@ import { CONFIG, STARTING_WEAPON, type TeamId, type WeaponStats } from './config
 import type { TargetMode } from './equipment';
 import { TABLES, ROUTINE_TOTAL, nearestTable, routeTo, type ReloadTable } from './reloadTables';
 import { Weapon } from './weapon';
+import { segmentHitsShape } from './hitShapes';
 import { newMover, stepMover, tryDash, type Mover } from './movement';
 import { AIController } from './ai';
 import { TUNING } from './tuning';
@@ -90,6 +91,15 @@ export class Commander {
    * Null until her first Auto step (taken from her facing then).
    */
   heading: number | null = null;
+  /**
+   * v0.3.85 HER DRAWN GUN'S BARREL (Joshua: "I saw the paint gun shooting at the opponent's turret before it was actually
+   * aiming at it... it needs their own ray cast"): the muzzle of the gun in her hands and the way its barrel points, flat
+   * on the field (game units), told by the renderer every frame (humanUnits.ts), with the match time it was told. Auto
+   * fires only once a ray down that barrel hits its target (barrelOn). Null: nothing drawn (tests, robots, loading).
+   */
+  barrel: { x: number; y: number; dx: number; dy: number; at: number } | null = null;
+  /** v0.3.85 how long Auto has been ready to fire with the barrel not yet on its target (s) */
+  private barrelWait = 0;
   /** v0.3.81 seconds left driving on along a wall she just turned to (DRIVE.alongWallSec) */
   private alongWall = 0;
   /** (how far her heading already turned this step) */
@@ -104,6 +114,7 @@ export class Commander {
   afterRestore(): void {
     const me = this as unknown as { table?: Commander['table'] };
     if (this.heading === undefined) this.heading = null;
+    this.barrel = null; this.barrelWait = 0;
     this.alongWall ??= 0; this.turned ??= 0; this.turnBudget ??= 0; this.backing ??= false; this.reversed ??= 0;
     if (!me.table) me.table = { phase: 'none', at: null, t: 0, hint: null };
     if (this.route === undefined) this.route = null;
@@ -219,6 +230,20 @@ export class Commander {
    * in reach and a loaded gun she turns to it STANDING (Joshua: "better to stop moving, rotate while standing still")
    * and only walks on along the line to it (forward or back), firing once she faces it.
    */
+  /** v0.3.85 a ray down her drawn barrel (out to her gun's reach) hits this target: its own hit shape for gear, the tile
+   *  for paint, her body for a rescue. True when no barrel is told (nothing drawn: the old check alone). */
+  private barrelOn(m: Match, t: Pt): boolean {
+    const b = this.barrel;
+    if (!b || m.elapsed - b.at > BARREL.freshFor) return true;
+    const reach = (this.weapon.stats.range + 1) * CONFIG.grid.tile, ex = b.x + b.dx * reach, ey = b.y + b.dy * reach;
+    const uid = this.ai.targetUid, eq = uid ? m.equipment.get(uid) : undefined;
+    if (eq) return segmentHitsShape(eq, b.x, b.y, ex, ey, BARREL.padTiles * CONFIG.grid.tile) !== null;
+    // (a tile or a body: within its half width of the ray, ahead of the muzzle)
+    const px = t.x - b.x, py = t.y - b.y, along = px * b.dx + py * b.dy;
+    if (along <= 0) return false;
+    return Math.abs(px * b.dy - py * b.dx) <= (0.5 + BARREL.padTiles) * CONFIG.grid.tile;
+  }
+
   private drive(mx: number, my: number, dt: number): [number, number] {
     const c = this.entity, w = this.weapon, t = this.autoTarget;
     const h = (this.heading ??= c.facing || 0);
@@ -380,7 +405,14 @@ export class Commander {
     // the gun's effective range (v0.3.25: no wasted shots that fall short)
     const inReach = !!t && Math.hypot(t.x - c.x, t.y - c.y) <= (w.stats.range + 0.5) * CONFIG.grid.tile;
     const facingTarget = !driving || !t || Math.abs(wrapA(Math.atan2(t.x - c.x, -(t.y - c.y)) - (this.heading ?? 0))) <= DRIVE.fireWithinDeg * Math.PI / 180;
-    if (ai && t && inReach && facingTarget && w.canFire() && !this.fireQueued && ready(t.x - c.x, t.y - c.y)) {
+    const aimed = ai && t && inReach && facingTarget && w.canFire() && !this.fireQueued && ready(t.x - c.x, t.y - c.y);
+    // v0.3.85 and the gun in her hands is pointing at it: a ray down its barrel hits the target (her head looking at it
+    // is not enough); waiting longer than BARREL.waitMost (the drawn gun can't get there), she fires as before
+    const onTarget = !aimed || this.barrelOn(m, t!);
+    if (aimed && !onTarget) this.barrelWait += dt; else if (!aimed) this.barrelWait = 0;
+    if (aimed && (onTarget || this.barrelWait > BARREL.waitMost)) {
+      if (!onTarget) BARREL.gaveUp++;
+      this.barrelWait = 0;
       const dx = t.x - c.x, dy = t.y - c.y;
       this.fire(Math.hypot(dx, dy) > 1 ? dx : undefined, Math.hypot(dx, dy) > 1 ? dy : undefined);
       this.ai.recordShot();   // v0.3.43: counts toward the player's shot share
@@ -421,6 +453,13 @@ export function turnRate(speed: number): number {
   const deg = s <= 0.5 ? TUNING.turnStand + (TUNING.turnWalk - TUNING.turnStand) * (s / 0.5) : TUNING.turnWalk + (TUNING.turnFull - TUNING.turnWalk) * ((s - 0.5) / 0.5);
   return deg * Math.PI / 180;
 }
+
+/**
+ * v0.3.85 Auto fires only when a ray down her drawn barrel hits its target: the barrel's report counts for `freshFor` s;
+ * a little slack round the target (`padTiles`); if the drawn gun can't get onto it within `waitMost` s she fires as
+ * before (`gaveUp` counts those, Developer readout / tests).
+ */
+export const BARREL = { freshFor: 0.3, padTiles: 0.15, waitMost: 1.5, gaveUp: 0 };
 
 /** v0.3.53: a shot leaves once the gun is within this of its direction (radians, 10°), and waits at most AIM_WAIT s. */
 export const AIM_READY = 10 * Math.PI / 180;

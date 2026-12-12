@@ -621,6 +621,20 @@ export class HumanCharacter {
     return out.set(m[0], m[1], m[2]).applyMatrix4(this.weapon.matrixWorld);
   }
 
+  /**
+   * v0.3.85 her gun's barrel as drawn: its muzzle and the way the barrel points (the weapon's own +Z, its muzzle's way),
+   * in her parent's frame (the match layer: x and z are the field's x and y). False with no gun in her hands.
+   */
+  barrelIn(pos: THREE.Vector3, dir: THREE.Vector3): boolean {
+    if (!this.weapon || !this.root.parent) return false;
+    const m = this.def.points.muzzle, a = this.def.points.anchor;
+    pos.set(m[0], m[1], m[2]).applyMatrix4(this.weapon.matrixWorld);
+    dir.set(a[0], a[1], a[2]).applyMatrix4(this.weapon.matrixWorld);
+    this.root.parent.worldToLocal(pos); this.root.parent.worldToLocal(dir);
+    dir.subVectors(pos, dir);   // (from the back of the gun to its muzzle)
+    return dir.lengthSq() > 1e-10;
+  }
+
   /** Draw this frame (see the top of this file for the order). */
   update(f: HumanFrame): void {
     const dt = Math.max(1e-4, f.dt);
