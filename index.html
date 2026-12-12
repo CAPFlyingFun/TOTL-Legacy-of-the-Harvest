@@ -2940,8 +2940,10 @@
   .tower-btn:disabled { opacity: .7 }
   /* (landscape: the left side holds the energy bar and the cards; the buttons go on the right, under its stack) */
   @media (orientation:landscape) and (min-width:650px) {
-    .switch-btn { top: 182px; left: auto; right: 6px; min-width: 150px }
-    .tower-btn { top: 182px } .tower-btn.two { top: 224px }
+    /* v0.3.93 your ammo in landscape too: on the right, under the side stack; the switch / tower buttons under it */
+    .arena-label.ammo-label { display: block; z-index: 6; top: 182px; left: auto; right: 6px; min-width: 150px }
+    .switch-btn { top: 224px; left: auto; right: 6px; min-width: 150px; font-size: 12px }
+    .tower-btn { top: 224px } .tower-btn.two { top: 266px }
   }
   .arena-wrap.hud-editing .switch-btn { visibility: hidden }
 
