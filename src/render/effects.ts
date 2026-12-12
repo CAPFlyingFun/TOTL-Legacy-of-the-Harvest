@@ -150,7 +150,7 @@ export class CombatEffects {
       const t = p.traveled, end = Math.max(1, L.end), f = Math.min(1, t / end);
       const b = Math.min(1, t / MUZZLE_BLEND), e = 1 - (1 - b) * (1 - b);       // ease onto the line
       const x = p.x + (L.ox - L.sx) * (1 - e), y = p.y + (L.oy - L.sy) * (1 - e);
-      if (p.lob) {
+      if (p.lob && !p.high) {   // (v0.3.92: a tower shot is a ball coming down its line, below)
         if (ns >= 16) continue;
         const h = L.oh * (1 - f) + Math.min(140, end * 0.35) * 4 * f * (1 - f) + SHELL_R * f;
         this.tmp.position.set(x, h, y);
@@ -162,7 +162,7 @@ export class CombatEffects {
       } else {
         if (n >= MAX_SHOTS) continue;
         // a gentle drop from the muzzle to the ground where the ball stops
-        const h = Math.max(BALL_R, L.oh * (1 - f * f));
+        const h = p.high ? Math.max(BALL_R, L.oh * (1 - f)) : Math.max(BALL_R, L.oh * (1 - f * f));
         this.tmp.position.set(x, h, y);
         this.tmp.rotation.set(0, 0, 0);
         this.tmp.scale.setScalar(this.k);

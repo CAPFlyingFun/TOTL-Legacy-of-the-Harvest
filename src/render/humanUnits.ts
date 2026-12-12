@@ -354,7 +354,8 @@ export class HumanUnits {
   roots(): THREE.Object3D[] { return this.active ? this.entries.map(e => e.ch.root) : []; }
 
   /** Each frame: every human to where its commander is drawn, aiming where it aims. */
-  sync(dt: number, camera: THREE.Camera, viewW: number, viewH: number, liftOf?: (cm: Commander) => number, running = true): void {
+  sync(dt: number, camera: THREE.Camera, viewW: number, viewH: number, liftOf?: (cm: Commander) => number, running = true,
+       seatOf?: (cm: Commander) => { w: number; top: number; stick: THREE.Vector3; console: THREE.Vector3; back: number; facing: number } | null): void {
     const m = this.match;
     if (!this.active || !m) return;
     // v0.3.56: the live body runs only while the match is played (frozen otherwise: no work a frame);
@@ -371,7 +372,10 @@ export class HumanUnits {
     // (whose kicks come from the live body this frame: yours while it runs; everyone else has the game's own)
     for (const e of this.entries) e.ch.kicksFromLive = !!this.live && this.live.ch === e.ch && this.live.kicksLive;
     for (const e of this.entries) {
-      const cm = e.cm, w = cm.weapon, p = m.drawPos(cm.entity);
+      const cm = e.cm, w = cm.weapon, p0 = m.drawPos(cm.entity);
+      // v0.3.92 in the tower's seat (or sitting down): where she sits is slid back with the seat, for her belly
+      const seat = seatOf ? seatOf(cm) : null;
+      const p = seat ? { x: p0.x - Math.sin(seat.facing) * seat.back * seat.w, y: p0.y + Math.cos(seat.facing) * seat.back * seat.w } : p0;
       // a shot since last frame: the magazine went down, or the fire interval started again
       const shot = w.ammo < e.ammo || w.cooldown > e.cooldown + 1e-6;
       e.ammo = w.ammo; e.cooldown = w.cooldown;
@@ -386,6 +390,8 @@ export class HumanUnits {
         // v0.3.75 at a reload table
         table: cm.table.phase === 'using' && cm.table.at ? { x: cm.table.at.x, y: cm.table.at.y, facing: cm.table.at.facing, t: cm.table.t } : null,
         pixelsPerMetre: this.presenting ? null : pixelsPerMetre(p.x, p.y, camera, viewW, viewH),
+        seat,
+        ground: liftOf ? liftOf(cm) : 0,
       });
       if (liftOf) e.ch.root.position.y = liftOf(cm);   // v0.3.44: standing on a base floor
       // v0.3.85 her drawn barrel told to the game (Auto fires once a ray down it hits its target)

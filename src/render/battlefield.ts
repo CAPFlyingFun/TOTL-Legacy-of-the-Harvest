@@ -10,6 +10,8 @@
    models stay, shown whenever the humans are off or not loaded.
    ===================================================================== */
 import * as THREE from 'three';
+import { poseTower, towerFeet, seatBackOf } from './towerModel';
+import { TOWER_LOCAL, roomFloor } from '../sim/tower';
 import { CONFIG, TEAM, type TeamId } from '../sim/config';
 import { traceShot, type Projectile } from '../sim/combat';
 import type { Match, Entity } from '../sim/match';
@@ -193,7 +195,33 @@ export class Battlefield {
   setView(mode: ViewMode): void { this.rig.setMode(mode); }
 
   /* ---- v0.3.44 base canopy: step up onto the floor, fade the roof over your character ---- */
-  private baseRoofs: { b: Entity; roof: THREE.Object3D; op: number }[] = [];
+  private baseRoofs: { b: Entity; roof: THREE.Object3D; op: number; tower?: boolean }[] = [];
+  /** v0.3.92 a competitor sitting (or sitting down / standing up) in her tower: the seat's top, the joystick, the console, and how far the seat is slid back for her */
+  private seatOf(cm: Commander): { w: number; top: number; stick: THREE.Vector3; console: THREE.Vector3; back: number; facing: number } | null {
+    if (cm.sit <= 0 || !this.match) return null;
+    const v = this.towerViews.find(t => t.team === cm.team);
+    if (!v) return null;
+    v.obj.updateMatrixWorld(true);
+    const seat = v.obj.getObjectByName('seat'), stick = v.obj.getObjectByName('joystick');
+    if (!seat || !stick) return null;
+    const top = seat.getWorldPosition(new THREE.Vector3()).y + seat.userData.height;
+    const knob = stick.localToWorld(new THREE.Vector3(0, 8, 0));
+    const L = TOWER_LOCAL, H = roomFloor();
+    const con = v.obj.localToWorld(new THREE.Vector3(L.console.x - 11, H + 0.74 * (62 / 1.7) + 1.2, L.console.z + 2));
+    return { w: cm.sit, top, stick: knob, console: con, back: seatBackOf(this.humans.lookOf(cm)), facing: this.match.towerOf(cm.team).seatFacing };
+  }
+  /** v0.3.92 move each tower's lift, doors, launcher and seat (its operator's seat slid back for her belly) */
+  private poseTowers(): void {
+    const m = this.match;
+    if (!m) return;
+    for (const v of this.towerViews) {
+      const T = m.towerOf(v.team as 1 | 2);
+      const op = T.launcher.operator >= 0 ? m.commanders[T.launcher.operator] : m.commanders.find(c => c.team === v.team && c.tw.at !== 'ground');
+      poseTower(v.obj, T.lift.y, T.lift.doors, T.launcher.yaw, T.frame.m, op ? seatBackOf(this.humans.lookOf(op)) : 0);
+    }
+  }
+  /** v0.3.92 each HQ's tower (its lift, doors, launcher and seat are moved each frame) */
+  private towerViews: { team: number; obj: THREE.Object3D }[] = [];
   /** v0.3.54: anything solid between the 3D camera and your character goes see-through (seeThrough.ts) */
   readonly seeThrough = new SeeThrough();
   private room!: THREE.Object3D;
@@ -207,6 +235,10 @@ export class Battlefield {
   }
   /** How high a character stands (0 on the ground, the floor's height on a base) — eased so it steps up, not snaps. */
   private liftOf(e: Entity, x: number, y: number, dt: number): number {
+    // v0.3.92 in the tower: the cab's floor while she rides (or steps in / out), else the room's floor; no easing (the
+    //   ride itself is smooth, and her feet stay on the cab's floor)
+    const cm = e.kind === 'commander' && this.match ? this.match.commanders.find(c => c.entity === e) : undefined;
+    if (cm && cm.tw.at !== 'ground') { const h = towerFeet(cm, this.match!.towerOf(cm.team), x, y); this.lifts.set(e, h); return h; }
     const want = this.match && this.match.bases.some(b => this.onBase(b, x, y)) ? BASE_FLOOR_H : 0;
     const was = this.lifts.get(e) ?? want;
     const now = was + (want - was) * Math.min(1, dt * 14);
@@ -223,8 +255,10 @@ export class Battlefield {
   private fadeRoofs(px: number, py: number, dt: number): void {
     const mode = visual.roofs, m = this.match;
     for (const r of this.baseRoofs) {
-      let see = mode !== 'off' && this.onBase(r.b, px, py);
-      if (!see && mode === 'hidden' && m) see = m.commanders.some(cm => {
+      let see = mode !== 'off' && this.onBase(r.b, px, py) && (!r.tower || (!!m && m.player.tw.at !== 'ground'));
+      // (v0.3.92 the tower's roof: over your character up in the tower; or hiding anyone up there from the camera)
+      if (!see && r.tower && mode === 'hidden' && m) see = m.commanders.some(cm => cm.tw.at !== 'ground' && cm.team === r.b.team);
+      if (!see && !r.tower && mode === 'hidden' && m) see = m.commanders.some(cm => {
         const dp = m.drawPos(cm.entity), lift = this.lifts.get(cm.entity) ?? 0;
         return this.roofHides(r.b, dp.x, lift, dp.y);
       });
@@ -279,6 +313,7 @@ export class Battlefield {
     if (!match) { this.humans.setMatch(null, this.matchLayer); return; }
 
     this.baseRoofs = [];
+    this.towerViews = [];
     this.baseGroups = [];
     this.seeThrough.clear();
     this.lifts.clear();
@@ -289,6 +324,11 @@ export class Battlefield {
       this.baseGroups.push(base);
       const roof = base.getObjectByName('roof');
       if (roof) this.baseRoofs.push({ b, roof, op: 1 });
+      // v0.3.92 the tower's roof fades too, over your character in the tower (or hidden behind it)
+      const troof = base.getObjectByName('towerRoof');
+      if (troof) this.baseRoofs.push({ b, roof: troof, op: 1, tower: true });
+      const tw = base.getObjectByName('tower');
+      if (tw) this.towerViews.push({ team: b.team, obj: tw });
     }
 
     const c = match.commander;
@@ -363,6 +403,8 @@ export class Battlefield {
     const m = this.match;
     if (!m) return null;
     const sx = p.x - p.dx * p.traveled, sy = p.y - p.dy * p.traveled;
+    // v0.3.92 from the tower's rooftop launcher: from its muzzle, up high, down along its line to where it lands
+    if (p.high) return { ox: sx, oy: sy, oh: p.high, sx, sy, end: p.maxRange };
     let mz: THREE.Vector3 | null = null;
     if (p.src) mz = this.equipmentView.muzzleOf(p.src, MUZZLE);
     else if (p.by !== undefined && p.by >= 0 && m.commanders[p.by]) mz = this.humans.muzzleOf(m.commanders[p.by], MUZZLE);
@@ -554,11 +596,15 @@ export class Battlefield {
     this.effects.setScreenScale(this.rig.scale);
     this.effects.syncProjectiles(m.projectiles, p => this.shotLook(p));
     const ready = m.reload <= 0;
-    this.effects.setAim(this.aim ? cp : null, this.aim ? m.predict(this.aim.x, this.aim.y) : null, c.team, ready);
+    // (v0.3.92 seated in the tower: the reticle where the rooftop launcher aims, its dotted line from under the launcher)
+    const seatedAim = m.player.tw.at === 'seated' ? m.player.towerAim : null;
+    if (seatedAim) { const T = m.towerOf(m.player.team); this.effects.setAim(T.muzzle(), seatedAim, c.team, T.weapon.canFire()); }
+    else this.effects.setAim(this.aim ? cp : null, this.aim ? m.predict(this.aim.x, this.aim.y) : null, c.team, ready);
     // v0.3.46: the old shader rings are replaced by the floor rings below
     this.effects.setAmmoRing(cp.x, cp.y, 0, 0, false);
     this.effects.setExtraAmmoRings([]);
     this.fadeRoofs(cp.x, cp.y, dt);
+    this.poseTowers();   // v0.3.92
     this.effects.update(dt);
     // other commanders (the bot): same smoothing, model and HP bar
     for (const o of this.others) {
@@ -575,7 +621,7 @@ export class Battlefield {
 
     // v0.3.30: the human characters (when on and loaded) take the robots' place
     this.humans.presenting = this.pre.on;   // v0.3.59
-    this.humans.sync(dt, this.rig.camera, this.rig.viewW, this.rig.viewH, cm => this.lifts.get(cm.entity) ?? 0, !document.hidden);
+    this.humans.sync(dt, this.rig.camera, this.rig.viewW, this.rig.viewH, cm => this.lifts.get(cm.entity) ?? 0, !document.hidden, cm => this.seatOf(cm));
     const robots = !this.humans.active;
     if (this.commander) this.commander.visible = robots;
     for (const o of this.others) o.obj.visible = robots && o.cm !== m.player;

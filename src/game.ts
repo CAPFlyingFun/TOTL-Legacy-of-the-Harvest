@@ -377,6 +377,7 @@ export class Game {
       if (!m.paused && m.phase === 'running' && (this.saveTimer += dt) >= 5) { this.saveTimer = 0; this.saveNow(); }
       this.updateFireButton(m);
       this.updateSwitchButton(m);   // v0.3.88 2v2
+      this.updateTowerButton(m);   // v0.3.92 the HQ tower
       this.updateMoveStatus(m);
       const s = shell().getSettings();
       this.field.setColorblind(!!s.colorblind);
@@ -829,6 +830,41 @@ export class Game {
       label.innerHTML = `<span class="ammo-words"></span><i class="ammo-mini"><s style="width:${pct.toFixed(0)}%"></s></i>`;
       (label.querySelector('.ammo-words') as HTMLElement).textContent = words;
     }
+  }
+
+  /**
+   * v0.3.92 THE TOWER BUTTON (under the switch button): "⬆ Tower" sends the character you control up the HQ tower (it
+   * walks to the lift, rides up and sits at the launcher by itself); "⬇ Ground" brings it back down. While it rides,
+   * the button only says so.
+   */
+  private towerKey = '';
+  private updateTowerButton(m: Match): void {
+    const p = m.player, tw = p.tw;
+    const label = m.phase === 'ended' ? '' : tw.at === 'trip' ? (tw.dir === 'up' ? '⇡ Going up…' : '⇣ Going down…')
+      : tw.at === 'seated' ? '⬇ Ground' : tw.want === 'tower' ? '✕ Stay down' : '⬆ Tower';
+    const key = `${label}|${m.commanders.length > 2 ? 1 : 0}`;
+    if (key === this.towerKey) return;
+    this.towerKey = key;
+    let btn = document.getElementById('tower-btn') as HTMLButtonElement | null;
+    if (!label) { btn?.remove(); return; }
+    if (!btn) {
+      btn = document.createElement('button');
+      btn.id = 'tower-btn'; btn.className = 'switch-btn tower-btn'; btn.type = 'button';
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const mm = this.match; if (!mm) return;
+        const t = mm.player.tw;
+        if (t.at === 'trip') return;
+        t.want = t.at === 'seated' || t.want === 'tower' ? 'ground' : 'tower';
+        sound.play('ui-tap');
+        this.towerKey = '';
+      });
+      document.getElementById('arena-wrap')?.appendChild(btn);
+    }
+    btn.classList.toggle('two', m.commanders.length > 2);
+    btn.textContent = label;
+    btn.disabled = tw.at === 'trip';
+    btn.setAttribute('aria-label', label);
   }
 
   /**

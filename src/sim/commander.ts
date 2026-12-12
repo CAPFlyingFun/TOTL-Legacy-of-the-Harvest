@@ -14,6 +14,7 @@
 import { CONFIG, STARTING_WEAPON, type TeamId, type WeaponStats } from './config';
 import type { TargetMode } from './equipment';
 import { BODY_DEFAULT, type BodyShape } from './bodies';
+import { TOWER, TOWER_LOCAL, freshTowerState, tripPose, roomFloor, launcherHeight, type Tower, type TowerState } from './tower';
 import { TABLES, ROUTINE_TOTAL, nearestTable, routeTo, type ReloadTable } from './reloadTables';
 import { Weapon } from './weapon';
 import { segmentHitsShape } from './hitShapes';
@@ -120,6 +121,15 @@ export class Commander {
   private unstick: { t: number; x: number; y: number } | null = null;
   /** (tests, dev readout) times it had to get itself unstuck */
   unstuck = 0;
+  /**
+   * v0.3.92 THE HQ TOWER (sim/tower.ts): where she is (the ground, on a trip up or down, or seated at the console) and
+   * where she wants to be. `sit` 0..1 (sitting down or standing up), for the renderer.
+   */
+  tw: TowerState = freshTowerState();
+  sit = 0;
+  /** v0.3.92 Auto at the launcher: the tile it is painting, and where that is */
+  private towerTile = -1;
+  towerAim: Pt | null = null;
   /** v0.3.81 seconds left driving on along a wall she just turned to (DRIVE.alongWallSec) */
   private alongWall = 0;
   /** (how far her heading already turned this step) */
@@ -138,6 +148,7 @@ export class Commander {
     if (this.characterId === undefined) this.characterId = '';
     this.barrel = null; this.barrelWait = 0;
     if (!this.body) this.body = { ...BODY_DEFAULT };
+    if (!this.tw) this.tw = freshTowerState(); this.sit ??= 0; this.towerTile ??= -1; this.towerAim ??= null;
     this.blockedFor ??= 0; if (!this.progress) this.progress = { x: this.entity.x, y: this.entity.y, t: 0 }; this.unstick ??= null; this.unstuck ??= 0;
     this.alongWall ??= 0; this.turned ??= 0; this.turnBudget ??= 0; this.backing ??= false; this.reversed ??= 0;
     if (!me.table) me.table = { phase: 'none', at: null, t: 0, hint: null };
@@ -152,7 +163,9 @@ export class Commander {
 
   /** Ask to fire in a direction (or the way you're facing). Runs next step. */
   fire(dirX?: number, dirY?: number): boolean {
-    if (!this.weapon.canFire() || this.table.phase === 'using') return false;   // (v0.3.75: not while at a reload table)
+    // (v0.3.75: not while at a reload table; v0.3.92 seated in the tower: the launcher, its own magazine)
+    if (this.tw.at === 'trip') return false;
+    if (this.tw.at !== 'seated' && (!this.weapon.canFire() || this.table.phase === 'using')) return false;
     let x = dirX ?? 0, y = dirY ?? 0;
     if (dirX === undefined || Math.hypot(x, y) < 1e-6) {
       const f = this.entity.facing || 0;
@@ -204,6 +217,115 @@ export class Commander {
       }
     return [mx, my];
   }
+
+  /** v0.3.92 walking toward (x, y) by a route round everything (the same way Auto goes to a table); `id` names it */
+  private walkTo(m: Match, x: number, y: number, id: number, dt: number): [number, number] {
+    const c = this.entity, T = CONFIG.grid.tile, d = Math.hypot(x - c.x, y - c.y);
+    this.routeAge += dt;
+    if (d < this.routeBest - T * 0.5) { this.routeBest = d; this.routeStall = 0; } else this.routeStall += dt;
+    if (!this.route || this.routeAge > 1 || this.routeStall > 0.6 || this.routeFor !== id) {
+      const g = CONFIG.grid;
+      this.route = routeTo(m.grid, (cl, rw) => {
+        const i = m.grid.index(cl, rw), cx = g.originX + (cl + 0.5) * T, cy = g.originY + (rw + 0.5) * T;
+        return !!m.equipment.occupied[i] || !!m.tableAt(cl, rw) || (!!m.locked[i] && m.locked[i] !== c.team) || m.solids.some(s => cx >= s.l && cx <= s.r && cy >= s.t && cy <= s.b);
+      }, c.x, c.y, x, y);
+      this.routeAge = 0; this.routeFor = id; this.routeStall = 0; this.routeBest = d;
+    }
+    let wx = x, wy = y;
+    if (this.route && this.route.length) {
+      while (this.route.length > 1 && Math.hypot(this.route[0].x - c.x, this.route[0].y - c.y) < T * 0.9) this.route.shift();
+      const p = this.route[0]; wx = p.x; wy = p.y;
+    }
+    const dx = wx - c.x, dy = wy - c.y, l = Math.hypot(dx, dy) || 1, sp = Math.min(1, d / (T * 0.8) + 0.25);
+    return [(dx / l) * sp, (dy / l) * sp];
+  }
+
+  /**
+   * v0.3.92 IN THE TOWER: on a trip (the scripted ride: sim/tower.ts tripPose) or seated at the launcher. False on the
+   * ground (the step goes on as usual).
+   */
+  private towerStep(m: Match, dt: number): boolean {
+    const tw = this.tw, c = this.entity;
+    if (tw.at === 'ground') { c.z = 0; this.sit = 0; return false; }
+    const T = m.towerOf(c.team), me = m.commanders.indexOf(this);
+    this.vel.x = 0; this.vel.y = 0; this.autoTarget = null; this.table.phase = 'none'; this.table.at = null;
+    if (tw.at === 'trip') {
+      tw.t += dt;
+      const p = tripPose(tw.dir, tw.t), w = T.world(p.lx, p.lz);
+      const dx = w.x - c.x, dy = w.y - c.y;
+      this.moving = Math.hypot(dx, dy) > 0.05;
+      if (this.moving) c.facing = Math.atan2(dx, -dy);
+      else if (p.step === 'up' || p.step === 'down' || p.step === 'sit' || p.step === 'stand') c.facing = p.step === 'sit' || p.step === 'stand' ? T.seatFacing : wrapA(T.seatFacing);
+      c.x = w.x; c.y = w.y; c.z = p.z; this.mover.x = c.x; this.mover.y = c.y; m.spatial.update(c);
+      T.lift.y = p.lift; T.lift.doors = p.doors; T.lift.rider = me;
+      this.sit = p.sit; this.heading = c.facing ?? 0;
+      this.gunFacing = this.gun.step(dt, c.facing || 0);
+      if (p.done) {
+        T.lift.rider = -1;
+        if (tw.dir === 'up') { tw.at = 'seated'; T.launcher.operator = me; }
+        else { tw.at = 'ground'; c.z = 0; this.sit = 0; if (tw.want === 'tower') tw.want = 'ground'; m.keepInArena(c); this.mover.x = c.x; this.mover.y = c.y; }
+      }
+      return true;
+    }
+    // seated
+    this.sit = 1; this.moving = false; c.facing = T.seatFacing; this.heading = c.facing;
+    T.launcher.operator = me;
+    if (tw.want === 'ground') {
+      if (T.liftReadyAt(roomFloor())) { T.lift.rider = me; T.launcher.operator = -1; tw.at = 'trip'; tw.dir = 'down'; tw.t = 0; }
+      return true;
+    }
+    this.operateLauncher(m, T, me, dt);
+    return true;
+  }
+
+  /** v0.3.92 THE ROOFTOP LAUNCHER: Manual aims it with the joystick (turn, nearer / farther) or the aim, and fires it; Semi and Auto paint the field with it */
+  private operateLauncher(m: Match, T: Tower, me: number, dt: number): void {
+    const w = T.weapon, L = T.launcher, G = CONFIG.grid.tile;
+    w.tick(dt, m.instantReload);
+    const ctr = T.world(TOWER_LOCAL.launcher.x, TOWER_LOCAL.launcher.z), most = w.stats.range * G;
+    if (this.control === 'manual') {
+      if (this.aim && Math.hypot(this.aim.x, this.aim.y) > 1e-6) L.yaw = Math.atan2(this.aim.x, -this.aim.y);
+      L.yaw = wrapA(L.yaw + this.moveX * TOWER.turnDegPerSec * Math.PI / 180 * dt);
+      L.dist = Math.max(2 * G, Math.min(most, L.dist - this.moveY * TOWER.aimTilesPerSec * G * dt));
+      if (this.fireQueued) {
+        const d = this.fireQueued; this.fireQueued = null;
+        if (Math.hypot(d.x, d.y) > 1e-6) L.yaw = Math.atan2(d.x, -d.y);
+        if (w.canFire()) this.launch(m, T, me);
+      }
+      this.towerAim = { x: ctr.x + Math.sin(L.yaw) * L.dist, y: ctr.y - Math.cos(L.yaw) * L.dist };
+      return;
+    }
+    this.fireQueued = null;
+    // Semi / Auto: a tile to paint (the next one near the last, now and then a new stretch of the front), the launcher
+    // turned to it, fired when it points there
+    const ok = (i: number) => i >= 0 && m.grid.owner[i] !== this.team && !m.locked[i];
+    if (!ok(this.towerTile)) {
+      const last = this.towerAim;
+      let i = last && m.rand() < 0.75 ? m.nearestEnemyTileIndex(this.team, last.x, last.y) : -1;
+      if (i < 0) i = m.randomFrontTile(this.team, ctr.x, ctr.y, 999);
+      if (i < 0) i = m.nearestEnemyTileIndex(this.team, ctr.x, ctr.y);
+      this.towerTile = i;
+    }
+    if (this.towerTile < 0) return;
+    const p = m.tileCenter(this.towerTile);
+    this.towerAim = p;
+    const want = Math.atan2(p.x - ctr.x, -(p.y - ctr.y)), e = wrapA(want - L.yaw), turn = TOWER.aiTurnDegPerSec * Math.PI / 180 * dt;
+    L.yaw = wrapA(L.yaw + Math.max(-turn, Math.min(turn, e)));
+    L.dist = Math.min(most, Math.hypot(p.x - ctr.x, p.y - ctr.y));
+    if (Math.abs(e) <= TOWER.aiFireWithinDeg * Math.PI / 180 && w.canFire()) this.launch(m, T, me);
+  }
+  /** v0.3.92 one shot from the launcher's own muzzle to its aim point (its travel time kept; it comes down there) */
+  private launch(m: Match, T: Tower, me: number): void {
+    const w = T.weapon, L = T.launcher, mz = T.muzzle(), ctr = T.world(TOWER_LOCAL.launcher.x, TOWER_LOCAL.launcher.z);
+    const tx = ctr.x + Math.sin(L.yaw) * L.dist, ty = ctr.y - Math.cos(L.yaw) * L.dist;
+    const dx = tx - mz.x, dy = ty - mz.y, land = Math.hypot(dx, dy);
+    if (land < 1) return;
+    m.spawnShot(this.team, mz.x, mz.y, dx, dy, w.stats, 0, land, me);
+    m.projectiles[m.projectiles.length - 1].high = launcherHeight();
+    w.consume(false, m.instantReload, m.rand);
+  }
+  /** v0.3.92 the weapon in use now: the launcher's when seated in the tower, else her own */
+  activeWeapon(m: Match): Weapon { return this.tw.at === 'seated' ? m.towerOf(this.team).weapon : this.weapon; }
 
   /** v0.3.91 someone else is using this table */
   tableBusy(m: Match, t: ReloadTable): boolean {
@@ -370,8 +492,11 @@ export class Commander {
 
   step(m: Match, dt: number): void {
     const c = this.entity, cc = CONFIG.commander, mv = this.mover;
-    // ---- 0) v0.3.75 the reload table
-    if (this.useTable(m, dt)) return;
+    // ---- 0) v0.3.92 the HQ tower: riding its lift or seated at its launcher (nothing else this step)
+    if (this.towerStep(m, dt)) return;
+    // ---- 0b) v0.3.75 the reload table (on the way to the tower: only one already under way)
+    if (this.tw.want === 'tower' && this.table.phase === 'going') { this.table.phase = 'none'; this.table.at = null; }
+    if ((this.tw.want !== 'tower' || this.table.phase === 'using') && this.useTable(m, dt)) return;
 
     // ---- 1) who drives
     const ai = this.control !== 'manual';
@@ -415,6 +540,17 @@ export class Commander {
         this.autoTarget = null;
       } else this.route = null;
     } else { this.autoTarget = null; this.ai.reset(); }
+    // v0.3.92 on the way up the tower (Auto or by hand: the button): to its lift's call spot; there, it rides up when
+    //   the lift is free (it is fetched down if it is up)
+    if (this.tw.want === 'tower') {
+      const T = m.towerOf(c.team), call = T.world(TOWER_LOCAL.call.x, TOWER_LOCAL.call.z);
+      const d = Math.hypot(call.x - c.x, call.y - c.y);
+      this.autoTarget = null;
+      if (d <= TOWER.callRadius) {
+        mx = 0; my = 0;
+        if (T.liftReadyAt(0)) { T.lift.rider = m.commanders.indexOf(this); this.tw.at = 'trip'; this.tw.dir = 'up'; this.tw.t = 0; this.route = null; return; }
+      } else [mx, my] = this.walkTo(m, call.x, call.y, -100, dt);
+    }
     let ml = Math.hypot(mx, my);
     if (ml > 1) { mx /= ml; my /= ml; ml = 1; }
     const driving = this.control === 'auto' && DRIVE.on;

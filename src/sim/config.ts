@@ -175,10 +175,10 @@ export const CONFIG = {
  *   cost           battle points to deploy (movable / fixed; Phase 4)
  * Numbers for anything not live are placeholders.
  */
-export type EquipmentCategory = 'handheld' | 'movable' | 'fixed';
+export type EquipmentCategory = 'handheld' | 'movable' | 'fixed' | 'tower';   // (v0.3.92: + the HQ tower's launcher)
 export type EquipmentStatus = 'live' | 'card' | 'future';
 export const EQUIPMENT_CATEGORIES: { id: EquipmentCategory; name: string }[] = [
-  { id: 'handheld', name: 'Handheld' }, { id: 'movable', name: 'Movable' }, { id: 'fixed', name: 'Fixed' }
+  { id: 'handheld', name: 'Handheld' }, { id: 'movable', name: 'Movable' }, { id: 'fixed', name: 'Fixed' }, { id: 'tower', name: 'Tower' }
 ];
 export interface WeaponStats {
   name: string;
@@ -242,6 +242,11 @@ export const WEAPON_DEFAULTS: Record<string, WeaponStats> = {
   shieldWall:     eq('Shield Wall', 'Shield Wall', 'fixed', 'live', false, { cost: 3, hp: 250, damage: 0, ...SUPPORT, slots: 1, footW: 3, footH: 1 }),
   // v0.3.75 LIVE: a reload table you place (sim/reloadTables.ts) — your characters refill their guns at it; it can be shot down
   reloadTable:    eq('Reload Table', 'Reload Table', 'fixed', 'live', false, { cost: 2, hp: 120, damage: 0, ...SUPPORT, slots: 1, footW: 3, footH: 2 }),
+  /* ---------------- tower (v0.3.92: the HQ command tower's rooftop launcher, sim/tower.ts) ---------------- */
+  // Joshua: reaches the whole arena, fires at half the Rapid Gun's rate (0.5 s), the same paint per shot (ATK 1, one
+  // tile) and magazine (100); refilled by the HQ's automatic supply after its reload delay. Its shot flies from the
+  // launcher to the aim point (travel time kept) and lands there; a person or pillar in its way near the end stops it.
+  towerLauncher:  eq('Rooftop Paint Launcher', 'Rooftop Launcher', 'tower', 'live', true, { cost: 0, hp: 0, damage: 2, atk: 1, magazine: 100, fireInterval: 0.5, fireIntervalAtBase: 0.5, reloadTime: 4, splash: 0, range: 160, projectileSpeed: 1400, fireJitter: 0, lob: 1, unitShare: 0, slots: 0 }),
   paintReversalShield: eq('Paint Reversal Shield', 'Reversal Shield', 'fixed', 'future', false, { cost: 5, hp: 120, damage: 0, ...SUPPORT }),
   supplyStation:  eq('Supply Station', 'Supply Station', 'fixed', 'future', false, { cost: 4, hp: 150, damage: 0, ...SUPPORT })
 };

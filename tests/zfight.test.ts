@@ -12,7 +12,7 @@ describe('no z-fighting in what is built', () => {
   it('the HQs (roof faded or not)', () => {
     const lib = new ModelLibrary();
     for (const team of [TEAM.ORANGE, TEAM.LETTUCE]) {
-      const g = new THREE.Group(); g.add(lib.createBase(team, 6, 6));
+      const g = new THREE.Group(); g.add(lib.createBase(team, 6, 6, false));   // (each part its own mesh, to audit it)
       expect(auditCoplanar(g)).toEqual([]);
     }
   });

@@ -14,6 +14,7 @@ import { Commander } from './commander';
 import type { Weapon } from './weapon';
 import { advanceProjectile, traceShot, walkCells, cellAt, type Impact, type Projectile, type TeamStats } from './combat';
 import { segmentHitsShape, reach } from './hitShapes';
+import { Tower, towerFrame, shaftSolid } from './tower';
 import { BODY, U as BODY_U, baseSolids, bodyCircles, circleOutOfBox, segmentHitsBox, segmentHitsCircle, type Solid } from './bodies';
 import { fixedTables, makeTable, cardFacing, pushOutOfTable, type ReloadTable } from './reloadTables';
 import { TUNING } from './tuning';
@@ -23,6 +24,9 @@ import { EquipmentAI } from './equipAI';
 
 export type ControlMode = 'manual' | 'semi' | 'auto';
 export type EndReason = 'time' | 'overtime' | 'surrender' | 'dev';
+
+/** v0.3.92 a person's height (room units: 1.8 m): a shot from the tower lower than this can meet one */
+const BODY_TOP = 1.8 * (62 / 1.7);
 
 export interface Entity {
   id: string;
@@ -36,6 +40,8 @@ export interface Entity {
   facing?: number;
   /** v0.3.23: position at the start of the last sim step (for smooth drawing). */
   px?: number; py?: number;
+  /** v0.3.92 how high above the ground (room units): riding the tower's lift, or up in its room */
+  z?: number;
 }
 
 export interface MatchOptions {
@@ -144,8 +150,21 @@ export class Match {
 
   /** v0.3.75 the fixed reload tables (sim/reloadTables.ts): at each base and by the side walls of each half. */
   readonly tables: ReloadTable[] = fixedTables();
-  /** v0.3.91 the HQ pillars: nobody walks or shoots through them (bodies.ts) */
+  /** v0.3.91 the HQ pillars: nobody walks or shoots through them (bodies.ts); v0.3.92 + each tower's elevator shaft */
   solids: Solid[] = [];
+  /** v0.3.92 each team's HQ command tower (sim/tower.ts) */
+  towers: Tower[] = [];
+  towerOf(team: TeamId): Tower { return this.towers.find(t => t.team === team)!; }
+  /** v0.3.92 the pillars (less the rear corner one: the elevator shaft stands there) and the shafts */
+  private buildSolids(): Solid[] {
+    const out: Solid[] = [];
+    for (const b of CONFIG.bases) {
+      const f = towerFrame(b), rx = f.x - f.m * 35, ry = f.y + f.m * 35;   // (the rear corner pillar's middle)
+      for (const s of baseSolids([b])) if (Math.hypot((s.l + s.r) / 2 - rx, (s.t + s.b) / 2 - ry) > 1) out.push(s);
+      out.push(shaftSolid(f));
+    }
+    return out;
+  }
   /** v0.3.75 every reload table a team can use now: its fixed ones and its Reload Table cards still standing. */
   tablesFor(team: TeamId): ReloadTable[] {
     const out = this.tables.filter(t => t.team === team);
@@ -244,7 +263,7 @@ export class Match {
   /** Seconds until the next shot is allowed (fire interval). */
   get reload(): number { return this.player.weapon.cooldown; }
   set reload(v: number) { this.player.weapon.cooldown = v; }
-  get weapon(): Weapon { return this.player.weapon; }
+  get weapon(): Weapon { return this.player.activeWeapon(this); }   // (v0.3.92: the tower's launcher while you're seated at it)
   /** Manual: reload the magazine early. */
   reloadMagazine(): boolean { return this.phase === 'running' && this.player.weapon.startReload(); }
   get moving(): boolean { return this.player.moving; }
@@ -301,7 +320,8 @@ export class Match {
       r: Math.max(b.w, b.h) * g.tile / 2
     }));
 
-    this.solids = baseSolids(CONFIG.bases);
+    this.solids = this.buildSolids();
+    this.towers = CONFIG.bases.map(b => new Tower(b.team, towerFrame(b), this.defs));
     const home = this.bases.find(b => b.team === TEAM.ORANGE)!;
     this.commander = this.add({
       id: 'commander', kind: 'commander', team: TEAM.ORANGE,
@@ -585,6 +605,7 @@ export class Match {
       let any = false;
       for (let a = 0; a < cs.length; a++) for (let b = a + 1; b < cs.length; b++) {
         const A = cs[a], B = cs[b], ea = A.entity, eb = B.entity;
+        if (A.tw.at !== 'ground' || B.tw.at !== 'ground') continue;   // (v0.3.92: up in the tower or riding: not on the ground)
         if (Math.abs(ea.x - eb.x) > 60 || Math.abs(ea.y - eb.y) > 60) continue;
         let bx = 0, by = 0, most = 0;
         for (const [x1, y1, r1] of bodyCircles(ea.x, ea.y, ea.facing ?? 0, A.body))
@@ -615,7 +636,7 @@ export class Match {
     let best: number | null = null;
     const minX = Math.min(ax, bx) - 30, maxX = Math.max(ax, bx) + 30, minY = Math.min(ay, by) - 30, maxY = Math.max(ay, by) + 30;
     this.commanders.forEach((o, k) => {
-      if (k === shooter) return;
+      if (k === shooter || o.tw.at !== 'ground') return;
       const e = o.entity;
       if (e.x < minX || e.x > maxX || e.y < minY || e.y > maxY) return;
       for (const [x, y, r] of bodyCircles(e.x, e.y, e.facing ?? 0, o.body)) {
@@ -636,7 +657,7 @@ export class Match {
   solidAt(x: number, y: number, pad: number, me?: Commander): boolean {
     for (const s of this.solids ?? []) if (x >= s.l - pad && x <= s.r + pad && y >= s.t - pad && y <= s.b + pad) return true;
     for (const o of this.commanders) {
-      if (o === me) continue;
+      if (o === me || o.tw.at !== 'ground') continue;
       const e = o.entity;
       if (Math.abs(e.x - x) > 40 || Math.abs(e.y - y) > 40) continue;
       for (const [cx, cy, r] of bodyCircles(e.x, e.y, e.facing ?? 0, o.body)) if (Math.hypot(x - cx, y - cy) < r + pad) return true;
@@ -657,7 +678,9 @@ export class Match {
     const lob = !!w.lob;
     this.projectiles.push({
       team, x, y, dx, dy,
-      speed: w.projectileSpeed, power: atk, atk, splash: w.splash, damage: w.damage, src, lob, by,
+      // (v0.3.92 Joshua: a hit on enemy equipment takes its EFFECTIVE ATK in HP, the team's ATK upgrades included: ATK 10 =
+      //  10 HP a hit; each weapon's own strength is its base ATK. People are never hurt; friendly gear never)
+      speed: w.projectileSpeed, power: atk, atk, splash: w.splash, damage: atk, src, lob, by,
       traveled: 0, maxRange: lob && land > 0 ? Math.min(land, w.range * CONFIG.grid.tile) : w.range * CONFIG.grid.tile, lastCell: -1, alive: true
     });
     this.events.push({ type: 'shot', team, x, y, dx, dy, src, by });
@@ -695,8 +718,14 @@ export class Match {
       const step = Math.min(p.speed * dt, p.maxRange - p.traveled);
       const head = p.lob ? null : this.headHit(p, step);
       // v0.3.91 a straight shot stops on a person's body or an HQ pillar (people take nothing: not targets)
-      const bt = p.lob || step <= 0 ? null : this.bodyBlock(p.x, p.y, p.x + p.dx * step, p.y + p.dy * step, p.by ?? -1);
-      const bd = bt === null ? null : bt * step;
+      let bt: number | null = null, bd: number | null = null;
+      if (step > 0 && !p.lob) { bt = this.bodyBlock(p.x, p.y, p.x + p.dx * step, p.y + p.dy * step, p.by ?? -1); bd = bt === null ? null : bt * step; }
+      else if (step > 0 && p.high) {
+        // (v0.3.92 from the tower: coming down along its line to the aim point, only its last part is low enough (below a
+        //  person's height) to meet anyone or anything)
+        const low = p.maxRange * Math.max(0, 1 - BODY_TOP / p.high), from = Math.max(0, low - p.traveled);
+        if (from < step) { const t = this.bodyBlock(p.x + p.dx * from, p.y + p.dy * from, p.x + p.dx * step, p.y + p.dy * step, p.by ?? -1); if (t !== null) bd = from + t * (step - from); }
+      }
       if (bd !== null && (!head || bd < head.d)) {
         let hit = advanceProjectile(p, bd, this.grid, this.locked, this.stats[p.team], hitEquip);
         if (p.alive && !hit) {
@@ -826,7 +855,10 @@ export class Match {
     //   Commander.afterRestore)
     const me = this as unknown as { tables?: ReloadTable[] };
     if (!me.tables) me.tables = fixedTables();
-    this.solids = baseSolids(CONFIG.bases);   // (v0.3.91: the HQ pillars, never saved)
+    this.solids = this.buildSolids();   // (v0.3.91: the HQ pillars, never saved)
+    // v0.3.92 a match saved before the towers: its towers (and the launcher in its locked weapon table)
+    if (!this.defs.towerLauncher && WEAPON_DEFAULTS.towerLauncher) this.defs.towerLauncher = { ...WEAPON_DEFAULTS.towerLauncher };
+    if (!this.towers || !this.towers.length) this.towers = CONFIG.bases.map(b => new Tower(b.team, towerFrame(b), this.defs));
     if (!this.defs.reloadTable && WEAPON_DEFAULTS.reloadTable) this.defs.reloadTable = { ...WEAPON_DEFAULTS.reloadTable };
     this.rand = () => rngNext(this.rngState);
     this.endListeners = [];
@@ -871,6 +903,7 @@ export class Match {
     for (const cm of cs) { cm.entity.px = cm.entity.x; cm.entity.py = cm.entity.y; }
     for (let k = 0; k < n; k++) cs[(first + k) % n].step(this, dt);
     this.separatePeople();   // v0.3.91
+    for (const t of this.towers) t.step(dt);   // v0.3.92 an empty lift fetching someone
     for (const t of [TEAM.ORANGE, TEAM.LETTUCE] as TeamId[])
       if ((this.autoDeploy[t] || this.autoRetire[t]) && (t === TEAM.ORANGE || this.bot)) this.equipAI[t].tick(this, dt, this.autoDeploy[t], this.autoRetire[t]);
     this.equipment.step(dt);

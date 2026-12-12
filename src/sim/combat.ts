@@ -36,6 +36,8 @@ export interface Projectile {
   lob?: boolean;
   /** v0.3.31: index in match.commanders of the character that fired it (-1 = equipment). */
   by?: number;
+  /** v0.3.92 fired from up high (the HQ tower's launcher, room units): only the last of its way is low enough to meet a person or pillar */
+  high?: number;
   traveled: number;
   maxRange: number;
   lastCell: number;            // tile index it was last in (-1 = none yet)

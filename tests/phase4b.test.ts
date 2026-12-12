@@ -13,7 +13,7 @@ const stand = (m: Match, col: number, row: number) => { const p = cellCenter(col
 const paint = (m: Match, c0: number, r0: number, c1: number, r1: number, team: 1 | 2) => { for (let r = r0; r <= r1; r++) for (let c = c0; c <= c1; c++) m.grid.setCell(c, r, team, 1); };
 
 describe('4B.2a equipment damage (characters are immune)', () => {
-  it('a Rapid Gun shot that reaches enemy equipment does 2 damage and is used up', () => {
+  it('a Rapid Gun shot that reaches enemy equipment does its effective ATK in damage (v0.3.92: 1 at ATK 1) and is used up', () => {
     const m = fresh();
     paint(m, 26, ROW - 2, 33, ROW + 2, TEAM.ORANGE);            // clear Orange ground up to the turret
     paint(m, 32, ROW - 1, 33, ROW, TEAM.LETTUCE);               // the turret's own pad
@@ -22,9 +22,9 @@ describe('4B.2a equipment damage (characters are immune)', () => {
     t.weapon!.ammo = 0; t.weapon!.reloadLeft = 99;               // keep it quiet
     stand(m, 25, ROW);
     m.fire(1, 0); run(m, 0.5);
-    expect(t.hp).toBe(80 - 2);
+    expect(t.hp).toBe(80 - 1);
     expect(m.grid.ownerAt(34, ROW)).toBe(TEAM.LETTUCE);         // the shot stopped on the turret
-    expect(t.st.taken).toBe(2);
+    expect(t.st.taken).toBe(1);
   });
 
   it('characters are never damaged; v0.3.91 a shot stops on a body (people are solid) without hurting it', () => {
@@ -115,7 +115,7 @@ describe('4B.3b Cannon', () => {
     expect(c.st.tiles).toBe(9);
   });
 
-  it('30 damage to EACH enemy gear in the blast, once per blast; friendly gear unhurt; characters unhurt', () => {
+  it('its effective ATK (v0.3.92: 3 at ATK 1) to EACH enemy gear in the blast, once per blast; friendly gear unhurt; characters unhurt', () => {
     const m = fresh();
     const c = m.equipment.place(TEAM.ORANGE, 'cannon', 18, ROW - 1)!;   // 20 tiles from the aim point (range 25)
     c.weapon!.ammo = 0; c.weapon!.reloadLeft = 99;
@@ -124,9 +124,9 @@ describe('4B.3b Cannon', () => {
     const t = m.tileCenter(m.grid.index(39, ROW));
     m.spawnShot(TEAM.ORANGE, c.x, c.y, t.x - c.x, t.y - c.y, m.defs.cannon, c.uid, Math.hypot(t.x - c.x, t.y - c.y));
     run(m, 1);
-    expect(a.hp).toBe(220);
-    expect(b.hp).toBe(220);
-    expect(c.st.damage).toBe(60);
+    expect(a.hp).toBe(250 - 3);
+    expect(b.hp).toBe(250 - 3);
+    expect(c.st.damage).toBe(6);
   });
 
   it('can be deployed from its card (3 x 3, 2 slots, 5 ϟ) and fires by itself', () => {

@@ -37,10 +37,10 @@ describe('collisions', () => {
     const m = new Match({ bot: false });
     paintAll(m, TEAM.ORANGE);
     const p = m.solids[0], cx = (p.l + p.r) / 2, cy = (p.t + p.b) / 2;
-    place(m.player, cx, cy + 60);
-    m.moveY = -1; run(m, 2);
+    place(m.player, cx, cy - 60);   // (in front of a front pillar, walking back toward it)
+    m.moveY = 1; run(m, 2);
     const s = m.player.body.r;
-    expect(m.commander.y - p.b).toBeGreaterThanOrEqual(s - 0.5);   // stopped against it
+    expect(p.t - m.commander.y).toBeGreaterThanOrEqual(s - 0.5);   // stopped against it
   });
 
   it('two competitors never stand inside each other, a 200 % belly included', () => {

@@ -100,8 +100,8 @@ describe('4B.4 cumulative floating numbers (visual only)', () => {
     const tc = m.tileCenter(m.grid.index(39, ROW));
     m.spawnShot(TEAM.ORANGE, c.x, c.y, tc.x - c.x, tc.y - c.y, m.defs.cannon, c.uid, Math.hypot(tc.x - c.x, tc.y - c.y));
     for (let i = 0; i < 30; i++) { m.update(1 / 30); frame(1 / 30); }
-    expect(o.counterText(`d${a.uid}`)).toBe('−30');
-    expect(o.counterText(`d${b.uid}`)).toBe('−30');
+    expect(o.counterText(`d${a.uid}`)).toBe('−3');   // (v0.3.92: the cannon's effective ATK at ATK 1)
+    expect(o.counterText(`d${b.uid}`)).toBe('−3');
   });
 
   it('Capture Energy: one number per source, only what was CREDITED (nothing at the cap)', () => {

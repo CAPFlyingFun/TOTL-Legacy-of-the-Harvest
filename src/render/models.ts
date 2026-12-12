@@ -14,6 +14,8 @@
    ===================================================================== */
 import * as THREE from 'three';
 import { ZF } from './construct';
+import { buildTower } from './towerModel';
+import { TOWER_LOCAL } from '../sim/tower';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { CONFIG, TEAM, type TeamId } from '../sim/config';
 
@@ -172,7 +174,7 @@ export class ModelLibrary {
    * The roof carries the team badge on top (seen from above) and is named
    * 'roof' so the battlefield can fade it when your character is under it.
    */
-  createBase(team: TeamId, w: number, h: number): THREE.Group {
+  createBase(team: TeamId, w: number, h: number, merge = true): THREE.Group {
     const g = new THREE.Group();
     g.name = `${TEAM_NAME[team]}-base`;
     const sx = w * CONFIG.grid.tile, sz = h * CONFIG.grid.tile, height = BASE_FLOOR_H;
@@ -202,7 +204,10 @@ export class ModelLibrary {
     const capGeo = new THREE.BoxGeometry(12, 4, 12);
     const pylonMat = new THREE.MeshStandardMaterial({ color: 0x1b2a38, roughness: 0.5, metalness: 0.5 });
     const capMat = new THREE.MeshBasicMaterial({ color: TEAM_COLORS[team].glow });
+    // (v0.3.92: the rear corner's pylon gives way to the tower's elevator shaft)
+    const mir = team === TEAM.ORANGE ? 1 : -1;
     for (const [cx, cz] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) {
+      if (cx === -mir && cz === mir) continue;
       const px = cx * (sx / 2 - 7), pz = cz * (sz / 2 - 7);
       const pylon = new THREE.Mesh(pylonGeo, pylonMat);
       pylon.position.set(px, height + pylonH / 2, pz);
@@ -217,8 +222,14 @@ export class ModelLibrary {
     const roof = new THREE.Group();
     roof.name = 'roof';
     const slabMat = new THREE.MeshStandardMaterial({ color: 0x24384a, roughness: 0.55, metalness: 0.45, transparent: true });
-    const slab = new THREE.Mesh(new THREE.BoxGeometry(sx + 6, BASE_ROOF_T, sz + 6), slabMat);
-    slab.position.y = BASE_ROOF_Y + BASE_ROOF_T / 2;
+    // (v0.3.92: the slab is built round the elevator shaft's hole, in the tower's frame: turned round for Lettuce)
+    const slab = new THREE.Group(); slab.rotation.y = mir > 0 ? 0 : Math.PI;
+    const S = TOWER_LOCAL.shaft, hx = (sx + 6) / 2, hz = (sz + 6) / 2;
+    for (const [x0, x1, z0, z1] of [[-hx, hx, -hz, S.z0], [S.x1, hx, S.z0, hz], [-hx, S.x0, S.z0, hz], [S.x0, S.x1, S.z1, hz]]) {
+      const b = new THREE.Mesh(new THREE.BoxGeometry(x1 - x0, BASE_ROOF_T, z1 - z0), slabMat);
+      b.position.set((x0 + x1) / 2, BASE_ROOF_Y + BASE_ROOF_T / 2, (z0 + z1) / 2);
+      slab.add(b);
+    }
     const rimMat = new THREE.MeshBasicMaterial({ color: TEAM_COLORS[team].glow, transparent: true });
     const rimGeoX = new THREE.BoxGeometry(sx + 8, 3, 2), rimGeoZ = new THREE.BoxGeometry(2, 3, sz + 6);   // (v0.3.91: the side rims end where the end rims begin: no overlapping corners)
     for (const s of [-1, 1]) {
@@ -226,15 +237,16 @@ export class ModelLibrary {
       const b = new THREE.Mesh(rimGeoZ, rimMat); b.position.set(s * (sx / 2 + 4), BASE_ROOF_Y + BASE_ROOF_T / 2, 0);
       roof.add(a, b);
     }
-    const badge = new THREE.Mesh(
-      new THREE.PlaneGeometry(sx * 1.02, sz * 1.02).rotateX(-Math.PI / 2),
-      tex ? new THREE.MeshBasicMaterial({ map: tex, transparent: true, alphaTest: 0.08 })
-          : new THREE.MeshBasicMaterial({ color: TEAM_COLORS[team].main, transparent: true })
-    );
-    badge.position.y = BASE_ROOF_Y + BASE_ROOF_T + 0.3;
-    roof.add(slab, badge);
-    roof.userData.mats = [slabMat, rimMat, badge.material];
+    // (v0.3.92: the team badge now tops the command tower, the HQ's highest roof)
+    const badgeMat = tex ? new THREE.MeshBasicMaterial({ map: tex, transparent: true, alphaTest: 0.08 })
+      : new THREE.MeshBasicMaterial({ color: TEAM_COLORS[team].main, transparent: true });
+    roof.add(slab);
+    roof.userData.mats = [slabMat, rimMat];
     g.add(roof);
+    // v0.3.92 THE COMMAND TOWER above it (render/towerModel.ts), in its own frame (turned round for Lettuce)
+    const tower = buildTower({ team, roofTop: BASE_ROOF_Y + BASE_ROOF_T, badge: badgeMat, merge });
+    tower.rotation.y = mir > 0 ? 0 : Math.PI;
+    g.add(tower);
     return g;
   }
 }

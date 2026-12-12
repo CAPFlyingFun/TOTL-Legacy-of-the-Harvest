@@ -173,7 +173,7 @@ export class EquipPanel {
     }
     q('.eqp-cat').textContent = `${cm === m.player ? 'You · ' : ''}Competitor · ${teamName(cm.team)}`;
     const total = Math.max(1, m.grid.counts[TEAM.ORANGE] + m.grid.counts[TEAM.LETTUCE]);
-    const rows: [string, string][] = [['Weapon', s.name], ...weaponRows(w, s), ['Range', `${s.range} tiles`],
+    const rows: [string, string][] = [['Weapon', s.name], ...weaponRows(w, s, m.shotAtk(cm.team, s)), ['Range', `${s.range} tiles`],
       ['Team tiles', String(m.painted[cm.team])], ['Team share', `${(m.grid.counts[cm.team] / total * 100).toFixed(1)}%`]];
     q('.eqp-stats').innerHTML = rows.map(([k, v]) => `<div><dt>${k}</dt><dd>${v}</dd></div>`).join('');
   }
@@ -204,7 +204,7 @@ export class EquipPanel {
     q('.eqp-hp span').textContent = live ? `HP ${Math.ceil(e.hp)} / ${e.maxHp} · ${Math.round(hpPct * 100)}%` : e.gone!.reason === 'destroyed' ? 'Destroyed' : 'Retired';
     const w = e.weapon, rows: [string, string][] = [];
     if (w) {
-      rows.push(...weaponRows(w, s));
+      rows.push(...weaponRows(w, s, m.shotAtk(e.team, s)));
       // v0.3.43 role: what share of its shots may go at enemy units (shotShare.ts)
       const lim = Math.round(unitLimit(e.mode, s.unitShare) * 100);
       rows.push(['Role', lim <= 0 ? 'Painter' : lim >= 100 ? 'Hunter' : `Hybrid ${lim}%`]);
@@ -237,12 +237,13 @@ export class EquipPanel {
 }
 
 /** v0.3.46: ammo + reload without repeating each other; Paint ATK (tiles) vs Unit damage (equipment). */
-function weaponRows(w: { ammo: number; magazine: number; unlimited: boolean; reloading: boolean; reloadProgress: number; reloadLeft: number }, s: { reloadTime: number; atk: number; damage: number }): [string, string][] {
+function weaponRows(w: { ammo: number; magazine: number; unlimited: boolean; reloading: boolean; reloadProgress: number; reloadLeft: number }, s: { reloadTime: number; atk: number; damage: number }, atk = s.atk): [string, string][] {
   return [
     ['Ammo', w.unlimited ? '∞' : `${w.reloading ? 0 : w.ammo} / ${w.magazine}`],
     ['Reload', w.reloading ? `${Math.round(w.reloadProgress * 100)}% · ${w.reloadLeft.toFixed(1)}s left` : `Ready · ${s.reloadTime}s`],
-    ['Paint ATK', `${s.atk} / shot`],
-    ['Unit damage', `${s.damage} / hit`],
+    // (v0.3.92: the effective ATK, upgrades included, paints and damages: one number)
+    ['ATK', `${atk} / shot`],
+    ['Unit damage', `${atk} HP / hit`],
   ];
 }
 

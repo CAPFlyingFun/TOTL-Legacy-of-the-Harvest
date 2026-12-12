@@ -65,6 +65,13 @@ export interface HumanFrame {
   readonly pixelsPerMetre: number | null;
   /** v0.3.75 at a reload table: its centre (room units), the way she faces it, seconds into the routine */
   readonly table?: { x: number; y: number; facing: number; t: number } | null;
+  /**
+   * v0.3.92 SEATED in the HQ tower: `w` 0..1 (sitting down / standing up), the seat's top (world height), and where her
+   * hands go: the joystick's knob (right) and the console's edge (left), world points. Null: standing.
+   */
+  readonly seat?: { w: number; top: number; stick: THREE.Vector3; console: THREE.Vector3 } | null;
+  /** v0.3.92 the height of the floor she stands on (room units: a base floor, the lift's cab, the tower's room) */
+  readonly ground?: number;
 }
 
 /** The character's look and body, each its own setting (Joshua, 2026-12-09: pregnancy is NOT the belly slider). */
@@ -723,7 +730,7 @@ export class HumanCharacter {
     this.mixer.update(dt);
 
     // ---- place the root and pose from the clip
-    this.root.position.set(this.drawn!.x, 0, this.drawn!.y);   // (v0.3.60: where her steps have taken her)
+    this.root.position.set(this.drawn!.x, f.ground ?? 0, this.drawn!.y);   // (v0.3.60: where her steps have taken her; v0.3.92 on her floor)
     // v0.3.75 at a reload table, pregnant: she stands back a little more (up to 8 cm), so her belly clears the stands and her arms stay over it
     if (f.table && this.look.pregnant) {
       const back = 0.08 * Math.min(1, this.look.belly / 200) * UNITS_PER_METRE;
@@ -750,6 +757,9 @@ export class HumanCharacter {
     else this.plantFeet(dt, pace.name === 'idle');
     // ---- 4c) v0.3.52 MOVING: the foot that carries her is held to the spot it landed on (GDM's footGround, moving part)
     this.lockStride(dt, pace.name !== 'idle');
+    // ---- 4c') v0.3.92 SITTING (the tower's seat): her hips down onto the seat, thighs along it, shins down to her feet
+    this.seatW = f.seat ? f.seat.w : 0;
+    if (f.seat && f.seat.w > 0.001) this.sitPose(f.seat);
 
     // ---- 4d) v0.3.58 her baby's kicks (the game's own when her live body isn't giving them), her breathing, her hand
     //      to a kick and her look down at it
@@ -788,40 +798,45 @@ export class HumanCharacter {
     const near = f.pixelsPerMetre === null ? true : this.lod.choose(f.pixelsPerMetre);
 
     // ---- 5-6b) the weapon, the arms on it, and the arms kept off her body
-    const contact = this.bodyContact && near && !!this.clear && this.clear.samples > 0;
-    // the gun's standoff eases back in when it can (a 3D offset: out of her skin, the way her skin faces where it touched)
-    const so = this.standoff, len = so.length();
-    // (v0.3.67: it eases back only once nothing has pushed it for STANDOFF_WAIT: easing back every frame, it touched
-    //  again a few frames later and jumped out again, a sawtooth: the gun and her hands jittered ~0.2 cm every frame)
-    this.standoffWait = Math.max(0, this.standoffWait - dt);
-    if (len > 0 && this.standoffWait <= 0) so.multiplyScalar(Math.max(0, len - STANDOFF_BACK * dt) / len);
-    let inside = 0;
-    // v0.3.60 THE GUN GOES WITH HER SHOULDERS (GDM bodyTurn.ts: "which way her shoulders, arms and hands point (and her
-    //   guns)"): her head turns to the aim first, then her shoulders bring her arms and the gun round with them (it had
-    //   followed the aim itself, ahead of her shoulders, so her arms reached across her while she turned). First
-    //   person: the aim, at once.
-    const gunYaw = this.view === 'first' ? this.aimShown : this.bands.shoulders;
-    for (let i = 0; i < 6; i++) {
-      this.placeWeapon(gunYaw, so);
-      this.holdWeapon(f.reload);
-      if (!contact) break;
-      inside = this.clearArms(f.reload !== null);   // (v0.3.58: a hand on her belly is meant to be there: clearArms skips it)
-      if (inside <= 0.002) break;
-      // the hand itself is in her: hold the gun that much further out, along the way out of her skin there
-      const n = this.pushOut, fw = _v1.set(Math.sin(this.aimShown), 0, -Math.cos(this.aimShown)), lf = _v2.crossVectors(UP, fw).normalize();
-      so.x += n.dot(fw) * (inside + 0.004); so.y += n.y * (inside + 0.004); so.z += n.dot(lf) * (inside + 0.004);
-      if (so.length() > STANDOFF_MOST) so.setLength(STANDOFF_MOST);
-      this.standoffWait = STANDOFF_WAIT;
+    // (v0.3.92 seated in the tower: the gun stowed, her hands on the joystick and the console)
+    if (this.weapon) this.weapon.visible = this.seatW < 0.5;
+    if (f.seat && this.seatW >= 0.5) this.seatHands(f.seat);
+    else {
+      const contact = this.bodyContact && near && !!this.clear && this.clear.samples > 0;
+      // the gun's standoff eases back in when it can (a 3D offset: out of her skin, the way her skin faces where it touched)
+      const so = this.standoff, len = so.length();
+      // (v0.3.67: it eases back only once nothing has pushed it for STANDOFF_WAIT: easing back every frame, it touched
+      //  again a few frames later and jumped out again, a sawtooth: the gun and her hands jittered ~0.2 cm every frame)
+      this.standoffWait = Math.max(0, this.standoffWait - dt);
+      if (len > 0 && this.standoffWait <= 0) so.multiplyScalar(Math.max(0, len - STANDOFF_BACK * dt) / len);
+      let inside = 0;
+      // v0.3.60 THE GUN GOES WITH HER SHOULDERS (GDM bodyTurn.ts: "which way her shoulders, arms and hands point (and her
+      //   guns)"): her head turns to the aim first, then her shoulders bring her arms and the gun round with them (it had
+      //   followed the aim itself, ahead of her shoulders, so her arms reached across her while she turned). First
+      //   person: the aim, at once.
+      const gunYaw = this.view === 'first' ? this.aimShown : this.bands.shoulders;
+      for (let i = 0; i < 6; i++) {
+        this.placeWeapon(gunYaw, so);
+        this.holdWeapon(f.reload);
+        if (!contact) break;
+        inside = this.clearArms(f.reload !== null);   // (v0.3.58: a hand on her belly is meant to be there: clearArms skips it)
+        if (inside <= 0.002) break;
+        // the hand itself is in her: hold the gun that much further out, along the way out of her skin there
+        const n = this.pushOut, fw = _v1.set(Math.sin(this.aimShown), 0, -Math.cos(this.aimShown)), lf = _v2.crossVectors(UP, fw).normalize();
+        so.x += n.dot(fw) * (inside + 0.004); so.y += n.y * (inside + 0.004); so.z += n.dot(lf) * (inside + 0.004);
+        if (so.length() > STANDOFF_MOST) so.setLength(STANDOFF_MOST);
+        this.standoffWait = STANDOFF_WAIT;
+      }
+      if (!contact) so.set(0, 0, 0);
+      // v0.3.67 the gun SHOWN glides to that standoff (STANDOFF_GLIDE a second) instead of jumping to it; her hands follow
+      {
+        const sh = this.standoffShown, k = 1 - Math.exp(-STANDOFF_GLIDE * dt);
+        if (sh.distanceTo(so) > 0.15) sh.copy(so); else sh.lerp(so, k);   // (a big jump, e.g. a new pose: straight there)
+        if (contact && sh.distanceToSquared(so) > 1e-8) { this.placeWeapon(gunYaw, sh); this.holdWeapon(f.reload); this.reswing(); }
+      }
+      this.shown.standoffCm = Math.round(so.length() * 1000) / 10;
+      this.shown.insideCm = Math.round(inside * 1000) / 10;
     }
-    if (!contact) so.set(0, 0, 0);
-    // v0.3.67 the gun SHOWN glides to that standoff (STANDOFF_GLIDE a second) instead of jumping to it; her hands follow
-    {
-      const sh = this.standoffShown, k = 1 - Math.exp(-STANDOFF_GLIDE * dt);
-      if (sh.distanceTo(so) > 0.15) sh.copy(so); else sh.lerp(so, k);   // (a big jump, e.g. a new pose: straight there)
-      if (contact && sh.distanceToSquared(so) > 1e-8) { this.placeWeapon(gunYaw, sh); this.holdWeapon(f.reload); this.reswing(); }
-    }
-    this.shown.standoffCm = Math.round(so.length() * 1000) / 10;
-    this.shown.insideCm = Math.round(inside * 1000) / 10;
 
     // ---- 7b) the far model's pose
     if (near !== this.shown.near) {
@@ -1431,6 +1446,53 @@ export class HumanCharacter {
 
   /** Two-bone reach for a leg: its ankle to `ankle` (world), the knee bending the way the pose bends it, the foot turned
    *  about the world's up by `turnBy` from the pose's. */
+  /** v0.3.92 how far she is sat down (0 standing .. 1 seated) */
+  private seatW = 0;
+  /**
+   * v0.3.92 SITTING: her hips lowered (blended by `w`) to just over the seat's top, her feet put on the floor in front
+   * of her, a stance apart, her knees bent forward over them (reachLeg). The seat itself is slid back for her belly
+   * (render/towerModel.ts seatBackOf), so her thighs and belly clear the console.
+   */
+  private sitPose(seat: { w: number; top: number }): void {
+    const hips = this.bones.get('hips'), fl = this.bones.get('foot_L'), fr = this.bones.get('foot_R');
+    const hl = this.bones.get('upperLeg_L'), hr = this.bones.get('upperLeg_R');
+    if (!hips || !fl || !fr || !hl || !hr || !hips.parent) return;
+    const u = UNITS_PER_METRE, w = seat.w;
+    const HL = worldPos(hl, new THREE.Vector3()), HR = worldPos(hr, new THREE.Vector3());
+    const left = this.leftG.copy(HL).sub(HR).setY(0).normalize();
+    const fwd = this.fwdG.crossVectors(left, UP).normalize();
+    const floorY = this.root.position.y;
+    const ankleY = Math.min(worldPos(fl, new THREE.Vector3()).y, worldPos(fr, new THREE.Vector3()).y);
+    // her hips: their joints just over the seat (SIT.hipOverSeat), eased by w
+    const hp = worldPos(hips, new THREE.Vector3()), hipJoint = (HL.y + HR.y) / 2;
+    const drop = (hipJoint - (seat.top + SIT.hipOverSeat * u)) * w;
+    hp.y -= drop;
+    hips.position.copy(hips.parent.worldToLocal(hp));
+    hips.updateMatrixWorld(true);
+    // her feet: in front of her hips by a thigh's length, a stance apart, flat on the floor (their ankles' height kept)
+    const mid = worldPos(hl, new THREE.Vector3()).add(worldPos(hr, new THREE.Vector3())).multiplyScalar(0.5);
+    const ankleH = ankleY - floorY;
+    for (const [side, foot, sg] of [['L', fl, 1], ['R', fr, -1]] as const) {
+      const now = worldPos(foot, new THREE.Vector3());
+      const want = mid.clone().addScaledVector(fwd, SIT.feetAhead * u).addScaledVector(left, sg * SIT.feetApart / 2 * u);
+      want.y = floorY + ankleH;
+      this.reachLeg(side, now.lerp(want, w), 0, foot, fwd);
+    }
+  }
+  /** v0.3.92 seated: her right hand on the joystick's knob, her left on the console's edge, palms down, elbows out and down */
+  private seatHands(seat: { stick: THREE.Vector3; console: THREE.Vector3 }): void {
+    const HL = worldPos(this.bones.get('upperLeg_L')!, new THREE.Vector3()), HR = worldPos(this.bones.get('upperLeg_R')!, new THREE.Vector3());
+    const left = HL.sub(HR).setY(0).normalize(), fwd = new THREE.Vector3().crossVectors(left, UP).normalize();
+    for (const side of ['R', 'L'] as const) {
+      const rest: HandRest = this.asset.hands[side], sg = side === 'L' ? 1 : -1;
+      const point = (side === 'R' ? seat.stick : seat.console).clone();
+      const palmDown = new THREE.Vector3(0, -1, 0), along = fwd.clone().addScaledVector(left, -sg * 0.25).normalize();
+      const turn = new THREE.Quaternion().setFromRotationMatrix(frameOf(along, palmDown, new THREE.Matrix4()).multiply(frameOf(rest.d, rest.n, new THREE.Matrix4()).transpose()));
+      const pole = left.clone().multiplyScalar(sg).addScaledVector(UP, -0.7).addScaledVector(fwd, -0.3).normalize();
+      this.reachHand(side, point, turn, pole);
+    }
+  }
+
   private reachLeg(side: 'L' | 'R', ankle: THREE.Vector3, turnBy: number, foot: THREE.Bone, kneeWay?: THREE.Vector3): void {
     const upper = this.bones.get(`upperLeg_${side}`), lower = this.bones.get(`lowerLeg_${side}`);
     if (!upper || !lower) return;
@@ -1615,6 +1677,8 @@ const TOUCH_TURN_IN = 0.35;
 const TOUCH_THUMB_LIFT = (18 * Math.PI) / 180;
 /** how far in from her palm's skin a hand's contact point is (library.ts lays it 2.5 cm out from her palm's bones) */
 const PALM_SKIN = 0.013;
+/** v0.3.92 GAME TUNING (m): sitting: her hip joints this far over the seat's top, her feet this far in front of her hips and this far apart */
+const SIT = { hipOverSeat: 0.1, feetAhead: 0.42, feetApart: 0.26 };
 /** v0.3.90 a hand on her belly: her skin's points this near the spot (rest metres), and a finger's / her wrist's half-thickness (metres) */
 const TOUCH_NEAR = 0.2;
 const FINGER_HALF = 0.007;
