@@ -1,0 +1,64 @@
+/* v0.3.81 Auto drives like a car (Joshua): forward or back along its heading only, turning at most 90° a second, turning
+ * on the spot for big turns, and turning to a target standing before it fires. Manual stays free. */
+import { describe, it, expect, beforeAll, afterAll } from 'vitest';
+import { Match } from '../src/sim/match';
+import { WEAPONS } from '../src/sim/config';
+import { DRIVE } from '../src/sim/commander';
+
+const wrap = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));
+const DT = 1 / 30;
+
+describe('Auto drives like a car', () => {
+  beforeAll(() => { DRIVE.on = true; });
+  afterAll(() => { DRIVE.on = false; });
+
+  it('never slides: every step it moves along its heading (forward or back), and turns at most 90° a second', () => {
+    for (const seed of [1, 2, 3]) {
+      const m = new Match({ mode: 'auto', bot: true, seed });
+      let worstSide = 0, worstTurn = 0, moved = 0;
+      const was = m.commanders.map(c => ({ x: c.entity.x, y: c.entity.y, h: c.heading }));
+      for (let i = 0; i < 60 * 30; i++) {
+        m.update(DT);
+        m.commanders.forEach((c, k) => {
+          const p = was[k], dx = c.entity.x - p.x, dy = c.entity.y - p.y, d = Math.hypot(dx, dy);
+          if (c.control === 'auto' && c.heading !== null && p.h !== null && c.table.phase !== 'using') {
+            worstTurn = Math.max(worstTurn, Math.abs(wrap(c.heading - p.h)) / DT);
+            if (d > 0.5 && c.moving) {
+              // (a push by a shot or another body is not walking: count her own walking only; along a wall up to
+              //  DRIVE.slideMostDeg as her body turns to it)
+              const off = Math.abs(wrap(Math.atan2(dx, -dy) - c.heading)), side = Math.min(off, Math.PI - off);
+              worstSide = Math.max(worstSide, side); moved++;
+            }
+          }
+          was[k] = { x: c.entity.x, y: c.entity.y, h: c.heading };
+        });
+      }
+      expect(moved).toBeGreaterThan(100);
+      expect(worstTurn * 180 / Math.PI).toBeLessThanOrEqual(DRIVE.turnDegPerSec + 1);
+      expect(worstSide * 180 / Math.PI).toBeLessThanOrEqual(DRIVE.slideMostDeg + 0.5);
+    }
+  });
+
+  it('faces the way it is turned: facing = heading (within the firing cone as a shot leaves)', () => {
+    const m = new Match({ mode: 'auto', bot: true, seed: 4 });
+    for (let i = 0; i < 20 * 30; i++) {
+      m.update(DT);
+      for (const c of m.commanders) if (c.control === 'auto' && c.heading !== null && c.table.phase !== 'using') expect(Math.abs(wrap((c.entity.facing ?? 0) - c.heading))).toBeLessThanOrEqual(DRIVE.fireWithinDeg * Math.PI / 180 + 1e-6);   // (a shot points it at its target, within the firing cone)
+    }
+  });
+
+  it('still fights and still reloads: shots fired, and an empty gun walks to a table and refills', () => {
+    const m = new Match({ mode: 'auto', bot: false, seed: 5 });
+    const c = m.player;
+    let t = 0;
+    for (; t < 1; t += DT) m.update(DT);
+    c.weapon.ammo = 0;
+    let used = false;
+    for (t = 0; t < 45 && c.weapon.ammo === 0; t += DT) { m.update(DT); if (c.table.phase === 'using') used = true; }
+    expect(used).toBe(true);
+    expect(c.weapon.ammo).toBe(WEAPONS.rapidGun.magazine);
+    const before = c.weapon.ammo;
+    for (t = 0; t < 30; t += DT) m.update(DT);
+    expect(c.weapon.ammo).toBeLessThan(before);   // it turned to targets and fired
+  });
+});

@@ -83,8 +83,22 @@ export class Commander {
    * v0.3.75: a character saved before the reload tables comes back without its table state or route, and with its gun
    * refilling itself: given them here (snapshot.ts calls this on load).
    */
+  /**
+   * v0.3.81 AUTO DRIVES LIKE A CAR (Joshua: "Head steers left to right, and it can go only forward and backwards and no
+   * more sliding... rotation on the spot and minor rotation while moving"; Auto only, manual stays free): her body's
+   * heading (radians, as `facing`). She moves only along it, forward or back; it turns at most DRIVE.turnDegPerSec.
+   * Null until her first Auto step (taken from her facing then).
+   */
+  heading: number | null = null;
+  /** v0.3.81 seconds left driving on along a wall she just turned to (DRIVE.alongWallSec) */
+  private alongWall = 0;
+  /** (how far her heading already turned this step) */
+  private turned = 0;
+
   afterRestore(): void {
     const me = this as unknown as { table?: Commander['table'] };
+    if (this.heading === undefined) this.heading = null;
+    this.alongWall ??= 0; this.turned ??= 0;
     if (!me.table) me.table = { phase: 'none', at: null, t: 0, hint: null };
     if (this.route === undefined) this.route = null;
     if (!Number.isFinite(this.routeBest)) this.routeBest = Infinity;
@@ -161,7 +175,7 @@ export class Commander {
       const k = 1 - Math.exp(-8 * dt);
       c.x += (t.spot.x - c.x) * k; c.y += (t.spot.y - c.y) * k;
       mv.x = c.x; mv.y = c.y; m.spatial.update(c);
-      c.facing = t.facing;
+      c.facing = t.facing; this.heading = t.facing;   // (v0.3.81: her body turned to the table)
       this.gunFacing = this.gun.step(dt, c.facing);
       this.vel.x = 0; this.vel.y = 0; this.moving = false;
       this.fireQueued = null; this.aimWait = 0; this.autoTarget = null;
@@ -190,6 +204,46 @@ export class Commander {
     }
     tb.phase = 'none'; tb.at = null;
     return false;
+  }
+
+  /**
+   * v0.3.81 her wanted movement (Auto's) turned into a car's: she turns her heading toward the way she wants to go (or,
+   * the way back is near, backs up toward it), at most DRIVE.turnDegPerSec; more than DRIVE.turnOnSpotDeg off, she
+   * stands and turns on the spot; less, she goes along her heading, slower the more she is still turning. With a target
+   * in reach and a loaded gun she turns to it STANDING (Joshua: "better to stop moving, rotate while standing still")
+   * and only walks on along the line to it (forward or back), firing once she faces it.
+   */
+  private drive(mx: number, my: number, dt: number): [number, number] {
+    const c = this.entity, w = this.weapon, t = this.autoTarget;
+    const h = (this.heading ??= c.facing || 0);
+    this.turned = 0;
+    const turnMost = DRIVE.turnDegPerSec * Math.PI / 180 * dt;
+    const ml = Math.hypot(mx, my);
+    const want = ml > 0.05 ? Math.atan2(mx, -my) : null;
+    let goal: number | null = null, sign = 1;
+    const engage = !!t && Math.hypot(t.x - c.x, t.y - c.y) > 1 && w.ammo > 0
+      && Math.hypot(t.x - c.x, t.y - c.y) <= (w.stats.range + 0.5) * CONFIG.grid.tile;
+    if (engage) goal = Math.atan2(t!.x - c.x, -(t!.y - c.y));
+    else if (want !== null) {
+      const e = wrapA(want - h);
+      if (Math.abs(e) > DRIVE.reverseFromDeg * Math.PI / 180) { goal = wrapA(want + Math.PI); sign = -1; } else goal = want;
+    }
+    // (just turned along a wall: she keeps that heading a moment and drives on along it, or she turned back into it)
+    if (this.alongWall > 0) { this.alongWall -= dt; if (!engage && want !== null) { const k = ml * (sign < 0 ? DRIVE.reverseSpeed : 1); return [Math.sin(h) * sign * k, -Math.cos(h) * sign * k]; } }
+    if (goal !== null) { const e = wrapA(goal - h), d = Math.max(-turnMost, Math.min(turnMost, e)); this.heading = wrapA(h + d); this.turned = Math.abs(d); }
+    const hd = this.heading!;
+    if (want === null) return [0, 0];
+    // which way along her heading she wants to go, and how much of it
+    const along = wrapA(want - hd);
+    if (engage) {
+      // (facing the target: she may walk on toward it or back from it, never across)
+      const cone = DRIVE.engageWalkDeg * Math.PI / 180;
+      if (Math.abs(wrapA(goal! - hd)) > cone) return [0, 0];
+      if (Math.abs(along) <= cone) sign = 1; else if (Math.abs(wrapA(along - Math.PI)) <= cone) sign = -1; else return [0, 0];
+    } else if (Math.abs(wrapA(goal! - hd)) > DRIVE.turnOnSpotDeg * Math.PI / 180) return [0, 0];   // (turning on the spot)
+    const off = sign > 0 ? along : wrapA(along - Math.PI);
+    const k = ml * Math.max(0, Math.cos(off)) * (sign < 0 ? DRIVE.reverseSpeed : 1);
+    return [Math.sin(hd) * sign * k, -Math.cos(hd) * sign * k];
   }
 
   step(m: Match, dt: number): void {
@@ -222,7 +276,8 @@ export class Commander {
         let wx = go.spot.x, wy = go.spot.y;
         if (this.route && this.route.length) {
           while (this.route.length > 1 && Math.hypot(this.route[0].x - c.x, this.route[0].y - c.y) < T * 0.9) this.route.shift();
-          const p = this.route[Math.min(2, this.route.length - 1)]; wx = p.x; wy = p.y;
+          // (v0.3.81 Auto drives like a car: the very next point, or it cut a table's corner nose-first and stuck there)
+          const p = this.route[Math.min(this.control === 'auto' && DRIVE.on ? 0 : 2, this.route.length - 1)]; wx = p.x; wy = p.y;
         }
         const dx = wx - c.x, dy = wy - c.y, d = Math.hypot(dx, dy) || 1;
         const sp = Math.min(1, dGoal / (2 * T));   // (slows into the spot)
@@ -233,6 +288,8 @@ export class Commander {
     } else { this.autoTarget = null; this.ai.reset(); }
     let ml = Math.hypot(mx, my);
     if (ml > 1) { mx /= ml; my /= ml; ml = 1; }
+    const driving = this.control === 'auto' && DRIVE.on;
+    if (driving) { [mx, my] = this.drive(mx, my, dt); ml = Math.hypot(mx, my); }
 
     // ---- 1b) v0.3.23 lerp: ease toward the wanted movement. Speeding up uses
     // accelTime, slowing down / stopping uses stopTime (seconds to ~95%;
@@ -245,6 +302,8 @@ export class Commander {
       const k = time > 0 ? 1 - Math.exp(-3 * dt / time) : 1;
       v.x += (mx - v.x) * k; v.y += (my - v.y) * k;
       if (ml < 0.05 && Math.hypot(v.x, v.y) < 0.05) { v.x = 0; v.y = 0; }
+      // (v0.3.81 driving: what is left of her speed goes along her heading only, never across it)
+      if (driving && this.heading !== null) { const hx = Math.sin(this.heading), hy = -Math.cos(this.heading), a = v.x * hx + v.y * hy; v.x = hx * a; v.y = hy * a; }
       mx = v.x; my = v.y; ml = Math.hypot(mx, my);
     }
 
@@ -261,8 +320,21 @@ export class Commander {
     const res = stepMover(mv, mode, m.grid, m.locked, mx, my, cc.speed, dt);
     this.moving = res.moved;
     if (res.moved) {
+      const sx = c.x, sy = c.y;
       c.x = mv.x; c.y = mv.y;
       m.keepInArena(c);
+      // v0.3.81 driving: a wall, paint, gear or the room's edge that slides her sideways (off her heading) stops her
+      // instead, and she turns toward the way it leads (a car nosing along a wall), then drives on along it
+      if (driving && this.heading !== null && Math.hypot(c.x - sx, c.y - sy) > 1e-6) {
+        const off = wrapA(Math.atan2(c.x - sx, -(c.y - sy)) - this.heading);
+        const e = Math.abs(off) <= Math.PI / 2 ? off : wrapA(off - Math.PI);
+        if (Math.abs(e) > DRIVE.slideTurnDeg * Math.PI / 180) {
+          // (her body turns toward the way she was pushed, as a car's nose follows a wall)
+          const turn = Math.max(0, DRIVE.turnDegPerSec * Math.PI / 180 * dt - this.turned);   // (what is left of this step's turn)
+          this.heading = wrapA(this.heading + Math.max(-turn, Math.min(turn, e)));
+          if (Math.abs(e) > DRIVE.slideMostDeg * Math.PI / 180) { c.x = sx; c.y = sy; m.keepInArena(c); this.vel.x = 0; this.vel.y = 0; this.moving = false; this.alongWall = DRIVE.alongWallSec; }
+        }
+      }
       mv.x = c.x; mv.y = c.y;
       m.spatial.update(c);
     }
@@ -270,6 +342,7 @@ export class Commander {
     // facing: manual aim → AI target → walking direction
     const t = this.autoTarget;
     if (!ai && this.aim) c.facing = Math.atan2(this.aim.x, -this.aim.y);
+    else if (driving) c.facing = this.heading ?? c.facing;   // (v0.3.81: Auto faces the way its body is turned)
     else if (ai && t && Math.hypot(t.x - c.x, t.y - c.y) > 1) c.facing = Math.atan2(t.x - c.x, -(t.y - c.y));
     else if (this.moving) {
       // v0.3.64: the AI with nothing to aim at keeps facing where it was, until it walks more than 90° away from it
@@ -289,7 +362,8 @@ export class Commander {
     // ---- 4) AI pulls the trigger when ready — and only when the target is in
     // the gun's effective range (v0.3.25: no wasted shots that fall short)
     const inReach = !!t && Math.hypot(t.x - c.x, t.y - c.y) <= (w.stats.range + 0.5) * CONFIG.grid.tile;
-    if (ai && t && inReach && w.canFire() && !this.fireQueued && ready(t.x - c.x, t.y - c.y)) {
+    const facingTarget = !driving || !t || Math.abs(wrapA(Math.atan2(t.x - c.x, -(t.y - c.y)) - (this.heading ?? 0))) <= DRIVE.fireWithinDeg * Math.PI / 180;
+    if (ai && t && inReach && facingTarget && w.canFire() && !this.fireQueued && ready(t.x - c.x, t.y - c.y)) {
       const dx = t.x - c.x, dy = t.y - c.y;
       this.fire(Math.hypot(dx, dy) > 1 ? dx : undefined, Math.hypot(dx, dy) > 1 ? dy : undefined);
       this.ai.recordShot();   // v0.3.43: counts toward the player's shot share
@@ -308,6 +382,16 @@ export class Commander {
     this.fireQueued = null; this.aimWait = 0;
   }
 }
+
+/**
+ * v0.3.81 AUTO'S CAR STEERING (Joshua: 90° a second): turn rate; more than `turnOnSpotDeg` to turn, she stands and turns;
+ * the way she wants more than `reverseFromDeg` behind her, she backs up (at `reverseSpeed` of her speed); with a target
+ * she turns to it standing, walks on only within `engageWalkDeg` of the line to it, fires within `fireWithinDeg`. Pushed
+ * off her heading by a wall, gear or the room's edge, her body turns toward the way she is pushed (past `slideTurnDeg`);
+ * pushed more than `slideMostDeg` across it, she stops and turns instead, then drives on along it for `alongWallSec`.
+ * `on` false: the old free movement (the older sim tests, tests/setup.ts).
+ */
+export const DRIVE = { on: true, turnDegPerSec: 90, turnOnSpotDeg: 45, reverseFromDeg: 135, reverseSpeed: 0.6, engageWalkDeg: 30, fireWithinDeg: 10, slideTurnDeg: 3, slideMostDeg: 30, alongWallSec: 0.5 };
 
 /** v0.3.53: a shot leaves once the gun is within this of its direction (radians, 10°), and waits at most AIM_WAIT s. */
 export const AIM_READY = 10 * Math.PI / 180;
