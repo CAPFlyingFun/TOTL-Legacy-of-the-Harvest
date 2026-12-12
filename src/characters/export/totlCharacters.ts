@@ -222,7 +222,7 @@ export function withPaletteSwap(material: THREE.MeshStandardMaterial, mask: THRE
 // THE LIVE VERSION (mary-live.glb; README "The live version"). Joshua, 2026-12-10: a woman with pregnancy on runs "the
 // real live model" (the Character Builder's live body, run out of sight as GDM and PocketForge run it), one with it off
 // this light one; "add all the points". mary-live.glb is mary.glb with EVERY ONE of her body file's body shapes as well
-// (targets `body:<name>`, all at 0) and each point's number in the builder's body file (TEXCOORD_1.x).
+// (targets `body:<name>`, all at 0) and each point's number in the builder's body file (TEXCOORD_1, split: x + 1024 y).
 //
 // GDM's way, and this one's: the live body gives a weight for each of its body shapes (and moves a few points itself:
 // her navel pushed out, a kick's bump); her drawn body takes them as
@@ -248,12 +248,14 @@ export interface TotlLiveMeta {
   readonly motion: readonly string[];
   /** The live body's own point moves (its body file's space) into this file's: a 3 x 3, column-major. */
   readonly toExport: readonly number[];
+  /** Each point's number in the body file is TEXCOORD_1.x + sourceSplit x TEXCOORD_1.y (1024; missing before v0.2.203). */
+  readonly sourceSplit?: number;
 }
 
 export interface TotlBodyShapes {
   /** The body shapes, by the builder's own names. */
   readonly names: readonly string[];
-  /** Each of her points' number in the builder's body file (TEXCOORD_1.x). */
+  /** Each of her points' number in the builder's body file (TEXCOORD_1, kept split: x + 1024 y; see `takeBodyShapes`). */
   readonly sourceIndex: Uint32Array;
   /** Bytes the shapes take in the page (only the points each one moves are kept). */
   readonly bytes: number;
@@ -311,9 +313,13 @@ export function takeBodyShapes(instance: TotlInstance, live: TotlLiveMeta): Totl
   const position = new THREE.BufferAttribute(base.slice(), 3), normal = new THREE.BufferAttribute(baseNormal.slice(), 3);
   geometry.setAttribute('position', position);
   geometry.setAttribute('normal', normal);
+  // each point's number in the builder's body file, kept SPLIT IN TWO (x the last ten bits, y the rest: GDM v0.2.203),
+  // as gltfpack keeps a texture layout's floats to about 12 bits and a whole number over 4096 came back rounded. A file
+  // from before (live.sourceSplit missing) had it in x alone: read it so, though most of its numbers are off.
   const index = geometry.getAttribute('uv1');
+  const split = live.sourceSplit ?? 0;
   const sourceIndex = new Uint32Array(position.count);
-  for (let i = 0; i < position.count && index; i++) sourceIndex[i] = Math.round(index.getX(i));
+  for (let i = 0; i < position.count && index; i++) sourceIndex[i] = Math.round(index.getX(i) + split * index.getY(i));
   geometry.deleteAttribute('uv1');   // (no material reads it)
   const m = live.toExport;
   const motion = new Set(live.motion);

@@ -151,7 +151,7 @@ export class LiveSession {
     this.stepMs += (b.step(step) - this.stepMs) / 10;
     const shape = b.takeShape();
     if (shape) {
-      if (!(t.kept && this.taken < READINGS)) t.ch.applyLive(shape, b.pointsAtBase, b.weightsAtBase, (P, N) => b.link(P, N));
+      if (!(t.kept && this.taken < READINGS)) t.ch.applyLive(shape, b.pointsAtBase, b.weightsAtBase);
       this.taken++;
       if (!t.frozen) { this.readings++; this.last = { ...shape, points: shape.points.slice() }; }
       if (this.taken === READINGS) {

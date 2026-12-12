@@ -1,28 +1,29 @@
 {
  "id": "mary",
- "madeAt": "2026-12-10T21:19:41.253Z",
+ "madeAt": "2026-12-12T04:10:40.536Z",
  "from": {
   "game": "Galaxy Defenders: Motherlands",
-  "version": "0.9.79",
+  "version": "0.2.203",
   "look": "maryResearchSuit",
   "builder": "0.9.79"
  },
  "units": "metres, Y up, facing +Z",
  "heightMetres": 1.7,
  "triangles": {
-  "body": 46744,
+  "body": 47552,
   "hair": 10184,
-  "emblem": 514,
+  "emblem": 510,
   "boots": 6496
  },
  "points": {
-  "body": 31959
+  "body": 32380
  },
  "lod": {
   "body": 12,
   "sharp": 35,
   "head": 40,
-  "hands": 30
+  "hands": 30,
+  "navel": 100
  },
  "textures": {
   "size": 1024,
@@ -86,14 +87,14 @@
   ],
   "mostMmOnAgainstOff": {
    "0": 0,
-   "25": 0.9,
-   "50": 6.25,
-   "75": 11.55,
-   "100": 15.02,
-   "125": 16.12,
-   "150": 16.12,
-   "175": 16.11,
-   "200": 16.11
+   "25": 0.91,
+   "50": 6.3,
+   "75": 11.63,
+   "100": 15.13,
+   "125": 16.24,
+   "150": 16.24,
+   "175": 16.24,
+   "200": 16.23
   },
   "mostAtPoint": {
    "0": [
@@ -108,7 +109,7 @@
    ],
    "50": [
     -0.001,
-    0.232,
+    0.231,
     0.202
    ],
    "75": [
@@ -123,12 +124,12 @@
    ],
    "125": [
     -0.001,
-    0.221,
+    0.22,
     0.32
    ],
    "150": [
     -0.001,
-    0.21,
+    0.209,
     0.349
    ],
    "175": [
@@ -137,7 +138,7 @@
     0.381
    ],
    "200": [
-    -0.002,
+    -0.001,
     0.186,
     0.414
    ]
@@ -243,12 +244,12 @@
    "navelOut"
   ],
   "mostMm": {
-   "belly200": 150.96,
+   "belly200": 151.07,
    "belly150": 75.5,
    "belly75": 62.04,
    "belly50": 120.13,
    "belly25": 175.42,
-   "belly": 179.57,
+   "belly": 179.82,
    "bellyTilt": 63.72,
    "bellyBob": 11.11,
    "bellySway": 11.11,
@@ -257,7 +258,7 @@
    "bellyRefine": 54.95,
    "belly30": 162.24,
    "belly60": 94.86,
-   "navelFlat": 14.8,
+   "navelFlat": 14.92,
    "bellySeatV2": 20.06,
    "armRaiseL": 59.79,
    "armRaiseR": 57.46,
@@ -1072,11 +1073,12 @@
     "withPointMovesMm": 0
    },
    "200": {
-    "shapesOnlyMm": 36.64,
+    "shapesOnlyMm": 35.2,
     "withPointMovesMm": 0
    }
   },
-  "sourceIndex": "TEXCOORD_1.x: each point's number in the builder's body file (as its live body numbers them)",
+  "sourceIndex": "TEXCOORD_1: each point's number in the builder's body file (as its live body numbers them) = x + 1024 y (split so packing keeps it exact; v0.2.201's files had it in x alone, rounded by the packing)",
+  "sourceSplit": 1024,
   "toExport": [
    1,
    0,
@@ -1615,13 +1617,13 @@
   "widthMetres": 0.06,
   "mark": "#18c6c8",
   "letters": "#e4e8ee",
-  "triangles": 257
+  "triangles": 255
  },
- "seconds": 98.8,
+ "seconds": 112.3,
  "files": {
-  "mary.glb": 2006952,
+  "mary.glb": 2030464,
   "mary-palette-mask.png": 114976,
-  "mary-live.glb": 3173812
+  "mary-live.glb": 3302316
  },
- "unpackedGlbBytes": 17569688
+ "unpackedGlbBytes": 17766096
 }

@@ -15,18 +15,9 @@
 import * as THREE from 'three';
 import { takeBodyShapes, type TotlBodyShapes, type TotlInstance, type TotlLiveMeta } from '../export/totlCharacters';
 import type { LiveShape } from './liveBody';
-import { bellyWeights } from '../humanMath';
 
 /** How many kicks at once (the builder's KICKS; kept here so the light code needs none of the builder's). */
 export const LIVE_KICKS = 3;
-/** How many times the live body's own point moves are smoothed over her skin (each time: the mean with her neighbours). */
-export const LIVE_MOVE_SMOOTHING = 4;
-/**
- * v0.3.77 HER NAVEL ON THE LIVE BELLY: round her navel (all of it within `full`, fading out by `fade`; her body file's
- * units, about metres) her points take her own keys' shape (mary.glb's approved outie, by how far her womb pushes it in
- * the live body), set where the live body has the skin just outside it (out to `ring`).
- */
-export const NAVEL_LIVE = { full: 0.014, fade: 0.03, ring: 0.045, fillSteps: 300 };
 
 interface KeyShape { points: Uint32Array; moves: Float32Array; turns: Float32Array }
 
@@ -113,162 +104,24 @@ export class LiveSkin {
     this.body.geometry.computeBoundingSphere();
   }
 
-  /**
-   * HER POINTS FOUND ON THE LIVE BODY BY PLACE (2026-12-10): the export numbers each of her points as GDM's live body
-   * (builder v0.9.79) numbered it, and the builder's newer main numbers its skin's points differently (the same body
-   * file and places, other numbers). So, once, when her live body has opened at her base, each of her points is laid on
-   * the live skin's nearest triangle by the builder's own tool (liveBody.ts `link`: gameSkin/surfaceGrid.ts) and
-   * follows that triangle's three corners from then on, whatever the builder's numbering.
-   */
-  private follow: { at: Uint32Array; w: Float32Array } | null = null;
-  matched: { found: number; of: number } | null = null;
-  /** (tests) her points the link found no skin near */
-  missed: number[] = [];
-  private remap(linker: (P: Float32Array, N: Float32Array) => { at: Uint32Array; w: Float32Array; found: number; missed?: number[] }): void {
-    if (this.follow) return;
-    const r = linker(this.base, this.baseNormal);
-    this.follow = { at: r.at, w: r.w };
-    this.matched = { found: r.found, of: this.base.length / 3 }; this.missed = r.missed ?? [];
-  }
-
-  /**
-   * v0.3.77 HER NAVEL OUT WHEN PREGNANT (Joshua: "her bellybutton when pregnant is on isn't showing as an outie, but an
-   * innie like the pregnancy on/off didn't take effect"). The live skin's navel push is a small shape (2 cm across) on
-   * a skin much finer than hers, and the live skin at its base stands well in front of her navel (its points there link
-   * to skin 16 cm away): followed point by point and smoothed, the push came out as a few millimetres on her dimple, an
-   * innie still. So round her navel she takes her own keys' shape (the light model's outie, as the character preview
-   * shows it; her pregnancy keys times the live body's own push), set on the live belly where the skin just outside it is.
-   */
-  private navel: { v: Uint32Array; k: Float32Array; ring: Uint32Array; keys: Map<string, Float32Array> } | null = null;
-  /** (tests) her navel's centre point (the one her pregnancy keys push out furthest), -1 if she has none */
-  navelCentre = -1;
-  /** (tests) how far her navel was pushed out at the last live reading (0..1) */
-  navelOut = 0;
-  private navelOnBelly(D: Float32Array, A: Float32Array, shape: LiveShape): void {
-    const nf = (this.navel ??= this.findNavel());
-    const nv = nf.v.length, nr = nf.ring.length;
-    if (!nv || !nr) return;
-    const out = shape.pregnant ? Math.max(0, Math.min(1.2, shape.navelOut ?? 1)) : 0;
-    this.navelOut = out;
-    // her shape there as her own keys lay it (`layKeys`: her base, her belly keys, her pregnancy keys times the push)
-    const all = [...nf.v, ...nf.ring], K = new Float32Array(all.length * 3), B = this.base;
-    all.forEach((p, i) => { K[i * 3] = B[p * 3]; K[i * 3 + 1] = B[p * 3 + 1]; K[i * 3 + 2] = B[p * 3 + 2]; });
-    const bellies = [...nf.keys.keys()].filter((n) => n.startsWith('belly_')).map((n) => Number(n.slice(6))).sort((x, y) => x - y);
-    for (const { key, weight } of bellyWeights(bellies, shape.belly)) {
-      const bm = nf.keys.get(`belly_${key}`), pm = nf.keys.get(`pregnant_${key}`);
-      for (let i = 0; i < K.length; i++) K[i] += weight * ((bm ? bm[i] : 0) + (pm ? out * pm[i] : 0));
-    }
-    // ...set on her live belly. v0.3.77 set it by the mean of the skin round it, which left her belly's curve out: the
-    // keys' shape sat lower than the live belly towards its middle, a dip round the outie (Joshua: "it dips inwards
-    // first... from the front it looks inward"). Now both skins are filled in smoothly from the skin round her navel
-    // (the same fill for each, her mesh's own neighbours), and only what her keys' navel stands out from THEIR fill is
-    // laid on the live belly's fill: the live belly's own curve, rising straight up into her outie.
-    const fill = this.navelFill(nf), nowAt = (p: number, c: number) => A[p * 3 + c] + D[p * 3 + c];
-    if (!fill) return;
-    const live = fill.solve((p, c) => nowAt(p, c)), keys = fill.solve((p, c) => { const i = fill.at.get(p); return i === undefined ? NaN : K[i * 3 + c]; });
-    for (let i = 0; i < nv; i++) {
-      const p = nf.v[i], k = nf.k[i], g = fill.slot[i];
-      for (let c = 0; c < 3; c++) {
-        const want = live[g * 3 + c] + (K[i * 3 + c] - keys[g * 3 + c]) - A[p * 3 + c];
-        D[p * 3 + c] = (1 - k) * D[p * 3 + c] + k * want;
-      }
-    }
-  }
-  /**
-   * The smooth fill over her navel: her navel's places (copies of a point counted once) each the mean of its
-   * neighbours, the places just outside held where they are (`solve`: a value read at each outside point).
-   */
-  private navelFillCache: { slot: Int32Array; at: Map<number, number>; solve: (read: (p: number, c: number) => number) => Float32Array } | null = null;
-  private navelFill(nf: { v: Uint32Array; ring: Uint32Array }): { slot: Int32Array; at: Map<number, number>; solve: (read: (p: number, c: number) => number) => Float32Array } | null {
-    if (this.navelFillCache) return this.navelFillCache;
-    if (!this.weld || !this.ring) return null;
-    const { group } = this.weld, { start, list } = this.ring;
-    const inner = new Map<number, number>(), slot = new Int32Array(nf.v.length);
-    nf.v.forEach((p, i) => { const g = group[p]; if (!inner.has(g)) inner.set(g, inner.size); slot[i] = inner.get(g)!; });
-    // a point of each place (to read the outside places' values at), and her points' rows in K
-    const pointOf = new Map<number, number>(); for (let p = 0; p < group.length; p++) if (!pointOf.has(group[p])) pointOf.set(group[p], p);
-    const at = new Map<number, number>(); [...nf.v, ...nf.ring].forEach((p, i) => at.set(p, i));
-    // for the keys' values, an outside place is read at any of its copies that has a row in K
-    const rowPoint = new Map<number, number>(); for (const p of at.keys()) if (!rowPoint.has(group[p])) rowPoint.set(group[p], p);
-    const n = inner.size, gids = [...inner.keys()];
-    const solve = (read: (p: number, c: number) => number): Float32Array => {
-      const X = new Float32Array(n * 3), Y = new Float32Array(n * 3);
-      const outside = new Map<number, number[]>();
-      const valueOut = (q: number): number[] | null => {
-        if (outside.has(q)) return outside.get(q)!;
-        const p = rowPoint.get(q) ?? pointOf.get(q)!; const v = [read(p, 0), read(p, 1), read(p, 2)];
-        const ok = v.every((x) => Number.isFinite(x)) ? v : null; outside.set(q, ok as number[]); return ok;
-      };
-      // (start each inside place at the mean of the outside ones: it settles from there)
-      let ox = 0, oy = 0, oz = 0, on = 0;
-      gids.forEach((g) => { for (let k = start[g]; k < start[g + 1]; k++) { const q = list[k]; if (inner.has(q)) continue; const v = valueOut(q); if (v) { ox += v[0]; oy += v[1]; oz += v[2]; on++; } } });
-      for (let i = 0; i < n; i++) { X[i * 3] = ox / (on || 1); X[i * 3 + 1] = oy / (on || 1); X[i * 3 + 2] = oz / (on || 1); }
-      for (let it = 0; it < NAVEL_LIVE.fillSteps; it++) {
-        gids.forEach((g, i) => {
-          let x = 0, y = 0, z = 0, c = 0;
-          for (let k = start[g]; k < start[g + 1]; k++) {
-            const q = list[k], j = inner.get(q);
-            if (j !== undefined) { x += X[j * 3]; y += X[j * 3 + 1]; z += X[j * 3 + 2]; c++; }
-            else { const v = valueOut(q); if (v) { x += v[0]; y += v[1]; z += v[2]; c++; } }
-          }
-          if (c) { Y[i * 3] = x / c; Y[i * 3 + 1] = y / c; Y[i * 3 + 2] = z / c; } else { Y[i * 3] = X[i * 3]; Y[i * 3 + 1] = X[i * 3 + 1]; Y[i * 3 + 2] = X[i * 3 + 2]; }
-        });
-        X.set(Y);
-      }
-      return X;
-    };
-    return (this.navelFillCache = { slot, at, solve });
-  }
-  private findNavel(): { v: Uint32Array; k: Float32Array; ring: Uint32Array; keys: Map<string, Float32Array> } {
-    const keys = new Map<string, Float32Array>(), none = { v: new Uint32Array(0), k: new Float32Array(0), ring: new Uint32Array(0), keys };
-    const centreKey = this.keys.get('pregnant_100') ?? this.keys.get('pregnant_200');
-    if (!centreKey) return none;
-    let big = 0, c0 = -1;
-    for (let i = 0; i < centreKey.points.length; i++) { const m = Math.hypot(centreKey.moves[i * 3], centreKey.moves[i * 3 + 1], centreKey.moves[i * 3 + 2]); if (m > big) { big = m; c0 = centreKey.points[i]; } }
-    if (c0 < 0) return none;
-    this.navelCentre = c0;
-    const B = this.base, cx = B[c0 * 3], cy = B[c0 * 3 + 1], cz = B[c0 * 3 + 2];
-    const v: number[] = [], k: number[] = [], ring: number[] = [];
-    for (let p = 0; p < B.length / 3; p++) {
-      const d = Math.hypot(B[p * 3] - cx, B[p * 3 + 1] - cy, B[p * 3 + 2] - cz);
-      if (d < NAVEL_LIVE.fade) { const t = d <= NAVEL_LIVE.full ? 1 : 1 - (d - NAVEL_LIVE.full) / (NAVEL_LIVE.fade - NAVEL_LIVE.full); v.push(p); k.push(t * t * (3 - 2 * t)); }
-      else if (d < NAVEL_LIVE.ring) ring.push(p);
-    }
-    // each belly and pregnancy key's moves at those points (her navel's first, then the ring's)
-    const all = [...v, ...ring], where = new Map<number, number>(); all.forEach((p, i) => where.set(p, i));
-    for (const [name, s] of this.keys) {
-      const mv = new Float32Array(all.length * 3);
-      for (let i = 0; i < s.points.length; i++) { const at = where.get(s.points[i]); if (at === undefined) continue; mv[at * 3] = s.moves[i * 3]; mv[at * 3 + 1] = s.moves[i * 3 + 1]; mv[at * 3 + 2] = s.moves[i * 3 + 2]; }
-      keys.set(name, mv);
-    }
-    return { v: Uint32Array.from(v), k: Float32Array.from(k), ring: Uint32Array.from(ring), keys };
-  }
-
   /** A settled reading of her live body: her exact shape. */
-  applyLive(shape: LiveShape, pointsAtBase: Float32Array, weightsAtBase: Readonly<Record<string, number>>, linker: (P: Float32Array, N: Float32Array) => { at: Uint32Array; w: Float32Array; found: number; missed?: number[] }): void {
-    this.remap(linker);
+  applyLive(shape: LiveShape, pointsAtBase: Float32Array, weightsAtBase: Readonly<Record<string, number>>): void {
     for (const [name, w] of Object.entries(weightsAtBase)) this.meta.baseWeights[name] = w;
     // her body shapes (WITH her motion shapes, her bump's resting tilt among them: GDM leaves them out because its own
     // motion moves them; TOTL has no belly motion of its own, so the builder's resting tilt is hers too)...
     this.shapes.apply(shape.weights, null, null, true);
     this.beforeMoves = this.workedNow();
-    // ...and the points the live body moves itself, followed as found by `remap` (the export's toExport: identity)
-    const f = this.follow!, P = this.body.geometry.getAttribute('position') as THREE.BufferAttribute, A = P.array as Float32Array;
-    const now = shape.points, m = this.meta.toExport, nv = A.length / 3;
+    // ...and the points the live body moves itself (its navel's and womb's push among them), v0.3.79 BY POINT NUMBER
+    // (GDM v0.2.203: each of her points carries its own number in the builder's body file, exact now; the body file is
+    // the same in CCBS v0.9.79 and v0.9.93): each point follows ITS OWN builder point, nothing smoothed or patched
+    const P = this.body.geometry.getAttribute('position') as THREE.BufferAttribute, A = P.array as Float32Array;
+    const now = shape.points, m = this.meta.toExport, nv = A.length / 3, src = this.shapes.sourceIndex;
     const D = (this.moves ??= new Float32Array(nv * 3));
     for (let v = 0; v < nv; v++) {
-      let dx = 0, dy = 0, dz = 0;
-      for (let k = 0; k < 3; k++) {
-        const wk = f.w[v * 3 + k]; if (!wk) continue;
-        const s = f.at[v * 3 + k] * 3;
-        dx += wk * (now[s] - pointsAtBase[s]); dy += wk * (now[s + 1] - pointsAtBase[s + 1]); dz += wk * (now[s + 2] - pointsAtBase[s + 2]);
-      }
+      const s = src[v] * 3;
+      const dx = now[s] - pointsAtBase[s], dy = now[s + 1] - pointsAtBase[s + 1], dz = now[s + 2] - pointsAtBase[s + 2];
       D[v * 3] = m[0] * dx + m[3] * dy + m[6] * dz; D[v * 3 + 1] = m[1] * dx + m[4] * dy + m[7] * dz; D[v * 3 + 2] = m[2] * dx + m[5] * dy + m[8] * dz;
     }
-    // (the moves smoothed a little over her skin: her body is a coarser mesh than the live skin, and a move followed point
-    //  by point left small dents between neighbours -- a lumpy shine over her hips)
-    this.smoothMoves(D, LIVE_MOVE_SMOOTHING);
-    this.navelOnBelly(D, A, shape);
     for (let i = 0; i < A.length; i++) A[i] += D[i];
     P.needsUpdate = true;
     this.relight();
@@ -284,33 +137,6 @@ export class LiveSkin {
    */
   private weld: { group: Uint32Array; groups: number } | null = null;
   private moves: Float32Array | null = null;
-  private ring: { start: Uint32Array; list: Uint32Array } | null = null;
-  /** Each move made the mean of itself and its neighbours' (`times` over), copies of one place kept together. */
-  private smoothMoves(D: Float32Array, times: number): void {
-    const g = this.body.geometry, index = g.getIndex(); if (!index || times <= 0) return;
-    this.workedNow();   // (makes the weld)
-    const { group, groups } = this.weld!, n = group.length, I = index.array as ArrayLike<number>;
-    if (!this.ring) {
-      const sets: Set<number>[] = Array.from({ length: groups }, () => new Set());
-      for (let t = 0; t < I.length; t += 3) for (let a = 0; a < 3; a++) for (let b = 0; b < 3; b++) if (a !== b) sets[group[I[t + a]]].add(group[I[t + b]]);
-      const start = new Uint32Array(groups + 1); sets.forEach((s, i) => { start[i + 1] = start[i] + s.size; });
-      const list = new Uint32Array(start[groups]); sets.forEach((s, i) => { let k = start[i]; for (const q of s) list[k++] = q; });
-      this.ring = { start, list };
-    }
-    const { start, list } = this.ring;
-    let G = new Float32Array(groups * 3), H = new Float32Array(groups * 3); const count = new Uint32Array(groups);
-    for (let i = 0; i < n; i++) { const k = group[i] * 3; G[k] += D[i * 3]; G[k + 1] += D[i * 3 + 1]; G[k + 2] += D[i * 3 + 2]; count[group[i]]++; }
-    for (let q = 0; q < groups; q++) { const c = count[q] || 1; G[q * 3] /= c; G[q * 3 + 1] /= c; G[q * 3 + 2] /= c; }
-    for (let it = 0; it < times; it++) {
-      for (let q = 0; q < groups; q++) {
-        let x = G[q * 3], y = G[q * 3 + 1], z = G[q * 3 + 2], c = 1;
-        for (let k = start[q]; k < start[q + 1]; k++) { const r = list[k] * 3; x += G[r]; y += G[r + 1]; z += G[r + 2]; c++; }
-        H[q * 3] = x / c; H[q * 3 + 1] = y / c; H[q * 3 + 2] = z / c;
-      }
-      [G, H] = [H, G];
-    }
-    for (let i = 0; i < n; i++) { const k = group[i] * 3; D[i * 3] = G[k]; D[i * 3 + 1] = G[k + 1]; D[i * 3 + 2] = G[k + 2]; }
-  }
   private beforeMoves: Float32Array | null = null;
   /** her normals worked out from her points as they are now (null without triangles) */
   private workedNow(): Float32Array | null {
