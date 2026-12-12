@@ -51,7 +51,12 @@ export interface MatchOptions {
   loadouts?: Partial<Record<TeamId, Loadout>>;
   /** Competition id (rewards are paid once per id). */
   id?: string;
+  /** v0.3.87 1v1 (one competitor a team, as always) or 2v2 (two a team: roster ids orange-1/2, lettuce-1/2). */
+  format?: MatchFormat;
 }
+
+/** v0.3.87 competitors a team */
+export type MatchFormat = '1v1' | '2v2';
 
 export interface MatchResult {
   reason: EndReason;
@@ -114,7 +119,8 @@ export class Match {
   readonly spatial = new SpatialHash<Entity>(112);
   readonly entities: Entity[] = [];
   readonly bases: Entity[];
-  readonly commander: Entity;
+  /** your commander's body (v0.3.87: the one you control now: it changes when you switch) */
+  commander: Entity;
 
   /** Per-team ATK and the HP new tiles get. Step 3 upgrades change these. */
   /** v0.3.26: this competition's id and both sides' LOCKED loadouts. */
@@ -161,7 +167,10 @@ export class Match {
   collisionMode: CollisionMode = CONFIG.collision.defaultMode;
   /** Every mobile shooter. [0] = the player's commander; the bot joins later. */
   readonly commanders: Commander[] = [];
-  readonly player: Commander;
+  /** v0.3.87 1v1 or 2v2 */
+  format: MatchFormat = '1v1';
+  /** v0.3.87 the competitor you control now (switchControl changes it; your teammate is driven by the AI) */
+  player: Commander;
   /** The Lettuce bot commander (same Commander + AI + rules as the player), or null. */
   readonly bot: Commander | null;
   /**
@@ -313,6 +322,25 @@ export class Match {
       this.commanders.push(this.bot);
     } else this.bot = null;
 
+    // v0.3.87 THE ROSTER: each competitor's stable id (orange-1 is you to start, lettuce-1 the first opponent); in 2v2
+    // a second of each, beside the first in their base, always driven by the AI unless you switch to them
+    this.format = opts.format === '2v2' ? '2v2' : '1v1';
+    this.player.id = 'orange-1';
+    if (this.bot) this.bot.id = 'lettuce-1';
+    if (this.format === '2v2') {
+      const side = CONFIG.grid.tile * 1.5;
+      for (const [lead, id] of [[this.player, 'orange-2'], [this.bot, 'lettuce-2']] as const) {
+        if (!lead) continue;
+        const team = lead.entity.team, b = this.baseOf(team);
+        lead.entity.x = b.x - side; lead.mover.x = lead.entity.x;
+        const e = this.add({ id, kind: 'commander', team, x: b.x + side, y: b.y, r: CONFIG.commander.radius, facing: 0 });
+        const mate = new Commander(e, this.loadouts[team].handheld, this.defs);
+        mate.id = id; mate.control = 'auto';
+        this.commanders.push(mate);
+      }
+      this.assignLanes();
+    }
+
     // Base footprints: protected, never owned, never painted, never scored.
     this.locked = new Uint8Array(this.grid.size);
     for (const b of CONFIG.bases)
@@ -360,15 +388,15 @@ export class Match {
   }
 
   /** Index of the nearest tile this team can paint (enemy or neutral, not a base), or -1. */
-  nearestEnemyTileIndex(team: TeamId, x: number, y: number): number {
-    const g = CONFIG.grid, grid = this.grid;
+  nearestEnemyTileIndex(team: TeamId, x: number, y: number, lane: readonly [number, number] | null = null): number {
+    const g = CONFIG.grid, grid = this.grid, lc0 = lane ? lane[0] : 0, lc1 = lane ? lane[1] : grid.cols - 1;
     const cx = (x - g.originX) / g.tile - 0.5, cy = (y - g.originY) / g.tile - 0.5;
     let best = -1, bestD = Infinity;
     for (let r = 0; r < grid.rows; r++) {
       const dy = r - cy, dy2 = dy * dy;
       if (dy2 >= bestD) continue;
       const row = r * grid.cols;
-      for (let c = 0; c < grid.cols; c++) {
+      for (let c = lc0; c <= lc1; c++) {
         const i = row + c;
         if (grid.owner[i] === team || this.locked[i]) continue;
         const dx = c - cx, d = dx * dx + dy2;
@@ -383,11 +411,11 @@ export class Match {
    * reach (no base in the way). Bases block shots, so a tile hidden behind or
    * under a base is skipped instead of being shot at forever. -1 if none.
    */
-  nearestReachableEnemyTile(team: TeamId, x: number, y: number, maxTiles: number): number {
+  nearestReachableEnemyTile(team: TeamId, x: number, y: number, maxTiles: number, lane: readonly [number, number] | null = null): number {
     const g = CONFIG.grid, grid = this.grid;
     const cx = (x - g.originX) / g.tile - 0.5, cy = (y - g.originY) / g.tile - 0.5;
     const r0 = Math.max(0, Math.floor(cy - maxTiles)), r1 = Math.min(grid.rows - 1, Math.ceil(cy + maxTiles));
-    const c0 = Math.max(0, Math.floor(cx - maxTiles)), c1 = Math.min(grid.cols - 1, Math.ceil(cx + maxTiles));
+    const c0 = Math.max(lane ? lane[0] : 0, Math.floor(cx - maxTiles)), c1 = Math.min(lane ? lane[1] : grid.cols - 1, Math.ceil(cx + maxTiles));
     const max2 = maxTiles * maxTiles, cand: [number, number][] = [];
     for (let r = r0; r <= r1; r++)
       for (let c = c0; c <= c1; c++) {
@@ -408,8 +436,8 @@ export class Match {
    * a straight shot can reach. Spreads the fight along the whole front instead
    * of everyone hammering the same nearest tile. -1 if none.
    */
-  randomFrontTile(team: TeamId, x: number, y: number, maxTiles: number): number {
-    const pool = this.frontTiles(team, x, y, maxTiles);
+  randomFrontTile(team: TeamId, x: number, y: number, maxTiles: number, lane: readonly [number, number] | null = null): number {
+    const pool = this.frontTiles(team, x, y, maxTiles, lane);
     // random picks until one can be hit (bases block shots)
     for (let tries = 0; tries < 24 && pool.length; tries++) {
       const k = Math.floor(this.rand() * pool.length), i = pool[k];
@@ -420,11 +448,11 @@ export class Match {
   }
 
   /** Every enemy tile within `maxTiles` that shares an edge with this team's colour (the front line). */
-  frontTiles(team: TeamId, x: number, y: number, maxTiles: number): number[] {
+  frontTiles(team: TeamId, x: number, y: number, maxTiles: number, lane: readonly [number, number] | null = null): number[] {
     const g = CONFIG.grid, grid = this.grid, cols = grid.cols, rows = grid.rows, o = grid.owner;
     const cx = (x - g.originX) / g.tile - 0.5, cy = (y - g.originY) / g.tile - 0.5;
     const r0 = Math.max(0, Math.floor(cy - maxTiles)), r1 = Math.min(rows - 1, Math.ceil(cy + maxTiles));
-    const c0 = Math.max(0, Math.floor(cx - maxTiles)), c1 = Math.min(cols - 1, Math.ceil(cx + maxTiles));
+    const c0 = Math.max(lane ? lane[0] : 0, Math.floor(cx - maxTiles)), c1 = Math.min(lane ? lane[1] : cols - 1, Math.ceil(cx + maxTiles));
     const max2 = maxTiles * maxTiles, pool: number[] = [];
     for (let r = r0; r <= r1; r++)
       for (let c = c0; c <= c1; c++) {
@@ -635,8 +663,52 @@ export class Match {
 
   onEnd(fn: (r: MatchResult) => void): void { this.endListeners.push(fn); }
 
+  /** v0.3.87 a competitor by roster id */
+  byId(id: string): Commander | undefined { return this.commanders.find(c => c.id === id); }
+  /** v0.3.87 the competitors on a team, in roster order */
+  teamOf(team: TeamId): Commander[] { return this.commanders.filter(c => c.entity.team === team); }
+
+  /**
+   * v0.3.87 SWITCH WHICH OF YOUR TEAM YOU CONTROL: the one you leave is driven by the AI (Auto), the one you take gets
+   * the mode you were playing in (Manual / Semi / Auto). `id` a teammate's roster id, or none for the next one.
+   * False if there is no one to switch to.
+   */
+  switchControl(id?: string): boolean {
+    const mine = this.teamOf(this.player.entity.team);
+    if (mine.length < 2) return false;
+    const next = id ? mine.find(c => c.id === id) : mine[(mine.indexOf(this.player) + 1) % mine.length];
+    if (!next || next === this.player) return false;
+    const was = this.player, mode = was.control;
+    was.control = 'auto'; was.moveX = 0; was.moveY = 0; was.aim = null;
+    next.control = mode; next.moveX = 0; next.moveY = 0; next.aim = null;
+    this.player = next; this.commander = next.entity;
+    return true;
+  }
+
+  /**
+   * v0.3.87 2v2 LANES (the AI teammates share the field instead of painting the same ground): the field split down its
+   * middle (a few columns' overlap); each team's first competitor takes the half on its base's side, the second the
+   * other. Their walking goals (where they roam, the ground they walk to) stay in their lane; what they shoot from
+   * where they stand is anything in reach.
+   */
+  assignLanes(): void {
+    const cols = this.grid.cols, mid = cols / 2, lap = 3;
+    const left: [number, number] = [0, Math.ceil(mid + lap) - 1], right: [number, number] = [Math.floor(mid - lap), cols - 1];
+    for (const team of [TEAM.ORANGE, TEAM.LETTUCE] as TeamId[]) {
+      const mine = this.teamOf(team);
+      if (mine.length < 2) { for (const c of mine) c.lane = null; continue; }
+      const b = this.baseOf(team), baseLeft = (b.x - CONFIG.grid.originX) / CONFIG.grid.tile < mid;
+      mine[0].lane = baseLeft ? left : right; mine[1].lane = baseLeft ? right : left;
+      for (let k = 2; k < mine.length; k++) mine[k].lane = null;
+    }
+  }
+
   /** v0.3.45: called after a saved match is loaded (src/sim/snapshot.ts) — rebuild what can't be saved. */
   afterRestore(): void {
+    // v0.3.87 a match saved before the roster: its format and ids
+    const fm = this as unknown as { format?: MatchFormat };
+    if (!fm.format) fm.format = '1v1';
+    this.commanders.forEach((c, k) => { if (!c.id) c.id = c === this.player ? 'orange-1' : c === this.bot ? 'lettuce-1' : `c-${k}`; });
     // v0.3.75: a match saved before the reload tables comes back without them (a save is rebuilt field by field, no
     //   setup runs): the fixed tables, and the Reload Table in its locked unit list (its characters' table state:
     //   Commander.afterRestore)

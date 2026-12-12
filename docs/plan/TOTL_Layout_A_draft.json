@@ -1,0 +1,1312 @@
+{
+  "status": "DRAFT - dimensions accurate; secondary footprints, road widths and terrain awaiting approval",
+  "mapId": "sterling-homestead",
+  "layout": "A - Central Harvest Hub",
+  "units": "m",
+  "axes": {
+    "x": "east",
+    "z": "south",
+    "y": "up"
+  },
+  "bounds_m": [
+    0,
+    0,
+    1000,
+    1000
+  ],
+  "grid": {
+    "columns": 10,
+    "rows": 10,
+    "cellSize_m": 100,
+    "coordinateConvention": "A1 north-west; labels fixed to compass, logical section IDs stay canonical"
+  },
+  "zone_codes": {
+    "O": "Primary field block",
+    "L": "Secondary field block",
+    "W": "Scenic land",
+    "G": "Greenhouses",
+    "H": "Homestead",
+    "M": "Workshop / services",
+    "E": "Future expansion"
+  },
+  "canonical_rows": [
+    "OOOOOWLLLL",
+    "OOOOOWLLLL",
+    "OOOOOWLLLL",
+    "OOOOOWLLLL",
+    "GGGHHHHMMM",
+    "GGGHHHHMMM",
+    "GGGHHHHMMM",
+    "EEEHHHHWWW",
+    "EEEEEEWWWW",
+    "EEEEEEWWWW"
+  ],
+  "sections": [
+    {
+      "id": "A1",
+      "bounds_m": [
+        0,
+        0,
+        100,
+        100
+      ],
+      "zone": "O"
+    },
+    {
+      "id": "B1",
+      "bounds_m": [
+        100,
+        0,
+        200,
+        100
+      ],
+      "zone": "O"
+    },
+    {
+      "id": "C1",
+      "bounds_m": [
+        200,
+        0,
+        300,
+        100
+      ],
+      "zone": "O"
+    },
+    {
+      "id": "D1",
+      "bounds_m": [
+        300,
+        0,
+        400,
+        100
+      ],
+      "zone": "O"
+    },
+    {
+      "id": "E1",
+      "bounds_m": [
+        400,
+        0,
+        500,
+        100
+      ],
+      "zone": "O"
+    },
+    {
+      "id": "F1",
+      "bounds_m": [
+        500,
+        0,
+        600,
+        100
+      ],
+      "zone": "W"
+    },
+    {
+      "id": "G1",
+      "bounds_m": [
+        600,
+        0,
+        700,
+        100
+      ],
+      "zone": "L"
+    },
+    {
+      "id": "H1",
+      "bounds_m": [
+        700,
+        0,
+        800,
+        100
+      ],
+      "zone": "L"
+    },
+    {
+      "id": "I1",
+      "bounds_m": [
+        800,
+        0,
+        900,
+        100
+      ],
+      "zone": "L"
+    },
+    {
+      "id": "J1",
+      "bounds_m": [
+        900,
+        0,
+        1000,
+        100
+      ],
+      "zone": "L"
+    },
+    {
+      "id": "A2",
+      "bounds_m": [
+        0,
+        100,
+        100,
+        200
+      ],
+      "zone": "O"
+    },
+    {
+      "id": "B2",
+      "bounds_m": [
+        100,
+        100,
+        200,
+        200
+      ],
+      "zone": "O"
+    },
+    {
+      "id": "C2",
+      "bounds_m": [
+        200,
+        100,
+        300,
+        200
+      ],
+      "zone": "O"
+    },
+    {
+      "id": "D2",
+      "bounds_m": [
+        300,
+        100,
+        400,
+        200
+      ],
+      "zone": "O"
+    },
+    {
+      "id": "E2",
+      "bounds_m": [
+        400,
+        100,
+        500,
+        200
+      ],
+      "zone": "O"
+    },
+    {
+      "id": "F2",
+      "bounds_m": [
+        500,
+        100,
+        600,
+        200
+      ],
+      "zone": "W"
+    },
+    {
+      "id": "G2",
+      "bounds_m": [
+        600,
+        100,
+        700,
+        200
+      ],
+      "zone": "L"
+    },
+    {
+      "id": "H2",
+      "bounds_m": [
+        700,
+        100,
+        800,
+        200
+      ],
+      "zone": "L"
+    },
+    {
+      "id": "I2",
+      "bounds_m": [
+        800,
+        100,
+        900,
+        200
+      ],
+      "zone": "L"
+    },
+    {
+      "id": "J2",
+      "bounds_m": [
+        900,
+        100,
+        1000,
+        200
+      ],
+      "zone": "L"
+    },
+    {
+      "id": "A3",
+      "bounds_m": [
+        0,
+        200,
+        100,
+        300
+      ],
+      "zone": "O"
+    },
+    {
+      "id": "B3",
+      "bounds_m": [
+        100,
+        200,
+        200,
+        300
+      ],
+      "zone": "O"
+    },
+    {
+      "id": "C3",
+      "bounds_m": [
+        200,
+        200,
+        300,
+        300
+      ],
+      "zone": "O"
+    },
+    {
+      "id": "D3",
+      "bounds_m": [
+        300,
+        200,
+        400,
+        300
+      ],
+      "zone": "O"
+    },
+    {
+      "id": "E3",
+      "bounds_m": [
+        400,
+        200,
+        500,
+        300
+      ],
+      "zone": "O"
+    },
+    {
+      "id": "F3",
+      "bounds_m": [
+        500,
+        200,
+        600,
+        300
+      ],
+      "zone": "W"
+    },
+    {
+      "id": "G3",
+      "bounds_m": [
+        600,
+        200,
+        700,
+        300
+      ],
+      "zone": "L"
+    },
+    {
+      "id": "H3",
+      "bounds_m": [
+        700,
+        200,
+        800,
+        300
+      ],
+      "zone": "L"
+    },
+    {
+      "id": "I3",
+      "bounds_m": [
+        800,
+        200,
+        900,
+        300
+      ],
+      "zone": "L"
+    },
+    {
+      "id": "J3",
+      "bounds_m": [
+        900,
+        200,
+        1000,
+        300
+      ],
+      "zone": "L"
+    },
+    {
+      "id": "A4",
+      "bounds_m": [
+        0,
+        300,
+        100,
+        400
+      ],
+      "zone": "O"
+    },
+    {
+      "id": "B4",
+      "bounds_m": [
+        100,
+        300,
+        200,
+        400
+      ],
+      "zone": "O"
+    },
+    {
+      "id": "C4",
+      "bounds_m": [
+        200,
+        300,
+        300,
+        400
+      ],
+      "zone": "O"
+    },
+    {
+      "id": "D4",
+      "bounds_m": [
+        300,
+        300,
+        400,
+        400
+      ],
+      "zone": "O"
+    },
+    {
+      "id": "E4",
+      "bounds_m": [
+        400,
+        300,
+        500,
+        400
+      ],
+      "zone": "O"
+    },
+    {
+      "id": "F4",
+      "bounds_m": [
+        500,
+        300,
+        600,
+        400
+      ],
+      "zone": "W"
+    },
+    {
+      "id": "G4",
+      "bounds_m": [
+        600,
+        300,
+        700,
+        400
+      ],
+      "zone": "L"
+    },
+    {
+      "id": "H4",
+      "bounds_m": [
+        700,
+        300,
+        800,
+        400
+      ],
+      "zone": "L"
+    },
+    {
+      "id": "I4",
+      "bounds_m": [
+        800,
+        300,
+        900,
+        400
+      ],
+      "zone": "L"
+    },
+    {
+      "id": "J4",
+      "bounds_m": [
+        900,
+        300,
+        1000,
+        400
+      ],
+      "zone": "L"
+    },
+    {
+      "id": "A5",
+      "bounds_m": [
+        0,
+        400,
+        100,
+        500
+      ],
+      "zone": "G"
+    },
+    {
+      "id": "B5",
+      "bounds_m": [
+        100,
+        400,
+        200,
+        500
+      ],
+      "zone": "G"
+    },
+    {
+      "id": "C5",
+      "bounds_m": [
+        200,
+        400,
+        300,
+        500
+      ],
+      "zone": "G"
+    },
+    {
+      "id": "D5",
+      "bounds_m": [
+        300,
+        400,
+        400,
+        500
+      ],
+      "zone": "H"
+    },
+    {
+      "id": "E5",
+      "bounds_m": [
+        400,
+        400,
+        500,
+        500
+      ],
+      "zone": "H"
+    },
+    {
+      "id": "F5",
+      "bounds_m": [
+        500,
+        400,
+        600,
+        500
+      ],
+      "zone": "H"
+    },
+    {
+      "id": "G5",
+      "bounds_m": [
+        600,
+        400,
+        700,
+        500
+      ],
+      "zone": "H"
+    },
+    {
+      "id": "H5",
+      "bounds_m": [
+        700,
+        400,
+        800,
+        500
+      ],
+      "zone": "M"
+    },
+    {
+      "id": "I5",
+      "bounds_m": [
+        800,
+        400,
+        900,
+        500
+      ],
+      "zone": "M"
+    },
+    {
+      "id": "J5",
+      "bounds_m": [
+        900,
+        400,
+        1000,
+        500
+      ],
+      "zone": "M"
+    },
+    {
+      "id": "A6",
+      "bounds_m": [
+        0,
+        500,
+        100,
+        600
+      ],
+      "zone": "G"
+    },
+    {
+      "id": "B6",
+      "bounds_m": [
+        100,
+        500,
+        200,
+        600
+      ],
+      "zone": "G"
+    },
+    {
+      "id": "C6",
+      "bounds_m": [
+        200,
+        500,
+        300,
+        600
+      ],
+      "zone": "G"
+    },
+    {
+      "id": "D6",
+      "bounds_m": [
+        300,
+        500,
+        400,
+        600
+      ],
+      "zone": "H"
+    },
+    {
+      "id": "E6",
+      "bounds_m": [
+        400,
+        500,
+        500,
+        600
+      ],
+      "zone": "H"
+    },
+    {
+      "id": "F6",
+      "bounds_m": [
+        500,
+        500,
+        600,
+        600
+      ],
+      "zone": "H"
+    },
+    {
+      "id": "G6",
+      "bounds_m": [
+        600,
+        500,
+        700,
+        600
+      ],
+      "zone": "H"
+    },
+    {
+      "id": "H6",
+      "bounds_m": [
+        700,
+        500,
+        800,
+        600
+      ],
+      "zone": "M"
+    },
+    {
+      "id": "I6",
+      "bounds_m": [
+        800,
+        500,
+        900,
+        600
+      ],
+      "zone": "M"
+    },
+    {
+      "id": "J6",
+      "bounds_m": [
+        900,
+        500,
+        1000,
+        600
+      ],
+      "zone": "M"
+    },
+    {
+      "id": "A7",
+      "bounds_m": [
+        0,
+        600,
+        100,
+        700
+      ],
+      "zone": "G"
+    },
+    {
+      "id": "B7",
+      "bounds_m": [
+        100,
+        600,
+        200,
+        700
+      ],
+      "zone": "G"
+    },
+    {
+      "id": "C7",
+      "bounds_m": [
+        200,
+        600,
+        300,
+        700
+      ],
+      "zone": "G"
+    },
+    {
+      "id": "D7",
+      "bounds_m": [
+        300,
+        600,
+        400,
+        700
+      ],
+      "zone": "H"
+    },
+    {
+      "id": "E7",
+      "bounds_m": [
+        400,
+        600,
+        500,
+        700
+      ],
+      "zone": "H"
+    },
+    {
+      "id": "F7",
+      "bounds_m": [
+        500,
+        600,
+        600,
+        700
+      ],
+      "zone": "H"
+    },
+    {
+      "id": "G7",
+      "bounds_m": [
+        600,
+        600,
+        700,
+        700
+      ],
+      "zone": "H"
+    },
+    {
+      "id": "H7",
+      "bounds_m": [
+        700,
+        600,
+        800,
+        700
+      ],
+      "zone": "M"
+    },
+    {
+      "id": "I7",
+      "bounds_m": [
+        800,
+        600,
+        900,
+        700
+      ],
+      "zone": "M"
+    },
+    {
+      "id": "J7",
+      "bounds_m": [
+        900,
+        600,
+        1000,
+        700
+      ],
+      "zone": "M"
+    },
+    {
+      "id": "A8",
+      "bounds_m": [
+        0,
+        700,
+        100,
+        800
+      ],
+      "zone": "E"
+    },
+    {
+      "id": "B8",
+      "bounds_m": [
+        100,
+        700,
+        200,
+        800
+      ],
+      "zone": "E"
+    },
+    {
+      "id": "C8",
+      "bounds_m": [
+        200,
+        700,
+        300,
+        800
+      ],
+      "zone": "E"
+    },
+    {
+      "id": "D8",
+      "bounds_m": [
+        300,
+        700,
+        400,
+        800
+      ],
+      "zone": "H"
+    },
+    {
+      "id": "E8",
+      "bounds_m": [
+        400,
+        700,
+        500,
+        800
+      ],
+      "zone": "H"
+    },
+    {
+      "id": "F8",
+      "bounds_m": [
+        500,
+        700,
+        600,
+        800
+      ],
+      "zone": "H"
+    },
+    {
+      "id": "G8",
+      "bounds_m": [
+        600,
+        700,
+        700,
+        800
+      ],
+      "zone": "H"
+    },
+    {
+      "id": "H8",
+      "bounds_m": [
+        700,
+        700,
+        800,
+        800
+      ],
+      "zone": "W"
+    },
+    {
+      "id": "I8",
+      "bounds_m": [
+        800,
+        700,
+        900,
+        800
+      ],
+      "zone": "W"
+    },
+    {
+      "id": "J8",
+      "bounds_m": [
+        900,
+        700,
+        1000,
+        800
+      ],
+      "zone": "W"
+    },
+    {
+      "id": "A9",
+      "bounds_m": [
+        0,
+        800,
+        100,
+        900
+      ],
+      "zone": "E"
+    },
+    {
+      "id": "B9",
+      "bounds_m": [
+        100,
+        800,
+        200,
+        900
+      ],
+      "zone": "E"
+    },
+    {
+      "id": "C9",
+      "bounds_m": [
+        200,
+        800,
+        300,
+        900
+      ],
+      "zone": "E"
+    },
+    {
+      "id": "D9",
+      "bounds_m": [
+        300,
+        800,
+        400,
+        900
+      ],
+      "zone": "E"
+    },
+    {
+      "id": "E9",
+      "bounds_m": [
+        400,
+        800,
+        500,
+        900
+      ],
+      "zone": "E"
+    },
+    {
+      "id": "F9",
+      "bounds_m": [
+        500,
+        800,
+        600,
+        900
+      ],
+      "zone": "E"
+    },
+    {
+      "id": "G9",
+      "bounds_m": [
+        600,
+        800,
+        700,
+        900
+      ],
+      "zone": "W"
+    },
+    {
+      "id": "H9",
+      "bounds_m": [
+        700,
+        800,
+        800,
+        900
+      ],
+      "zone": "W"
+    },
+    {
+      "id": "I9",
+      "bounds_m": [
+        800,
+        800,
+        900,
+        900
+      ],
+      "zone": "W"
+    },
+    {
+      "id": "J9",
+      "bounds_m": [
+        900,
+        800,
+        1000,
+        900
+      ],
+      "zone": "W"
+    },
+    {
+      "id": "A10",
+      "bounds_m": [
+        0,
+        900,
+        100,
+        1000
+      ],
+      "zone": "E"
+    },
+    {
+      "id": "B10",
+      "bounds_m": [
+        100,
+        900,
+        200,
+        1000
+      ],
+      "zone": "E"
+    },
+    {
+      "id": "C10",
+      "bounds_m": [
+        200,
+        900,
+        300,
+        1000
+      ],
+      "zone": "E"
+    },
+    {
+      "id": "D10",
+      "bounds_m": [
+        300,
+        900,
+        400,
+        1000
+      ],
+      "zone": "E"
+    },
+    {
+      "id": "E10",
+      "bounds_m": [
+        400,
+        900,
+        500,
+        1000
+      ],
+      "zone": "E"
+    },
+    {
+      "id": "F10",
+      "bounds_m": [
+        500,
+        900,
+        600,
+        1000
+      ],
+      "zone": "E"
+    },
+    {
+      "id": "G10",
+      "bounds_m": [
+        600,
+        900,
+        700,
+        1000
+      ],
+      "zone": "W"
+    },
+    {
+      "id": "H10",
+      "bounds_m": [
+        700,
+        900,
+        800,
+        1000
+      ],
+      "zone": "W"
+    },
+    {
+      "id": "I10",
+      "bounds_m": [
+        800,
+        900,
+        900,
+        1000
+      ],
+      "zone": "W"
+    },
+    {
+      "id": "J10",
+      "bounds_m": [
+        900,
+        900,
+        1000,
+        1000
+      ],
+      "zone": "W"
+    }
+  ],
+  "roads": [
+    {
+      "centerline_xz": [
+        [
+          500,
+          0
+        ],
+        [
+          500,
+          400
+        ]
+      ],
+      "width_m": 8
+    },
+    {
+      "centerline_xz": [
+        [
+          0,
+          400
+        ],
+        [
+          1000,
+          400
+        ]
+      ],
+      "width_m": 8
+    },
+    {
+      "centerline_xz": [
+        [
+          400,
+          400
+        ],
+        [
+          400,
+          700
+        ],
+        [
+          700,
+          700
+        ],
+        [
+          700,
+          400
+        ]
+      ],
+      "width_m": 8
+    },
+    {
+      "centerline_xz": [
+        [
+          0,
+          700
+        ],
+        [
+          1000,
+          700
+        ]
+      ],
+      "width_m": 8
+    },
+    {
+      "centerline_xz": [
+        [
+          500,
+          700
+        ],
+        [
+          500,
+          1000
+        ]
+      ],
+      "width_m": 8
+    }
+  ],
+  "access_paths": [
+    {
+      "centerline_xz": [
+        [
+          500,
+          505
+        ],
+        [
+          500,
+          700
+        ]
+      ],
+      "width_m": 4
+    },
+    {
+      "centerline_xz": [
+        [
+          155,
+          534
+        ],
+        [
+          155,
+          700
+        ]
+      ],
+      "width_m": 4
+    },
+    {
+      "centerline_xz": [
+        [
+          820,
+          529
+        ],
+        [
+          820,
+          700
+        ]
+      ],
+      "width_m": 4
+    },
+    {
+      "centerline_xz": [
+        [
+          880,
+          529
+        ],
+        [
+          880,
+          700
+        ]
+      ],
+      "width_m": 4
+    }
+  ],
+  "features": [
+    {
+      "id": "house",
+      "name": "Farmhouse",
+      "center": [
+        500,
+        500
+      ],
+      "size": [
+        16,
+        10
+      ],
+      "yaw": 0
+    },
+    {
+      "id": "home_plot",
+      "name": "Residential plot",
+      "center": [
+        500,
+        500
+      ],
+      "size": [
+        40,
+        40
+      ],
+      "yaw": 0
+    },
+    {
+      "id": "starter",
+      "name": "Starter development",
+      "center": [
+        500,
+        500
+      ],
+      "size": [
+        100,
+        100
+      ],
+      "yaw": 0
+    },
+    {
+      "id": "greenhouse_1",
+      "name": "Greenhouse",
+      "center": [
+        110,
+        514
+      ],
+      "size": [
+        12,
+        40
+      ],
+      "yaw": 0
+    },
+    {
+      "id": "greenhouse_2",
+      "name": "Greenhouse",
+      "center": [
+        155,
+        514
+      ],
+      "size": [
+        12,
+        40
+      ],
+      "yaw": 0
+    },
+    {
+      "id": "greenhouse_3",
+      "name": "Greenhouse",
+      "center": [
+        200,
+        514
+      ],
+      "size": [
+        12,
+        40
+      ],
+      "yaw": 0
+    },
+    {
+      "id": "workshop",
+      "name": "Workshop",
+      "center": [
+        820,
+        511
+      ],
+      "size": [
+        24,
+        36
+      ],
+      "yaw": 0
+    },
+    {
+      "id": "garage",
+      "name": "Tractor garage",
+      "center": [
+        880,
+        511
+      ],
+      "size": [
+        24,
+        36
+      ],
+      "yaw": 0
+    }
+  ],
+  "water": {
+    "id": "reservoir",
+    "center": [
+      850,
+      850
+    ],
+    "radii": [
+      96.43,
+      71.43
+    ]
+  },
+  "gate": {
+    "center": [
+      500,
+      1000
+    ],
+    "width_m": 8
+  },
+  "factions": {
+    "orange": {
+      "rotation_deg": 0,
+      "primaryCrop": "orange"
+    },
+    "lettuce": {
+      "rotation_deg": 180,
+      "primaryCrop": "lettuce",
+      "transform": "x=1000-x; z=1000-z; yaw=(yaw+180)%360"
+    }
+  },
+  "house_reference": "GDM Homestead Revision B, 16 x 10 m; local main entry south at x 6.8..9.2, z 10",
+  "terrain": null
+}

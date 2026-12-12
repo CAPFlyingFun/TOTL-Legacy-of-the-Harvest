@@ -202,7 +202,10 @@ export class Game {
   start(opts: MatchOptions): void {
     this.equipPanel?.close();
     // v0.3.26: lock both sides' loadouts now — what you start with is what you finish with
-    const m = new Match({ ...opts, loadouts: { [TEAM.ORANGE]: this.progress.lockLoadout(), [TEAM.LETTUCE]: opponentLoadout(undefined, CONFIG.unitSlots.botMatchesPlayer ? this.progress.state.unitSlots : CONFIG.unitSlots.max) } });   // v0.3.43: the bot brings as many units as you
+    // v0.3.87 2v2, for testing until Stage 2 brings it to the menus: add ?format=2v2 to the page's address
+    let format = opts.format;
+    try { if (new URLSearchParams(location.search).get('format') === '2v2') format = '2v2'; } catch { /* (tests) */ }
+    const m = new Match({ ...opts, format, loadouts: { [TEAM.ORANGE]: this.progress.lockLoadout(), [TEAM.LETTUCE]: opponentLoadout(undefined, CONFIG.unitSlots.botMatchesPlayer ? this.progress.state.unitSlots : CONFIG.unitSlots.max) } });   // v0.3.43: the bot brings as many units as you
     this.attach(m, false);
   }
 

@@ -27,6 +27,10 @@ type Pt = { x: number; y: number };
 export class Commander {
   readonly mover: Mover;
   readonly ai = new AIController();
+  /** v0.3.87 this competitor's stable roster id (orange-1, orange-2, lettuce-1, lettuce-2) */
+  id = '';
+  /** v0.3.87 2v2: the columns its AI walks in (Match.assignLanes); null = the whole field */
+  lane: [number, number] | null = null;
   control: ControlMode = 'manual';
 
   /** Player input (-1..1 each axis). Ignored in Auto. */
@@ -114,6 +118,7 @@ export class Commander {
   afterRestore(): void {
     const me = this as unknown as { table?: Commander['table'] };
     if (this.heading === undefined) this.heading = null;
+    if (this.lane === undefined) this.lane = null;
     this.barrel = null; this.barrelWait = 0;
     this.alongWall ??= 0; this.turned ??= 0; this.turnBudget ??= 0; this.backing ??= false; this.reversed ??= 0;
     if (!me.table) me.table = { phase: 'none', at: null, t: 0, hint: null };
@@ -215,7 +220,13 @@ export class Commander {
     // Auto goes to one: empty (the nearest), or one close by with the gun under half
     if (this.control === 'auto') {
       if (tb.phase === 'going' && standing(tb.at) && w.ammo < mag) return false;   // (keeps its table)
-      const near = nearestTable(tables, c.x, c.y);
+      // (v0.3.87 2v2: a table a teammate is going to or using is left to them while another is free)
+      const taken = new Set(m.commanders.filter(o => o !== this && o.entity.team === c.team && o.table.phase !== 'none' && o.table.at).map(o => o.table.at));
+      let free = tables.filter(t => !taken.has(t));
+      // (and one in its own lane while there is one)
+      const lane = this.lane;
+      if (lane) { const own = free.filter(t => { const col = (t.spot.x - CONFIG.grid.originX) / CONFIG.grid.tile; return col >= lane[0] && col <= lane[1]; }); if (own.length) free = own; }
+      const near = nearestTable(free.length ? free : tables, c.x, c.y);
       const close = !!near && Math.hypot(near.spot.x - c.x, near.spot.y - c.y) <= TABLES.aiDetourTiles * CONFIG.grid.tile;
       if (near && (w.ammo <= 0 || (close && w.ammo < mag * TABLES.startBelow))) { tb.phase = 'going'; tb.at = near; return false; }
     }

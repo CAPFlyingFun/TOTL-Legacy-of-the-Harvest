@@ -252,7 +252,8 @@ export class AIController {
     // v0.3.25: only pick tiles the gun can actually reach (detection range or the
     // weapon's effective range, whichever is shorter)
     const reach = Math.min(TUNING.detectRange, me.weapon.stats.range);
-    const front = m.nearestEnemyTileIndex(me.team, c.x, c.y);
+    let front = m.nearestEnemyTileIndex(me.team, c.x, c.y, me.lane);   // (v0.3.87: in its lane, 2v2; its lane all painted: anywhere)
+    if (front < 0 && me.lane) front = m.nearestEnemyTileIndex(me.team, c.x, c.y);
     const frontPt = front >= 0 ? m.tileCenter(front) : null;
     this.frontTiles = frontPt ? Math.hypot(frontPt.x - c.x, frontPt.y - c.y) / T : Infinity;
 
@@ -307,7 +308,8 @@ export class AIController {
       else {
         if (this.roamTile >= 0 && m.grid.owner[this.roamTile] === me.team) this.roamTile = -1;   // that spot got painted
         if (this.roamTile < 0 && !keepCur && !this.staying(m) && this.rand(m) < TUNING.roamChance)
-          this.roamTile = m.randomFrontTile(me.team, c.x, c.y, 300);
+          this.roamTile = m.randomFrontTile(me.team, c.x, c.y, 300, me.lane);   // (v0.3.87: its lane)
+          if (this.roamTile < 0 && me.lane) this.roamTile = m.randomFrontTile(me.team, c.x, c.y, 300);
       }
       if (canMove && this.roamTile >= 0 && m.grid.owner[this.roamTile] !== me.team) {
         const rp = m.tileCenter(this.roamTile), rd = Math.hypot(rp.x - c.x, rp.y - c.y) / T;
@@ -326,7 +328,8 @@ export class AIController {
         this.farTimer -= TUNING.retargetEvery;
         if (this.farTimer <= 0 || !this.far) {
           this.farTimer = 1;
-          const i = m.nearestReachableEnemyTile(me.team, c.x, c.y, 200);
+          let i = m.nearestReachableEnemyTile(me.team, c.x, c.y, 200, me.lane);   // (v0.3.87: its lane, else anywhere)
+          if (i < 0 && me.lane) i = m.nearestReachableEnemyTile(me.team, c.x, c.y, 200);
           this.far = i >= 0 ? m.tileCenter(i) : null;
         }
       } else this.far = null;
@@ -354,8 +357,15 @@ export class AIController {
     else if (prevState === 'advance' && D > TUNING.preferMax) sc.advance = Math.max(sc.advance, 35);   // finish the walk in
     if (near < minD) sc.back = 60 + (minD - near) * 10;
     else if (prevState === 'back' && near < Math.min(minD + 2, TUNING.preferMax)) sc.back = 40;   // a little extra room
-    if (this.roamGoal) sc.roam = 55;
-    const stay = this.staying(m);   // v0.3.83 working the area it walked to: no new walk unless it must
+    // v0.3.87 2v2: out of its lane (past the overlap), it walks back into it (to its lane's front), before working an area
+    const T0 = CONFIG.grid.tile, col = (c.x - CONFIG.grid.originX) / T0;
+    const outOfLane = !!me.lane && canMove && (col < me.lane[0] - 2 || col > me.lane[1] + 2);
+    if (outOfLane && !this.roamGoal) {
+      const back = m.randomFrontTile(me.team, c.x, c.y, 300, me.lane);
+      if (back >= 0) { this.roamTile = back; this.roamGoal = m.tileCenter(back); }
+    }
+    if (this.roamGoal) sc.roam = outOfLane ? 62 : 55;
+    const stay = this.staying(m) && !outOfLane;   // v0.3.83 working the area it walked to: no new walk unless it must
     // the play wants us over there: walk until it's within shooting distance
     // (preferMax), then stop and paint — never all the way onto the front edge
     if (goal && goalD > TUNING.preferMax + 3) sc.play = 52;
