@@ -248,6 +248,8 @@ export interface TotlLiveMeta {
   readonly motion: readonly string[];
   /** The live body's own point moves (its body file's space) into this file's: a 3 x 3, column-major. */
   readonly toExport: readonly number[];
+  /** The live body's own normals (its body file's axes) into this file's: a 3 x 3, column-major (the normal matrix). */
+  readonly normalToExport?: readonly number[];
   /** Each point's number in the body file is TEXCOORD_1.x + sourceSplit x TEXCOORD_1.y (1024; missing before v0.2.203). */
   readonly sourceSplit?: number;
 }

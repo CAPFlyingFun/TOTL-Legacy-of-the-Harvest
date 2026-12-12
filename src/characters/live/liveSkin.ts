@@ -110,78 +110,33 @@ export class LiveSkin {
     // her body shapes (WITH her motion shapes, her bump's resting tilt among them: GDM leaves them out because its own
     // motion moves them; TOTL has no belly motion of its own, so the builder's resting tilt is hers too)...
     this.shapes.apply(shape.weights, null, null, true);
-    this.beforeMoves = this.workedNow();
     // ...and the points the live body moves itself (its navel's and womb's push among them), v0.3.79 BY POINT NUMBER
     // (GDM v0.2.203: each of her points carries its own number in the builder's body file, exact now; the body file is
     // the same in CCBS v0.9.79 and v0.9.93): each point follows ITS OWN builder point, nothing smoothed or patched
     const P = this.body.geometry.getAttribute('position') as THREE.BufferAttribute, A = P.array as Float32Array;
     const now = shape.points, m = this.meta.toExport, nv = A.length / 3, src = this.shapes.sourceIndex;
-    const D = (this.moves ??= new Float32Array(nv * 3));
     for (let v = 0; v < nv; v++) {
       const s = src[v] * 3;
       const dx = now[s] - pointsAtBase[s], dy = now[s + 1] - pointsAtBase[s + 1], dz = now[s + 2] - pointsAtBase[s + 2];
-      D[v * 3] = m[0] * dx + m[3] * dy + m[6] * dz; D[v * 3 + 1] = m[1] * dx + m[4] * dy + m[7] * dz; D[v * 3 + 2] = m[2] * dx + m[5] * dy + m[8] * dz;
+      A[v * 3] += m[0] * dx + m[3] * dy + m[6] * dz; A[v * 3 + 1] += m[1] * dx + m[4] * dy + m[7] * dz; A[v * 3 + 2] += m[2] * dx + m[5] * dy + m[8] * dz;
     }
-    for (let i = 0; i < A.length; i++) A[i] += D[i];
-    P.needsUpdate = true;
-    this.relight();
-    this.body.geometry.computeBoundingSphere();
-    this.live = true;
-  }
-
-  /**
-   * HER SKIN'S LIGHTING FOLLOWS THE LIVE SHAPE (2026-12-10: at 200 % her belly showed dark creases and ragged stripe
-   * edges). Her body shapes carry their own turns of her normals, but the points the live body moves itself carried
-   * none. So the turn those moves make is worked out from her points (each point's normal from the triangles round
-   * every copy of it: copies at her picture's seams share one, so no seam shows) and added to her normals.
-   */
-  private weld: { group: Uint32Array; groups: number } | null = null;
-  private moves: Float32Array | null = null;
-  private beforeMoves: Float32Array | null = null;
-  /** her normals worked out from her points as they are now (null without triangles) */
-  private workedNow(): Float32Array | null {
-    const g = this.body.geometry, index = g.getIndex(); if (!index) return null;
-    const P = g.getAttribute('position').array as Float32Array, n = P.length / 3;
-    if (!this.weld) {
-      // (her points that are copies of one place, found once on her base points)
-      const ids = new Map<string, number>(), group = new Uint32Array(n);
-      for (let i = 0; i < n; i++) {
-        const k = `${Math.round(this.base[i * 3] * 1e5)},${Math.round(this.base[i * 3 + 1] * 1e5)},${Math.round(this.base[i * 3 + 2] * 1e5)}`;
-        let id = ids.get(k); if (id === undefined) { id = ids.size; ids.set(k, id); } group[i] = id;
-      }
-      this.weld = { group, groups: ids.size };
-    }
-    return this.worked(P, index.array as ArrayLike<number>, this.weld.group, this.weld.groups);
-  }
-  /**
-   * The normals her body shapes give her are kept (their own turns, authored on her fine body), and only what the
-   * live body's own point moves change is added: (worked out after the moves) - (worked out before them).
-   */
-  private relight(): void {
-    const before = this.beforeMoves, after = this.workedNow();
-    if (!before || !after) return;
-    const N = this.body.geometry.getAttribute('normal') as THREE.BufferAttribute, A = N.array as Float32Array;
-    for (let i = 0; i < A.length; i += 3) {
-      const x = A[i] + after[i] - before[i], y = A[i + 1] + after[i + 1] - before[i + 1], z = A[i + 2] + after[i + 2] - before[i + 2], l = Math.hypot(x, y, z) || 1;
-      A[i] = x / l; A[i + 1] = y / l; A[i + 2] = z / l;
+    // v0.3.80 HER NORMALS ARE THE BUILDER'S OWN, BY POINT NUMBER (GDM v0.2.204, measured 2026-12-11): the turns her body
+    // shapes add to her normals are made for the builder's own normal, which is not unit and was laid at its own base;
+    // added to hers (unit, laid at GDM's base) they point elsewhere. At 100 % her belly's normals were 20 degrees off its
+    // shape, at her navel 30 (55 at 200 %): the cone was there but lit as a flat disc, at 200 % as a dent. The builder's
+    // own normals at her points' numbers are 1-2 degrees off her shape, and lit as CCBS lights her.
+    const N = this.body.geometry.getAttribute('normal') as THREE.BufferAttribute, B = N.array as Float32Array;
+    const bn = shape.normals, nm = this.meta.normalToExport ?? this.meta.toExport;
+    for (let v = 0; v < nv; v++) {
+      const s = src[v] * 3, x = bn[s], y = bn[s + 1], z = bn[s + 2];
+      const ex = nm[0] * x + nm[3] * y + nm[6] * z, ey = nm[1] * x + nm[4] * y + nm[7] * z, ez = nm[2] * x + nm[5] * y + nm[8] * z;
+      const l = Math.hypot(ex, ey, ez) || 1;
+      B[v * 3] = ex / l; B[v * 3 + 1] = ey / l; B[v * 3 + 2] = ez / l;
     }
     N.needsUpdate = true;
-  }
-  /** Each point's normal from the area of the triangles round every copy of its place (unit length). */
-  private worked(P: ArrayLike<number>, I: ArrayLike<number>, group: Uint32Array, groups: number): Float32Array {
-    const acc = new Float32Array(groups * 3), n = group.length;
-    for (let t = 0; t < I.length; t += 3) {
-      const a = I[t] * 3, b = I[t + 1] * 3, c = I[t + 2] * 3;
-      const ux = P[b] - P[a], uy = P[b + 1] - P[a + 1], uz = P[b + 2] - P[a + 2], vx = P[c] - P[a], vy = P[c + 1] - P[a + 1], vz = P[c + 2] - P[a + 2];
-      const nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx;
-      for (const k of [I[t], I[t + 1], I[t + 2]]) { const gk = group[k] * 3; acc[gk] += nx; acc[gk + 1] += ny; acc[gk + 2] += nz; }
-    }
-    const out = new Float32Array(n * 3);
-    for (let i = 0; i < n; i++) {
-      const gk = group[i] * 3, l = Math.hypot(acc[gk], acc[gk + 1], acc[gk + 2]) || 1;
-      out[i * 3] = acc[gk] / l; out[i * 3 + 1] = acc[gk + 1] / l; out[i * 3 + 2] = acc[gk + 2] / l;
-    }
-    return out;
+    P.needsUpdate = true;
+    this.body.geometry.computeBoundingSphere();
+    this.live = true;
   }
 
   /**
