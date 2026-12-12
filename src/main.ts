@@ -8,6 +8,7 @@ import './shell/shell.js';
 import { watchScreen } from './ui/screenSize';
 import { Game } from './game';
 import { DevMenu } from './dev/devMenu';
+import { auditCoplanar } from './render/construct';
 import { setupPwa } from './pwa/pwa';
 import { sound, setupSound } from './audio/sound';
 import { shell } from './shell/shellApi';
@@ -81,4 +82,4 @@ addEventListener('tovl:action', e => {
 });
 
 // Handy in the browser console while testing: TOVL.game.match.grid.counts
-(window as unknown as { TOVL: unknown }).TOVL = { game, dev, sound };
+(window as unknown as { TOVL: unknown }).TOVL = { game, dev, sound, auditCoplanar: () => auditCoplanar(game.field.scene) };   // (v0.3.91: what would z-fight)

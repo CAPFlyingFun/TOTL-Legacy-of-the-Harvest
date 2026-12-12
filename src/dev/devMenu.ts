@@ -208,8 +208,9 @@ export class DevMenu {
           </div>
           <div class="panel">
             <h2>Human characters</h2>
-            <p class="muted">v0.3.33: the humans are the default and their look (character, pregnancy, belly — each competitor its own) is in Settings → General → Characters. Full preview: <a href="characters.html" target="_blank" rel="noopener">characters.html</a></p>
+            <p class="muted">Your characters' pregnancy and belly (their look in every competition), and the four test looks for Quick Battle's “Advanced: test looks”. Full preview: <a href="characters.html" target="_blank" rel="noopener">characters.html</a></p>
             <div class="dev-stats" id="dev-h-info"></div>
+            <div id="dev-h-controls"></div>
           </div>
           <div class="panel">
             <h2>Screen &amp; safe areas</h2>
@@ -221,6 +222,15 @@ export class DevMenu {
         </div>
       </div>`;
     document.body.appendChild(this.root);
+    // v0.3.91 the character sliders live here, out of the game's own Settings (moved, their controls still bound)
+    const host = this.$('#dev-h-controls');
+    for (const id of ['dev-my-characters', 'char-panel']) {
+      const el = document.getElementById(id);
+      if (!el) continue;
+      el.classList.remove('panel'); el.classList.add('dev-sub');
+      const h = el.querySelector('h2'); if (h) { const h3 = document.createElement('h3'); h3.innerHTML = h.innerHTML; h.replaceWith(h3); }
+      host.appendChild(el);
+    }
     this.bind();
   }
 
@@ -407,7 +417,7 @@ export class DevMenu {
     };
     this.$<HTMLInputElement>('#dev-showcase').onchange = e => g.field.setShowcase((e.target as HTMLInputElement).checked);
     this.$<HTMLInputElement>('#dev-perf').onchange = e => g.perf.setOverlay((e.target as HTMLInputElement).checked);
-    // (v0.3.33: the human characters' look moved to Settings → General → Characters)
+    // (v0.3.91: the human characters' looks are in this View tab: Human characters)
     this.$('#dev-safe').onclick = e => {
       const v = (e.target as HTMLElement).dataset.v; if (!v) return;
       simulateSafeAreas(v === 'portrait' ? { top: 59, right: 0, bottom: 34, left: 0 }

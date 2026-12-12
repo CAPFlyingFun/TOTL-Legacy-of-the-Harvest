@@ -6,6 +6,7 @@
    + one per impact still fading (pooled, max 16).
    ===================================================================== */
 import * as THREE from 'three';
+import { decal as zDecal } from './construct';
 import { CONFIG } from '../sim/config';
 import type { Projectile } from '../sim/combat';
 import { TEAM_COLORS } from './models';
@@ -41,8 +42,9 @@ export class CombatEffects {
   setScreenScale(cssPxPerUnit: number): void { this.k = Math.min(3, Math.max(1, 1.1 / Math.max(0.05, cssPxPerUnit))); }
 
   constructor() {
-    const decal = (color: number, opacity = 1) =>
-      new THREE.MeshBasicMaterial({ color, transparent: true, opacity, depthWrite: false });
+    // (v0.3.91 construct.ts decals: a depth bias, so floor markings never flicker against the floor)
+    const decal = (color: number, opacity = 1, level = 2) =>
+      zDecal(new THREE.MeshBasicMaterial({ color, transparent: true, opacity, depthWrite: false }), level);
 
     // Dotted aim line: one instanced mesh of flat dots.
     this.dots = new THREE.InstancedMesh(new THREE.CircleGeometry(2.6, 10).rotateX(-Math.PI / 2), decal(0xffffff, 0.85), MAX_DOTS);
@@ -72,7 +74,7 @@ export class CombatEffects {
     const splatGeo = new THREE.PlaneGeometry(2, 2).rotateX(-Math.PI / 2);
     const splatTex = splatTexture();
     for (let i = 0; i < MAX_IMPACTS; i++) {
-      const mesh = new THREE.Mesh(splatGeo, new THREE.MeshBasicMaterial({ color: 0xffffff, map: splatTex, transparent: true, opacity: 0, depthWrite: false }));
+      const mesh = new THREE.Mesh(splatGeo, zDecal(new THREE.MeshBasicMaterial({ color: 0xffffff, map: splatTex, transparent: true, opacity: 0, depthWrite: false }), 1));
       mesh.visible = false; mesh.renderOrder = 8;
       this.impacts.push({ mesh, age: IMPACT_TIME, size: 1 });
       this.group.add(mesh);

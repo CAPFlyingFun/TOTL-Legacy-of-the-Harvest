@@ -1356,6 +1356,9 @@
 
   /* v0.3.33: Settings → Characters (src/ui/characterPanel.ts) */
   /* v0.3.89 Profile → My Characters */
+  /* v0.3.91 the character sliders inside the Developer menu (View → Human characters) */
+  .dev-sub { border-top: 1px solid #1d3448; margin-top: 10px; padding-top: 8px }
+  .dev-sub h3 { margin: 4px 0 6px; font-size: 15px }
   .mc-card { border-top: 1px solid #1d3448; padding-top: 8px; margin-top: 8px }
   .mc-head { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; margin-bottom: 4px }
   .mc-head b { font-size: 16px }
@@ -3203,7 +3206,7 @@
      <option value="sterling-nathan">Nathan Sterling</option>
     </select>
     <label class="check-2v2" for="format2v2"><input type="checkbox" id="format2v2"> 2v2 (test) · two competitors a team</label>
-    <label class="check-2v2" for="testLooks"><input type="checkbox" id="testLooks"> Advanced: test looks (Settings → Developer, four slots)</label>
+    <label class="check-2v2" for="testLooks"><input type="checkbox" id="testLooks"> Advanced: test looks (Developer menu → View)</label>
     <div class="stack"><button class="primary green" id="fresh-start">Start battle</button><button class="primary cyan" id="mid-start">Demo preview · mid-match UI mock</button>
      <div class="notice"><b>Start battle</b> runs the live 3D engine: 60 × 128 territory grid, bases, match timer, camera and top-down or tactical view. Weapons, aiming and the AI arrive in later steps. <b>Demo preview</b> is the original UI mock, kept for reference.</div>
     </div>
@@ -3287,13 +3290,13 @@
        <p class="muted">Grant EXP, flip feature unlocks, edit weapon stats and set up battlefield situations without playing whole matches.</p><button class="primary cyan full" id="dev-open-settings">Open developer menu</button>
       </div>
       <div class="panel" id="dev-my-characters">
-       <h2>🤰 My Characters · dev <small class="muted">appearance</small></h2>
-       <p class="muted small">Pregnancy and belly for your characters (their saved look, used in every competition). Developer only for now.</p>
+       <h2>🤰 My Characters <small class="muted">appearance</small></h2>
+       <p class="muted small">Pregnancy and belly: their look in every competition.</p>
        <div class="mc-list"></div>
       </div>
       <div class="panel" id="char-panel">
        <h2>🧪 Test looks <small class="muted">Advanced Quick Battle</small></h2>
-       <p class="muted small">Four slots for testing (model, pregnancy, belly, live transfers), used only when Quick Battle's “Advanced: test looks” is ticked. Normal competitions use My Characters (Profile).</p>
+       <p class="muted small">The four slots below are used only when Quick Battle's “Advanced: test looks” is ticked (the switch: every match).</p>
        <label class="setting-row"><span>Human characters <small class="muted">off = robot commanders</small></span><input class="switch" type="checkbox" data-char="on"></label>
        <div class="char-block" data-who="player">
         <h3>You</h3>

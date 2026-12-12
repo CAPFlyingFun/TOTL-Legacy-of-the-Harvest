@@ -17,6 +17,8 @@ import type { Commander } from '../sim/commander';
 import type { HumanLibrary } from '../characters/library';
 import type { HumanCharacter } from '../characters/humanCharacter';
 import { teamPalette, UNITS_PER_METRE } from '../characters/humanMath';
+import { bodyShapeFor } from '../sim/bodies';
+import { decal as zDecal } from './construct';
 import { loadProfiles, modelOf, firstName, type CharacterId, type CharacterProfile } from '../characters/profiles';
 import { clampBelly, loadHumanSettings, saveHumanSettings, LOOK_SLOT, LOOK_SLOTS, type CompetitorLook, type HumanSettings } from '../characters/humanSettings';
 
@@ -391,6 +393,9 @@ export class HumanUnits {
         const l = Math.hypot(_barrel.x, _barrel.z);
         cm.barrel = l > 1e-6 ? { x: _muzzle.x, y: _muzzle.z, dx: _barrel.x / l, dy: _barrel.z / l, at: m.elapsed } : null;
       } else cm.barrel = null;
+      // v0.3.91 her body's shape (torso, belly) told to the game: walls, pillars, people and shots meet it
+      const lk = this.lookOf(cm), b = cm.body, want = bodyShapeFor(lk.character === 'john', lk.pregnant, lk.belly);
+      if (b.r !== want.r || b.bellyR !== want.bellyR || b.bellyFwd !== want.bellyFwd) cm.body = want;
     }
   }
 }
@@ -432,5 +437,5 @@ function blobMaterial(): THREE.MeshBasicMaterial {
   g.addColorStop(1, 'rgba(0,0,0,0)');
   x.fillStyle = g;
   x.fillRect(0, 0, 64, 64);
-  return new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(c), transparent: true, depthWrite: false });
+  return zDecal(new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(c), transparent: true, depthWrite: false }), 1);   // (v0.3.91: two shadows overlapping never flicker)
 }

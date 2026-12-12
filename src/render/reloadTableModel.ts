@@ -18,6 +18,7 @@
    on each later.)
    ===================================================================== */
 import * as THREE from 'three';
+import { decal as zDecal, ZF } from './construct';
 import { CONFIG, TEAM, type TeamId } from '../sim/config';
 import { UNITS_PER_METRE } from '../characters/humanMath';
 import { routineStep } from '../sim/reloadTables';
@@ -80,15 +81,18 @@ export function buildReloadTable(team: TeamId, w: number, d: number, ghost?: THR
   box(BODY, W, th, D, 0, top - th / 2, 0);
   box(m.edge, W + 0.6, 0.45, D + 0.6, 0, top - th - 0.2, 0);   // the glowing edge just under the top
   const lh = top - th, li = L.inset * U, lw = L.leg * U;
-  for (const [sx, sz] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) box(LEGS, lw, lh, lw, sx * (W / 2 - li), lh / 2, sz * (D / 2 - li));
+  // (v0.3.91 construct.ts: the legs reach up INTO the top, so their ends never lie in the plane of the edge strip)
+  const legH = lh + th / 2;
+  for (const [sx, sz] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) box(LEGS, lw, legH, lw, sx * (W / 2 - li), legH / 2, sz * (D / 2 - li));
   box(LEGS, W - 2 * li, 0.6, D * 0.55, 0, lh * 0.18, 0);        // a low brace
   // the two holders and their tanks
   for (const side of ['drain', 'fill'] as const) {
     const x = (side === 'drain' ? -1 : 1) * L.holderSide * U, hz = L.holderIn * U, hw = L.holderW * U, hh = L.holderH * U, hd = L.holderD * U;
     box(BODY, hw, hh, hd, x, top + hh / 2, hz);
     box(side === 'drain' ? DRAIN_WELL : m.well, hw * 0.55, 0.3, hd * 0.5, x, top + hh + 0.12, hz, `${side}Well`);
-    const glow = new THREE.Mesh(RING, pick(new THREE.MeshBasicMaterial({ color: side === 'drain' ? 0xb8c4cc : teamColor(team), transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending })));
-    glow.scale.setScalar(hw * 0.75); glow.position.set(x, top + hh + 0.25, hz); glow.name = `${side}Glow`; g.add(glow);
+    const glow = new THREE.Mesh(RING, pick(zDecal(new THREE.MeshBasicMaterial({ color: side === 'drain' ? 0xb8c4cc : teamColor(team), transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending }), 2)));
+    // (v0.3.91 construct.ts: clear of the well's top, and a decal)
+    glow.scale.setScalar(hw * 0.75); glow.position.set(x, top + hh + 0.27 + ZF.gap(ZF.SMALL), hz); glow.name = `${side}Glow`; g.add(glow);
     // the tank behind it: glass, and the paint inside (its height = how full)
     const tz = hz - L.tankBack * U, tr = L.tankR * U, tH = L.tankH * U;   // (behind its holder)
     const glass = new THREE.Mesh(CYL, pick(GLASS)); glass.scale.set(tr, tH, tr); glass.position.set(x, top + tH / 2, tz); g.add(glass);

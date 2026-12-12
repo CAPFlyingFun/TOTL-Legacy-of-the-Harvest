@@ -13,6 +13,7 @@
    of 0 means rotation.y = PI.
    ===================================================================== */
 import * as THREE from 'three';
+import { ZF } from './construct';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { CONFIG, TEAM, type TeamId } from '../sim/config';
 
@@ -194,7 +195,9 @@ export class ModelLibrary {
 
     // Corner pylons with glowing caps (one geometry + one material each, reused)
     // v0.3.44: they now reach the roof (was 22 tall); the glow cap sits where it was, a second at the top
-    const pylonH = BASE_ROOF_Y - height;
+    // (v0.3.91 construct.ts: each pylon stops inside its top cap, and the cap a few mm under the roof: no two faces in
+    //  the plane under the roof, seen when the roof fades over your character)
+    const pylonH = BASE_ROOF_Y - height - 2;
     const pylonGeo = new THREE.BoxGeometry(11, pylonH, 11);
     const capGeo = new THREE.BoxGeometry(12, 4, 12);
     const pylonMat = new THREE.MeshStandardMaterial({ color: 0x1b2a38, roughness: 0.5, metalness: 0.5 });
@@ -206,7 +209,7 @@ export class ModelLibrary {
       const cap = new THREE.Mesh(capGeo, capMat);
       cap.position.set(px, height + 24, pz);
       const capTop = new THREE.Mesh(capGeo, capMat);
-      capTop.position.set(px, BASE_ROOF_Y - 2, pz);
+      capTop.position.set(px, BASE_ROOF_Y - 2 - ZF.gap(ZF.PANEL), pz);
       g.add(pylon, cap, capTop);
     }
 
@@ -217,7 +220,7 @@ export class ModelLibrary {
     const slab = new THREE.Mesh(new THREE.BoxGeometry(sx + 6, BASE_ROOF_T, sz + 6), slabMat);
     slab.position.y = BASE_ROOF_Y + BASE_ROOF_T / 2;
     const rimMat = new THREE.MeshBasicMaterial({ color: TEAM_COLORS[team].glow, transparent: true });
-    const rimGeoX = new THREE.BoxGeometry(sx + 8, 3, 2), rimGeoZ = new THREE.BoxGeometry(2, 3, sz + 8);
+    const rimGeoX = new THREE.BoxGeometry(sx + 8, 3, 2), rimGeoZ = new THREE.BoxGeometry(2, 3, sz + 6);   // (v0.3.91: the side rims end where the end rims begin: no overlapping corners)
     for (const s of [-1, 1]) {
       const a = new THREE.Mesh(rimGeoX, rimMat); a.position.set(0, BASE_ROOF_Y + BASE_ROOF_T / 2, s * (sz / 2 + 4));
       const b = new THREE.Mesh(rimGeoZ, rimMat); b.position.set(s * (sx / 2 + 4), BASE_ROOF_Y + BASE_ROOF_T / 2, 0);

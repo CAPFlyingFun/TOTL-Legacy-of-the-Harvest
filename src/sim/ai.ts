@@ -186,6 +186,8 @@ export class AIController {
     return { moveX: mx, moveY: my, target, kind: this.kind };
   }
 
+  /** v0.3.91 its shot is blocked (a person or pillar in the way): choose again now (clearShot now sees them) */
+  retarget(): void { this.timer = 0; this.thinkLeft = 0; this.target = null; this.kind = null; this.targetTile = -1; this.targetUid = 0; }
   /** v0.3.64 seconds until it may change what it aims at */
   private thinkLeft = 0;
   /** v0.3.64 the way it decided to aim (held until the next decision) */

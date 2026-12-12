@@ -13,6 +13,7 @@
    ===================================================================== */
 import { CONFIG, STARTING_WEAPON, type TeamId, type WeaponStats } from './config';
 import type { TargetMode } from './equipment';
+import { BODY_DEFAULT, type BodyShape } from './bodies';
 import { TABLES, ROUTINE_TOTAL, nearestTable, routeTo, type ReloadTable } from './reloadTables';
 import { Weapon } from './weapon';
 import { segmentHitsShape } from './hitShapes';
@@ -106,6 +107,19 @@ export class Commander {
   barrel: { x: number; y: number; dx: number; dy: number; at: number } | null = null;
   /** v0.3.85 how long Auto has been ready to fire with the barrel not yet on its target (s) */
   private barrelWait = 0;
+  /**
+   * v0.3.91 HER BODY seen from above (bodies.ts: torso, and belly in front when pregnant), told by the renderer from her
+   * look; walls, solids, other people and shots all meet this shape.
+   */
+  body: BodyShape = { ...BODY_DEFAULT };
+  /** v0.3.91 how long Auto's shot has been blocked by a person or pillar on its way (s), and shots it held back */
+  private blockedFor = 0;
+  static blockedHeld = 0;
+  /** v0.3.91 getting unstuck: where it was a second ago, and a sidestep under way */
+  private progress = { x: 0, y: 0, t: 0 };
+  private unstick: { t: number; x: number; y: number } | null = null;
+  /** (tests, dev readout) times it had to get itself unstuck */
+  unstuck = 0;
   /** v0.3.81 seconds left driving on along a wall she just turned to (DRIVE.alongWallSec) */
   private alongWall = 0;
   /** (how far her heading already turned this step) */
@@ -123,6 +137,8 @@ export class Commander {
     if (this.lane === undefined) this.lane = null;
     if (this.characterId === undefined) this.characterId = '';
     this.barrel = null; this.barrelWait = 0;
+    if (!this.body) this.body = { ...BODY_DEFAULT };
+    this.blockedFor ??= 0; if (!this.progress) this.progress = { x: this.entity.x, y: this.entity.y, t: 0 }; this.unstick ??= null; this.unstuck ??= 0;
     this.alongWall ??= 0; this.turned ??= 0; this.turnBudget ??= 0; this.backing ??= false; this.reversed ??= 0;
     if (!me.table) me.table = { phase: 'none', at: null, t: 0, hint: null };
     if (this.route === undefined) this.route = null;
@@ -162,12 +178,13 @@ export class Commander {
    */
   private steerAround(m: Match, mx: number, my: number, dt: number, goal?: number): [number, number] {
     this.steerHold -= dt;
-    const l = Math.hypot(mx, my), list = m.equipment.list;
-    if (l < 0.05 || (!list.length && !m.tables.length)) return [mx, my];
+    const l = Math.hypot(mx, my);
+    if (l < 0.05) return [mx, my];
     const c = this.entity, T = CONFIG.grid.tile;
     // (v0.3.75: never looking past where it is going — a reload table's spot is right beside the table)
     const look = Math.min(c.r + T * 1.2, goal ?? Infinity);
-    const blocked = (x: number, y: number, pad: number) => m.equipment.blockedAt(x, y, pad) || m.tableBlockedAt(x, y, pad);   // (v0.3.75: + the fixed tables)
+    // (v0.3.75: + the fixed tables; v0.3.91: + the HQ pillars and the other competitors' bodies)
+    const blocked = (x: number, y: number, pad: number) => m.equipment.blockedAt(x, y, pad) || m.tableBlockedAt(x, y, pad) || m.solidAt(x, y, Math.min(pad, this.body.r + 2), this);
     const free = (a: number) => {
       const dx = Math.cos(a), dy = Math.sin(a);
       return !blocked(c.x + dx * look, c.y + dy * look, c.r * 0.7) && !blocked(c.x + dx * look * 0.5, c.y + dy * look * 0.5, c.r * 0.7);
@@ -185,6 +202,56 @@ export class Commander {
           return [Math.cos(a) * l, Math.sin(a) * l];
         }
       }
+    return [mx, my];
+  }
+
+  /** v0.3.91 someone else is using this table */
+  tableBusy(m: Match, t: ReloadTable): boolean {
+    return m.commanders.some(o => o !== this && o.table.phase === 'using' && !!o.table.at && o.table.at.id === t.id);
+  }
+  /** v0.3.91 where to wait for a busy table: beside it, past its end (the side in the room and free) */
+  waitSpot(m: Match, t: ReloadTable): { x: number; y: number } {
+    const T = CONFIG.grid.tile, g = CONFIG.grid, rx = Math.cos(t.facing), ry = Math.sin(t.facing);
+    const half = (Math.abs(Math.sin(t.facing)) > 0.5 ? t.h : t.w) * T / 2, d = half + TABLE_WAIT.past;
+    for (const s of [1, -1]) {
+      const x = t.spot.x + rx * d * s, y = t.spot.y + ry * d * s;
+      const inRoom = x > g.originX + T && x < g.originX + (g.cols - 1) * T && y > g.originY + T && y < g.originY + (g.rows - 1) * T;
+      if (inRoom && !m.equipment.blockedAt(x, y, this.body.r) && !m.tableBlockedAt(x, y, this.body.r)) return { x, y };
+    }
+    return { x: t.spot.x - Math.sin(t.facing) * T * 2.5, y: t.spot.y + Math.cos(t.facing) * T * 2.5 };   // (behind the spot)
+  }
+  /** v0.3.91 where her shots start: her drawn gun's muzzle (fresh), else her middle */
+  muzzle(m: Match): { x: number; y: number } {
+    const b = this.barrel, c = this.entity;
+    return b && m.elapsed - b.at <= BARREL.freshFor && Math.hypot(b.x - c.x, b.y - c.y) < 40 ? { x: b.x, y: b.y } : { x: c.x, y: c.y };
+  }
+  /** v0.3.91 a sidestep to the freer side of `way` (TOTL angle) for STUCK.sidestepSec */
+  private startSidestep(m: Match, way: number): void {
+    const c = this.entity, T = CONFIG.grid.tile;
+    let best: number | null = null;
+    for (const s of [this.steerSide, -this.steerSide]) {
+      const a = way + s * Math.PI / 2, x = c.x + Math.sin(a) * T * 1.5, y = c.y - Math.cos(a) * T * 1.5;
+      if (!m.solidAt(x, y, this.body.r, this) && !m.equipment.blockedAt(x, y, this.body.r) && !m.tableBlockedAt(x, y, this.body.r)) { best = a; break; }
+    }
+    const a = best ?? way + Math.PI;   // (both sides shut: back out)
+    this.unstick = { t: STUCK.sidestepSec, x: Math.sin(a), y: -Math.cos(a) };
+    this.route = null; this.unstuck++;
+  }
+  private getUnstuck(m: Match, mx: number, my: number, ml: number, dt: number): [number, number] {
+    const c = this.entity, pr = this.progress;
+    if (this.unstick) {
+      this.unstick.t -= dt;
+      const u = this.unstick;
+      if (u.t <= 0) this.unstick = null;
+      pr.x = c.x; pr.y = c.y; pr.t = 0;
+      return [u.x, u.y];
+    }
+    if (ml < 0.3 || this.table.phase === 'using') { pr.x = c.x; pr.y = c.y; pr.t = 0; return [mx, my]; }
+    pr.t += dt;
+    if (pr.t >= STUCK.window) {
+      if (Math.hypot(c.x - pr.x, c.y - pr.y) < STUCK.minMoveTiles * CONFIG.grid.tile) this.startSidestep(m, Math.atan2(mx, -my));
+      pr.x = c.x; pr.y = c.y; pr.t = 0;
+    }
     return [mx, my];
   }
 
@@ -215,7 +282,7 @@ export class Commander {
     tb.hint = w.ammo <= mag * 0.2 ? nearestTable(tables, c.x, c.y) : null;
     // at a table's spot with the gun under half: the routine starts (a fuller gun walks on by)
     if (w.ammo < mag * TABLES.startBelow) {
-      for (const t of tables) if (Math.hypot(t.spot.x - c.x, t.spot.y - c.y) <= TABLES.useRadius) {
+      for (const t of tables) if (Math.hypot(t.spot.x - c.x, t.spot.y - c.y) <= TABLES.useRadius && !this.tableBusy(m, t)) {
         tb.phase = 'using'; tb.at = t; tb.t = 0; tb.hint = null;
         return this.useTable(m, 0);
       }
@@ -310,11 +377,16 @@ export class Commander {
     const ai = this.control !== 'manual';
     let mx = this.moveX, my = this.moveY;
     if (ai) {
+      m.shotFrom = this;   // (v0.3.91: its target choice looks for people and pillars in the way)
       const out = this.ai.think(m, this, dt, this.control === 'auto');
+      m.shotFrom = null;
       if (this.control === 'auto') { mx = out.moveX; my = out.moveY; [mx, my] = this.steerAround(m, mx, my, dt); }
       this.autoTarget = out.target;
       // v0.3.75: Auto with an empty (or low, near a table) gun walks to its reload table instead
-      const go = this.table.phase === 'going' && this.control === 'auto' ? this.table.at : null;
+      const goTable = this.table.phase === 'going' && this.control === 'auto' ? this.table.at : null;
+      // (v0.3.91: a table someone is using: it waits beside it, out of their way, until it is free)
+      const go = goTable && this.tableBusy(m, goTable) && Math.hypot(goTable.spot.x - c.x, goTable.spot.y - c.y) < CONFIG.grid.tile * 4
+        ? { ...goTable, spot: this.waitSpot(m, goTable) } : goTable;
       if (go) {
         // the route there (planned again every second, or at once if it stops getting closer)
         const T = CONFIG.grid.tile, dGoal = Math.hypot(go.spot.x - c.x, go.spot.y - c.y);
@@ -331,6 +403,8 @@ export class Commander {
         let wx = go.spot.x, wy = go.spot.y;
         if (this.route && this.route.length) {
           while (this.route.length > 1 && Math.hypot(this.route[0].x - c.x, this.route[0].y - c.y) < T * 0.9) this.route.shift();
+          // (v0.3.91: a point further on reached first: the ones before it are behind her)
+          for (let k = Math.min(2, this.route.length - 2); k >= 1; k--) if (Math.hypot(this.route[k].x - c.x, this.route[k].y - c.y) < T * 0.9) { this.route.splice(0, k + 1); break; }
           // (v0.3.81 Auto drives like a car: the very next point, or it cut a table's corner nose-first and stuck there)
           const p = this.route[Math.min(this.control === 'auto' && DRIVE.on ? 0 : 2, this.route.length - 1)]; wx = p.x; wy = p.y;
         }
@@ -345,6 +419,10 @@ export class Commander {
     if (ml > 1) { mx /= ml; my /= ml; ml = 1; }
     const driving = this.control === 'auto' && DRIVE.on;
     if (driving) { [mx, my] = this.drive(mx, my, dt); ml = Math.hypot(mx, my); }
+    // v0.3.91 GETTING UNSTUCK (Auto): told to walk (after its steering: standing to turn or aim doesn't count) but
+    //   hardly moving for a second (pinned between a pillar, a table and someone), it sidesteps to whichever side is
+    //   free for a moment and plans its way again
+    if (this.control === 'auto') { [mx, my] = this.getUnstuck(m, mx, my, ml, dt); ml = Math.hypot(mx, my); }
 
     // ---- 1b) v0.3.23 lerp: ease toward the wanted movement. Speeding up uses
     // accelTime, slowing down / stopping uses stopTime (seconds to ~95%;
@@ -424,7 +502,15 @@ export class Commander {
     // is not enough); waiting longer than BARREL.waitMost (the drawn gun can't get there), she fires as before
     const onTarget = !aimed || this.barrelOn(m, t!);
     if (aimed && !onTarget) this.barrelWait += dt; else if (!aimed) this.barrelWait = 0;
-    if (aimed && (onTarget || this.barrelWait > BARREL.waitMost)) {
+    // v0.3.91 and nobody (nor a pillar) between her gun and its target: held back, it soon picks another target, and
+    //   still blocked it steps aside (no shooting through a teammate's back)
+    const o = this.muzzle(m), blocked = aimed && onTarget && m.bodyBlock(o.x, o.y, t!.x, t!.y, m.commanders.indexOf(this)) !== null;
+    if (blocked) {
+      this.blockedFor += dt; Commander.blockedHeld++;
+      if (this.blockedFor > SHOT_BLOCK.retargetAfter) this.ai.retarget();
+      if (this.blockedFor > SHOT_BLOCK.stepAsideAfter && !this.unstick) this.startSidestep(m, Math.atan2(t!.x - c.x, -(t!.y - c.y)));
+    } else if (!aimed || onTarget) this.blockedFor = 0;
+    if (aimed && !blocked && (onTarget || this.barrelWait > BARREL.waitMost)) {
       if (!onTarget) BARREL.gaveUp++;
       this.barrelWait = 0;
       const dx = t.x - c.x, dy = t.y - c.y;
@@ -436,7 +522,8 @@ export class Commander {
       const d = this.fireQueued;
       c.facing = Math.atan2(d.x, -d.y);
       if (ready(d.x, d.y)) {
-        m.spawnShot(c.team, c.x, c.y, d.x, d.y, w.stats, 0, 0, m.commanders.indexOf(this));
+        const o = this.muzzle(m);   // (v0.3.91: from her gun's muzzle when it is drawn)
+        m.spawnShot(c.team, o.x, o.y, d.x, d.y, w.stats, 0, 0, m.commanders.indexOf(this));
         w.consume(m.nearBase(c.team, c.x, c.y, cc.baseReloadRangeTiles), m.instantReload, m.rand);
         this.fireQueued = null; this.aimWait = 0;
       } else if ((this.aimWait += dt) > AIM_WAIT) { this.fireQueued = null; this.aimWait = 0; }   // (held while the gun turns)
@@ -473,6 +560,12 @@ export function turnRate(speed: number): number {
  * a little slack round the target (`padTiles`); if the drawn gun can't get onto it within `waitMost` s she fires as
  * before (`gaveUp` counts those, Developer readout / tests).
  */
+/** v0.3.91 GAME TUNING: a shot blocked by a person or pillar (s): pick another target after, step aside after */
+export const SHOT_BLOCK = { retargetAfter: 0.35, stepAsideAfter: 1.2 };
+/** v0.3.91 GAME TUNING: stuck = wanting to walk but moving less than minMoveTiles in `window` s; then a sidestep */
+export const STUCK = { window: 1.0, minMoveTiles: 0.15, sidestepSec: 0.7 };
+/** v0.3.91 GAME TUNING: waiting for a busy reload table, this far past its end (room units, ~0.4 m) */
+export const TABLE_WAIT = { past: 14 };
 export const BARREL = { freshFor: 0.3, padTiles: 0.15, waitMost: 1.5, gaveUp: 0 };
 
 /** v0.3.53: a shot leaves once the gun is within this of its direction (radians, 10°), and waits at most AIM_WAIT s. */

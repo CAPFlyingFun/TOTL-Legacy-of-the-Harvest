@@ -14,6 +14,7 @@ import { Commander } from './commander';
 import type { Weapon } from './weapon';
 import { advanceProjectile, traceShot, walkCells, cellAt, type Impact, type Projectile, type TeamStats } from './combat';
 import { segmentHitsShape, reach } from './hitShapes';
+import { BODY, U as BODY_U, baseSolids, bodyCircles, circleOutOfBox, segmentHitsBox, segmentHitsCircle, type Solid } from './bodies';
 import { fixedTables, makeTable, cardFacing, pushOutOfTable, type ReloadTable } from './reloadTables';
 import { TUNING } from './tuning';
 import type { Loadout } from '../progression/progression';
@@ -143,6 +144,8 @@ export class Match {
 
   /** v0.3.75 the fixed reload tables (sim/reloadTables.ts): at each base and by the side walls of each half. */
   readonly tables: ReloadTable[] = fixedTables();
+  /** v0.3.91 the HQ pillars: nobody walks or shoots through them (bodies.ts) */
+  solids: Solid[] = [];
   /** v0.3.75 every reload table a team can use now: its fixed ones and its Reload Table cards still standing. */
   tablesFor(team: TeamId): ReloadTable[] {
     const out = this.tables.filter(t => t.team === team);
@@ -298,6 +301,7 @@ export class Match {
       r: Math.max(b.w, b.h) * g.tile / 2
     }));
 
+    this.solids = baseSolids(CONFIG.bases);
     const home = this.bases.find(b => b.team === TEAM.ORANGE)!;
     this.commander = this.add({
       id: 'commander', kind: 'commander', team: TEAM.ORANGE,
@@ -488,6 +492,8 @@ export class Match {
       if (this.locked[j] && this.locked[j] !== team) { ok = false; return false; }   // v0.3.44: own base lets shots out
       return true;
     });
+    // v0.3.91 the competitor choosing: no shot through another person or an HQ pillar
+    if (ok && this.shotFrom) { const me = this.shotFrom; if (this.bodyBlock(x, y, t.x, t.y, this.commanders.indexOf(me)) !== null) ok = false; }
     return ok;
   }
 
@@ -529,8 +535,26 @@ export class Match {
 
   baseOf(team: TeamId): Entity { return this.bases.find(b => b.team === team)!; }
 
-  /** Keep a unit on the grid and out of the ENEMY base (circle vs box push-out) — v0.3.44: its own base is a canopy it walks under. */
+  /**
+   * Keep a unit on the grid and out of the ENEMY base (circle vs box push-out) — v0.3.44: its own base is a canopy it
+   * walks under. v0.3.91 a COMPETITOR by its real body (bodies.ts: her torso, and her belly in front of her): each
+   * circle kept off the walls, the equipment, the tables, the other team's HQ and every HQ pillar.
+   */
   keepInArena(c: Entity): void {
+    const cm = c.kind === 'commander' ? this.commanders.find(o => o.entity === c) : undefined;
+    if (!cm) { const q = { x: c.x, y: c.y, r: c.r }; this.pushCircle(q, c.team); c.x = q.x; c.y = q.y; return; }
+    for (let pass = 0; pass < 2; pass++) {
+      let moved = false;
+      for (const [x, y, r] of bodyCircles(c.x, c.y, c.facing ?? 0, cm.body)) {
+        const q = { x, y, r };
+        this.pushCircle(q, c.team);
+        if (q.x !== x || q.y !== y) { c.x += q.x - x; c.y += q.y - y; moved = true; }
+      }
+      if (!moved) break;
+    }
+  }
+  /** one circle kept on the grid and off everything solid (team: its own HQ is walked under) */
+  private pushCircle(c: { x: number; y: number; r: number }, team: TeamId): void {
     const g = CONFIG.grid;
     const minX = g.originX + c.r, maxX = g.originX + g.cols * g.tile - c.r;
     const minY = g.originY + c.r, maxY = g.originY + g.rows * g.tile - c.r;
@@ -540,25 +564,84 @@ export class Match {
     this.equipment?.pushOut(c);
     // v0.3.75: and the fixed reload tables
     if (this.tables) for (const t of this.tables) pushOutOfTable(t, c);
+    // v0.3.91: and the HQ pillars
+    for (const s of this.solids ?? []) { const [dx, dy] = circleOutOfBox(c.x, c.y, c.r, s); c.x += dx; c.y += dy; }
     for (const b of this.bases) {
-      if (b.team === c.team) continue;
+      if (b.team === team) continue;
       const l = g.originX + b.col! * g.tile, t = g.originY + b.row! * g.tile;
-      const r = l + b.w! * g.tile, bt = t + b.h! * g.tile;
-      const nx = Math.max(l, Math.min(c.x, r)), ny = Math.max(t, Math.min(c.y, bt));
-      let dx = c.x - nx, dy = c.y - ny;
-      const d = Math.hypot(dx, dy);
-      if (d < c.r) {
-        if (d < 1e-6) { // centre inside the box: push out the nearest side
-          const opts = [[c.x - l, -1, 0], [r - c.x, 1, 0], [c.y - t, 0, -1], [bt - c.y, 0, 1]];
-          opts.sort((a, b2) => a[0] - b2[0]);
-          dx = opts[0][1]; dy = opts[0][2];
-          c.x = dx ? (dx < 0 ? l - c.r : r + c.r) : c.x;
-          c.y = dy ? (dy < 0 ? t - c.r : bt + c.r) : c.y;
-        } else {
-          c.x = nx + dx / d * c.r; c.y = ny + dy / d * c.r;
-        }
-      }
+      const [dx, dy] = circleOutOfBox(c.x, c.y, c.r, { l, t, r: l + b.w! * g.tile, b: t + b.h! * g.tile });
+      c.x += dx; c.y += dy;
     }
+  }
+
+  /**
+   * v0.3.91 PEOPLE DON'T WALK THROUGH EACH OTHER: after everyone has stepped, two competitors whose bodies overlap are
+   * pushed apart (half each; one busy at a reload table stays put and the other gives way), then kept off the walls
+   * and solids again.
+   */
+  private separatePeople(): void {
+    const cs = this.commanders, gap = BODY.gap * BODY_U;
+    for (let it = 0; it < 2; it++) {
+      let any = false;
+      for (let a = 0; a < cs.length; a++) for (let b = a + 1; b < cs.length; b++) {
+        const A = cs[a], B = cs[b], ea = A.entity, eb = B.entity;
+        if (Math.abs(ea.x - eb.x) > 60 || Math.abs(ea.y - eb.y) > 60) continue;
+        let bx = 0, by = 0, most = 0;
+        for (const [x1, y1, r1] of bodyCircles(ea.x, ea.y, ea.facing ?? 0, A.body))
+          for (const [x2, y2, r2] of bodyCircles(eb.x, eb.y, eb.facing ?? 0, B.body)) {
+            let dx = x2 - x1, dy = y2 - y1, d = Math.hypot(dx, dy);
+            const pen = r1 + r2 + gap - d;
+            if (pen <= most) continue;
+            if (d < 1e-6) { dx = ea.x <= eb.x ? 1 : -1; dy = 0; d = 1; }
+            most = pen; bx = dx / d; by = dy / d;
+          }
+        if (most <= 0) continue;
+        any = true;
+        const fa = A.table.phase === 'using' ? 0 : B.table.phase === 'using' ? 1 : 0.5;
+        ea.x -= bx * most * fa; ea.y -= by * most * fa;
+        eb.x += bx * most * (1 - fa); eb.y += by * most * (1 - fa);
+        for (const [cm, e] of [[A, ea], [B, eb]] as const) { if (cm.table.phase !== 'using') this.keepInArena(e); cm.mover.x = e.x; cm.mover.y = e.y; this.spatial.update(e); }
+      }
+      if (!any) break;
+    }
+  }
+
+  /**
+   * v0.3.91 WHAT A STRAIGHT SHOT FROM a→b MEETS FIRST: another competitor's body (never the one firing: `by`) or an
+   * HQ pillar, as the share of the way (0..1), or null. People are never hurt (they aren't targets): the shot just
+   * stops on them.
+   */
+  bodyBlock(ax: number, ay: number, bx: number, by: number, shooter: number): number | null {
+    let best: number | null = null;
+    const minX = Math.min(ax, bx) - 30, maxX = Math.max(ax, bx) + 30, minY = Math.min(ay, by) - 30, maxY = Math.max(ay, by) + 30;
+    this.commanders.forEach((o, k) => {
+      if (k === shooter) return;
+      const e = o.entity;
+      if (e.x < minX || e.x > maxX || e.y < minY || e.y > maxY) return;
+      for (const [x, y, r] of bodyCircles(e.x, e.y, e.facing ?? 0, o.body)) {
+        const t = segmentHitsCircle(ax, ay, bx, by, x, y, r);
+        if (t !== null && (best === null || t < best)) best = t;
+      }
+    });
+    for (const s of this.solids ?? []) {
+      if (s.r < minX || s.l > maxX || s.b < minY || s.t > maxY) continue;
+      const t = segmentHitsBox(ax, ay, bx, by, s);
+      if (t !== null && (best === null || t < best)) best = t;
+    }
+    return best;
+  }
+  /** v0.3.91 the competitor the AI is choosing for (its clearShot checks also look for people and pillars on the way) */
+  shotFrom: Commander | null = null;
+  /** v0.3.91 a point (with `pad`) on a pillar or another competitor's body: walking steers round them */
+  solidAt(x: number, y: number, pad: number, me?: Commander): boolean {
+    for (const s of this.solids ?? []) if (x >= s.l - pad && x <= s.r + pad && y >= s.t - pad && y <= s.b + pad) return true;
+    for (const o of this.commanders) {
+      if (o === me) continue;
+      const e = o.entity;
+      if (Math.abs(e.x - x) > 40 || Math.abs(e.y - y) > 40) continue;
+      for (const [cx, cy, r] of bodyCircles(e.x, e.y, e.facing ?? 0, o.body)) if (Math.hypot(x - cx, y - cy) < r + pad) return true;
+    }
+    return false;
   }
 
   /** Paint power of a weapon for a team: the weapon's ATK plus the team's ATK upgrades (team ATK starts at 1 = +0). */
@@ -611,6 +694,21 @@ export class Match {
       // head / barrel (src/sim/hitShapes.ts) — those stick out past its tiles
       const step = Math.min(p.speed * dt, p.maxRange - p.traveled);
       const head = p.lob ? null : this.headHit(p, step);
+      // v0.3.91 a straight shot stops on a person's body or an HQ pillar (people take nothing: not targets)
+      const bt = p.lob || step <= 0 ? null : this.bodyBlock(p.x, p.y, p.x + p.dx * step, p.y + p.dy * step, p.by ?? -1);
+      const bd = bt === null ? null : bt * step;
+      if (bd !== null && (!head || bd < head.d)) {
+        let hit = advanceProjectile(p, bd, this.grid, this.locked, this.stats[p.team], hitEquip);
+        if (p.alive && !hit) {
+          const c = cellAt(p.x, p.y);
+          p.alive = false; p.power = 0;
+          hit = { x: p.x, y: p.y, col: c.col, row: c.row, team: p.team, flipped: 0, hitEquip: 0, src: p.src, splash: 0, damage: 0, by: p.by ?? -1, cracked: 0 };
+          this.events.push({ type: 'impact', ...hit });
+          continue;
+        }
+        if (hit) { this.events.push({ type: 'impact', ...hit }); this.afterHit(hit); }
+        continue;
+      }
       let hit = advanceProjectile(p, head ? head.d : p.speed * dt, this.grid, this.locked, this.stats[p.team], hitEquip);
       if (!hit && head && p.alive) {
         // reached the head first: the shot is used up there and the unit takes its damage
@@ -618,8 +716,16 @@ export class Match {
         p.alive = false; p.power = 0; p.x = head.x; p.y = head.y;
         hit = { x: head.x, y: head.y, col: c.col, row: c.row, team: p.team, flipped: 0, hitEquip: head.uid, src: p.src, splash: 0, damage: p.damage, by: p.by ?? -1, cracked: 0 };
       }
-      if (hit) {
-        this.events.push({ type: 'impact', ...hit });
+      if (hit) { this.events.push({ type: 'impact', ...hit }); this.afterHit(hit); }
+    }
+    for (let i = this.projectiles.length - 1; i >= 0; i--) if (!this.projectiles[i].alive) this.projectiles.splice(i, 1);
+    if (this.events.length > 200) this.events.splice(0, this.events.length - 200);
+    while (this.flips.length && this.elapsed - this.flips[0].t > 10) this.flips.shift();
+  }
+  /** an impact's paint, Capture Energy and damage (v0.3.91: one place, for a shot stopped early too) */
+  private afterHit(hit: Impact): void {
+    const eq = this.equipment;
+    {
         if (hit.flipped > 0) this.flips.push({ x: hit.x, y: hit.y, team: hit.team, t: this.elapsed });
         this.painted[hit.team] += hit.flipped;
         const src = hit.src ? eq.get(hit.src) : undefined;
@@ -630,11 +736,7 @@ export class Match {
           if (got > 0) this.events.push({ type: 'energy', team: hit.team, amount: got, src: hit.src, by: hit.by });
         }
         this.damageAt(hit);
-      }
     }
-    for (let i = this.projectiles.length - 1; i >= 0; i--) if (!this.projectiles[i].alive) this.projectiles.splice(i, 1);
-    if (this.events.length > 200) this.events.splice(0, this.events.length - 200);
-    while (this.flips.length && this.elapsed - this.flips[0].t > 10) this.flips.shift();
   }
 
   /**
@@ -724,6 +826,7 @@ export class Match {
     //   Commander.afterRestore)
     const me = this as unknown as { tables?: ReloadTable[] };
     if (!me.tables) me.tables = fixedTables();
+    this.solids = baseSolids(CONFIG.bases);   // (v0.3.91: the HQ pillars, never saved)
     if (!this.defs.reloadTable && WEAPON_DEFAULTS.reloadTable) this.defs.reloadTable = { ...WEAPON_DEFAULTS.reloadTable };
     this.rand = () => rngNext(this.rngState);
     this.endListeners = [];
@@ -767,6 +870,7 @@ export class Match {
     const cs = this.commanders, n = cs.length, first = this.ticks % n;
     for (const cm of cs) { cm.entity.px = cm.entity.x; cm.entity.py = cm.entity.y; }
     for (let k = 0; k < n; k++) cs[(first + k) % n].step(this, dt);
+    this.separatePeople();   // v0.3.91
     for (const t of [TEAM.ORANGE, TEAM.LETTUCE] as TeamId[])
       if ((this.autoDeploy[t] || this.autoRetire[t]) && (t === TEAM.ORANGE || this.bot)) this.equipAI[t].tick(this, dt, this.autoDeploy[t], this.autoRetire[t]);
     this.equipment.step(dt);

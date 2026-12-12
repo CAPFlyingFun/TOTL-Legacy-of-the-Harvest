@@ -153,7 +153,7 @@ describe('commander movement', () => {
     m.commander.x = m.player.mover.x = b.x; m.commander.y = m.player.mover.y = b.y + 120;
     m.moveY = -1; run(m, 3);
     const bottom = CONFIG.grid.originY + (b.row! + b.h!) * CONFIG.grid.tile;
-    expect(m.commander.y).toBeGreaterThanOrEqual(bottom + m.commander.r - 0.01);
+    expect(m.commander.y).toBeGreaterThanOrEqual(bottom + m.player.body.r - 0.01);   // (v0.3.91: her body, not the old 17-unit circle)
   });
 
   it('starts in the middle of its own base and walks out and back in under the roof (v0.3.44)', () => {

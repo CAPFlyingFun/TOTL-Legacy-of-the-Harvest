@@ -27,7 +27,7 @@ describe('4B.2a equipment damage (characters are immune)', () => {
     expect(t.st.taken).toBe(2);
   });
 
-  it('characters are never damaged and never stop or absorb shots', () => {
+  it('characters are never damaged; v0.3.91 a shot stops on a body (people are solid) without hurting it', () => {
     const m = new Match({ seed: 5 });
     m.autoDeploy[TEAM.LETTUCE] = false;
     const bot = m.bot!; bot.control = 'manual';
@@ -36,7 +36,7 @@ describe('4B.2a equipment damage (characters are immune)', () => {
     stand(m, 22, ROW);
     m.stats[TEAM.ORANGE].atk = 1;
     m.fire(1, 0); run(m, 0.5);
-    expect(m.grid.ownerAt(30, ROW)).toBe(TEAM.ORANGE);           // flew straight through the Lettuce commander
+    expect(m.grid.ownerAt(30, ROW)).not.toBe(TEAM.ORANGE);       // (v0.3.91: stopped on the Lettuce commander's body)
     expect(bot.entity.hp).toBeUndefined();
     expect(m.commander.hp).toBeUndefined();
   });
