@@ -2938,6 +2938,11 @@
   .tower-btn { top: 50px; min-width: 118px }
   .tower-btn.two { top: 92px }
   .tower-btn:disabled { opacity: .7 }
+  /* (landscape: the left side holds the energy bar and the cards; the buttons go on the right, under its stack) */
+  @media (orientation:landscape) and (min-width:650px) {
+    .switch-btn { top: 182px; left: auto; right: 6px; min-width: 150px }
+    .tower-btn { top: 182px } .tower-btn.two { top: 224px }
+  }
   .arena-wrap.hud-editing .switch-btn { visibility: hidden }
 
   /* v0.3.87 the 2v2 test checkbox on the Quick Battle setup */
