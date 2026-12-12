@@ -41,7 +41,7 @@ function screen(): HTMLElement {
   el.id = 'match-load';
   el.setAttribute('aria-live', 'polite');
   el.innerHTML = '<div class="ml-info"><span class="ml-brand">A.R.C.H. · HARVEST LEAGUE</span><span class="ml-type"></span></div>'
-    + '<div class="ml-teams"><span class="ml-plate o">Team Orange</span><span class="ml-vs">VS</span><span class="ml-plate l">Team Lettuce</span></div>'
+    + '<div class="ml-teams"><span class="ml-plate o">Team Orange<small class="ml-names"></small></span><span class="ml-vs">VS</span><span class="ml-plate l">Team Lettuce<small class="ml-names"></small></span></div>'
     + '<div class="sp-load"><div class="sp-bar"><i></i></div><b class="sp-t1"></b><span class="sp-t2"></span></div>'
     + '<div class="ml-ask" hidden><button type="button" data-a="again" class="primary">Try again</button><button type="button" data-a="anyway">Play anyway</button></div>';
   document.body.appendChild(el);
@@ -96,7 +96,8 @@ export interface StartState {
   shown: boolean;
 }
 /** v0.3.59 what the match is (the info at the top) */
-export interface MatchInfo { type: string }
+/** v0.3.89 `names`: who plays for each team, from the character profiles (shown under the team plates) */
+export interface MatchInfo { type: string; names?: { orange: string[]; lettuce: string[] } }
 /** v0.3.59 the 3D on the pre-battle screen (battlefield.ts) */
 export interface PreStage {
   on(design: PreDesign, cinematic: boolean): void;
@@ -128,6 +129,9 @@ export async function startMatch(groups: readonly FileGroup[], go: () => boolean
   el.classList.remove('gone'); el.style.display = ''; ask.hidden = true;
   el.querySelector<HTMLElement>('.ml-type')!.textContent = info.type.toUpperCase();
   const teams = el.querySelector<HTMLElement>('.ml-teams')!;
+  // (v0.3.89 the competitors' names under their team)
+  teams.querySelector<HTMLElement>('.ml-plate.o .ml-names')!.textContent = (info.names?.orange ?? []).join(' · ');
+  teams.querySelector<HTMLElement>('.ml-plate.l .ml-names')!.textContent = (info.names?.lettuce ?? []).join(' · ');
   placePlates(teams, design);
   const onResize = () => placePlates(teams, design);
   window.addEventListener('resize', onResize);

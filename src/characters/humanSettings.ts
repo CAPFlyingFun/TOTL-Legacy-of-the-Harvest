@@ -99,13 +99,3 @@ export function saveHumanSettings(s: HumanSettings): void {
 }
 
 export function clone(s: HumanSettings): HumanSettings { return { on: s.on, player: { ...s.player }, opponent: { ...s.opponent }, mate: { ...s.mate }, opponentMate: { ...s.opponentMate } }; }
-
-/**
- * v0.3.88 A competitor's shown name: your team are the Sterlings (Mary's model is Aurora, John's is Nathan, until each
- * character's own profile comes, Trello 03.03); the other side's competitors have no names, only "Opponent" (and a
- * number in 2v2).
- */
-export function competitorLabel(cm: { id: string; team: number }, character: HumanId, yourTeam: number): string {
-  if (cm.team === yourTeam) return character === 'mary' ? 'Aurora' : 'Nathan';
-  return cm.id.endsWith('-2') ? 'Opponent 2' : 'Opponent';
-}

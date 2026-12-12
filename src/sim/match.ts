@@ -53,6 +53,10 @@ export interface MatchOptions {
   id?: string;
   /** v0.3.87 1v1 (one competitor a team, as always) or 2v2 (two a team: roster ids orange-1/2, lettuce-1/2). */
   format?: MatchFormat;
+  /** v0.3.89 which permanent character plays each roster place (characters/profiles.ts castFor) */
+  cast?: Record<string, string>;
+  /** v0.3.89 Advanced Quick Battle: the four test looks (Settings → Characters) instead of the characters' own */
+  testLooks?: boolean;
 }
 
 /** v0.3.87 competitors a team */
@@ -169,6 +173,8 @@ export class Match {
   readonly commanders: Commander[] = [];
   /** v0.3.87 1v1 or 2v2 */
   format: MatchFormat = '1v1';
+  /** v0.3.89 Advanced Quick Battle: test looks (Settings → Characters) instead of the characters' own */
+  testLooks = false;
   /** v0.3.87 the competitor you control now (switchControl changes it; your teammate is driven by the AI) */
   player: Commander;
   /** The Lettuce bot commander (same Commander + AI + rules as the player), or null. */
@@ -340,6 +346,9 @@ export class Match {
       }
       this.assignLanes();
     }
+    // v0.3.89 who plays each place (their names and looks come from their character profiles)
+    for (const c of this.commanders) c.characterId = opts.cast?.[c.id] ?? '';
+    this.testLooks = !!opts.testLooks;
 
     // Base footprints: protected, never owned, never painted, never scored.
     this.locked = new Uint8Array(this.grid.size);
@@ -708,6 +717,7 @@ export class Match {
     // v0.3.87 a match saved before the roster: its format and ids
     const fm = this as unknown as { format?: MatchFormat };
     if (!fm.format) fm.format = '1v1';
+    if ((this as { testLooks?: boolean }).testLooks === undefined) this.testLooks = true;   // (v0.3.89: a match saved before the profiles keeps the looks it was played with)
     this.commanders.forEach((c, k) => { if (!c.id) c.id = c === this.player ? 'orange-1' : c === this.bot ? 'lettuce-1' : `c-${k}`; });
     // v0.3.75: a match saved before the reload tables comes back without them (a save is rebuilt field by field, no
     //   setup runs): the fixed tables, and the Reload Table in its locked unit list (its characters' table state:

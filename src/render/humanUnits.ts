@@ -17,6 +17,7 @@ import type { Commander } from '../sim/commander';
 import type { HumanLibrary } from '../characters/library';
 import type { HumanCharacter } from '../characters/humanCharacter';
 import { teamPalette, UNITS_PER_METRE } from '../characters/humanMath';
+import { loadProfiles, modelOf, firstName, type CharacterId, type CharacterProfile } from '../characters/profiles';
 import { clampBelly, loadHumanSettings, saveHumanSettings, LOOK_SLOT, LOOK_SLOTS, type CompetitorLook, type HumanSettings } from '../characters/humanSettings';
 
 /** v0.3.33: a change to the setting — each competitor's look is its own. */
@@ -39,6 +40,8 @@ export class HumanUnits {
   /** the characters' files, loaded once (made when the setting is first turned on) */
   library: HumanLibrary | null = null;
   settings: HumanSettings = loadHumanSettings();
+  /** v0.3.89 the permanent characters (characters/profiles.ts): who plays, their names and their own looks */
+  profiles: Record<CharacterId, CharacterProfile> = loadProfiles();
   private entries: Entry[] = [];
   /** v0.3.48 body contact for every character (Developer menu) */
   bodyContact = true;
@@ -87,6 +90,19 @@ export class HumanUnits {
     const liveWas = this.match && was.on ? this.liveKey(was) : '', liveNow = this.match ? this.liveKey(this.settings) : '';
     const rebuild = this.settings.on !== was.on || LOOK_SLOTS.some(k => this.settings[k].character !== was[k].character) || liveWas !== liveNow;
     if (rebuild) { this.build(); return; }
+    this.applyLooks();
+  }
+
+  /** v0.3.89 the characters' profiles changed (Profile → My Characters): names now, looks on everyone they play */
+  setProfiles(p: Record<CharacterId, CharacterProfile>): void {
+    const was = this.entries.map(e => this.lookOf(e.cm).character);
+    this.profiles = p;
+    if (this.entries.some((e, k) => this.lookOf(e.cm).character !== was[k])) { this.build(); return; }
+    this.applyLooks();
+  }
+
+  /** each character's pregnancy and belly brought to its look now (live one followed, frozen ones laid again) */
+  private applyLooks(): void {
     for (const e of this.entries) {
       const l = this.lookOf(e.cm), was = e.ch.currentLook;
       if (l.pregnant === was.pregnant && l.belly === was.belly) continue;
@@ -120,9 +136,26 @@ export class HumanUnits {
 
   /** v0.3.33: the look for a commander. v0.3.88: by its roster id (orange-1 yours, lettuce-1 the opponent's, orange-2 /
    *  lettuce-2 their teammates), so switching who you control never swaps anyone's look */
-  lookOf(cm: Commander): CompetitorLook {
-    const slot = LOOK_SLOT[cm.id] ?? (cm === this.match?.player ? 'player' : 'opponent');
+  lookOf(cm: Commander, m: Match | null = this.match): CompetitorLook {
+    // v0.3.89 a competition: the character playing this place, in their own saved look (Profile → My Characters)
+    const p = cm.characterId && !m?.testLooks ? this.profiles[cm.characterId as CharacterId] : undefined;
+    if (p) return { character: modelOf(p.base), pregnant: p.appearance.pregnant, belly: p.appearance.belly };
+    // (Advanced Quick Battle, or a match saved before the profiles: the four test looks, Settings → Characters)
+    const slot = LOOK_SLOT[cm.id] ?? (cm === m?.player ? 'player' : 'opponent');
     return this.settings[slot];
+  }
+  /** v0.3.89 every competitor's look in a match not on screen yet (its files, made ready) */
+  looksOf(m: Match): CompetitorLook[] { return m.commanders.map(c => this.lookOf(c, m)); }
+  /** v0.3.89 a competitor's shown name, from its character's profile (first name only with `short`) */
+  nameOf(cm: Commander, short = false): string {
+    const p = cm.characterId ? this.profiles[cm.characterId as CharacterId] : undefined;
+    if (p) return short ? firstName(p) : p.name;
+    return cm === this.match?.player ? 'You' : cm.team === this.match?.player.team ? 'Teammate' : 'Opponent';
+  }
+  /** v0.3.89 the look a character will have (for files and making them ready before a match) */
+  lookOfCharacter(id: CharacterId): CompetitorLook {
+    const p = this.profiles[id];
+    return { character: modelOf(p.base), pregnant: p.appearance.pregnant, belly: p.appearance.belly };
   }
 
   /** A new match (or none): the old characters go, the new ones are made (once their files are in). */
@@ -156,11 +189,15 @@ export class HumanUnits {
   private preparing = 0;
   /** a match being played (a finished one, on the results screen, doesn't count) */
   private inPlay(): boolean { return !!this.match && this.match.phase !== 'ended'; }
-  private lookKey(): string { const s = this.settings; return JSON.stringify([s.on, s.player, s.opponent]); }   // (the 1v1 pair made ready; a 2v2 match makes its four when it starts)
+  private prepLooks: { player: CompetitorLook; opponent: CompetitorLook } | null = null;
+  private lookKey(): string { const s = { ...this.settings, ...(this.prepLooks ?? {}) }; return JSON.stringify([s.on, s.player, s.opponent]); }   // (the 1v1 pair made ready; a 2v2 match makes its four when it starts)
   /** Make both competitors ready in the background (nothing happens if they already are, or the setting is off). The
    *  live body is opened later, when the match takes them (v0.3.62). */
-  async prepare(): Promise<void> {
-    const s = this.settings, key = this.lookKey();
+  async prepare(looks?: { player: CompetitorLook; opponent: CompetitorLook }): Promise<void> {
+    // (v0.3.89: the looks of who will play: the characters' own, or the test looks; the setting's pair if none given)
+    const s = { ...this.settings, ...(looks ?? {}) };
+    this.prepLooks = looks ?? null;
+    const key = this.lookKey();
     if (!s.on || this.prepared?.key === key || this.inPlay()) return;
     this.release();
     // (a finished match's live body let go first: never two of the builder's bodies open at once)
@@ -204,6 +241,12 @@ export class HumanUnits {
   private adopt(m: Match): boolean {
     const p = this.prepared;
     if (!p || p.key !== this.lookKey() || m.commanders.length !== 2 || !this.layer) return false;
+    // (v0.3.89: made for these very looks: the match's own two)
+    const same = (a: CompetitorLook, b: CompetitorLook) => a.character === b.character && a.pregnant === b.pregnant && a.belly === b.belly;
+    const opp = m.commanders.find(c => c !== m.player)!;
+    const want = { player: this.lookOf(m.player), opponent: this.lookOf(opp) };
+    const made = { ...this.settings, ...(this.prepLooks ?? {}) };
+    if (!same(want.player, made.player) || !same(want.opponent, made.opponent)) return false;
     this.prepared = null;
     for (const cm of m.commanders) {
       const ch = cm === m.player ? p.player : p.opponent;

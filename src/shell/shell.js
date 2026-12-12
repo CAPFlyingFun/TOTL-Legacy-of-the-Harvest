@@ -1026,7 +1026,9 @@
      difficulty: $('#difficulty').value,
      duration: Number($('#duration').value),
      mode: $('#startmode').value,
-     format: $('#format2v2')?.checked ? '2v2' : '1v1'   // v0.3.87 the 2v2 test checkbox
+     format: $('#format2v2')?.checked ? '2v2' : '1v1',   // v0.3.87 the 2v2 test checkbox
+     character: $('#qb-character')?.value || 'sterling-aurora',   // v0.3.89 who you play (2v2: who you control first)
+     testLooks: !!$('#testLooks')?.checked   // v0.3.89 Advanced: the four test looks instead of the characters' own
     }),
     // Hand the battle screen to the real engine
     beginRealBattle({
@@ -1052,7 +1054,8 @@
      orange,
      lettuce,
      reason,
-     reward
+     reward,
+     names
     }) {
      save.xp += 40;
      if (reward) save.coins = reward.wallet; // v0.3.26: real ⬢ coins (paid by the engine)
@@ -1064,6 +1067,8 @@
      $('#result-wallet').textContent = reward ? `${fmt(reward.wallet)} ⬢` : '—';
      $('#result-title').textContent = reason === 'time' ? title : title + (reason === 'overtime' ? ' · overtime' : reason === 'surrender' ? ' · ended early' : ' · dev end');
      $('#result-score').textContent = `${Number(orange).toFixed(1)}% – ${Number(lettuce).toFixed(1)}%`;
+     // v0.3.89 who played, from the character profiles
+     const rn = $('#result-names'); if (rn) rn.textContent = names ? `${names.orange.join(' & ')} vs ${names.lettuce.join(' & ')}` : '';
      $('#results .head small').textContent = 'Live engine · v' + __APP_VERSION__;
      go('results')
     },

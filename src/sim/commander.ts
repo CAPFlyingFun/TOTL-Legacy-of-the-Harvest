@@ -29,6 +29,8 @@ export class Commander {
   readonly ai = new AIController();
   /** v0.3.87 this competitor's stable roster id (orange-1, orange-2, lettuce-1, lettuce-2) */
   id = '';
+  /** v0.3.89 the permanent character playing this place (characters/profiles.ts: sterling-nathan, gray-sue, …); '' none */
+  characterId = '';
   /** v0.3.87 2v2: the columns its AI walks in (Match.assignLanes); null = the whole field */
   lane: [number, number] | null = null;
   control: ControlMode = 'manual';
@@ -119,6 +121,7 @@ export class Commander {
     const me = this as unknown as { table?: Commander['table'] };
     if (this.heading === undefined) this.heading = null;
     if (this.lane === undefined) this.lane = null;
+    if (this.characterId === undefined) this.characterId = '';
     this.barrel = null; this.barrelWait = 0;
     this.alongWall ??= 0; this.turned ??= 0; this.turnBudget ??= 0; this.backing ??= false; this.reversed ??= 0;
     if (!me.table) me.table = { phase: 'none', at: null, t: 0, hint: null };

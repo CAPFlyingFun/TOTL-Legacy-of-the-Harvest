@@ -89,7 +89,7 @@ export class LiveSession {
     if (this.closed || this.state === 'failed') return '';
     if (this.state === 'opening') return 'Opening the Character Builder…';
     if (this.at?.frozen || this.queue.some(t => t.frozen)) return 'Shaping the other characters…';
-    if (this.at && !this.at.frozen && this.taken < READINGS) return 'Getting Mary’s live body ready…';
+    if (this.at && !this.at.frozen && this.taken < READINGS) return 'Getting the live body ready…';
     return '';
   }
 

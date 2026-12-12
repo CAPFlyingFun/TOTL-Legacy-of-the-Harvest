@@ -100,6 +100,8 @@
   #match-load .ml-type { font-size: 15px; font-weight: 800; font-style: italic; letter-spacing: .04em; color: #f4f8ff }
   #match-load .ml-teams { position: absolute; left: 0; right: 0; top: var(--plates, 76%); height: 0; pointer-events: none; font-family: 'Exo 2', system-ui, sans-serif }
   #match-load .ml-plate { position: absolute; transform: translate(-50%, 0); padding: 5px 12px; border-radius: 8px; font-weight: 800; font-style: italic; font-size: clamp(12px, 3.4vw, 17px); letter-spacing: .04em; white-space: nowrap; color: #fff; text-shadow: 0 1px 3px rgba(0, 0, 0, .7) }
+  #match-load .ml-plate .ml-names { display: block; font-size: .72em; font-weight: 700; font-style: normal; letter-spacing: .02em; opacity: .95; text-align: center }
+  #match-load .ml-plate .ml-names:empty { display: none }
   #match-load .ml-plate.o { left: var(--left, 25%); background: linear-gradient(180deg, rgba(255, 140, 30, .92), rgba(190, 80, 0, .92)); box-shadow: 0 0 12px rgba(255, 140, 30, .6) }
   #match-load .ml-plate.l { left: var(--right, 75%); background: linear-gradient(180deg, rgba(120, 220, 50, .92), rgba(40, 140, 20, .92)); box-shadow: 0 0 12px rgba(120, 255, 60, .55) }
   #match-load .ml-vs { position: absolute; left: 50%; transform: translate(-50%, -2px); font-weight: 900; font-style: italic; font-size: clamp(18px, 5vw, 28px); color: #f4f8ff; text-shadow: 0 0 10px rgba(80, 220, 255, .9), 0 2px 4px #000 }
@@ -1353,6 +1355,15 @@
   }
 
   /* v0.3.33: Settings → Characters (src/ui/characterPanel.ts) */
+  /* v0.3.89 Profile → My Characters */
+  .mc-card { border-top: 1px solid #1d3448; padding-top: 8px; margin-top: 8px }
+  .mc-head { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; margin-bottom: 4px }
+  .mc-head b { font-size: 16px }
+  .mc-badge { display: inline-grid; place-items: center; width: 22px; height: 22px; border-radius: 50%; font-size: 13px; background: #173049 }
+  .mc-badge.f { color: #ff9ad5 } .mc-badge.m { color: #7fc8ff }
+  .mc-name { width: min(220px, 55vw); padding: 6px 8px; border-radius: 8px; border: 1px solid #2a4a66; background: #0b1826; color: inherit; font: inherit }
+  .mc-restore:disabled { opacity: .45 }
+  #top .profile { cursor: pointer }
   .char-block { border-top: 1px solid #1d3448; padding-top: 6px; margin-top: 6px }
   .char-block h3 { margin: 2px 0 4px; font-size: 13px; color: var(--muted); letter-spacing: .06em; text-transform: uppercase }
   .char-block.no-belly .fem { display: none }
@@ -3187,7 +3198,12 @@
      <option value="semi">Semi-Automatic</option>
      <option value="auto" selected>Automatic (demo unlocked)</option>
     </select>
+    <label for="qb-character" id="qb-character-label">Your character</label><select id="qb-character">
+     <option value="sterling-aurora" selected>Aurora Sterling</option>
+     <option value="sterling-nathan">Nathan Sterling</option>
+    </select>
     <label class="check-2v2" for="format2v2"><input type="checkbox" id="format2v2"> 2v2 (test) · two competitors a team</label>
+    <label class="check-2v2" for="testLooks"><input type="checkbox" id="testLooks"> Advanced: test looks (Settings → Characters, four slots)</label>
     <div class="stack"><button class="primary green" id="fresh-start">Start battle</button><button class="primary cyan" id="mid-start">Demo preview · mid-match UI mock</button>
      <div class="notice"><b>Start battle</b> runs the live 3D engine: 60 × 128 territory grid, bases, match timer, camera and top-down or tactical view. Weapons, aiming and the AI arrive in later steps. <b>Demo preview</b> is the original UI mock, kept for reference.</div>
     </div>
@@ -3232,29 +3248,30 @@
        <p class="muted">It shows while the match loads, then fades into the countdown. It never holds the match up.</p>
       </div>
       <div class="panel" id="char-panel">
-       <h2>🧑 Characters</h2>
+       <h2>🧪 Test looks <small class="muted">Advanced Quick Battle</small></h2>
+       <p class="muted small">Four slots for testing (model, pregnancy, belly, live transfers), used only when Quick Battle's “Advanced: test looks” is ticked. Normal competitions use My Characters (Profile).</p>
        <label class="setting-row"><span>Human characters <small class="muted">off = robot commanders</small></span><input class="switch" type="checkbox" data-char="on"></label>
        <div class="char-block" data-who="player">
         <h3>You</h3>
-        <div class="setting-row"><span>Character</span><div class="seg" data-char="character"><button data-v="mary">Mary</button><button data-v="john">John</button></div></div>
+        <div class="setting-row"><span>Character</span><div class="seg" data-char="character"><button data-v="mary">Female</button><button data-v="john">Male</button></div></div>
         <label class="setting-row fem"><span>Pregnancy</span><input class="switch" type="checkbox" data-char="pregnant"></label>
         <div class="setting-row fem belly-row"><span>Belly</span><div class="belly-ctl"><button type="button" data-char="minus" aria-label="Belly minus 1 percent">−1</button><input type="range" min="0" max="200" step="1" value="0" data-char="belly" aria-label="Belly percent"><button type="button" data-char="plus" aria-label="Belly plus 1 percent">+1</button><output>0%</output></div></div>
        </div>
        <div class="char-block" data-who="mate">
         <h3>Your teammate <small class="muted">2v2</small></h3>
-        <div class="setting-row"><span>Character</span><div class="seg" data-char="character"><button data-v="mary">Mary</button><button data-v="john">John</button></div></div>
+        <div class="setting-row"><span>Character</span><div class="seg" data-char="character"><button data-v="mary">Female</button><button data-v="john">Male</button></div></div>
         <label class="setting-row fem"><span>Pregnancy</span><input class="switch" type="checkbox" data-char="pregnant"></label>
         <div class="setting-row fem belly-row"><span>Belly</span><div class="belly-ctl"><button type="button" data-char="minus" aria-label="Belly minus 1 percent">−1</button><input type="range" min="0" max="200" step="1" value="0" data-char="belly" aria-label="Belly percent"><button type="button" data-char="plus" aria-label="Belly plus 1 percent">+1</button><output>0%</output></div></div>
        </div>
        <div class="char-block" data-who="opponent">
         <h3>Opponent</h3>
-        <div class="setting-row"><span>Character</span><div class="seg" data-char="character"><button data-v="mary">Mary</button><button data-v="john">John</button></div></div>
+        <div class="setting-row"><span>Character</span><div class="seg" data-char="character"><button data-v="mary">Female</button><button data-v="john">Male</button></div></div>
         <label class="setting-row fem"><span>Pregnancy</span><input class="switch" type="checkbox" data-char="pregnant"></label>
         <div class="setting-row fem belly-row"><span>Belly</span><div class="belly-ctl"><button type="button" data-char="minus" aria-label="Belly minus 1 percent">−1</button><input type="range" min="0" max="200" step="1" value="0" data-char="belly" aria-label="Belly percent"><button type="button" data-char="plus" aria-label="Belly plus 1 percent">+1</button><output>0%</output></div></div>
        </div>
        <div class="char-block" data-who="opponentMate">
         <h3>Opponent's teammate <small class="muted">2v2</small></h3>
-        <div class="setting-row"><span>Character</span><div class="seg" data-char="character"><button data-v="mary">Mary</button><button data-v="john">John</button></div></div>
+        <div class="setting-row"><span>Character</span><div class="seg" data-char="character"><button data-v="mary">Female</button><button data-v="john">Male</button></div></div>
         <label class="setting-row fem"><span>Pregnancy</span><input class="switch" type="checkbox" data-char="pregnant"></label>
         <div class="setting-row fem belly-row"><span>Belly</span><div class="belly-ctl"><button type="button" data-char="minus" aria-label="Belly minus 1 percent">−1</button><input type="range" min="0" max="200" step="1" value="0" data-char="belly" aria-label="Belly percent"><button type="button" data-char="plus" aria-label="Belly plus 1 percent">+1</button><output>0%</output></div></div>
        </div>
@@ -3301,6 +3318,11 @@
       </div>
      </div>
      <div class="setting-page" data-setting-page="account">
+      <div class="panel" id="my-characters">
+       <h2>👥 My Characters</h2>
+       <p class="muted small">Your two competitors. Their look here is the one they have everywhere: pre-battle, competitions and, later, the Homestead. In 1v1 you pick one (Quick Battle); in 2v2 both play and you pick who you control first.</p>
+       <div class="mc-list"></div>
+      </div>
       <div class="panel">
        <h2>⟳ App updates</h2>
        <div class="setting-row"><span>Installed version</span><strong id="app-version">v0.3.76</strong></div>
@@ -3311,7 +3333,7 @@
        <label class="setting-row"><span>Download ahead</span><select id="keep-ahead"><option value="all">Everything (plays offline)</option><option value="used">Only what I use</option></select></label>
        <div class="setting-row"><span id="keep-status" role="status">Checking…</span></div>
        <div class="live-bar" id="keep-bar" hidden><i></i></div>
-       <p class="muted small">The characters and Mary’s live body (Character Builder files). Kept the first time a match needs them (with a loading screen) or ahead of time; after an update only the changed files download again.</p>
+       <p class="muted small">The characters and the live body (Character Builder files). Kept the first time a match needs them (with a loading screen) or ahead of time; after an update only the changed files download again.</p>
        <div class="live-buttons"><button class="primary cyan" id="keep-now">Download now</button><button id="keep-clear">Clear kept files</button></div>
       </div>
       <div class="panel">
@@ -3387,6 +3409,7 @@
     <div class="eyebrow">Simulation complete</div>
     <h2 id="result-title">Victory</h2>
     <div class="big" id="result-score">52% – 48%</div>
+    <div class="muted small" id="result-names"></div>
     <div class="panel">
      <div class="row between"><span>Competition reward</span><strong id="result-reward">+0 ⬢</strong></div>
      <p id="result-reward-note" style="margin:4px 0 0;font-size:12px;color:var(--muted)"></p>

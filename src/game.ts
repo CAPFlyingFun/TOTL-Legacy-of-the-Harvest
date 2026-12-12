@@ -10,8 +10,8 @@
 import { CONFIG, VERSION, TEAM, type TeamId } from './sim/config';
 import { ROUTINE_TOTAL } from './sim/reloadTables';
 import { Match, type ControlMode, type MatchOptions, type MatchResult } from './sim/match';
-import { LOOK_SLOTS, competitorLabel } from './characters/humanSettings';
-import type { MatchFormat } from './sim/match';
+import { LOOK_SLOT, type CompetitorLook } from './characters/humanSettings';
+import { castFor, isCharacterId, type CharacterId } from './characters/profiles';
 import { Battlefield, turnToward, type Quality } from './render/battlefield';
 import { CameraRig, type ViewMode } from './render/cameraRig';
 import { CAM_NAMES, CAM_STYLES, isCamStyle, type CamStyle } from './render/cameraStyles';
@@ -173,7 +173,31 @@ export class Game {
     const s = shell().getQuickSetup();
     // v0.3.57: the files this match needs that aren't on the device yet, downloaded first behind a loading screen
     const format = s.format === '2v2' ? '2v2' : '1v1';   // v0.3.87 the 2v2 test checkbox
-    this.whenFilesReady(() => this.start({ duration: s.duration, difficulty: s.difficulty, mode: s.mode, format, label: `QUICK / ${format}` }), `Quick Battle · ${format}`, format);
+    // v0.3.89 who plays: the Sterling you picked (2v2: both, the one picked controlled first) against the Grays
+    const pick: CharacterId = isCharacterId(s.character) ? s.character : 'sterling-aurora';
+    const cast = castFor(format, pick, 'orange'), testLooks = !!s.testLooks;
+    this.whenFilesReady(() => this.start({ duration: s.duration, difficulty: s.difficulty, mode: s.mode, format, cast, testLooks, label: `QUICK / ${format}` }), `Quick Battle · ${format}`, this.looksForCast(cast, testLooks), this.namesForCast(cast));
+  }
+
+  /** v0.3.89 the looks a new match will have: its characters' own (Profile → My Characters), or the four test looks */
+  private looksForCast(cast: Record<string, string>, testLooks: boolean): CompetitorLook[] {
+    const h = this.field.humans;
+    return Object.entries(cast).map(([place, id]) => (!testLooks && isCharacterId(id) ? h.lookOfCharacter(id) : h.settings[LOOK_SLOT[place] ?? 'opponent']));
+  }
+  /** v0.3.89 each team's competitors' names (the pre-battle screen) */
+  private namesForCast(cast: Record<string, string>): { orange: string[]; lettuce: string[] } {
+    const p = this.field.humans.profiles, out = { orange: [] as string[], lettuce: [] as string[] };
+    for (const place of Object.keys(cast).sort()) { const id = cast[place]; if (isCharacterId(id)) out[place.startsWith('orange') ? 'orange' : 'lettuce'].push(p[id].name); }
+    return out;
+  }
+  /** v0.3.89 the Quick Battle's character list in the characters' current names (renamed in My Characters) */
+  refreshQuickCharacters(): void {
+    const sel = document.getElementById('qb-character') as HTMLSelectElement | null, p = this.field.humans.profiles;
+    if (!sel) return;
+    for (const o of Array.from(sel.options)) if (isCharacterId(o.value)) o.textContent = p[o.value].name;
+    const lab = document.getElementById('qb-character-label');
+    const two = (document.getElementById('format2v2') as HTMLInputElement | null)?.checked;
+    if (lab) lab.textContent = two ? 'Control first (both play)' : 'Your character';
   }
 
   /**
@@ -181,17 +205,17 @@ export class Game {
    * device yet, the characters, a pregnant Mary's live body last; 4 s at least), a fade, then 5-4-3-2-1-GO! with the
    * clock held. `go` puts the match on screen.
    */
-  private whenFilesReady(go: () => void, type = 'Quick Battle · 1v1', format: MatchFormat = '1v1'): void {
+  private whenFilesReady(go: () => void, type = 'Quick Battle · 1v1', looks?: CompetitorLook[], names?: { orange: string[]; lettuce: string[] }): void {
     if (starting()) return;
     const h = this.field.humans, f = this.field;
-    // (v0.3.88 2v2: the teammates' looks' files too)
-    const looks = format === '2v2' ? LOOK_SLOTS.map(k => h.settings[k]) : [h.settings.player, h.settings.opponent];
+    // (v0.3.88 2v2: the teammates' looks' files too; v0.3.89 the looks of who actually plays)
+    looks ??= [h.settings.player, h.settings.opponent];
     const groups = groupsFor(h.settings.on, looks);
     void startMatch(groups, () => { go(); return !!this.match; }, () => ({
       characters: !h.settings.on || h.active || h.failed.length > 0,
       live: h.liveWaiting(),
       shown: h.active,
-    }), (on) => { this.holdStart = on; h.held = on; if (!on) this.last = performance.now(); }, { type },
+    }), (on) => { this.holdStart = on; h.held = on; if (!on) this.last = performance.now(); }, { type, names },
     // v0.3.59 the pre-battle screen's 3D: the game's own canvas and characters (battlefield.ts / preBattle.ts)
     { on: (d, cine) => f.presentOn(d, cine), off: () => f.presentOff(), ready: () => f.pre.ready && f.pre.shown > 0, canvas: f.canvas });
   }
@@ -199,7 +223,12 @@ export class Game {
   prepareCompetitors(): void {
     const h = this.field.humans;
     if (!h.settings.on || (this.match && this.match.phase !== 'ended')) return;
-    void missingOf(groupsFor(h.settings.on, [h.settings.player, h.settings.opponent])).then((missing) => { if (!missing.length) void h.prepare(); });
+    this.refreshQuickCharacters();
+    // (v0.3.89 the looks of who'd play with the menu as it is now)
+    const s = shell().getQuickSetup(), pick: CharacterId = isCharacterId(s.character) ? s.character : 'sterling-aurora';
+    const looks = this.looksForCast(castFor('1v1', pick, 'orange'), !!s.testLooks);
+    const pair = { player: looks[0], opponent: looks[1] };
+    void missingOf(groupsFor(h.settings.on, looks)).then((missing) => { if (!missing.length) void h.prepare(pair); });
   }
   /** v0.3.58: the match clock held while the match is made ready and counted down. */
   private holdStart = false;
@@ -258,7 +287,7 @@ export class Game {
     const m = loadSavedMatch();
     if (!m) { shell().toast('That saved competition couldn’t be loaded'); return; }
     m.collisionMode = this.collisionMode;
-    this.whenFilesReady(() => this.attach(m, true), 'Resuming competition · 1v1');
+    this.whenFilesReady(() => this.attach(m, true), `Resuming competition · ${m.format}`, this.field.humans.looksOf(m), this.namesForCast(Object.fromEntries(m.commanders.map(c => [c.id, c.characterId]))));
   }
 
   /**
@@ -324,7 +353,8 @@ export class Game {
     const note = r.reason !== 'time' && r.reason !== 'overtime' ? 'No reward: the competition ended early'
       : outcome === 'win' ? `Winner: 100% of the ⬢ ${prize.toLocaleString()} prize`
       : `${outcome === 'draw' ? 'Draw' : 'Participation'}: 10% + 10% of your ${r.orange.toFixed(1)}% territory`;
-    shell().showResults({ title, orange: r.orange, lettuce: r.lettuce, reason: r.reason,
+    const m = this.match!;
+    shell().showResults({ title, orange: r.orange, lettuce: r.lettuce, reason: r.reason, names: this.namesForCast(Object.fromEntries(m.commanders.map(c => [c.id, c.characterId]))),
       reward: { coins, outcome, prize, note, wallet: this.progress.state.coins } });
     showBattleDetails(this.match!, r);   // v0.3.31: expandable detailed statistics
     shell().emit('engine-match-end', r);
@@ -809,9 +839,9 @@ export class Game {
   private switchKey = '';
   private updateSwitchButton(m: Match): void {
     const mine = m.teamOf(m.player.team), mate = mine.length > 1 ? mine[(mine.indexOf(m.player) + 1) % mine.length] : null;
-    const hu = this.field.humans, label = (c: typeof m.player) => competitorLabel(c, hu.lookOf(c).character, m.player.team);
-    // (both on the same model: the teammate's name with its number, so the button says who you'd take)
-    const name = !mate ? '' : !hu.settings.on ? 'teammate' : label(mate) === label(m.player) ? `${label(mate)} ${mate.id.slice(-1)}` : label(mate);
+    const hu = this.field.humans, label = (c: typeof m.player) => hu.nameOf(c, true);
+    // (v0.3.89 the teammate's first name from their profile; the same name twice: with its number)
+    const name = !mate ? '' : label(mate) === label(m.player) ? `${label(mate)} ${mate.id.slice(-1)}` : label(mate);
     const key = mate ? `${mate.id}|${name}|${m.phase}` : '';
     if (key === this.switchKey) return;
     this.switchKey = key;
@@ -1164,9 +1194,8 @@ export class Game {
   private competitorName(i: number): string {
     const m = this.match, cm = m?.commanders[i];
     if (!m || !cm) return 'Competitor';
-    const hs = this.field.humans.settings;
-    if (!hs.on) return cm === m.player ? 'Your commander' : 'Opponent commander';
-    return competitorLabel(cm, this.field.humans.lookOf(cm).character, m.player.team);
+    // (v0.3.89 every name from the character profiles)
+    return this.field.humans.nameOf(cm);
   }
 
   /** v0.3.46: where the inspected thing is on screen (px from the arena's top), for keeping the panel off it. */
