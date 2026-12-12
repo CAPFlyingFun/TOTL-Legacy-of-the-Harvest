@@ -13,8 +13,8 @@
    The Sterlings always play for the team the player picks, the Grays for
    the other; only their team colours change. Every name shown anywhere
    (HUD, switch button, pre-battle, results, later the story) comes from
-   here. The Sterlings' names and looks are the player's to change (Profile
-   → My Characters), with "restore default appearance" that leaves the
+   here. The Sterlings' looks are the player's to change (Profile → My
+   Characters; v0.3.90: appearance only, no renaming for now), with "restore default appearance" that leaves the
    identity (and later skills and progression) alone.
 
    A look's BASE is the Character Builder's male or female body (TOTL draws
@@ -71,7 +71,8 @@ export const modelOf = (base: BodyBase): HumanId => (base === 'female' ? 'mary' 
 function clean(id: CharacterId, v: unknown): CharacterProfile {
   const d = PROFILE_DEFAULTS[id], o = (v && typeof v === 'object' ? v : {}) as Partial<CharacterProfile>;
   const a = (o.appearance && typeof o.appearance === 'object' ? o.appearance : {}) as Partial<Appearance>;
-  const name = typeof o.name === 'string' && o.name.trim() ? o.name.trim().slice(0, 32) : d.name;
+  // (v0.3.90 Joshua: no renaming for now: the names are the characters' own)
+  const name = d.name;
   const appearance: Appearance = { pregnant: d.base === 'female' && !!a.pregnant, belly: d.base === 'female' ? clampBelly(a.belly) : 0 };
   if (a.extra && typeof a.extra === 'object') appearance.extra = { ...a.extra };
   return { id, family: d.family, base: d.base, name, appearance };
@@ -86,12 +87,6 @@ export function loadProfiles(): Record<CharacterId, CharacterProfile> {
 
 export function saveProfiles(p: Record<CharacterId, CharacterProfile>): void {
   try { localStorage.setItem(KEY, JSON.stringify(p)); } catch { /* no storage */ }
-}
-
-/** Rename one (the Sterlings; an empty name brings the default back). */
-export function renameCharacter(p: Record<CharacterId, CharacterProfile>, id: CharacterId, name: string): void {
-  p[id] = clean(id, { ...p[id], name });
-  saveProfiles(p);
 }
 
 /** Change one's look (only what is given). */

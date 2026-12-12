@@ -3203,7 +3203,7 @@
      <option value="sterling-nathan">Nathan Sterling</option>
     </select>
     <label class="check-2v2" for="format2v2"><input type="checkbox" id="format2v2"> 2v2 (test) · two competitors a team</label>
-    <label class="check-2v2" for="testLooks"><input type="checkbox" id="testLooks"> Advanced: test looks (Settings → Characters, four slots)</label>
+    <label class="check-2v2" for="testLooks"><input type="checkbox" id="testLooks"> Advanced: test looks (Settings → Developer, four slots)</label>
     <div class="stack"><button class="primary green" id="fresh-start">Start battle</button><button class="primary cyan" id="mid-start">Demo preview · mid-match UI mock</button>
      <div class="notice"><b>Start battle</b> runs the live 3D engine: 60 × 128 territory grid, bases, match timer, camera and top-down or tactical view. Weapons, aiming and the AI arrive in later steps. <b>Demo preview</b> is the original UI mock, kept for reference.</div>
     </div>
@@ -3247,36 +3247,6 @@
        <label class="setting-row"><span>Shows at least</span><input type="range" min="3" max="10" step="0.5" data-visual="preLeast"><output></output></label>
        <p class="muted">It shows while the match loads, then fades into the countdown. It never holds the match up.</p>
       </div>
-      <div class="panel" id="char-panel">
-       <h2>🧪 Test looks <small class="muted">Advanced Quick Battle</small></h2>
-       <p class="muted small">Four slots for testing (model, pregnancy, belly, live transfers), used only when Quick Battle's “Advanced: test looks” is ticked. Normal competitions use My Characters (Profile).</p>
-       <label class="setting-row"><span>Human characters <small class="muted">off = robot commanders</small></span><input class="switch" type="checkbox" data-char="on"></label>
-       <div class="char-block" data-who="player">
-        <h3>You</h3>
-        <div class="setting-row"><span>Character</span><div class="seg" data-char="character"><button data-v="mary">Female</button><button data-v="john">Male</button></div></div>
-        <label class="setting-row fem"><span>Pregnancy</span><input class="switch" type="checkbox" data-char="pregnant"></label>
-        <div class="setting-row fem belly-row"><span>Belly</span><div class="belly-ctl"><button type="button" data-char="minus" aria-label="Belly minus 1 percent">−1</button><input type="range" min="0" max="200" step="1" value="0" data-char="belly" aria-label="Belly percent"><button type="button" data-char="plus" aria-label="Belly plus 1 percent">+1</button><output>0%</output></div></div>
-       </div>
-       <div class="char-block" data-who="mate">
-        <h3>Your teammate <small class="muted">2v2</small></h3>
-        <div class="setting-row"><span>Character</span><div class="seg" data-char="character"><button data-v="mary">Female</button><button data-v="john">Male</button></div></div>
-        <label class="setting-row fem"><span>Pregnancy</span><input class="switch" type="checkbox" data-char="pregnant"></label>
-        <div class="setting-row fem belly-row"><span>Belly</span><div class="belly-ctl"><button type="button" data-char="minus" aria-label="Belly minus 1 percent">−1</button><input type="range" min="0" max="200" step="1" value="0" data-char="belly" aria-label="Belly percent"><button type="button" data-char="plus" aria-label="Belly plus 1 percent">+1</button><output>0%</output></div></div>
-       </div>
-       <div class="char-block" data-who="opponent">
-        <h3>Opponent</h3>
-        <div class="setting-row"><span>Character</span><div class="seg" data-char="character"><button data-v="mary">Female</button><button data-v="john">Male</button></div></div>
-        <label class="setting-row fem"><span>Pregnancy</span><input class="switch" type="checkbox" data-char="pregnant"></label>
-        <div class="setting-row fem belly-row"><span>Belly</span><div class="belly-ctl"><button type="button" data-char="minus" aria-label="Belly minus 1 percent">−1</button><input type="range" min="0" max="200" step="1" value="0" data-char="belly" aria-label="Belly percent"><button type="button" data-char="plus" aria-label="Belly plus 1 percent">+1</button><output>0%</output></div></div>
-       </div>
-       <div class="char-block" data-who="opponentMate">
-        <h3>Opponent's teammate <small class="muted">2v2</small></h3>
-        <div class="setting-row"><span>Character</span><div class="seg" data-char="character"><button data-v="mary">Female</button><button data-v="john">Male</button></div></div>
-        <label class="setting-row fem"><span>Pregnancy</span><input class="switch" type="checkbox" data-char="pregnant"></label>
-        <div class="setting-row fem belly-row"><span>Belly</span><div class="belly-ctl"><button type="button" data-char="minus" aria-label="Belly minus 1 percent">−1</button><input type="range" min="0" max="200" step="1" value="0" data-char="belly" aria-label="Belly percent"><button type="button" data-char="plus" aria-label="Belly plus 1 percent">+1</button><output>0%</output></div></div>
-       </div>
-       <p class="muted small">Team colour comes from the team (Orange = Bright Orange, Lettuce = Neon Green), the weapon from the loadout. Pregnancy and the belly are separate: Pregnancy off and on at 0 % are different bodies. Looks only — gameplay is the same.</p>
-      </div>
       <div class="panel" id="visual-panel">
        <h2>✦ Combat feedback</h2>
        <label class="setting-row"><span>Equipment damage numbers <small class="muted">red</small></span><input class="switch" type="checkbox" data-visual="damage"></label>
@@ -3316,11 +3286,46 @@
        <h2>🛠 Developer tools</h2>
        <p class="muted">Grant EXP, flip feature unlocks, edit weapon stats and set up battlefield situations without playing whole matches.</p><button class="primary cyan full" id="dev-open-settings">Open developer menu</button>
       </div>
+      <div class="panel" id="dev-my-characters">
+       <h2>🤰 My Characters · dev <small class="muted">appearance</small></h2>
+       <p class="muted small">Pregnancy and belly for your characters (their saved look, used in every competition). Developer only for now.</p>
+       <div class="mc-list"></div>
+      </div>
+      <div class="panel" id="char-panel">
+       <h2>🧪 Test looks <small class="muted">Advanced Quick Battle</small></h2>
+       <p class="muted small">Four slots for testing (model, pregnancy, belly, live transfers), used only when Quick Battle's “Advanced: test looks” is ticked. Normal competitions use My Characters (Profile).</p>
+       <label class="setting-row"><span>Human characters <small class="muted">off = robot commanders</small></span><input class="switch" type="checkbox" data-char="on"></label>
+       <div class="char-block" data-who="player">
+        <h3>You</h3>
+        <div class="setting-row"><span>Character</span><div class="seg" data-char="character"><button data-v="mary">Female</button><button data-v="john">Male</button></div></div>
+        <label class="setting-row fem"><span>Pregnancy</span><input class="switch" type="checkbox" data-char="pregnant"></label>
+        <div class="setting-row fem belly-row"><span>Belly</span><div class="belly-ctl"><button type="button" data-char="minus" aria-label="Belly minus 1 percent">−1</button><input type="range" min="0" max="200" step="1" value="0" data-char="belly" aria-label="Belly percent"><button type="button" data-char="plus" aria-label="Belly plus 1 percent">+1</button><output>0%</output></div></div>
+       </div>
+       <div class="char-block" data-who="mate">
+        <h3>Your teammate <small class="muted">2v2</small></h3>
+        <div class="setting-row"><span>Character</span><div class="seg" data-char="character"><button data-v="mary">Female</button><button data-v="john">Male</button></div></div>
+        <label class="setting-row fem"><span>Pregnancy</span><input class="switch" type="checkbox" data-char="pregnant"></label>
+        <div class="setting-row fem belly-row"><span>Belly</span><div class="belly-ctl"><button type="button" data-char="minus" aria-label="Belly minus 1 percent">−1</button><input type="range" min="0" max="200" step="1" value="0" data-char="belly" aria-label="Belly percent"><button type="button" data-char="plus" aria-label="Belly plus 1 percent">+1</button><output>0%</output></div></div>
+       </div>
+       <div class="char-block" data-who="opponent">
+        <h3>Opponent</h3>
+        <div class="setting-row"><span>Character</span><div class="seg" data-char="character"><button data-v="mary">Female</button><button data-v="john">Male</button></div></div>
+        <label class="setting-row fem"><span>Pregnancy</span><input class="switch" type="checkbox" data-char="pregnant"></label>
+        <div class="setting-row fem belly-row"><span>Belly</span><div class="belly-ctl"><button type="button" data-char="minus" aria-label="Belly minus 1 percent">−1</button><input type="range" min="0" max="200" step="1" value="0" data-char="belly" aria-label="Belly percent"><button type="button" data-char="plus" aria-label="Belly plus 1 percent">+1</button><output>0%</output></div></div>
+       </div>
+       <div class="char-block" data-who="opponentMate">
+        <h3>Opponent's teammate <small class="muted">2v2</small></h3>
+        <div class="setting-row"><span>Character</span><div class="seg" data-char="character"><button data-v="mary">Female</button><button data-v="john">Male</button></div></div>
+        <label class="setting-row fem"><span>Pregnancy</span><input class="switch" type="checkbox" data-char="pregnant"></label>
+        <div class="setting-row fem belly-row"><span>Belly</span><div class="belly-ctl"><button type="button" data-char="minus" aria-label="Belly minus 1 percent">−1</button><input type="range" min="0" max="200" step="1" value="0" data-char="belly" aria-label="Belly percent"><button type="button" data-char="plus" aria-label="Belly plus 1 percent">+1</button><output>0%</output></div></div>
+       </div>
+       <p class="muted small">Team colour comes from the team (Orange = Bright Orange, Lettuce = Neon Green), the weapon from the loadout. Pregnancy and the belly are separate: Pregnancy off and on at 0 % are different bodies. Looks only — gameplay is the same.</p>
+      </div>
      </div>
      <div class="setting-page" data-setting-page="account">
       <div class="panel" id="my-characters">
        <h2>👥 My Characters</h2>
-       <p class="muted small">Your two competitors. Their look here is the one they have everywhere: pre-battle, competitions and, later, the Homestead. In 1v1 you pick one (Quick Battle); in 2v2 both play and you pick who you control first.</p>
+       <p class="muted small">Your two competitors. Their look is the one they have everywhere: pre-battle, competitions and, later, the Homestead. In 1v1 you pick one (Quick Battle); in 2v2 both play and you pick who you control first.</p>
        <div class="mc-list"></div>
       </div>
       <div class="panel">

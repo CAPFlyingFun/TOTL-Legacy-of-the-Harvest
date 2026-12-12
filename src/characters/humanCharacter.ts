@@ -1103,19 +1103,28 @@ export class HumanCharacter {
     if (!this.clear || this.clear.samples <= 0) return;
     const c = this.clear, hand = this.bones.get(`hand_${side}`)!, m = new THREE.Vector3(), best = new THREE.Vector3();
     c.place(['torso'], unit);
-    for (let it = 0; it < 4; it++) {
+    // v0.3.90 (Joshua: "her hand in her belly"): her hand laid against her REAL skin round the spot (its points as she is
+    //   posed now), not the body-contact samples: those are each a patch's average, which on a big round belly lies
+    //   inside her skin, so a hand laid on them sank ~1-2 cm in. Her palm, her fingers (their thickness) and her wrist.
+    const skin = this.touchSkin();
+    const fingers = this.touchFingers(side);
+    for (let it = 0; it < 6; it++) {
       hand.updateMatrixWorld(true);
       const into = rest.n.clone().transformDirection(hand.matrixWorld);
       const contact = rest.contact.clone().applyMatrix4(hand.matrixWorld).addScaledVector(into, -PALM_SKIN * unit);
-      const along = rest.d.clone().transformDirection(hand.matrixWorld);
-      let move = 0;
-      const hp = c.surface(contact, ['torso'], m);
+      // (the move that brings her hand's nearest part to the gap: none of it in her, her palm as near as that lets it)
+      let move = -Infinity;
+      const hp = skin ? this.skinHeight(skin, contact, m) : c.surface(contact, ['torso'], m);
       if (hp !== null) { move = TOUCH_GAP - hp; best.copy(m); }
-      for (const k of [0.04, 0.07]) {
-        const h = c.surface(contact.clone().addScaledVector(along, k * unit), ['torso'], m);
-        if (h !== null && TOUCH_GAP - h > move && TOUCH_GAP - h > 0) { move = TOUCH_GAP - h; best.copy(m); }
+      const probe = new THREE.Vector3();
+      for (const [b, r] of fingers) {
+        probe.setFromMatrixPosition(b.matrixWorld);
+        const h = skin ? this.skinHeight(skin, probe, m) : c.surface(probe, ['torso'], m);
+        if (h !== null && TOUCH_GAP + r - h > move) { move = TOUCH_GAP + r - h; best.copy(m); }
       }
-      if (Math.abs(move) < 0.0015) break;
+      if (!Number.isFinite(move)) break;
+      this.touchDebug = { it, move: Math.round(move * 1000) / 10, palm: hp === null ? null : Math.round(hp * 1000) / 10, n: skin ? skin.list.length : -1 };
+      if (Math.abs(move) < 0.001) break;
       P.addScaledVector(best, Math.max(-0.02, Math.min(0.06, move)) * unit * w);
       this.reachHand(side, P, T, Q);
     }
@@ -1124,6 +1133,44 @@ export class HumanCharacter {
     for (const k of [0.3, 0.55, 0.8]) { const h = c.surface(E.clone().lerp(W, k), ['torso'], m); if (h !== null) armIn = Math.max(armIn, c.radius[side].fore + 0.01 - h); }
     { const h = c.surface(up.clone().lerp(E, 0.6), ['torso'], m); if (h !== null) armIn = Math.max(armIn, c.radius[side].upper + 0.005 - h); }
     this.touch.armIn = armIn;
+  }
+
+  /** v0.3.90 her skin's points round the touch spot (rest, within TOUCH_NEAR), picked again when the spot changes */
+  /** (dev readout) the last touch correction */
+  touchDebug: Record<string, number | null> = {};
+  private touchNear = { vertex: -1, shape: -1, list: new Uint32Array(0) };
+  private touchSkin(): { list: Uint32Array; pts: Float32Array } | null {
+    const t = this.touch, skin = this.liveSkin;
+    if (!skin || t.vertex < 0) return null;
+    const body = skin.body, P = body.geometry.getAttribute('position') as THREE.BufferAttribute;
+    if (this.touchNear.vertex !== t.vertex || this.touchNear.shape !== this.shapeVersion) {
+      const c = new THREE.Vector3().fromBufferAttribute(P, t.vertex).applyMatrix4(skin.toRest), v = new THREE.Vector3(), out: number[] = [];
+      for (let i = 0; i < P.count; i++) { v.fromBufferAttribute(P, i).applyMatrix4(skin.toRest); if (v.distanceToSquared(c) < TOUCH_NEAR * TOUCH_NEAR) out.push(i); }
+      this.touchNear = { vertex: t.vertex, shape: this.shapeVersion, list: Uint32Array.from(out) };
+    }
+    const list = this.touchNear.list, pts = new Float32Array(list.length * 3), v = new THREE.Vector3();
+    body.updateMatrixWorld(true);
+    for (let k = 0; k < list.length; k++) { body.getVertexPosition(list[k], v).applyMatrix4(body.matrixWorld); pts[k * 3] = v.x; pts[k * 3 + 1] = v.y; pts[k * 3 + 2] = v.z; }
+    return { list, pts };
+  }
+  /** v0.3.90 how far `p` is out of her skin (metres; below 0 = in her), by her nearest skin point and its facing */
+  private skinHeight(s: { list: Uint32Array; pts: Float32Array }, p: THREE.Vector3, normal: THREE.Vector3): number | null {
+    let bi = -1, bd = Infinity;
+    for (let k = 0; k < s.list.length; k++) {
+      const dx = p.x - s.pts[k * 3], dy = p.y - s.pts[k * 3 + 1], dz = p.z - s.pts[k * 3 + 2], d = dx * dx + dy * dy + dz * dz;
+      if (d < bd) { bd = d; bi = k; }
+    }
+    if (bi < 0 || bd > (0.1 * UNITS_PER_METRE) ** 2) return null;
+    skinnedNormal(this.liveSkin!.body, s.list[bi], normal);
+    return ((p.x - s.pts[bi * 3]) * normal.x + (p.y - s.pts[bi * 3 + 1]) * normal.y + (p.z - s.pts[bi * 3 + 2]) * normal.z) / UNITS_PER_METRE;
+  }
+  /** v0.3.90 the bones of a hand kept off her skin, each with its half-thickness (metres) */
+  private touchFingers(side: 'L' | 'R'): [THREE.Bone, number][] {
+    const out: [THREE.Bone, number][] = [];
+    for (const f of ['index', 'middle', 'ring', 'little']) for (const j of [2, 3]) { const b = this.bones.get(`${f}${j}_${side}`); if (b) out.push([b, FINGER_HALF]); }
+    for (const j of [2, 3]) { const b = this.bones.get(`thumb${j}_${side}`); if (b) out.push([b, FINGER_HALF]); }
+    const h = this.bones.get(`hand_${side}`); if (h) out.push([h, WRIST_HALF]);
+    return out;
   }
 
   /** The world turn a hand's wrist needs so its palm faces `hold.n` and its fingers lie along `hold.d` (weapon frame). */
@@ -1568,6 +1615,10 @@ const TOUCH_TURN_IN = 0.35;
 const TOUCH_THUMB_LIFT = (18 * Math.PI) / 180;
 /** how far in from her palm's skin a hand's contact point is (library.ts lays it 2.5 cm out from her palm's bones) */
 const PALM_SKIN = 0.013;
+/** v0.3.90 a hand on her belly: her skin's points this near the spot (rest metres), and a finger's / her wrist's half-thickness (metres) */
+const TOUCH_NEAR = 0.2;
+const FINGER_HALF = 0.007;
+const WRIST_HALF = 0.02;
 const BELLY_HOLD: HandHold = { n: [0, 1, 0], d: [0, 0, 1], curl: { index: [3, 0, 0], fingers: [4, 2, 0], thumb: [0, 0, 0] } };
 /** v0.3.76 (Joshua) side-on at a reload table with a larger belly: the turn at a big belly, the belly it starts and is
  *  full at (0-200), from how big a belly her left hand lets go, and from how far onto the stand the gun is */

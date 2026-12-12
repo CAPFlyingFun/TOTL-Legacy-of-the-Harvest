@@ -1,7 +1,7 @@
 /* v0.3.89 the permanent characters (src/characters/profiles.ts): ids, names, looks, the cast of a competition, and a
  * saved match keeping who played. */
 import { describe, it, expect, beforeEach } from 'vitest';
-import { castFor, loadProfiles, renameCharacter, setAppearance, restoreAppearance, firstName, modelOf, PROFILE_DEFAULTS } from '../src/characters/profiles';
+import { castFor, loadProfiles, setAppearance, restoreAppearance, firstName, modelOf, PROFILE_DEFAULTS } from '../src/characters/profiles';
 import { Match } from '../src/sim/match';
 import { snapshot, restore } from '../src/sim/snapshot';
 
@@ -25,21 +25,19 @@ describe('character profiles', () => {
     expect(modelOf(p['sterling-aurora'].base)).toBe('mary');
     expect(modelOf(p['sterling-nathan'].base)).toBe('john');
   });
-  it('rename and look are saved; restoring the look keeps the name and id', () => {
+  it('the look is saved; restoring it keeps the name and id; names are fixed (no renaming for now)', () => {
+    localStorage.setItem('totl-characters-v1', JSON.stringify({ 'sterling-aurora': { name: 'Someone Else' } }));
     const p = loadProfiles();
-    renameCharacter(p, 'sterling-aurora', '  Rory Sterling ');
+    expect(p['sterling-aurora'].name).toBe('Aurora Sterling');
+    expect(firstName(p['sterling-aurora'])).toBe('Aurora');
     setAppearance(p, 'sterling-aurora', { pregnant: true, belly: 250 });
     const back = loadProfiles();
-    expect(back['sterling-aurora'].name).toBe('Rory Sterling');
-    expect(firstName(back['sterling-aurora'])).toBe('Rory');
     expect(back['sterling-aurora'].appearance).toEqual({ pregnant: true, belly: 200 });
     restoreAppearance(back, 'sterling-aurora');
     const again = loadProfiles();
     expect(again['sterling-aurora'].appearance).toEqual(PROFILE_DEFAULTS['sterling-aurora'].appearance);
-    expect(again['sterling-aurora'].name).toBe('Rory Sterling');
+    expect(again['sterling-aurora'].name).toBe('Aurora Sterling');
     expect(again['sterling-aurora'].id).toBe('sterling-aurora');
-    renameCharacter(again, 'sterling-aurora', '   ');
-    expect(loadProfiles()['sterling-aurora'].name).toBe('Aurora Sterling');
   });
   it('a male character has no pregnancy or belly', () => {
     const p = loadProfiles();
