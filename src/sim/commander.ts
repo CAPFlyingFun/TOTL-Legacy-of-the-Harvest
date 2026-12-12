@@ -14,7 +14,7 @@
 import { CONFIG, STARTING_WEAPON, type TeamId, type WeaponStats } from './config';
 import type { TargetMode } from './equipment';
 import { BODY_DEFAULT, type BodyShape } from './bodies';
-import { TOWER, TOWER_LOCAL, freshTowerState, tripPose, roomFloor, launcherHeight, type Tower, type TowerState } from './tower';
+import { TOWER, TOWER_LOCAL, freshTowerState, tripPose, roomFloor, launcherHeight, type Role, type Tower, type TowerState } from './tower';
 import { TABLES, ROUTINE_TOTAL, nearestTable, routeTo, type ReloadTable } from './reloadTables';
 import { Weapon } from './weapon';
 import { segmentHitsShape } from './hitShapes';
@@ -126,6 +126,8 @@ export class Commander {
    * where she wants to be. `sit` 0..1 (sitting down or standing up), for the renderer.
    */
   tw: TowerState = freshTowerState();
+  /** v0.3.93 ROLE: Ground Commander or Tower Operator (Match.setRole); where they head (tw.want) follows it */
+  role: Role = 'ground';
   sit = 0;
   /** v0.3.92 Auto at the launcher: the tile it is painting, and where that is */
   private towerTile = -1;
@@ -148,7 +150,8 @@ export class Commander {
     if (this.characterId === undefined) this.characterId = '';
     this.barrel = null; this.barrelWait = 0;
     if (!this.body) this.body = { ...BODY_DEFAULT };
-    if (!this.tw) this.tw = freshTowerState(); this.sit ??= 0; this.towerTile ??= -1; this.towerAim ??= null;
+    if (!this.tw) this.tw = freshTowerState();
+    if (!this.role) this.role = this.tw.at !== 'ground' || this.tw.want === 'tower' ? 'tower' : 'ground'; this.sit ??= 0; this.towerTile ??= -1; this.towerAim ??= null;
     this.blockedFor ??= 0; if (!this.progress) this.progress = { x: this.entity.x, y: this.entity.y, t: 0 }; this.unstick ??= null; this.unstuck ??= 0;
     this.alongWall ??= 0; this.turned ??= 0; this.turnBudget ??= 0; this.backing ??= false; this.reversed ??= 0;
     if (!me.table) me.table = { phase: 'none', at: null, t: 0, hint: null };
@@ -246,6 +249,7 @@ export class Commander {
    */
   private towerStep(m: Match, dt: number): boolean {
     const tw = this.tw, c = this.entity;
+    tw.want = this.role === 'tower' ? 'tower' : 'ground';   // (v0.3.93: where they head follows their role)
     if (tw.at === 'ground') { c.z = 0; this.sit = 0; return false; }
     const T = m.towerOf(c.team), me = m.commanders.indexOf(this);
     this.vel.x = 0; this.vel.y = 0; this.autoTarget = null; this.table.phase = 'none'; this.table.at = null;
@@ -263,7 +267,7 @@ export class Commander {
       if (p.done) {
         T.lift.rider = -1;
         if (tw.dir === 'up') { tw.at = 'seated'; T.launcher.operator = me; }
-        else { tw.at = 'ground'; c.z = 0; this.sit = 0; if (tw.want === 'tower') tw.want = 'ground'; m.keepInArena(c); this.mover.x = c.x; this.mover.y = c.y; }
+        else { tw.at = 'ground'; c.z = 0; this.sit = 0; m.keepInArena(c); this.mover.x = c.x; this.mover.y = c.y; }
       }
       return true;
     }

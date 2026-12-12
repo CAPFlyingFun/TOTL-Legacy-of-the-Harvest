@@ -14,7 +14,7 @@ import { Commander } from './commander';
 import type { Weapon } from './weapon';
 import { advanceProjectile, traceShot, walkCells, cellAt, type Impact, type Projectile, type TeamStats } from './combat';
 import { segmentHitsShape, reach } from './hitShapes';
-import { Tower, towerFrame, shaftSolid } from './tower';
+import { Tower, towerFrame, shaftSolid, TOWER_LOCAL, roomFloor, tripLength, type Role } from './tower';
 import { BODY, U as BODY_U, baseSolids, bodyCircles, circleOutOfBox, segmentHitsBox, segmentHitsCircle, type Solid } from './bodies';
 import { fixedTables, makeTable, cardFacing, pushOutOfTable, type ReloadTable } from './reloadTables';
 import { TUNING } from './tuning';
@@ -62,6 +62,8 @@ export interface MatchOptions {
   format?: MatchFormat;
   /** v0.3.89 which permanent character plays each roster place (characters/profiles.ts castFor) */
   cast?: Record<string, string>;
+  /** v0.3.93 each place's ROLE ('ground' / 'tower'): a Tower Operator starts seated at its HQ's launcher. Default: all on the ground */
+  roles?: Record<string, Role>;
   /** v0.3.89 Advanced Quick Battle: the four test looks (Settings → Characters) instead of the characters' own */
   testLooks?: boolean;
 }
@@ -373,6 +375,9 @@ export class Match {
     // v0.3.89 who plays each place (their names and looks come from their character profiles)
     for (const c of this.commanders) c.characterId = opts.cast?.[c.id] ?? '';
     this.testLooks = !!opts.testLooks;
+    // v0.3.93 ROLES: a Tower Operator starts in its seat up in the tower (no ride before the match)
+    for (const c of this.commanders) { const r = opts.roles?.[c.id]; if (r === 'tower') { c.role = 'tower'; this.seatNow(c); } }
+    this.assignLanes();
 
     // Base footprints: protected, never owned, never painted, never scored.
     this.locked = new Uint8Array(this.grid.size);
@@ -803,6 +808,25 @@ export class Match {
 
   onEnd(fn: (r: MatchResult) => void): void { this.endListeners.push(fn); }
 
+  /**
+   * v0.3.93 A COMPETITOR'S ROLE: 'tower' sends them up to their HQ's launcher (they walk to the lift and ride up, by
+   * themselves), 'ground' brings them down; the lanes are shared out again.
+   */
+  setRole(cm: Commander, role: Role): void {
+    if (cm.role === role) return;
+    cm.role = role;
+    this.assignLanes();
+  }
+  /** v0.3.93 put a competitor straight into their tower's seat (a Tower Operator at the start) */
+  seatNow(cm: Commander): void {
+    const T = this.towerOf(cm.team), e = cm.entity, p = T.world(TOWER_LOCAL.seat.x, TOWER_LOCAL.seat.z);
+    e.x = cm.mover.x = p.x; e.y = cm.mover.y = p.y; e.z = roomFloor(); e.px = e.x; e.py = e.y;
+    e.facing = T.seatFacing; cm.heading = e.facing;
+    cm.tw.at = 'seated'; cm.tw.dir = 'up'; cm.tw.t = tripLength('up'); cm.tw.want = 'tower'; cm.sit = 1;
+    T.launcher.operator = this.commanders.indexOf(cm);
+    this.spatial.update(e);
+  }
+
   /** v0.3.87 a competitor by roster id */
   byId(id: string): Commander | undefined { return this.commanders.find(c => c.id === id); }
   /** v0.3.87 the competitors on a team, in roster order */
@@ -835,7 +859,9 @@ export class Match {
     const cols = this.grid.cols, mid = cols / 2, lap = 3;
     const left: [number, number] = [0, Math.ceil(mid + lap) - 1], right: [number, number] = [Math.floor(mid - lap), cols - 1];
     for (const team of [TEAM.ORANGE, TEAM.LETTUCE] as TeamId[]) {
-      const mine = this.teamOf(team);
+      // (v0.3.93: lanes are for the competitors on the GROUND: one alone there has the whole field)
+      const mine = this.teamOf(team).filter(c => c.role !== 'tower');
+      for (const c of this.teamOf(team)) if (c.role === 'tower') c.lane = null;
       if (mine.length < 2) { for (const c of mine) c.lane = null; continue; }
       const b = this.baseOf(team), baseLeft = (b.x - CONFIG.grid.originX) / CONFIG.grid.tile < mid;
       mine[0].lane = baseLeft ? left : right; mine[1].lane = baseLeft ? right : left;

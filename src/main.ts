@@ -36,6 +36,7 @@ bindCharacterPanel(game.field.humans);   // v0.3.33: Settings → General → Ch
 bindMyCharacters(game.field.humans, () => game.refreshQuickCharacters());   // v0.3.89 Settings → Profile → My Characters
 bindProfileButton();   // v0.3.89 the profile badge opens My Characters
 document.getElementById('format2v2')?.addEventListener('change', () => game.refreshQuickCharacters());
+document.getElementById('qb-character')?.addEventListener('change', () => game.refreshQuickCharacters());   // (v0.3.93: the tower choices name them)
 bindDevicePanel();   // v0.3.57: Settings → Profile → On this device
 
 /* v0.3.33 iOS: belt and braces for the CSS — on the battle screen a long

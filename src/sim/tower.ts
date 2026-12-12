@@ -91,6 +91,9 @@ const ease = (t: number) => (t <= 0 ? 0 : t >= 1 ? 1 : t * t * (3 - 2 * t));
  * One competitor's place in the tower: 'ground' (not in it), on a TRIP up or down (`t` seconds in), or 'seated'.
  * `want`: where they are headed ('tower' / 'ground'), set by their role, the tower button or the AI.
  */
+/** v0.3.93 a competitor's ROLE (Phase 3): on the ground (Ground Commander) or up in the HQ tower (Tower Operator) */
+export type Role = 'ground' | 'tower';
+
 export interface TowerState { at: 'ground' | 'trip' | 'seated'; dir: 'up' | 'down'; t: number; want: 'tower' | 'ground' }
 export const freshTowerState = (): TowerState => ({ at: 'ground', dir: 'up', t: 0, want: 'ground' });
 

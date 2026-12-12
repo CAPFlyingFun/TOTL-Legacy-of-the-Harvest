@@ -20,7 +20,7 @@ describe('the HQ tower', () => {
       m.autoDeploy[TEAM.ORANGE] = false; m.autoDeploy[TEAM.LETTUCE] = false;
       const cm = m.commanders.find(c => c.team === team)!;
       cm.body = bodyShapeFor(false, true, 200);
-      cm.tw.want = 'tower';
+      m.setRole(cm, 'tower');
       let rode = -1, seatedAt = -1, topZ = 0;
       for (let i = 0; i < 30 * 30 && seatedAt < 0; i++) {
         m.update(DT);
@@ -53,7 +53,7 @@ describe('the HQ tower', () => {
       expect(Math.min(...gaps)).toBeGreaterThanOrEqual(m.defs.towerLauncher.fireInterval - 0.04);
       expect(flipped).toBeGreaterThan(10);   // its shots painted the field
       // back down
-      cm.tw.want = 'ground';
+      m.setRole(cm, 'ground');
       run(m, tripLength('down') + 1);
       expect(cm.tw.at).toBe('ground');
       expect(cm.entity.z).toBe(0);
@@ -66,9 +66,9 @@ describe('the HQ tower', () => {
     const m = new Match({ mode: 'auto', format: '2v2', seed: 4 });
     m.autoDeploy[TEAM.ORANGE] = false; m.autoDeploy[TEAM.LETTUCE] = false;
     const a = m.byId('orange-1')!, b = m.byId('orange-2')!;
-    a.tw.want = 'tower';
+    m.setRole(a, 'tower');
     run(m, 4);
-    b.tw.want = 'tower';
+    m.setRole(b, 'tower');
     let both = 0;
     for (let i = 0; i < 40 * 30; i++) { m.update(DT); if (a.tw.at === 'trip' && b.tw.at === 'trip') both++; }
     expect(both).toBe(0);
@@ -80,7 +80,7 @@ describe('the HQ tower', () => {
   it('a manual operator turns the launcher and fires it at the aim; unlimited ammo (never reloads)', () => {
     const m = new Match({ mode: 'manual', seed: 1 });
     const p = m.player, T = m.towerOf(TEAM.ORANGE);
-    p.tw.want = 'tower';
+    m.setRole(p, 'tower');
     run(m, 20);
     expect(p.tw.at).toBe('seated');
     const y0 = T.launcher.yaw;
@@ -98,7 +98,7 @@ describe('the HQ tower', () => {
   it('a saved match comes back mid-ride and seated', () => {
     const m = new Match({ mode: 'auto', format: '2v2', seed: 2 });
     const a = m.byId('orange-1')!;
-    a.tw.want = 'tower';
+    m.setRole(a, 'tower');
     let i = 0;
     while (!(a.tw.at === 'trip' && a.tw.t > 4) && i++ < 30 * 30) m.update(DT);
     const back = restore<Match>(snapshot(m));
@@ -123,7 +123,7 @@ describe('the HQ tower', () => {
       const m = new Match({ mode: 'auto', seed: 1, bot: false });
       const cm = m.player, T = m.towerOf(TEAM.ORANGE), S = TOWER_LOCAL.shaft;
       cm.body = bodyShapeFor(false, belly > 0, belly);
-      cm.tw.want = 'tower';
+      m.setRole(cm, 'tower');
       let worst = Infinity, rode = false;
       for (let i = 0; i < 30 * 30 && cm.tw.at !== 'seated'; i++) {
         m.update(DT);

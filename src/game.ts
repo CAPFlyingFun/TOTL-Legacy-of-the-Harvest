@@ -11,7 +11,7 @@ import { CONFIG, VERSION, TEAM, type TeamId } from './sim/config';
 import { ROUTINE_TOTAL } from './sim/reloadTables';
 import { Match, type ControlMode, type MatchOptions, type MatchResult } from './sim/match';
 import { LOOK_SLOT, type CompetitorLook } from './characters/humanSettings';
-import { castFor, isCharacterId, type CharacterId } from './characters/profiles';
+import { castFor, firstName, isCharacterId, type CharacterId } from './characters/profiles';
 import { Battlefield, turnToward, type Quality } from './render/battlefield';
 import { CameraRig, type ViewMode } from './render/cameraRig';
 import { CAM_NAMES, CAM_STYLES, isCamStyle, type CamStyle } from './render/cameraStyles';
@@ -176,7 +176,15 @@ export class Game {
     // v0.3.89 who plays: the Sterling you picked (2v2: both, the one picked controlled first) against the Grays
     const pick: CharacterId = isCharacterId(s.character) ? s.character : 'sterling-aurora';
     const cast = castFor(format, pick, 'orange'), testLooks = !!s.testLooks;
-    this.whenFilesReady(() => this.start({ duration: s.duration, difficulty: s.difficulty, mode: s.mode, format, cast, testLooks, label: `QUICK / ${format}` }), `Quick Battle · ${format}`, this.looksForCast(cast, testLooks), this.namesForCast(cast));
+    // v0.3.93 ROLES: 1v1 your start position; 2v2 one Ground Commander and one Tower Operator each side (by default your
+    //   teammate and the opponents' second go up the tower; you choose)
+    const roles: Record<string, 'ground' | 'tower'> = {};
+    if (format === '1v1') { if (s.role === 'tower') roles['orange-1'] = 'tower'; }
+    else {
+      if (s.role === 'me') roles['orange-1'] = 'tower'; else if (s.role !== 'none') roles['orange-2'] = 'tower';
+      roles['lettuce-2'] = 'tower';
+    }
+    this.whenFilesReady(() => this.start({ duration: s.duration, difficulty: s.difficulty, mode: s.mode, format, cast, testLooks, roles, label: `QUICK / ${format}` }), `Quick Battle · ${format}`, this.looksForCast(cast, testLooks), this.namesForCast(cast));
   }
 
   /** v0.3.89 the looks a new match will have: its characters' own (Profile → My Characters), or the four test looks */
@@ -198,6 +206,22 @@ export class Game {
     const lab = document.getElementById('qb-character-label');
     const two = (document.getElementById('format2v2') as HTMLInputElement | null)?.checked;
     if (lab) lab.textContent = two ? 'Control first (both play)' : 'Your character';
+    // v0.3.93 the start position (1v1) or who runs the tower (2v2), in the characters' names
+    const role = document.getElementById('qb-role') as HTMLSelectElement | null, rl = document.getElementById('qb-role-label');
+    if (role) {
+      const me = isCharacterId(sel.value) ? p[sel.value] : null, mateId = sel.value === 'sterling-aurora' ? 'sterling-nathan' : 'sterling-aurora';
+      const a = me ? firstName(me) : 'You', b = firstName(p[mateId]);
+      const opts: [string, string][] = two ? [['mate', `${a} on the ground · ${b} in the tower`], ['me', `${a} in the tower · ${b} on the ground`], ['none', 'Both on the ground']]
+        : [['ground', 'Ground'], ['tower', 'Command tower']];
+      const was = role.value, key = opts.map(o => o.join(':')).join('|');
+      if (role.dataset.key !== key) {
+        role.innerHTML = '';
+        for (const [v, t] of opts) { const o = document.createElement('option'); o.value = v; o.textContent = t; role.appendChild(o); }
+        role.value = opts.some(o => o[0] === was) ? was : opts[0][0];
+        role.dataset.key = key;
+      }
+      if (rl) rl.textContent = two ? 'Tower operator' : 'Start position';
+    }
   }
 
   /**
@@ -855,7 +879,7 @@ export class Game {
         const mm = this.match; if (!mm) return;
         const t = mm.player.tw;
         if (t.at === 'trip') return;
-        t.want = t.at === 'seated' || t.want === 'tower' ? 'ground' : 'tower';
+        mm.setRole(mm.player, t.at === 'seated' || mm.player.role === 'tower' ? 'ground' : 'tower');   // (v0.3.93: its role)
         sound.play('ui-tap');
         this.towerKey = '';
       });

@@ -1028,7 +1028,8 @@
      mode: $('#startmode').value,
      format: $('#format2v2')?.checked ? '2v2' : '1v1',   // v0.3.87 the 2v2 test checkbox
      character: $('#qb-character')?.value || 'sterling-aurora',   // v0.3.89 who you play (2v2: who you control first)
-     testLooks: !!$('#testLooks')?.checked   // v0.3.89 Advanced: the four test looks instead of the characters' own
+     testLooks: !!$('#testLooks')?.checked,   // v0.3.89 Advanced: the four test looks instead of the characters' own
+     role: $('#qb-role')?.value || 'ground'   // v0.3.93 1v1: ground / tower; 2v2: who is the Tower Operator
     }),
     // Hand the battle screen to the real engine
     beginRealBattle({
