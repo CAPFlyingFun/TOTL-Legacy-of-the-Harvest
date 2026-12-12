@@ -57,6 +57,7 @@ export class LiveSession {
   /** (tests) the hidden room's scene */
   get roomScene(): THREE.Scene | null { return this.body?.roomScene ?? null; }
   private closed = false;
+  private borrowing = false;
   private owed = 0;
   /** the targets still to shape (frozen first), the one being shaped, and its readings so far */
   private queue: LiveTarget[];
@@ -76,6 +77,7 @@ export class LiveSession {
     warmLiveBody(renderer, first?.belly ?? 0, first?.pregnant ?? true, (s) => { this.stage = s; })
       .then((body) => {
         if (this.closed) return;
+        borrowed++; this.borrowing = true;
         this.body = body; this.openedIn = body.openedIn; this.state = 'frozen';
         this.next();
       })
@@ -108,6 +110,7 @@ export class LiveSession {
       this.taken = READINGS;
     }
     b.setBelly(this.at.belly); b.setPregnant(this.at.pregnant);
+    b.readAgain();   // (v0.3.78: the kept live body may already be in her look: no change would read her)
   }
 
   /** Her belly or pregnancy changed in the game (the live one): the live body follows (once it settles). */
@@ -168,6 +171,7 @@ export class LiveSession {
     if (this.closed) return;
     this.closed = true; this.state = 'closed'; this.kicksLive = false;
     this.body = null;   // (v0.3.78: the live body itself is kept open for the next match: warmLiveBody)
+    if (this.borrowing) { this.borrowing = false; borrowed--; }   // (back to running between matches)
   }
 }
 
@@ -185,6 +189,26 @@ export function warmLiveBody(renderer: THREE.WebGLRenderer, belly = 0, pregnant 
     shared = import('./liveBody').then((m) => m.openLiveBody(renderer, belly, pregnant, (s) => { sharedStage = s; for (const w of stageWatchers) w(s); }));
     shared.catch(() => { shared = null; });   // (failed: tried again by the next match)
     void shared.finally(() => stageWatchers.clear());
+    void shared.then(runBetweenMatches, () => { /* (failed) */ });
   }
   return shared;
+}
+
+/**
+ * v0.3.78 (Joshua: "I want Live to run across menu and games"): between matches (menus, loading, results) nobody
+ * borrows her live body, so it is stepped here, LIVE_HZ times a second, her baby and springs going on as in a match;
+ * its readings are let go (a match reads its own once it borrows it). Not while the page is hidden.
+ */
+let borrowed = 0;
+function runBetweenMatches(body: LiveBody): void {
+  let last = performance.now(), owed = 0;
+  const tick = (now: number) => {
+    const dt = Math.min(0.25, (now - last) / 1000); last = now;
+    if (!borrowed && !document.hidden) {
+      owed += dt;
+      if (owed >= 1 / LIVE_HZ) { body.step(Math.min(owed, 0.1)); body.takeShape(); owed = 0; }
+    } else owed = 0;
+    requestAnimationFrame(tick);
+  };
+  requestAnimationFrame(tick);
 }

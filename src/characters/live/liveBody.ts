@@ -62,6 +62,8 @@ export interface LiveBody {
   kicking(): number;
   setBelly(percent: number): void;
   setPregnant(on: boolean): void;
+  /** v0.3.78 read her shape again soon (a match borrowing the kept live body already in her look) */
+  readAgain(): void;
   /** Her points at her base (0 %, pregnancy off): what each later reading is measured against. */
   readonly pointsAtBase: Float32Array;
   /** Her body-shape weights at her base, as THIS builder has them (what each later weight is measured against). */
@@ -217,6 +219,7 @@ export async function openLiveBody(renderer: THREE.WebGLRenderer, belly: number,
     kicking(): number { let n = 0; for (const k of kickAt) if (k.w > 0) n++; return n; },
     setBelly(percent: number): void { const b = Math.max(0, Math.min(200, Math.round(Number(percent) || 0))); if (b !== wantBelly) { wantBelly = b; stillFor = 0; } },
     setPregnant(on: boolean): void { wantPregnant = on; },
+    readAgain(): void { readSoon(); },
     dispose(): void { if (!disposed) { disposed = true; room.dispose(); } },
   };
 }
