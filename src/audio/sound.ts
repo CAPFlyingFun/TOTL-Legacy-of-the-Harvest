@@ -111,18 +111,60 @@ class GameSound {
     }
   }
 
-  /** The first tap / key: play through the silent switch, start the audio, load the sounds. Safe to call again. */
+  /** The first tap / key: play through the silent switch, start the audio, load the sounds. Safe to call again
+   *  (every tap calls it: it also wakes the sound if it stopped). */
   unlock(): void {
     this.playThroughSilentSwitch();
-    if (this.ctx) { if (this.ctx.state === 'suspended' && !document.hidden) void this.ctx.resume(); return; }
-    const C = window.AudioContext || (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
-    if (!C) return;   // (no Web Audio: the game is simply quiet)
-    try { this.ctx = new C(); } catch { return; }
-    this.sfxBus = this.ctx.createGain(); this.sfxBus.gain.value = this.vol.sfx; this.sfxBus.connect(this.ctx.destination);
-    this.musicBus = this.ctx.createGain(); this.musicBus.gain.value = this.vol.music; this.musicBus.connect(this.ctx.destination);
-    void this.ctx.resume();
+    this.rebuilds = 0;   // (a tap: the sound may be made again once more if it will not wake)
+    if (this.ctx) { this.heal(); return; }
+    if (!this.makeContext()) return;
     void this.loadAll();
   }
+
+  private makeContext(): boolean {
+    const C = window.AudioContext || (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+    if (!C) return false;   // (no Web Audio: the game is simply quiet)
+    let ctx: AudioContext;
+    try { ctx = new C(); } catch { return false; }
+    this.ctx = ctx;
+    this.sfxBus = ctx.createGain(); this.sfxBus.gain.value = this.vol.sfx; this.sfxBus.connect(ctx.destination);
+    this.musicBus = ctx.createGain(); this.musicBus.gain.value = this.vol.music; this.musicBus.connect(ctx.destination);
+    // v0.3.79: if it stops by itself (earbuds unplugged or a loose plug: iOS interrupts it), it is woken again
+    ctx.onstatechange = () => { if (this.ctx === ctx && ctx.state !== 'running') this.heal(); };
+    void ctx.resume();
+    return true;
+  }
+
+  /**
+   * v0.3.79 (Joshua: earbuds with a loose plug disconnected and ALL sound stopped, even from the phone, until the game
+   * was restarted): when the sound has stopped while the game is in front (iOS 'interrupted' or 'suspended' after the
+   * audio route changes), it is resumed, which plays on whatever the phone now uses (its own speaker when the earbuds
+   * are gone). If it won't come back within a second, a NEW audio context is made (the sounds already loaded are kept;
+   * loops start again as the game asks for them), and the silent-switch playback started again.
+   */
+  heal(): void {
+    const ctx = this.ctx;
+    if (!ctx || document.hidden || this.backgrounded || ctx.state === 'running' || this.healing) return;
+    this.healing = true;
+    this.throughSwitch = this.throughSwitch && !!(navigator as Navigator & { audioSession?: unknown }).audioSession;
+    this.playThroughSilentSwitch();
+    void ctx.resume().catch(() => { /* (checked below) */ });
+    setTimeout(() => {
+      this.healing = false;
+      if (this.ctx !== ctx || ctx.state === 'running' || document.hidden || this.backgrounded) return;
+      if (this.rebuilds >= 1) return;   // (made again once already: the next tap tries again, as a phone may want a tap)
+      this.rebuilds++;
+      for (const l of this.loops.values()) { try { l.src.stop(); } catch { /* stopped */ } }
+      this.loops.clear();
+      ctx.onstatechange = null;
+      void ctx.close().catch(() => { /* (gone already) */ });
+      this.ctx = null;
+      this.makeContext();
+    }, 1000);
+  }
+  private healing = false;
+  private rebuilds = 0;
+  private backgrounded = false;
 
   private playThroughSilentSwitch(): void {
     if (this.throughSwitch) return;
@@ -135,6 +177,8 @@ class GameSound {
       const el = document.createElement('audio');
       el.src = silentWav(); el.loop = true;
       el.setAttribute('playsinline', ''); el.setAttribute('x-webkit-airplay', 'deny');
+      // (iOS pauses it when earbuds are unplugged: started again on the next tap or heal)
+      el.addEventListener('pause', () => { if (!this.backgrounded) this.throughSwitch = false; });
       this.silentEl = el;
     }
     void this.silentEl.play().then(() => { this.throughSwitch = true; }, () => { /* before a tap: tried again on the next */ });
@@ -155,8 +199,9 @@ class GameSound {
 
   /** Background: everything paused (and resumed on coming back). */
   pause(on: boolean): void {
+    this.backgrounded = on;
     if (!this.ctx) return;
-    if (on) void this.ctx.suspend(); else void this.ctx.resume();
+    if (on) void this.ctx.suspend(); else { void this.ctx.resume(); setTimeout(() => this.heal(), 300); }
   }
 
   /** Play one sound at `level` (0-1, times its own level). Skipped when it would crowd (SOUNDS' gap / most). */
@@ -221,4 +266,7 @@ export function setupSound(settings: () => { sfx?: unknown; music?: unknown }): 
     if (d?.type === 'setting' && (d.payload?.key === 'sfx' || d.payload?.key === 'music')) apply();
   });
   document.addEventListener('visibilitychange', () => sound.pause(document.hidden));
+  // v0.3.79: earbuds or speakers plugged in or out: the sound is checked and woken on the phone's own speaker
+  try { navigator.mediaDevices?.addEventListener?.('devicechange', () => setTimeout(() => sound.heal(), 300)); } catch { /* (not offered) */ }
+  setInterval(() => sound.heal(), 2000);   // (and a check every 2 s, for a route change no event tells of)
 }
