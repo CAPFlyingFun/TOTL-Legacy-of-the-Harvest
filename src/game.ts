@@ -778,6 +778,18 @@ export class Game {
     hud.classList.toggle('warn', warn);
     hud.setAttribute('aria-label', reloading ? 'Reloading' : empty ? 'Empty: go to a reload table' : `Ammo ${w.ammo} of ${w.magazine}.`);
     (hud as HTMLButtonElement).disabled = m.mode !== 'manual';
+    // v0.3.86 (Joshua: "replace that box with the ammo amount"): the corner label (it said LIVE ARENA) shows your own
+    // ammo in every mode and camera; only yours (the ring round each character stays)
+    const label = document.getElementById('arena-label');
+    if (label) {
+      label.classList.add('ammo-label');
+      label.classList.toggle('reloading', reloading); label.classList.toggle('crit', crit); label.classList.toggle('warn', warn);
+      const pct = w.unlimited ? 100 : atTable || w.reloading ? p * 100 : w.ammo / w.magazine * 100;
+      const words = w.unlimited ? `${fruit} AMMO ∞` : atTable ? `${fruit} RELOADING ${Math.round(p * 100)}%`
+        : w.reloading ? `RELOADING ${w.reloadLeft.toFixed(1)}s` : empty ? `${fruit} EMPTY · GO TO A TABLE` : `${fruit} AMMO ${w.ammo} / ${w.magazine}`;
+      label.innerHTML = `<span class="ammo-words"></span><i class="ammo-mini"><s style="width:${pct.toFixed(0)}%"></s></i>`;
+      (label.querySelector('.ammo-words') as HTMLElement).textContent = words;
+    }
   }
 
   private ensureAmmoHud(): HTMLElement {

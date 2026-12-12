@@ -1077,6 +1077,7 @@
    // Labels that differ between the demo mock and the live engine
    function setBattleChrome() {
     let live = source === 'real';
+    $('#arena-label').classList.remove('ammo-label', 'warn', 'crit', 'reloading');   // (v0.3.86: a match puts your ammo here)
     $('#arena-label').textContent = live ? 'LIVE ARENA' : 'MOCK BATTLE · NO AI';
     $('#arena-wrap').classList.toggle('live', live); // shows the Three.js canvas
     $('#view-toggle').classList.toggle('hidden', !live);

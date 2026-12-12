@@ -2916,6 +2916,16 @@
    pointer-events: none !important
   }
 
+  /* v0.3.86 your ammo in the arena's corner (it said LIVE ARENA) */
+  .arena-label.ammo-label { font-size: 11px; font-weight: 700; letter-spacing: .04em; padding: 5px 8px 6px; color: #e8f6ff; min-width: 118px }
+  .arena-label.ammo-label .ammo-mini { display: block; height: 3px; margin-top: 4px; background: #ffffff22; border-radius: 2px; overflow: hidden }
+  .arena-label.ammo-label .ammo-mini s { display: block; height: 100%; background: #3fd0ff; transition: width .15s }
+  .arena-label.ammo-label.warn { border-color: #e8c341; color: #ffe27a }
+  .arena-label.ammo-label.warn .ammo-mini s { background: #e8c341 }
+  .arena-label.ammo-label.crit { border-color: #ff5a5a; color: #ff9b9b }
+  .arena-label.ammo-label.crit .ammo-mini s { background: #ff5a5a }
+  .arena-label.ammo-label.reloading .ammo-mini s { background: #8fe36b }
+
   .arena-wrap.hud-editing .map-tools,
   .arena-wrap.hud-editing .arena-label {
    visibility: hidden
