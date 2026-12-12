@@ -24,6 +24,9 @@ export interface Tuning {
   turnStand: number;      // v0.3.82 Auto's car steering: degrees a second it turns standing / very slow…
   turnWalk: number;       // …at half its speed…
   turnFull: number;       // …and at full speed (wide arcs); between them, blended by its speed now
+  stayMin: number;        // v0.3.83 Auto: once it gets where it was walking, it stays and paints that area at least…
+  stayMax: number;        // …and at most this long (s, random between) before walking somewhere new
+  playMin: number;        // v0.3.83 the coach keeps a play at least this long (s)
 }
 
 export const TUNING_DEFAULTS: Tuning = {
@@ -33,7 +36,7 @@ export const TUNING_DEFAULTS: Tuning = {
   preferMax: 12,
   advanceBeyond: 16,
   retargetEvery: 0.2,
-  thinkEvery: 5,
+  thinkEvery: 8,
   roamChance: 0.03,
   accelTime: 0.15,
   stopTime: 0.15,
@@ -46,7 +49,10 @@ export const TUNING_DEFAULTS: Tuning = {
   avoidStrength: 1,
   turnStand: 180,
   turnWalk: 120,
-  turnFull: 60
+  turnFull: 60,
+  stayMin: 10,
+  stayMax: 15,
+  playMin: 12
 };
 
 const KEY = 'tovl-tuning';

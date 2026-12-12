@@ -230,7 +230,8 @@ export class Commander {
     if (engage) goal = Math.atan2(t!.x - c.x, -(t!.y - c.y));
     else if (want !== null) {
       const e = wrapA(want - h);
-      if (Math.abs(e) > DRIVE.reverseFromDeg * Math.PI / 180) { goal = wrapA(want + Math.PI); sign = -1; } else goal = want;
+      // (v0.3.83: on the way to a reload table it always turns and walks there forward)
+      if (Math.abs(e) > DRIVE.reverseFromDeg * Math.PI / 180 && this.table.phase !== 'going') { goal = wrapA(want + Math.PI); sign = -1; } else goal = want;
     }
     // (just turned along a wall: she keeps that heading a moment and drives on along it, or she turned back into it)
     if (this.alongWall > 0) { this.alongWall -= dt; if (!engage && want !== null) { const k = ml * (sign < 0 ? DRIVE.reverseSpeed : 1); return [Math.sin(h) * sign * k, -Math.cos(h) * sign * k]; } }

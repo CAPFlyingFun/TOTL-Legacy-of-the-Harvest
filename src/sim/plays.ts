@@ -65,8 +65,7 @@ export interface PlayCall {
 
 /** Re-read the game this often (s). */
 const COACH_EVERY = 0.5;
-/** A called play lasts at least this long (s), unless it stops making sense or a fast break opens. */
-const PLAY_MIN_SECONDS = 5;
+// (v0.3.83: a play's least time is TUNING.playMin, Developer menu; it was PLAY_MIN_SECONDS 5)
 /** Same commitment rule as the movement brain. */
 const SWITCH_RATIO = 1.3, SWITCH_MARGIN = 8;
 /** "Late in the match" = this share of the time left or less. */
@@ -133,7 +132,7 @@ export class Coach {
       for (const p of PLAYS) if (sc[p] > sc[best]) best = p;
       next = this.play;
       const cur = sc[this.play];
-      const tooSoon = m.elapsed - this.since < PLAY_MIN_SECONDS;
+      const tooSoon = m.elapsed - this.since < TUNING.playMin;   // (v0.3.83: Developer menu, was PLAY_MIN_SECONDS 5)
       if (cur <= 0) next = best;                                            // current play no longer makes sense
       else if (best === 'fastbreak' && this.play !== 'fastbreak') next = best;   // an opening: take it now
       else if (!tooSoon && sc[best] >= cur * SWITCH_RATIO + SWITCH_MARGIN) next = best;

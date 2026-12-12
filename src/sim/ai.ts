@@ -104,6 +104,10 @@ export class AIController {
   private roamTile = -1;
   private roamGoal: { x: number; y: number } | null = null;
   private rand(m: Match): number { return m.rand(); }
+  /** v0.3.83 match time until which it keeps working the area it walked to (no new roam or play walk) */
+  private stayUntil = -1;
+  /** (tests, Developer menu) still working the area it walked to */
+  staying(m: Match): boolean { return m.elapsed < this.stayUntil; }
   private farTimer = 0;
   private move: Pt = { x: 0, y: 0 };
   /** v0.3.23: this brain's own smooth-random source (seeded from the match). */
@@ -120,7 +124,7 @@ export class AIController {
       strength: o.strength ?? TUNING.avoidStrength
     };
   }
-  private resetRest(): void { this.avoidDir = null; this.roamTile = -1; this.roamGoal = null; this.far = null; this.farTimer = 0; this.target = null; this.kind = null; this.targetTile = -1; this.targetUid = 0; this.modeHold = 0; this.timer = 0; this.thinkLeft = 0; this.way = null; this.state = 'hold'; this.move = { x: 0, y: 0 }; }
+  private resetRest(): void { this.stayUntil = -1; this.avoidDir = null; this.roamTile = -1; this.roamGoal = null; this.far = null; this.farTimer = 0; this.target = null; this.kind = null; this.targetTile = -1; this.targetUid = 0; this.modeHold = 0; this.timer = 0; this.thinkLeft = 0; this.way = null; this.state = 'hold'; this.move = { x: 0, y: 0 }; }
 
   think(m: Match, me: Commander, dt: number, canMove: boolean): AIOutput {
     this.paint.tick(m, dt);
@@ -138,7 +142,9 @@ export class AIController {
       // (the rules still decide at once: paint under its feet, a switch between painting and units (its own hold:
       //  CONFIG.targeting.holdSeconds, and the role's shot share), and a new play the coach calls)
       const switched = !!prev.kind && !!this.kind && (prev.kind === 'equip') !== (this.kind === 'equip');
-      const due = this.thinkLeft <= 0 || TUNING.thinkEvery <= 0 || this.kind === 'rescue' || prev.kind === 'rescue' || switched || this.coach.since !== play;
+      // (v0.3.83: a new play no longer forces a new target at once: it waits for the next decision like anything else)
+      const due = this.thinkLeft <= 0 || TUNING.thinkEvery <= 0 || this.kind === 'rescue' || prev.kind === 'rescue' || switched;
+      void play;
       if (due) { if (this.kind !== prev.kind || this.targetTile !== prev.tile || this.targetUid !== prev.uid) this.decided(me); }
       else if (prev.kind && prev.target) {
         if (this.stillGood(m, me, prev.kind, prev.tile, prev.uid)) this.hold(prev);
@@ -300,7 +306,7 @@ export class AIController {
       if (!canMove) this.roamTile = -1;
       else {
         if (this.roamTile >= 0 && m.grid.owner[this.roamTile] === me.team) this.roamTile = -1;   // that spot got painted
-        if (this.roamTile < 0 && !keepCur && this.rand(m) < TUNING.roamChance)
+        if (this.roamTile < 0 && !keepCur && !this.staying(m) && this.rand(m) < TUNING.roamChance)
           this.roamTile = m.randomFrontTile(me.team, c.x, c.y, 300);
       }
       if (canMove && this.roamTile >= 0 && m.grid.owner[this.roamTile] !== me.team) {
@@ -349,10 +355,12 @@ export class AIController {
     if (near < minD) sc.back = 60 + (minD - near) * 10;
     else if (prevState === 'back' && near < Math.min(minD + 2, TUNING.preferMax)) sc.back = 40;   // a little extra room
     if (this.roamGoal) sc.roam = 55;
+    const stay = this.staying(m);   // v0.3.83 working the area it walked to: no new walk unless it must
     // the play wants us over there: walk until it's within shooting distance
     // (preferMax), then stop and paint — never all the way onto the front edge
     if (goal && goalD > TUNING.preferMax + 3) sc.play = 52;
     else if (goal && prevState === 'play' && goalD > TUNING.preferMax) sc.play = 40;   // finish getting there
+    if (stay) { sc.play = 0; sc.roam = 0; if (this.kind) sc.advance = 0; }   // (nothing to shoot here at all: it still goes to find some)
     // v0.3.25 tactical avoidance, airplane style (Joshua's airplane/burger system):
     // the closer an enemy unit gets, the harder it steers away.
     //   avoidUntil..avoidStart: SOFT zone — a gentle nudge away is blended into
@@ -395,6 +403,13 @@ export class AIController {
         st = 'hold'; this.stuckAt = m.elapsed;   // (the coach hears about it: cut-through)
       }
     } else { this.bestDist = Infinity; this.stuckSince = m.elapsed; }
+    // v0.3.83 (Joshua: "as soon as it got to a target it changed and it should keep moving in that same area"): arrived
+    // where it was walking (it stops walking there to paint), it stays and works that area for stayMin..stayMax s
+    const walking = (x: string) => x === 'roam' || x === 'advance' || x === 'play';
+    if (walking(prevState) && st === 'hold') {
+      const lo = Math.min(TUNING.stayMin, TUNING.stayMax), hi = Math.max(TUNING.stayMin, TUNING.stayMax);
+      this.stayUntil = m.elapsed + lo + (hi - lo) * this.rand(m);
+    }
     this.state = st;
     if (this.state === 'advance' && (this.target || this.far || frontPt)) {
       const goal = this.kind === 'tile' && this.target ? this.target : this.far ?? frontPt!;

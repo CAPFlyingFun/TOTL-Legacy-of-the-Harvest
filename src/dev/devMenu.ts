@@ -447,7 +447,10 @@ export class DevMenu {
       ['avoidStrength', 'Avoid: strength (0–2)', 0, 2, 0.1],
       ['turnStand', 'Auto turn speed standing (°/s) — v0.3.82', 10, 720, 10],
       ['turnWalk', 'Auto turn speed at half speed (°/s)', 10, 720, 10],
-      ['turnFull', 'Auto turn speed at full speed (°/s)', 10, 720, 10]
+      ['turnFull', 'Auto turn speed at full speed (°/s)', 10, 720, 10],
+      ['stayMin', 'Auto stays in an area at least (s) — v0.3.83', 0, 60, 1],
+      ['stayMax', 'Auto stays in an area at most (s)', 0, 60, 1],
+      ['playMin', 'Coach keeps a play at least (s)', 0, 60, 1]
     ];
     const val = (k: string) => TUNING[k as keyof Tuning];
     this.$('#dev-tune').innerHTML = rows.map(([k, label, min, max, step]) =>

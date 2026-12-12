@@ -69,4 +69,46 @@ describe('Auto drives like a car', () => {
     for (t = 0; t < 30; t += DT) m.update(DT);
     expect(c.weapon.ammo).toBeLessThan(before);   // it turned to targets and fired
   });
+
+  it('walks to a reload table forward, never backing up', () => {
+    for (const seed of [1, 2, 3, 4]) {
+      const m = new Match({ mode: 'auto', bot: true, seed });
+      const was = m.commanders.map(c => ({ x: c.entity.x, y: c.entity.y }));
+      let back = 0, fwd = 0;
+      for (let i = 0; i < 90 * 30; i++) {
+        m.update(DT);
+        m.commanders.forEach((c, k) => {
+          const dx = c.entity.x - was[k].x, dy = c.entity.y - was[k].y;
+          if (c.table.phase === 'going' && c.moving && c.heading !== null && Math.hypot(dx, dy) > 0.5) {
+            if (Math.abs(wrap(Math.atan2(dx, -dy) - c.heading)) > Math.PI / 2) back++; else fwd++;
+          }
+          was[k] = { x: c.entity.x, y: c.entity.y };
+        });
+      }
+      expect(fwd).toBeGreaterThan(0);
+      expect(back).toBe(0);
+    }
+  });
+});
+
+describe('Auto works an area before walking somewhere new (v0.3.83)', () => {
+  it('once it gets where it was walking, it stays (no new roam or play walk) for at least stayMin', () => {
+    DRIVE.on = true;
+    let arrivals = 0;
+    for (const seed of [1, 2, 3]) {
+      const m = new Match({ mode: 'auto', bot: true, seed });
+      const ai = m.commanders.map(c => (c as unknown as { ai: { state: string; staying(m: Match): boolean } }).ai);
+      const since = m.commanders.map(() => -1);
+      for (let i = 0; i < 90 * 30; i++) {
+        m.update(DT);
+        ai.forEach((a, k) => {
+          if (a.staying(m) && since[k] < 0) { since[k] = m.elapsed; arrivals++; }
+          if (!a.staying(m)) since[k] = -1;
+          if (since[k] >= 0 && m.elapsed - since[k] < TUNING.stayMin - 0.1) expect(['roam', 'play']).not.toContain(a.state);
+        });
+      }
+    }
+    DRIVE.on = false;
+    expect(arrivals).toBeGreaterThan(0);
+  });
 });
