@@ -625,6 +625,11 @@ export class HumanCharacter {
   update(f: HumanFrame): void {
     const dt = Math.max(1e-4, f.dt);
     this.frameDt = dt;
+    // v0.3.76 (Joshua) AT A RELOAD TABLE WITH A LARGER BELLY: she turns side-on, up to 45 degrees, her right hip to the
+    //   table (her belly points away from the stands), and handles the gun with her right hand only (holdWeapon lets
+    //   her left go). It eases in with the gun going onto its stand and out as she lifts it (last frame's blend).
+    this.tableSide = f.table ? TABLE_SIDE.turnDeg * Math.PI / 180 * this.tableBellyK() * this.tableBlend : 0;
+    if (this.tableSide) f = { ...f, aim: f.aim - this.tableSide };   // (turning left brings her right side forward)
     // ---- 1) speed and the way it moves
     // v0.3.60 HER FEET DRIVE HER (Joshua: "like a real person is moved around by the legs"): she is DRAWN where her own
     //   steps take her, a few centimetres behind where the game has her at most: setting off she steps first, stopping
@@ -885,6 +890,13 @@ export class HumanCharacter {
     this.weapon.updateMatrixWorld(true);
   }
 
+  /** v0.3.76 how far she is turned side-on at a reload table this frame (radians) */
+  private tableSide = 0;
+  /** v0.3.76 how big a belly counts for turning side-on at a table (0: none or small … 1: big) */
+  private tableBellyK(): number {
+    if (!this.look.pregnant) return 0;
+    return Math.max(0, Math.min(1, (this.look.belly - TABLE_SIDE.fromBelly) / (TABLE_SIDE.fullBelly - TABLE_SIDE.fromBelly)));
+  }
   /** v0.3.75 how much the gun is on the table (0..1), and where (room units) */
   private tableBlend = 0;
   private readonly tablePos = new THREE.Vector3();
@@ -977,8 +989,9 @@ export class HumanCharacter {
       this.layTouch('L', lPoint, lTurn, lPole, onBelly);
       this.curl('L', onBelly > 0.5 ? BELLY_HOLD : this.def.left);
     } else {
-      this.reachHand('L', lPoint, lTurn, lPole);
-      this.curl('L', reload !== null ? MAG_HOLD : this.def.left);
+      // (v0.3.76: side-on at a reload table with a big belly, her left hand lets go: the stand holds the gun)
+      const free = this.tableBlend > TABLE_SIDE.letGoAbove && this.tableBellyK() >= TABLE_SIDE.oneHandFrom;
+      if (!free) { this.reachHand('L', lPoint, lTurn, lPole); this.curl('L', reload !== null ? MAG_HOLD : this.def.left); }
     }
 
     // the magazine: in her hand while she carries it, else in its well
@@ -1542,6 +1555,9 @@ const TOUCH_THUMB_LIFT = (18 * Math.PI) / 180;
 /** how far in from her palm's skin a hand's contact point is (library.ts lays it 2.5 cm out from her palm's bones) */
 const PALM_SKIN = 0.013;
 const BELLY_HOLD: HandHold = { n: [0, 1, 0], d: [0, 0, 1], curl: { index: [3, 0, 0], fingers: [4, 2, 0], thumb: [0, 0, 0] } };
+/** v0.3.76 (Joshua) side-on at a reload table with a larger belly: the turn at a big belly, the belly it starts and is
+ *  full at (0-200), from how big a belly her left hand lets go, and from how far onto the stand the gun is */
+const TABLE_SIDE = { turnDeg: 45, fromBelly: 80, fullBelly: 160, oneHandFrom: 0.5, letGoAbove: 0.6 };
 /** v0.3.76 her lean at a reload table: degrees at each spine bone (about 9 in all: the gun stands tall, at her chest) */
 const TABLE_LEAN: [string, number][] = [['spine', 4], ['spine2', 3], ['chest', 2]];
 /** v0.3.74 how far the clip slides down out of its slot before it turns into her hand (weapon metres) */
