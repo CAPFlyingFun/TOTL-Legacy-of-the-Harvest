@@ -48,6 +48,8 @@ export interface LiveShape {
   readonly pregnant: boolean;
   readonly weights: Readonly<Record<string, number>>;
   readonly points: Float32Array;
+  /** v0.3.77 how far her womb pushes her navel out now (the builder's navelSoft `out`: 0 none .. 1 all of it) */
+  readonly navelOut?: number;
 }
 
 export interface LiveBody {
@@ -149,7 +151,7 @@ export async function openLiveBody(renderer: THREE.WebGLRenderer, belly: number,
     // Its resting push is read here as the builder's own CPU readers read it (`jiggleAt`'s `push`), her springs left out.
     const jig = jiggleOf(body);
     if (jig && jig.push.length >= position.count * 3) { const q = jig.push; for (let i = 0; i < position.count * 3; i++) points[i] += q[i]; }
-    return { belly, pregnant, weights, points };
+    return { belly, pregnant, weights, points, navelOut: navel?.out.value ?? 0 };
   };
   // (her skin's own points are in her body file's units, metres: the room scales her model by 100 to its centimetres,
   //  not her points; mary-live.glb's `toExport` was measured from these very points)

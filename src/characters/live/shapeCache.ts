@@ -5,6 +5,7 @@
 // drawn body's points and normals at that belly are kept here (about 0.8 MB a belly). The next match with that belly
 // takes them straight from here: no Character Builder to open for a frozen character, and your own character is in
 // her exact shape from the very first frame while her live body opens.
+// (v0.3.77 shape-v2: her navel now taken from the live body as it is: shapes kept before are made again.)
 // Kept in the browser's store `totl-shapes`; keyed by her body file's fingerprint and the builder's version, so a new
 // body file or builder makes them again by themselves.
 // ------------------------------------------------------------
@@ -23,7 +24,7 @@ function keyOf(belly: number, pregnant: boolean): string {
   let v = 'dev';
   try { v = typeof __CCBS_VERSION__ === 'string' ? __CCBS_VERSION__ : 'dev'; } catch { /* (tests) */ }
   const rev = characterUrl('', 'mary-live.glb').split('?r=')[1] ?? 'none';
-  return `shape-v1/${rev}/${v}/${Math.round(belly)}-${pregnant ? 'p' : 'n'}`;
+  return `shape-v2/${rev}/${v}/${Math.round(belly)}-${pregnant ? 'p' : 'n'}`;
 }
 const urlOf = (key: string): string => new URL(`__totl-shapes/${key}`, location.href).href;
 

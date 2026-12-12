@@ -15,11 +15,18 @@
 import * as THREE from 'three';
 import { takeBodyShapes, type TotlBodyShapes, type TotlInstance, type TotlLiveMeta } from '../export/totlCharacters';
 import type { LiveShape } from './liveBody';
+import { bellyWeights } from '../humanMath';
 
 /** How many kicks at once (the builder's KICKS; kept here so the light code needs none of the builder's). */
 export const LIVE_KICKS = 3;
 /** How many times the live body's own point moves are smoothed over her skin (each time: the mean with her neighbours). */
 export const LIVE_MOVE_SMOOTHING = 4;
+/**
+ * v0.3.77 HER NAVEL ON THE LIVE BELLY: round her navel (all of it within `full`, fading out by `fade`; her body file's
+ * units, about metres) her points take her own keys' shape (mary.glb's approved outie, by how far her womb pushes it in
+ * the live body), set where the live body has the skin just outside it (out to `ring`).
+ */
+export const NAVEL_LIVE = { full: 0.014, fade: 0.03, ring: 0.045 };
 
 interface KeyShape { points: Uint32Array; moves: Float32Array; turns: Float32Array }
 
@@ -124,6 +131,66 @@ export class LiveSkin {
     this.matched = { found: r.found, of: this.base.length / 3 }; this.missed = r.missed ?? [];
   }
 
+  /**
+   * v0.3.77 HER NAVEL OUT WHEN PREGNANT (Joshua: "her bellybutton when pregnant is on isn't showing as an outie, but an
+   * innie like the pregnancy on/off didn't take effect"). The live skin's navel push is a small shape (2 cm across) on
+   * a skin much finer than hers, and the live skin at its base stands well in front of her navel (its points there link
+   * to skin 16 cm away): followed point by point and smoothed, the push came out as a few millimetres on her dimple, an
+   * innie still. So round her navel she takes her own keys' shape (the light model's outie, as the character preview
+   * shows it; her pregnancy keys times the live body's own push), set on the live belly where the skin just outside it is.
+   */
+  private navel: { v: Uint32Array; k: Float32Array; ring: Uint32Array; keys: Map<string, Float32Array> } | null = null;
+  /** (tests) her navel's centre point (the one her pregnancy keys push out furthest), -1 if she has none */
+  navelCentre = -1;
+  /** (tests) how far her navel was pushed out at the last live reading (0..1) */
+  navelOut = 0;
+  private navelOnBelly(D: Float32Array, A: Float32Array, shape: LiveShape): void {
+    const nf = (this.navel ??= this.findNavel());
+    const nv = nf.v.length, nr = nf.ring.length;
+    if (!nv || !nr) return;
+    const out = shape.pregnant ? Math.max(0, Math.min(1.2, shape.navelOut ?? 1)) : 0;
+    this.navelOut = out;
+    // her shape there as her own keys lay it (`layKeys`: her base, her belly keys, her pregnancy keys times the push)
+    const all = [...nf.v, ...nf.ring], K = new Float32Array(all.length * 3), B = this.base;
+    all.forEach((p, i) => { K[i * 3] = B[p * 3]; K[i * 3 + 1] = B[p * 3 + 1]; K[i * 3 + 2] = B[p * 3 + 2]; });
+    const bellies = [...nf.keys.keys()].filter((n) => n.startsWith('belly_')).map((n) => Number(n.slice(6))).sort((x, y) => x - y);
+    for (const { key, weight } of bellyWeights(bellies, shape.belly)) {
+      const bm = nf.keys.get(`belly_${key}`), pm = nf.keys.get(`pregnant_${key}`);
+      for (let i = 0; i < K.length; i++) K[i] += weight * ((bm ? bm[i] : 0) + (pm ? out * pm[i] : 0));
+    }
+    // ...set on her live belly: the skin just outside her navel where the live body has it, her navel the keys' shape
+    const ringK = [0, 0, 0], ringNow = [0, 0, 0];
+    for (let i = 0; i < nr; i++) { const p = nf.ring[i]; for (let c = 0; c < 3; c++) { ringK[c] += K[(nv + i) * 3 + c] / nr; ringNow[c] += (A[p * 3 + c] + D[p * 3 + c]) / nr; } }
+    for (let i = 0; i < nv; i++) {
+      const p = nf.v[i], k = nf.k[i];
+      for (let c = 0; c < 3; c++) { const want = K[i * 3 + c] - ringK[c] + ringNow[c] - A[p * 3 + c]; D[p * 3 + c] = (1 - k) * D[p * 3 + c] + k * want; }
+    }
+  }
+  private findNavel(): { v: Uint32Array; k: Float32Array; ring: Uint32Array; keys: Map<string, Float32Array> } {
+    const keys = new Map<string, Float32Array>(), none = { v: new Uint32Array(0), k: new Float32Array(0), ring: new Uint32Array(0), keys };
+    const centreKey = this.keys.get('pregnant_100') ?? this.keys.get('pregnant_200');
+    if (!centreKey) return none;
+    let big = 0, c0 = -1;
+    for (let i = 0; i < centreKey.points.length; i++) { const m = Math.hypot(centreKey.moves[i * 3], centreKey.moves[i * 3 + 1], centreKey.moves[i * 3 + 2]); if (m > big) { big = m; c0 = centreKey.points[i]; } }
+    if (c0 < 0) return none;
+    this.navelCentre = c0;
+    const B = this.base, cx = B[c0 * 3], cy = B[c0 * 3 + 1], cz = B[c0 * 3 + 2];
+    const v: number[] = [], k: number[] = [], ring: number[] = [];
+    for (let p = 0; p < B.length / 3; p++) {
+      const d = Math.hypot(B[p * 3] - cx, B[p * 3 + 1] - cy, B[p * 3 + 2] - cz);
+      if (d < NAVEL_LIVE.fade) { const t = d <= NAVEL_LIVE.full ? 1 : 1 - (d - NAVEL_LIVE.full) / (NAVEL_LIVE.fade - NAVEL_LIVE.full); v.push(p); k.push(t * t * (3 - 2 * t)); }
+      else if (d < NAVEL_LIVE.ring) ring.push(p);
+    }
+    // each belly and pregnancy key's moves at those points (her navel's first, then the ring's)
+    const all = [...v, ...ring], where = new Map<number, number>(); all.forEach((p, i) => where.set(p, i));
+    for (const [name, s] of this.keys) {
+      const mv = new Float32Array(all.length * 3);
+      for (let i = 0; i < s.points.length; i++) { const at = where.get(s.points[i]); if (at === undefined) continue; mv[at * 3] = s.moves[i * 3]; mv[at * 3 + 1] = s.moves[i * 3 + 1]; mv[at * 3 + 2] = s.moves[i * 3 + 2]; }
+      keys.set(name, mv);
+    }
+    return { v: Uint32Array.from(v), k: Float32Array.from(k), ring: Uint32Array.from(ring), keys };
+  }
+
   /** A settled reading of her live body: her exact shape. */
   applyLive(shape: LiveShape, pointsAtBase: Float32Array, weightsAtBase: Readonly<Record<string, number>>, linker: (P: Float32Array, N: Float32Array) => { at: Uint32Array; w: Float32Array; found: number; missed?: number[] }): void {
     this.remap(linker);
@@ -148,6 +215,7 @@ export class LiveSkin {
     // (the moves smoothed a little over her skin: her body is a coarser mesh than the live skin, and a move followed point
     //  by point left small dents between neighbours -- a lumpy shine over her hips)
     this.smoothMoves(D, LIVE_MOVE_SMOOTHING);
+    this.navelOnBelly(D, A, shape);
     for (let i = 0; i < A.length; i++) A[i] += D[i];
     P.needsUpdate = true;
     this.relight();
