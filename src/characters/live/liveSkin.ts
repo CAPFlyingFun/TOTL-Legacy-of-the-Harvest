@@ -26,7 +26,7 @@ export const LIVE_MOVE_SMOOTHING = 4;
  * units, about metres) her points take her own keys' shape (mary.glb's approved outie, by how far her womb pushes it in
  * the live body), set where the live body has the skin just outside it (out to `ring`).
  */
-export const NAVEL_LIVE = { full: 0.014, fade: 0.03, ring: 0.045 };
+export const NAVEL_LIVE = { full: 0.014, fade: 0.03, ring: 0.045, fillSteps: 300 };
 
 interface KeyShape { points: Uint32Array; moves: Float32Array; turns: Float32Array }
 
@@ -158,13 +158,66 @@ export class LiveSkin {
       const bm = nf.keys.get(`belly_${key}`), pm = nf.keys.get(`pregnant_${key}`);
       for (let i = 0; i < K.length; i++) K[i] += weight * ((bm ? bm[i] : 0) + (pm ? out * pm[i] : 0));
     }
-    // ...set on her live belly: the skin just outside her navel where the live body has it, her navel the keys' shape
-    const ringK = [0, 0, 0], ringNow = [0, 0, 0];
-    for (let i = 0; i < nr; i++) { const p = nf.ring[i]; for (let c = 0; c < 3; c++) { ringK[c] += K[(nv + i) * 3 + c] / nr; ringNow[c] += (A[p * 3 + c] + D[p * 3 + c]) / nr; } }
+    // ...set on her live belly. v0.3.77 set it by the mean of the skin round it, which left her belly's curve out: the
+    // keys' shape sat lower than the live belly towards its middle, a dip round the outie (Joshua: "it dips inwards
+    // first... from the front it looks inward"). Now both skins are filled in smoothly from the skin round her navel
+    // (the same fill for each, her mesh's own neighbours), and only what her keys' navel stands out from THEIR fill is
+    // laid on the live belly's fill: the live belly's own curve, rising straight up into her outie.
+    const fill = this.navelFill(nf), nowAt = (p: number, c: number) => A[p * 3 + c] + D[p * 3 + c];
+    if (!fill) return;
+    const live = fill.solve((p, c) => nowAt(p, c)), keys = fill.solve((p, c) => { const i = fill.at.get(p); return i === undefined ? NaN : K[i * 3 + c]; });
     for (let i = 0; i < nv; i++) {
-      const p = nf.v[i], k = nf.k[i];
-      for (let c = 0; c < 3; c++) { const want = K[i * 3 + c] - ringK[c] + ringNow[c] - A[p * 3 + c]; D[p * 3 + c] = (1 - k) * D[p * 3 + c] + k * want; }
+      const p = nf.v[i], k = nf.k[i], g = fill.slot[i];
+      for (let c = 0; c < 3; c++) {
+        const want = live[g * 3 + c] + (K[i * 3 + c] - keys[g * 3 + c]) - A[p * 3 + c];
+        D[p * 3 + c] = (1 - k) * D[p * 3 + c] + k * want;
+      }
     }
+  }
+  /**
+   * The smooth fill over her navel: her navel's places (copies of a point counted once) each the mean of its
+   * neighbours, the places just outside held where they are (`solve`: a value read at each outside point).
+   */
+  private navelFillCache: { slot: Int32Array; at: Map<number, number>; solve: (read: (p: number, c: number) => number) => Float32Array } | null = null;
+  private navelFill(nf: { v: Uint32Array; ring: Uint32Array }): { slot: Int32Array; at: Map<number, number>; solve: (read: (p: number, c: number) => number) => Float32Array } | null {
+    if (this.navelFillCache) return this.navelFillCache;
+    if (!this.weld || !this.ring) return null;
+    const { group } = this.weld, { start, list } = this.ring;
+    const inner = new Map<number, number>(), slot = new Int32Array(nf.v.length);
+    nf.v.forEach((p, i) => { const g = group[p]; if (!inner.has(g)) inner.set(g, inner.size); slot[i] = inner.get(g)!; });
+    // a point of each place (to read the outside places' values at), and her points' rows in K
+    const pointOf = new Map<number, number>(); for (let p = 0; p < group.length; p++) if (!pointOf.has(group[p])) pointOf.set(group[p], p);
+    const at = new Map<number, number>(); [...nf.v, ...nf.ring].forEach((p, i) => at.set(p, i));
+    // for the keys' values, an outside place is read at any of its copies that has a row in K
+    const rowPoint = new Map<number, number>(); for (const p of at.keys()) if (!rowPoint.has(group[p])) rowPoint.set(group[p], p);
+    const n = inner.size, gids = [...inner.keys()];
+    const solve = (read: (p: number, c: number) => number): Float32Array => {
+      const X = new Float32Array(n * 3), Y = new Float32Array(n * 3);
+      const outside = new Map<number, number[]>();
+      const valueOut = (q: number): number[] | null => {
+        if (outside.has(q)) return outside.get(q)!;
+        const p = rowPoint.get(q) ?? pointOf.get(q)!; const v = [read(p, 0), read(p, 1), read(p, 2)];
+        const ok = v.every((x) => Number.isFinite(x)) ? v : null; outside.set(q, ok as number[]); return ok;
+      };
+      // (start each inside place at the mean of the outside ones: it settles from there)
+      let ox = 0, oy = 0, oz = 0, on = 0;
+      gids.forEach((g) => { for (let k = start[g]; k < start[g + 1]; k++) { const q = list[k]; if (inner.has(q)) continue; const v = valueOut(q); if (v) { ox += v[0]; oy += v[1]; oz += v[2]; on++; } } });
+      for (let i = 0; i < n; i++) { X[i * 3] = ox / (on || 1); X[i * 3 + 1] = oy / (on || 1); X[i * 3 + 2] = oz / (on || 1); }
+      for (let it = 0; it < NAVEL_LIVE.fillSteps; it++) {
+        gids.forEach((g, i) => {
+          let x = 0, y = 0, z = 0, c = 0;
+          for (let k = start[g]; k < start[g + 1]; k++) {
+            const q = list[k], j = inner.get(q);
+            if (j !== undefined) { x += X[j * 3]; y += X[j * 3 + 1]; z += X[j * 3 + 2]; c++; }
+            else { const v = valueOut(q); if (v) { x += v[0]; y += v[1]; z += v[2]; c++; } }
+          }
+          if (c) { Y[i * 3] = x / c; Y[i * 3 + 1] = y / c; Y[i * 3 + 2] = z / c; } else { Y[i * 3] = X[i * 3]; Y[i * 3 + 1] = X[i * 3 + 1]; Y[i * 3 + 2] = X[i * 3 + 2]; }
+        });
+        X.set(Y);
+      }
+      return X;
+    };
+    return (this.navelFillCache = { slot, at, solve });
   }
   private findNavel(): { v: Uint32Array; k: Float32Array; ring: Uint32Array; keys: Map<string, Float32Array> } {
     const keys = new Map<string, Float32Array>(), none = { v: new Uint32Array(0), k: new Float32Array(0), ring: new Uint32Array(0), keys };
