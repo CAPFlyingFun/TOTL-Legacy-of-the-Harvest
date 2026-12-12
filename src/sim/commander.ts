@@ -95,13 +95,16 @@ export class Commander {
   /** (how far her heading already turned this step) */
   private turned = 0;
   private turnBudget = 0;
+  /** v0.3.84 backing up now, and how far she has backed up in one go (units) */
+  private backing = false;
+  private reversed = 0;
   /** v0.3.82 how fast she is going now (0 standing .. 1 full speed) */
   get speedNow(): number { return Math.hypot(this.vel.x, this.vel.y); }
 
   afterRestore(): void {
     const me = this as unknown as { table?: Commander['table'] };
     if (this.heading === undefined) this.heading = null;
-    this.alongWall ??= 0; this.turned ??= 0; this.turnBudget ??= 0;
+    this.alongWall ??= 0; this.turned ??= 0; this.turnBudget ??= 0; this.backing ??= false; this.reversed ??= 0;
     if (!me.table) me.table = { phase: 'none', at: null, t: 0, hint: null };
     if (this.route === undefined) this.route = null;
     if (!Number.isFinite(this.routeBest)) this.routeBest = Infinity;
@@ -231,12 +234,17 @@ export class Commander {
     else if (want !== null) {
       const e = wrapA(want - h);
       // (v0.3.83: on the way to a reload table it always turns and walks there forward)
-      if (Math.abs(e) > DRIVE.reverseFromDeg * Math.PI / 180 && this.table.phase !== 'going') { goal = wrapA(want + Math.PI); sign = -1; } else goal = want;
+      // (v0.3.84, Joshua: "she walked back too far a few times after reloading. I would say two steps back before
+      //  forward": she backs up at most DRIVE.reverseMostTiles in one go, then turns and walks forward)
+      const backed = this.reversed < DRIVE.reverseMostTiles * CONFIG.grid.tile;
+      if (Math.abs(e) > DRIVE.reverseFromDeg * Math.PI / 180 && this.table.phase !== 'going' && backed) { goal = wrapA(want + Math.PI); sign = -1; } else goal = want;
     }
     // (just turned along a wall: she keeps that heading a moment and drives on along it, or she turned back into it)
     if (this.alongWall > 0) { this.alongWall -= dt; if (!engage && want !== null) { const k = ml * (sign < 0 ? DRIVE.reverseSpeed : 1); return [Math.sin(h) * sign * k, -Math.cos(h) * sign * k]; } }
     if (goal !== null) { const e = wrapA(goal - h), d = Math.max(-turnMost, Math.min(turnMost, e)); this.heading = wrapA(h + d); this.turned = Math.abs(d); }
     const hd = this.heading!;
+    this.backing = sign < 0 && !engage;
+    if (!this.backing && !engage && want !== null) this.reversed = 0;   // (walking forward again: two more steps back allowed)
     if (want === null) return [0, 0];
     // which way along her heading she wants to go, and how much of it
     const along = wrapA(want - hd);
@@ -244,7 +252,10 @@ export class Commander {
       // (facing the target: she may walk on toward it or back from it, never across)
       const cone = DRIVE.engageWalkDeg * Math.PI / 180;
       if (Math.abs(wrapA(goal! - hd)) > cone) return [0, 0];
-      if (Math.abs(along) <= cone) sign = 1; else if (Math.abs(wrapA(along - Math.PI)) <= cone) sign = -1; else return [0, 0];
+      if (Math.abs(along) <= cone) sign = 1;
+      else if (Math.abs(wrapA(along - Math.PI)) <= cone && this.reversed < DRIVE.reverseMostTiles * CONFIG.grid.tile) sign = -1;   // (two steps back at most)
+      else return [0, 0];
+      this.backing = sign < 0; if (!this.backing) this.reversed = 0;
     } else if (Math.abs(wrapA(goal! - hd)) > DRIVE.turnOnSpotDeg * Math.PI / 180) return [0, 0];   // (turning on the spot)
     const off = sign > 0 ? along : wrapA(along - Math.PI);
     const k = ml * Math.max(0, Math.cos(off)) * (sign < 0 ? DRIVE.reverseSpeed : 1);
@@ -340,6 +351,7 @@ export class Commander {
           if (Math.abs(e) > DRIVE.slideMostDeg * Math.PI / 180) { c.x = sx; c.y = sy; m.keepInArena(c); this.vel.x = 0; this.vel.y = 0; this.moving = false; this.alongWall = DRIVE.alongWallSec; }
         }
       }
+      if (driving && this.backing && this.moving) this.reversed += Math.hypot(c.x - sx, c.y - sy);   // (v0.3.84 how far backed up)
       mv.x = c.x; mv.y = c.y;
       m.spatial.update(c);
     }
@@ -394,9 +406,10 @@ export class Commander {
  * she turns to it standing, walks on only within `engageWalkDeg` of the line to it, fires within `fireWithinDeg`. Pushed
  * off her heading by a wall, gear or the room's edge, her body turns toward the way she is pushed (past `slideTurnDeg`);
  * pushed more than `slideMostDeg` across it, she stops and turns instead, then drives on along it for `alongWallSec`.
+ * She backs up at most `reverseMostTiles` in one go (about two steps: 1.4 m), then turns and walks forward.
  * `on` false: the old free movement (the older sim tests, tests/setup.ts).
  */
-export const DRIVE = { on: true, turnOnSpotDeg: 45, reverseFromDeg: 135, reverseSpeed: 0.6, engageWalkDeg: 30, fireWithinDeg: 10, slideTurnDeg: 3, slideMostDeg: 30, alongWallSec: 0.5 };
+export const DRIVE = { on: true, turnOnSpotDeg: 45, reverseFromDeg: 135, reverseSpeed: 0.6, engageWalkDeg: 30, fireWithinDeg: 10, slideTurnDeg: 3, slideMostDeg: 30, alongWallSec: 0.5, reverseMostTiles: 3.5 };
 
 /**
  * v0.3.82 (Joshua: "faster forward or backwards speeds the wider the arch... idle or really slow speeds, really fast

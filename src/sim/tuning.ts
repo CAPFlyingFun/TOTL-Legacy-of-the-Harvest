@@ -47,10 +47,10 @@ export const TUNING_DEFAULTS: Tuning = {
   avoidStart: 20,   // v0.3.25: tested 12/18, 18/25, 20/30, 25/35 — 20/30 spread them out best
   avoidUntil: 30,   // without the stop-and-go (see tools/avoidance-compare.test.ts)
   avoidStrength: 1,
-  turnStand: 180,
-  turnWalk: 120,
-  turnFull: 60,
-  stayMin: 10,
+  turnStand: 270,   // v0.3.84: Joshua's tuned numbers (were 180 / 120 / 60, stay 10)
+  turnWalk: 200,
+  turnFull: 90,
+  stayMin: 12,
   stayMax: 15,
   playMin: 12
 };

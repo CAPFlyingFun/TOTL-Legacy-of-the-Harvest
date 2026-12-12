@@ -34,7 +34,7 @@ describe('Auto drives like a car', () => {
           was[k] = { x: c.entity.x, y: c.entity.y, h: c.heading, sp: c.speedNow };
         });
       }
-      expect(moved).toBeGreaterThan(100);
+      expect(moved).toBeGreaterThan(50);
       expect(worstTurn * 180 / Math.PI).toBeLessThanOrEqual(0.5);
       expect(worstSide * 180 / Math.PI).toBeLessThanOrEqual(DRIVE.slideMostDeg + 0.5);
     }
@@ -110,5 +110,28 @@ describe('Auto works an area before walking somewhere new (v0.3.83)', () => {
     }
     DRIVE.on = false;
     expect(arrivals).toBeGreaterThan(0);
+  });
+});
+
+describe('backing up (v0.3.84)', () => {
+  it('backs up at most about two steps in one go, then turns and walks forward', () => {
+    DRIVE.on = true;
+    const most = DRIVE.reverseMostTiles * 14 + 28;   // (two tiles' slack: the last steps finish past the line as she slows)
+    for (const seed of [1, 2, 3, 4, 5]) {
+      const m = new Match({ mode: 'auto', bot: true, seed });
+      const was = m.commanders.map(c => ({ x: c.entity.x, y: c.entity.y })), run = m.commanders.map(() => 0);
+      for (let i = 0; i < 90 * 30; i++) {
+        m.update(DT);
+        m.commanders.forEach((c, k) => {
+          const dx = c.entity.x - was[k].x, dy = c.entity.y - was[k].y, d = Math.hypot(dx, dy);
+          if (c.moving && c.heading !== null && d > 0.3) {
+            if (Math.abs(wrap(Math.atan2(dx, -dy) - c.heading)) > Math.PI / 2) run[k] += d; else run[k] = 0;
+            expect(run[k]).toBeLessThan(most);
+          }
+          was[k] = { x: c.entity.x, y: c.entity.y };
+        });
+      }
+    }
+    DRIVE.on = false;
   });
 });

@@ -790,7 +790,10 @@ describe('the playbook (v0.3.24)', () => {
     // where where you paint matters.
     Object.assign(WEAPONS.rapidGun, { magazine: 30, fireInterval: 0.5, fireIntervalAtBase: 0.3, fireJitter: 0.5, splash: 1 });
     const ot = CONFIG.rules.overtime; CONFIG.rules.overtime = false;   // biggest share wins (pre-v0.3.27 rule)
-    onTestFinished(() => { WEAPONS.rapidGun = { ...WEAPON_DEFAULTS.rapidGun }; CONFIG.rules.overtime = ot; });
+    // (v0.3.83/84: the coach as it was when this was measured: no area stay, 5 s plays and aims)
+    const tn = { stayMin: TUNING.stayMin, stayMax: TUNING.stayMax, playMin: TUNING.playMin, thinkEvery: TUNING.thinkEvery };
+    Object.assign(TUNING, { stayMin: 0, stayMax: 0, playMin: 5, thinkEvery: 5 });
+    onTestFinished(() => { WEAPONS.rapidGun = { ...WEAPON_DEFAULTS.rapidGun }; CONFIG.rules.overtime = ot; Object.assign(TUNING, tn); });
     let coach = 0, std = 0;
     for (let s = 1; s <= 3; s++) {
       const m = new Match({ mode: 'auto', seed: 500 + s });
