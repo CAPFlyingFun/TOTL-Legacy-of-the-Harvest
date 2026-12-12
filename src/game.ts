@@ -170,7 +170,8 @@ export class Game {
     if (this.offerResume(() => this.startQuickBattle())) return;
     const s = shell().getQuickSetup();
     // v0.3.57: the files this match needs that aren't on the device yet, downloaded first behind a loading screen
-    this.whenFilesReady(() => this.start({ duration: s.duration, difficulty: s.difficulty, mode: s.mode, label: 'QUICK / 1v1' }), 'Quick Battle · 1v1');
+    const format = s.format === '2v2' ? '2v2' : '1v1';   // v0.3.87 the 2v2 test checkbox
+    this.whenFilesReady(() => this.start({ duration: s.duration, difficulty: s.difficulty, mode: s.mode, format, label: `QUICK / ${format}` }), `Quick Battle · ${format}`);
   }
 
   /**

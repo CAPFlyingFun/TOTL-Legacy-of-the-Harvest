@@ -2916,6 +2916,10 @@
    pointer-events: none !important
   }
 
+  /* v0.3.87 the 2v2 test checkbox on the Quick Battle setup */
+  .check-2v2 { display: flex; align-items: center; gap: 8px; margin: 10px 0 2px; font-size: 14px }
+  .check-2v2 input { width: 20px; height: 20px; accent-color: #3fd0ff }
+
   /* v0.3.86 your ammo in the arena's corner (it said LIVE ARENA) */
   .arena-label.ammo-label { font-size: 11px; font-weight: 700; letter-spacing: .04em; padding: 5px 8px 6px; color: #e8f6ff; min-width: 118px }
   .arena-label.ammo-label .ammo-mini { display: block; height: 3px; margin-top: 4px; background: #ffffff22; border-radius: 2px; overflow: hidden }
@@ -3177,6 +3181,7 @@
      <option value="semi">Semi-Automatic</option>
      <option value="auto" selected>Automatic (demo unlocked)</option>
     </select>
+    <label class="check-2v2" for="format2v2"><input type="checkbox" id="format2v2"> 2v2 (test) · two competitors a team</label>
     <div class="stack"><button class="primary green" id="fresh-start">Start battle</button><button class="primary cyan" id="mid-start">Demo preview · mid-match UI mock</button>
      <div class="notice"><b>Start battle</b> runs the live 3D engine: 60 × 128 territory grid, bases, match timer, camera and top-down or tactical view. Weapons, aiming and the AI arrive in later steps. <b>Demo preview</b> is the original UI mock, kept for reference.</div>
     </div>

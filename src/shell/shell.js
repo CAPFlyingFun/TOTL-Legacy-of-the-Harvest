@@ -1025,7 +1025,8 @@
     getQuickSetup: () => ({
      difficulty: $('#difficulty').value,
      duration: Number($('#duration').value),
-     mode: $('#startmode').value
+     mode: $('#startmode').value,
+     format: $('#format2v2')?.checked ? '2v2' : '1v1'   // v0.3.87 the 2v2 test checkbox
     }),
     // Hand the battle screen to the real engine
     beginRealBattle({
