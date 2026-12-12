@@ -184,7 +184,12 @@ export class PreBattleStage {
         const root = c.root;
         this.saved.push({ parent: root.parent, p: root.position.clone(), r: root.rotation.clone() });
         const spread = (i - (group.length - 1) / 2) * 0.75;
-        root.position.set((side * half + spread * (side || 1)) * U, 0, -Math.abs(spread) * 0.6 * U);
+        if (group.length === 2) {
+          // (v0.3.88 2v2: the first a little in from her place, the second just outside her and a step behind: side by
+          //  side they were cut by the screen's edge or ran into the other team's)
+          const out = side || 1;
+          root.position.set((side * half + (i === 0 ? -0.18 : 0.32) * out) * U, 0, (i === 0 ? 0 : -0.75) * U);
+        } else root.position.set((side * half + spread * (side || 1)) * U, 0, -Math.abs(spread) * 0.6 * U);
         root.rotation.set(0, -side * st.turn, 0);
         this.scene.add(root);
       });

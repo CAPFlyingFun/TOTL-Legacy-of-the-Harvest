@@ -1,12 +1,12 @@
 /* =====================================================================
    Settings → General → Characters (v0.3.33).
    Human characters on/off (off = the robot commanders), and for YOU and
-   the OPPONENT separately: Mary or John, and — for a female character —
+   the OPPONENT separately (v0.3.88: and each one's 2v2 teammate): Mary or John, and — for a female character —
    Pregnancy on/off and the belly 0–200 % in 1 % steps (slider plus −1 / +1
    buttons for precise taps). Changes show at once in a running match.
    Purely the look: no gameplay number depends on any of it.
    ===================================================================== */
-import { HAS_BELLY, clampBelly, type CompetitorLook } from '../characters/humanSettings';
+import { HAS_BELLY, clampBelly, type CompetitorLook, type LookSlot } from '../characters/humanSettings';
 import type { HumanUnits } from '../render/humanUnits';
 
 export function bindCharacterPanel(humans: HumanUnits, root: ParentNode = document): void {
@@ -20,7 +20,7 @@ export function bindCharacterPanel(humans: HumanUnits, root: ParentNode = docume
     onBox.checked = s.on;
     panel.classList.toggle('humans-off', !s.on);
     for (const b of blocks) {
-      const who = b.dataset.who as 'player' | 'opponent', l = s[who];
+      const who = b.dataset.who as LookSlot, l = s[who];
       for (const btn of Array.from(b.querySelectorAll<HTMLButtonElement>('[data-char="character"] button')))
         btn.classList.toggle('on', btn.dataset.v === l.character);
       b.classList.toggle('no-belly', !HAS_BELLY[l.character]);
@@ -30,11 +30,11 @@ export function bindCharacterPanel(humans: HumanUnits, root: ParentNode = docume
       b.querySelector('output')!.textContent = `${l.belly}%`;
     }
   };
-  const set = (who: 'player' | 'opponent', p: Partial<CompetitorLook>) => { humans.setSettings({ [who]: p }); show(); };
+  const set = (who: LookSlot, p: Partial<CompetitorLook>) => { humans.setSettings({ [who]: p }); show(); };
 
   onBox.addEventListener('change', () => { humans.setSettings({ on: onBox.checked }); show(); });
   for (const b of blocks) {
-    const who = b.dataset.who as 'player' | 'opponent';
+    const who = b.dataset.who as LookSlot;
     b.querySelector('[data-char="character"]')!.addEventListener('click', e => {
       const v = (e.target as HTMLElement).closest<HTMLElement>('button')?.dataset.v;
       if (v === 'mary' || v === 'john') set(who, { character: v });

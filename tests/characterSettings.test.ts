@@ -4,7 +4,8 @@ import { bellyWeights } from '../src/characters/humanMath';
 
 describe('human character settings (v0.3.33)', () => {
   it('humans are the default; you are Mary, the opponent John; pregnancy off, belly 0', () => {
-    expect(HUMAN_DEFAULTS).toEqual({ on: true, player: { character: 'mary', pregnant: false, belly: 0 }, opponent: { character: 'john', pregnant: false, belly: 0 } });
+    expect(HUMAN_DEFAULTS).toEqual({ on: true, player: { character: 'mary', pregnant: false, belly: 0 }, opponent: { character: 'john', pregnant: false, belly: 0 },
+      mate: { character: 'john', pregnant: false, belly: 0 }, opponentMate: { character: 'mary', pregnant: false, belly: 0 } });   // (v0.3.88: the 2v2 teammates)
     expect(parseHumanSettings(null)).toEqual(HUMAN_DEFAULTS);
   });
 
@@ -27,6 +28,20 @@ describe('human character settings (v0.3.33)', () => {
 
   it('the v0.3.30–v0.3.32 saved setting carries over to both looks', () => {
     const s = parseHumanSettings({ on: true, player: 'john', opponent: 'mary', pregnant: true, belly: 45 });
-    expect(s).toEqual({ on: true, player: { character: 'john', pregnant: true, belly: 45 }, opponent: { character: 'mary', pregnant: true, belly: 45 } });
+    expect(s).toEqual({ on: true, player: { character: 'john', pregnant: true, belly: 45 }, opponent: { character: 'mary', pregnant: true, belly: 45 },
+      mate: { character: 'john', pregnant: false, belly: 0 }, opponentMate: { character: 'mary', pregnant: false, belly: 0 } });
+  });
+});
+
+describe('2v2 looks (v0.3.88)', () => {
+  it('each roster id has its own saved look; old settings get the teammates\' defaults', async () => {
+    const { parseHumanSettings, LOOK_SLOT, competitorLabel } = await import('../src/characters/humanSettings');
+    expect(LOOK_SLOT).toEqual({ 'orange-1': 'player', 'orange-2': 'mate', 'lettuce-1': 'opponent', 'lettuce-2': 'opponentMate' });
+    const s = parseHumanSettings({ on: true, player: { character: 'mary', pregnant: true, belly: 80 }, opponent: { character: 'john' }, mate: { character: 'mary', pregnant: true, belly: 120 } });
+    expect(s.mate).toEqual({ character: 'mary', pregnant: true, belly: 120 });
+    expect(s.opponentMate).toEqual({ character: 'mary', pregnant: false, belly: 0 });
+    expect(competitorLabel({ id: 'orange-1', team: 1 }, 'mary', 1)).toBe('Aurora');
+    expect(competitorLabel({ id: 'orange-2', team: 1 }, 'john', 1)).toBe('Nathan');
+    expect(competitorLabel({ id: 'lettuce-2', team: 2 }, 'mary', 1)).toBe('Opponent 2');
   });
 });

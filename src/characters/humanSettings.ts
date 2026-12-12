@@ -33,7 +33,15 @@ export interface HumanSettings {
   on: boolean;
   player: CompetitorLook;
   opponent: CompetitorLook;
+  /** v0.3.88 2v2: your teammate (roster id orange-2) and the opponent's teammate (lettuce-2) */
+  mate: CompetitorLook;
+  opponentMate: CompetitorLook;
 }
+
+/** v0.3.88 which setting holds each roster id's look (orange-1 is `player` and lettuce-1 `opponent`, as in 1v1) */
+export type LookSlot = 'player' | 'opponent' | 'mate' | 'opponentMate';
+export const LOOK_SLOT: Readonly<Record<string, LookSlot>> = { 'orange-1': 'player', 'orange-2': 'mate', 'lettuce-1': 'opponent', 'lettuce-2': 'opponentMate' };
+export const LOOK_SLOTS: readonly LookSlot[] = ['player', 'mate', 'opponent', 'opponentMate'];
 
 const KEY = 'tovl-humans';
 /** Which characters have a belly / pregnancy shape (the female ones). */
@@ -42,7 +50,10 @@ export const HAS_BELLY: Readonly<Record<HumanId, boolean>> = { mary: true, john:
 export const HUMAN_DEFAULTS: HumanSettings = {
   on: true,
   player: { character: 'mary', pregnant: false, belly: 0 },
-  opponent: { character: 'john', pregnant: false, belly: 0 }
+  opponent: { character: 'john', pregnant: false, belly: 0 },
+  // v0.3.88 2v2: your teammate John (Nathan, with Mary as Aurora), the other side's Mary
+  mate: { character: 'john', pregnant: false, belly: 0 },
+  opponentMate: { character: 'mary', pregnant: false, belly: 0 }
 };
 
 /** A belly % as stored and used: 0–200, rounded to whole percent (never to 5 %). */
@@ -75,14 +86,26 @@ export function parseHumanSettings(s: unknown): HumanSettings {
     return {
       on,
       player: { character: who(o.player, 'mary'), ...shared },
-      opponent: { character: who(o.opponent, 'john'), ...shared }
+      opponent: { character: who(o.opponent, 'john'), ...shared },
+      mate: { ...HUMAN_DEFAULTS.mate }, opponentMate: { ...HUMAN_DEFAULTS.opponentMate }
     };
   }
-  return { on, player: look(o.player, HUMAN_DEFAULTS.player), opponent: look(o.opponent, HUMAN_DEFAULTS.opponent) };
+  return { on, player: look(o.player, HUMAN_DEFAULTS.player), opponent: look(o.opponent, HUMAN_DEFAULTS.opponent),
+    mate: look(o.mate, HUMAN_DEFAULTS.mate), opponentMate: look(o.opponentMate, HUMAN_DEFAULTS.opponentMate) };
 }
 
 export function saveHumanSettings(s: HumanSettings): void {
   try { localStorage.setItem(KEY, JSON.stringify(s)); } catch { /* no storage */ }
 }
 
-export function clone(s: HumanSettings): HumanSettings { return { on: s.on, player: { ...s.player }, opponent: { ...s.opponent } }; }
+export function clone(s: HumanSettings): HumanSettings { return { on: s.on, player: { ...s.player }, opponent: { ...s.opponent }, mate: { ...s.mate }, opponentMate: { ...s.opponentMate } }; }
+
+/**
+ * v0.3.88 A competitor's shown name: your team are the Sterlings (Mary's model is Aurora, John's is Nathan, until each
+ * character's own profile comes, Trello 03.03); the other side's competitors have no names, only "Opponent" (and a
+ * number in 2v2).
+ */
+export function competitorLabel(cm: { id: string; team: number }, character: HumanId, yourTeam: number): string {
+  if (cm.team === yourTeam) return character === 'mary' ? 'Aurora' : 'Nathan';
+  return cm.id.endsWith('-2') ? 'Opponent 2' : 'Opponent';
+}

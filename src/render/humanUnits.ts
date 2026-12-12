@@ -17,10 +17,10 @@ import type { Commander } from '../sim/commander';
 import type { HumanLibrary } from '../characters/library';
 import type { HumanCharacter } from '../characters/humanCharacter';
 import { teamPalette, UNITS_PER_METRE } from '../characters/humanMath';
-import { clampBelly, loadHumanSettings, saveHumanSettings, type CompetitorLook, type HumanSettings } from '../characters/humanSettings';
+import { clampBelly, loadHumanSettings, saveHumanSettings, LOOK_SLOT, LOOK_SLOTS, type CompetitorLook, type HumanSettings } from '../characters/humanSettings';
 
 /** v0.3.33: a change to the setting — each competitor's look is its own. */
-export interface HumanSettingsPatch { on?: boolean; player?: Partial<CompetitorLook>; opponent?: Partial<CompetitorLook> }
+export interface HumanSettingsPatch { on?: boolean; player?: Partial<CompetitorLook>; opponent?: Partial<CompetitorLook>; mate?: Partial<CompetitorLook>; opponentMate?: Partial<CompetitorLook> }
 
 /**
  * The human characters' code (their loader, skeleton copies, poses) is fetched only when the setting is first turned
@@ -78,12 +78,14 @@ export class HumanUnits {
     this.settings = {
       on: s.on ?? was.on,
       player: fix({ ...was.player, ...s.player }),
-      opponent: fix({ ...was.opponent, ...s.opponent })
+      opponent: fix({ ...was.opponent, ...s.opponent }),
+      mate: fix({ ...was.mate, ...s.mate }),
+      opponentMate: fix({ ...was.opponentMate, ...s.opponentMate })
     };
     saveHumanSettings(this.settings);
     // (v0.3.56: who gets the live body changed: built again, the live version for her and the light one for the rest)
     const liveWas = this.match && was.on ? this.liveKey(was) : '', liveNow = this.match ? this.liveKey(this.settings) : '';
-    const rebuild = this.settings.on !== was.on || this.settings.player.character !== was.player.character || this.settings.opponent.character !== was.opponent.character || liveWas !== liveNow;
+    const rebuild = this.settings.on !== was.on || LOOK_SLOTS.some(k => this.settings[k].character !== was[k].character) || liveWas !== liveNow;
     if (rebuild) { this.build(); return; }
     for (const e of this.entries) {
       const l = this.lookOf(e.cm), was = e.ch.currentLook;
@@ -116,8 +118,12 @@ export class HumanUnits {
   /** v0.3.53: first person on this commander (or nobody): her bands synced and her head hidden from her own camera. */
   firstPerson: Commander | null = null;
 
-  /** v0.3.33: the look for a commander — yours, or the other side's. */
-  lookOf(cm: Commander): CompetitorLook { return cm === this.match?.player ? this.settings.player : this.settings.opponent; }
+  /** v0.3.33: the look for a commander. v0.3.88: by its roster id (orange-1 yours, lettuce-1 the opponent's, orange-2 /
+   *  lettuce-2 their teammates), so switching who you control never swaps anyone's look */
+  lookOf(cm: Commander): CompetitorLook {
+    const slot = LOOK_SLOT[cm.id] ?? (cm === this.match?.player ? 'player' : 'opponent');
+    return this.settings[slot];
+  }
 
   /** A new match (or none): the old characters go, the new ones are made (once their files are in). */
   setMatch(match: Match | null, layer: THREE.Object3D): void {
@@ -130,11 +136,12 @@ export class HumanUnits {
   private liveKey(s: HumanSettings): string {
     // (v0.3.58: who is drawn with a live body's shape: you live, the others frozen; changing who is rebuilds)
     const ok = (l: CompetitorLook) => l.character === 'mary' && l.pregnant;
-    return `${ok(s.player) ? 'P' : ''}${ok(s.opponent) ? 'O' : ''}`;
+    return LOOK_SLOTS.map(k => ok(s[k]) ? k[0] + k.length : '').join('');
   }
 
   private clear(): void {
     this.live?.close(); this.live = null;   // v0.3.56: let go completely (nothing kept)
+    this.liveCm = undefined;
     for (const e of this.entries) e.ch.dispose();
     this.entries = [];
     this.active = false;
@@ -149,7 +156,7 @@ export class HumanUnits {
   private preparing = 0;
   /** a match being played (a finished one, on the results screen, doesn't count) */
   private inPlay(): boolean { return !!this.match && this.match.phase !== 'ended'; }
-  private lookKey(): string { const s = this.settings; return JSON.stringify([s.on, s.player, s.opponent]); }
+  private lookKey(): string { const s = this.settings; return JSON.stringify([s.on, s.player, s.opponent]); }   // (the 1v1 pair made ready; a 2v2 match makes its four when it starts)
   /** Make both competitors ready in the background (nothing happens if they already are, or the setting is off). The
    *  live body is opened later, when the match takes them (v0.3.62). */
   async prepare(): Promise<void> {
@@ -269,6 +276,28 @@ export class HumanUnits {
     else { this.goodFor = this.fps > 30 ? this.goodFor + dt : 0; if (this.goodFor > 5) { this.liveOff = false; this.lowFor = 0; } }
   }
 
+  /**
+   * v0.3.88 2v2 SWITCHING: the live body goes with the pregnant woman you control. You switch to another: the one you
+   * leave keeps the shape she has (frozen), and the live body follows the one you take (if she is a pregnant Mary;
+   * nobody's live otherwise). Only once the first live body of the match has finished shaping everyone.
+   */
+  private liveCm: Commander | null | undefined = undefined;
+  private followSwitch(m: Match): void {
+    const want = this.liveFor(m);
+    if (this.liveCm === undefined) { this.liveCm = want; return; }   // (the match's first frame: build() opened it for her)
+    if (want === this.liveCm) return;
+    if (this.live && this.live.waiting && this.live.state !== 'failed') return;   // (still shaping the others: in a moment)
+    this.liveCm = want;
+    this.live?.close(); this.live = null;
+    const e = want ? this.entries.find(x => x.cm === want) : null;
+    if (!e || !e.ch.liveSkin || !this.renderer) return;
+    const l = this.lookOf(want!), r = this.renderer, m0 = m;
+    void import('../characters/live/liveSession').then(({ LiveSession }) => {
+      if (this.match !== m0 || this.live || this.liveCm !== want) return;
+      this.live = new LiveSession(r, [{ ch: e.ch, belly: l.belly, pregnant: l.pregnant, frozen: false, kept: true }]);
+    });
+  }
+
   /** v0.3.62 the match is held (the loading screen and the countdown): your live body doesn't run yet (the frozen look
    *  stays on until GO; the others are still shaped behind it) */
   held = false;
@@ -288,6 +317,7 @@ export class HumanUnits {
     //   (v0.3.58 ran it only while she stood still: switching it on and off made her frames uneven)
     const playing = running && m.phase === 'running' && !m.paused;
     this.fpsGuard(dt, playing);
+    this.followSwitch(m);
     if (this.live) {
       // v0.3.78 (Joshua): yours runs through the loading screen and countdown too, so she is live by GO
       this.live.step(dt, playing || this.held, !this.liveOff);

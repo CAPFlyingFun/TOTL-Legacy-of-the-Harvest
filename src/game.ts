@@ -10,6 +10,8 @@
 import { CONFIG, VERSION, TEAM, type TeamId } from './sim/config';
 import { ROUTINE_TOTAL } from './sim/reloadTables';
 import { Match, type ControlMode, type MatchOptions, type MatchResult } from './sim/match';
+import { LOOK_SLOTS, competitorLabel } from './characters/humanSettings';
+import type { MatchFormat } from './sim/match';
 import { Battlefield, turnToward, type Quality } from './render/battlefield';
 import { CameraRig, type ViewMode } from './render/cameraRig';
 import { CAM_NAMES, CAM_STYLES, isCamStyle, type CamStyle } from './render/cameraStyles';
@@ -171,7 +173,7 @@ export class Game {
     const s = shell().getQuickSetup();
     // v0.3.57: the files this match needs that aren't on the device yet, downloaded first behind a loading screen
     const format = s.format === '2v2' ? '2v2' : '1v1';   // v0.3.87 the 2v2 test checkbox
-    this.whenFilesReady(() => this.start({ duration: s.duration, difficulty: s.difficulty, mode: s.mode, format, label: `QUICK / ${format}` }), `Quick Battle · ${format}`);
+    this.whenFilesReady(() => this.start({ duration: s.duration, difficulty: s.difficulty, mode: s.mode, format, label: `QUICK / ${format}` }), `Quick Battle · ${format}`, format);
   }
 
   /**
@@ -179,10 +181,12 @@ export class Game {
    * device yet, the characters, a pregnant Mary's live body last; 4 s at least), a fade, then 5-4-3-2-1-GO! with the
    * clock held. `go` puts the match on screen.
    */
-  private whenFilesReady(go: () => void, type = 'Quick Battle · 1v1'): void {
+  private whenFilesReady(go: () => void, type = 'Quick Battle · 1v1', format: MatchFormat = '1v1'): void {
     if (starting()) return;
     const h = this.field.humans, f = this.field;
-    const groups = groupsFor(h.settings.on, [h.settings.player, h.settings.opponent]);
+    // (v0.3.88 2v2: the teammates' looks' files too)
+    const looks = format === '2v2' ? LOOK_SLOTS.map(k => h.settings[k]) : [h.settings.player, h.settings.opponent];
+    const groups = groupsFor(h.settings.on, looks);
     void startMatch(groups, () => { go(); return !!this.match; }, () => ({
       characters: !h.settings.on || h.active || h.failed.length > 0,
       live: h.liveWaiting(),
@@ -342,6 +346,7 @@ export class Game {
       // v0.3.45: keep a fresh save (iOS can close the app in the background without warning)
       if (!m.paused && m.phase === 'running' && (this.saveTimer += dt) >= 5) { this.saveTimer = 0; this.saveNow(); }
       this.updateFireButton(m);
+      this.updateSwitchButton(m);   // v0.3.88 2v2
       this.updateMoveStatus(m);
       const s = shell().getSettings();
       this.field.setColorblind(!!s.colorblind);
@@ -796,6 +801,43 @@ export class Game {
     }
   }
 
+  /**
+   * v0.3.88 2v2: the SWITCH button under the ammo box (every mode and camera): it names the teammate you'd take
+   * ("⇄ Nathan"). Pressed, you control them and the AI drives the one you left (Match.switchControl); your camera,
+   * controls, ammo box and fire button follow. Hidden in a 1v1.
+   */
+  private switchKey = '';
+  private updateSwitchButton(m: Match): void {
+    const mine = m.teamOf(m.player.team), mate = mine.length > 1 ? mine[(mine.indexOf(m.player) + 1) % mine.length] : null;
+    const hu = this.field.humans, label = (c: typeof m.player) => competitorLabel(c, hu.lookOf(c).character, m.player.team);
+    // (both on the same model: the teammate's name with its number, so the button says who you'd take)
+    const name = !mate ? '' : !hu.settings.on ? 'teammate' : label(mate) === label(m.player) ? `${label(mate)} ${mate.id.slice(-1)}` : label(mate);
+    const key = mate ? `${mate.id}|${name}|${m.phase}` : '';
+    if (key === this.switchKey) return;
+    this.switchKey = key;
+    let btn = document.getElementById('switch-btn') as HTMLButtonElement | null;
+    if (!mate || m.phase === 'ended') { btn?.remove(); return; }
+    if (!btn) {
+      btn = document.createElement('button');
+      btn.id = 'switch-btn'; btn.className = 'switch-btn'; btn.type = 'button';
+      btn.addEventListener('click', (e) => { e.stopPropagation(); this.switchCharacter(); });
+      document.getElementById('arena-wrap')?.appendChild(btn);
+    }
+    btn.textContent = `⇄ ${name}`;
+    btn.setAttribute('aria-label', `Switch to ${name}`);
+  }
+  /** v0.3.88 take control of your teammate (nothing carried over: a held stick, an aim, a queued shot) */
+  switchCharacter(): boolean {
+    const m = this.match;
+    if (!m || m.phase !== 'running') return false;
+    const mode = m.mode;
+    if (!m.switchControl()) return false;
+    this.setControlMode(mode);   // (clears the old one's input and lays out the controls again)
+    this.fireUiKey = ''; this.switchKey = '';
+    sound.play('ui-tap');
+    return true;
+  }
+
   private ensureAmmoHud(): HTMLElement {
     let hud = document.getElementById('ammo-hud');
     if (!hud) {
@@ -1124,8 +1166,7 @@ export class Game {
     if (!m || !cm) return 'Competitor';
     const hs = this.field.humans.settings;
     if (!hs.on) return cm === m.player ? 'Your commander' : 'Opponent commander';
-    const who = cm === m.player ? hs.player.character : hs.opponent.character;
-    return who.charAt(0).toUpperCase() + who.slice(1);
+    return competitorLabel(cm, this.field.humans.lookOf(cm).character, m.player.team);
   }
 
   /** v0.3.46: where the inspected thing is on screen (px from the arena's top), for keeping the panel off it. */

@@ -299,7 +299,7 @@ export class Battlefield {
     // v0.3.18: every other commander (the Lettuce bot) gets its own model + HP bar
     this.others = [];
     for (const cm of match.commanders) {
-      if (cm === match.player) continue;
+      // (v0.3.88: every competitor gets one, yours too, hidden while you control it: switching moves `commander` on)
       const obj = this.models.createUnit('commander', cm.team, { ring: false });
       const hb = this.makeHpBar();   // kept off the scene (v0.3.46)
       this.matchLayer.add(obj);
@@ -562,6 +562,7 @@ export class Battlefield {
     this.effects.update(dt);
     // other commanders (the bot): same smoothing, model and HP bar
     for (const o of this.others) {
+      if (o.cm === m.player) { o.obj.visible = false; continue; }   // (yours is `commander`)
       const e = o.cm.entity, ep = m.drawPos(e);
       o.facing = turnToward(o.facing, e.facing || 0, dt, 12);
       const lift = this.liftOf(e, ep.x, ep.y, dt);
@@ -577,7 +578,7 @@ export class Battlefield {
     this.humans.sync(dt, this.rig.camera, this.rig.viewW, this.rig.viewH, cm => this.lifts.get(cm.entity) ?? 0, !document.hidden);
     const robots = !this.humans.active;
     if (this.commander) this.commander.visible = robots;
-    for (const o of this.others) o.obj.visible = robots;
+    for (const o of this.others) o.obj.visible = robots && o.cm !== m.player;
 
     // v0.3.53 camera styles: the 3D camera put on your character now that she is posed (her head is where it is drawn)
     if (this.rig.onCharacter) {

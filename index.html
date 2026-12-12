@@ -2916,6 +2916,12 @@
    pointer-events: none !important
   }
 
+  /* v0.3.88 2v2: switch to your teammate (under the ammo box) */
+  .switch-btn { position: absolute; top: 50px; left: 7px; z-index: 6; font: 700 12px/1 inherit; letter-spacing: .03em; color: #e8f6ff;
+    background: #081625e6; border: 1px solid #3fd0ff; border-radius: 6px; padding: 8px 10px; min-width: 118px; text-align: left; cursor: pointer }
+  .switch-btn:active { background: #12324a }
+  .arena-wrap.hud-editing .switch-btn { visibility: hidden }
+
   /* v0.3.87 the 2v2 test checkbox on the Quick Battle setup */
   .check-2v2 { display: flex; align-items: center; gap: 8px; margin: 10px 0 2px; font-size: 14px }
   .check-2v2 input { width: 20px; height: 20px; accent-color: #3fd0ff }
@@ -3234,8 +3240,20 @@
         <label class="setting-row fem"><span>Pregnancy</span><input class="switch" type="checkbox" data-char="pregnant"></label>
         <div class="setting-row fem belly-row"><span>Belly</span><div class="belly-ctl"><button type="button" data-char="minus" aria-label="Belly minus 1 percent">−1</button><input type="range" min="0" max="200" step="1" value="0" data-char="belly" aria-label="Belly percent"><button type="button" data-char="plus" aria-label="Belly plus 1 percent">+1</button><output>0%</output></div></div>
        </div>
+       <div class="char-block" data-who="mate">
+        <h3>Your teammate <small class="muted">2v2</small></h3>
+        <div class="setting-row"><span>Character</span><div class="seg" data-char="character"><button data-v="mary">Mary</button><button data-v="john">John</button></div></div>
+        <label class="setting-row fem"><span>Pregnancy</span><input class="switch" type="checkbox" data-char="pregnant"></label>
+        <div class="setting-row fem belly-row"><span>Belly</span><div class="belly-ctl"><button type="button" data-char="minus" aria-label="Belly minus 1 percent">−1</button><input type="range" min="0" max="200" step="1" value="0" data-char="belly" aria-label="Belly percent"><button type="button" data-char="plus" aria-label="Belly plus 1 percent">+1</button><output>0%</output></div></div>
+       </div>
        <div class="char-block" data-who="opponent">
         <h3>Opponent</h3>
+        <div class="setting-row"><span>Character</span><div class="seg" data-char="character"><button data-v="mary">Mary</button><button data-v="john">John</button></div></div>
+        <label class="setting-row fem"><span>Pregnancy</span><input class="switch" type="checkbox" data-char="pregnant"></label>
+        <div class="setting-row fem belly-row"><span>Belly</span><div class="belly-ctl"><button type="button" data-char="minus" aria-label="Belly minus 1 percent">−1</button><input type="range" min="0" max="200" step="1" value="0" data-char="belly" aria-label="Belly percent"><button type="button" data-char="plus" aria-label="Belly plus 1 percent">+1</button><output>0%</output></div></div>
+       </div>
+       <div class="char-block" data-who="opponentMate">
+        <h3>Opponent's teammate <small class="muted">2v2</small></h3>
         <div class="setting-row"><span>Character</span><div class="seg" data-char="character"><button data-v="mary">Mary</button><button data-v="john">John</button></div></div>
         <label class="setting-row fem"><span>Pregnancy</span><input class="switch" type="checkbox" data-char="pregnant"></label>
         <div class="setting-row fem belly-row"><span>Belly</span><div class="belly-ctl"><button type="button" data-char="minus" aria-label="Belly minus 1 percent">−1</button><input type="range" min="0" max="200" step="1" value="0" data-char="belly" aria-label="Belly percent"><button type="button" data-char="plus" aria-label="Belly plus 1 percent">+1</button><output>0%</output></div></div>
