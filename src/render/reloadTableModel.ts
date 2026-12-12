@@ -30,10 +30,11 @@ export const TABLE_LOOK = {
   /** top thickness, leg thickness, leg inset */
   thick: 0.035, leg: 0.05, inset: 0.05,
   /** the holders: side to side from the middle (drain on her left, fill on her right), toward her from the middle
-   *  (near her edge: in her reach), size */
-  holderSide: 0.1, holderIn: 0.31, holderW: 0.11, holderH: 0.3, holderD: 0.16,
+   *  (near her edge: in her reach), size (v0.3.76: a slim cradle round the magazine only, 8 cm deep: the hand on the
+   *  pistol grip hangs off its back instead of sinking into it) */
+  holderSide: 0.1, holderIn: 0.3, holderW: 0.11, holderH: 0.42, holderD: 0.08,
   /** the gun on a holder: its own origin this far above the holder's top (its magazine stands down in the well) */
-  gunAbove: 0.045,
+  gunAbove: 0.09,
   /** and this far toward her (its magazine is 3 cm ahead of its origin: that is what goes over the well) */
   gunBack: 0.03,
   /** each tank: behind its holder, radius, height */

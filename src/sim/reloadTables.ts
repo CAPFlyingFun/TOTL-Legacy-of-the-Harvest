@@ -26,7 +26,7 @@ export const TABLES = {
   footW: 3, footH: 2,
   /** the spot: this far back from the table's near edge (room units, ~19 cm: she stands right at it; walking, her
    *  17-unit body is kept off it, so she steps in for the routine) */
-  standBack: 7,
+  standBack: 10,
   /** close enough to the spot to start using it (room units: more than her body's radius, as walking keeps her off) */
   useRadius: 22,
   /** at the table (seconds): set the gun on the drain holder, drain, lift it across, fill, lift it up */

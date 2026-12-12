@@ -705,7 +705,7 @@ export class HumanCharacter {
 
     // ---- place the root and pose from the clip
     this.root.position.set(this.drawn!.x, 0, this.drawn!.y);   // (v0.3.60: where her steps have taken her)
-    // v0.3.75 at a reload table, pregnant: she stands back a little more (up to 8 cm), so her belly clears the holders
+    // v0.3.75 at a reload table, pregnant: she stands back a little more (up to 8 cm), so her belly clears the stands and her arms stay over it
     if (f.table && this.look.pregnant) {
       const back = 0.08 * Math.min(1, this.look.belly / 200) * UNITS_PER_METRE;
       this.root.position.x -= Math.sin(f.table.facing) * back; this.root.position.z += Math.cos(f.table.facing) * back;
@@ -745,6 +745,19 @@ export class HumanCharacter {
     //   fill holder, and back up — she holds it by its own two grips all the while (holdWeapon follows it), so her hands
     //   never handle a clip and her wrists never twist
     this.tableGun(f.table ?? null);
+    // v0.3.76 ... and she LEANS IN from her hips (as anyone does at a table, GDM's heroine too): upright, reaching down
+    //   to the gun on its holder bent her arms back into her side and belly; leaning, her shoulders come forward and her
+    //   arms reach out to it
+    if (this.tableBlend > 0 && f.table) {
+      const fl = new THREE.Vector3(Math.sin(f.table.facing), 0, -Math.cos(f.table.facing)), leftAxis = new THREE.Vector3().crossVectors(UP, fl).normalize();
+      for (const [name, deg] of TABLE_LEAN) {
+        const b = this.bones.get(name);
+        if (!b) continue;
+        // (forward = turning about her left, the way that brings her head forward)
+        const q = new THREE.Quaternion().setFromAxisAngle(leftAxis, (deg * Math.PI / 180) * this.tableBlend);
+        worldQuat(b, _q2); setWorldQuat(b, _q2.premultiply(q));
+      }
+    }
     this.sinceShot = f.shot ? 0 : this.sinceShot + dt;
     if (f.shot) this.recoil = 1;
     this.recoil *= Math.exp(-16 * dt);
@@ -913,6 +926,9 @@ export class HumanCharacter {
     // RIGHT: on the grip
     const rGrip = this.weaponPoint(this.def.points.grip, new THREE.Vector3());
     const rPole = new THREE.Vector3().addScaledVector(left, -0.7).addScaledVector(UP, -1).addScaledVector(fwd, -0.25);
+    // v0.3.76 at a reload table the gun sits low on its holder: her elbows go OUT to her sides (as anyone holds
+    //   something on a counter), not down — down, her right elbow pressed ~11 cm into her side and belly
+    if (this.tableBlend > 0) rPole.lerp(new THREE.Vector3().addScaledVector(left, -1).addScaledVector(UP, -0.3).addScaledVector(fwd, -0.15), this.tableBlend);
     const touching = reload === null && this.touch.w > 0 && this.touch.vertex >= 0;
     const onBelly = touching ? ease(this.touch.w) : 0;
     if (touching && this.touch.side === 'R') {
@@ -956,6 +972,7 @@ export class HumanCharacter {
     //  under her breast rather than across it)
     const over = this.def.hold === 'overShoulder';
     const lPole = new THREE.Vector3().addScaledVector(left, (over ? 0.25 : 0.6) + 0.5 * belly).addScaledVector(UP, -1).addScaledVector(fwd, over ? 0.5 : -0.15);
+    if (this.tableBlend > 0) lPole.lerp(new THREE.Vector3().addScaledVector(left, 1).addScaledVector(UP, -0.3).addScaledVector(fwd, -0.15), this.tableBlend);   // (v0.3.76: out, as the right)
     if (touching && this.touch.side === 'L') {
       this.layTouch('L', lPoint, lTurn, lPole, onBelly);
       this.curl('L', onBelly > 0.5 ? BELLY_HOLD : this.def.left);
@@ -1525,6 +1542,8 @@ const TOUCH_THUMB_LIFT = (18 * Math.PI) / 180;
 /** how far in from her palm's skin a hand's contact point is (library.ts lays it 2.5 cm out from her palm's bones) */
 const PALM_SKIN = 0.013;
 const BELLY_HOLD: HandHold = { n: [0, 1, 0], d: [0, 0, 1], curl: { index: [3, 0, 0], fingers: [4, 2, 0], thumb: [0, 0, 0] } };
+/** v0.3.76 her lean at a reload table: degrees at each spine bone (about 9 in all: the gun stands tall, at her chest) */
+const TABLE_LEAN: [string, number][] = [['spine', 4], ['spine2', 3], ['chest', 2]];
 /** v0.3.74 how far the clip slides down out of its slot before it turns into her hand (weapon metres) */
 const MAG_OUT = 0.06;
 const MAG_HOLD: HandHold = { n: [0, 1, 0], d: [0, 0, 1], curl: { index: [40, 50, 30], fingers: [45, 55, 35], thumb: [10, 20, 15] } };
