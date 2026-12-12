@@ -444,7 +444,10 @@ export class DevMenu {
       ['avoidOn', 'Tactical avoidance (1 on / 0 off)', 0, 1, 1],
       ['avoidStart', 'Avoid: start within (tiles)', 0, 60, 1],
       ['avoidUntil', 'Avoid: separate until (tiles)', 0, 80, 1],
-      ['avoidStrength', 'Avoid: strength (0–2)', 0, 2, 0.1]
+      ['avoidStrength', 'Avoid: strength (0–2)', 0, 2, 0.1],
+      ['turnStand', 'Auto turn speed standing (°/s) — v0.3.82', 10, 720, 10],
+      ['turnWalk', 'Auto turn speed at half speed (°/s)', 10, 720, 10],
+      ['turnFull', 'Auto turn speed at full speed (°/s)', 10, 720, 10]
     ];
     const val = (k: string) => TUNING[k as keyof Tuning];
     this.$('#dev-tune').innerHTML = rows.map(([k, label, min, max, step]) =>

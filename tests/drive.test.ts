@@ -3,7 +3,8 @@
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { Match } from '../src/sim/match';
 import { WEAPONS } from '../src/sim/config';
-import { DRIVE } from '../src/sim/commander';
+import { DRIVE, turnRate } from '../src/sim/commander';
+import { TUNING } from '../src/sim/tuning';
 
 const wrap = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));
 const DT = 1 / 30;
@@ -12,17 +13,17 @@ describe('Auto drives like a car', () => {
   beforeAll(() => { DRIVE.on = true; });
   afterAll(() => { DRIVE.on = false; });
 
-  it('never slides: every step it moves along its heading (forward or back), and turns at most 90° a second', () => {
+  it('never slides: every step it moves along its heading (forward or back), and turns no faster than its speed allows', () => {
     for (const seed of [1, 2, 3]) {
       const m = new Match({ mode: 'auto', bot: true, seed });
       let worstSide = 0, worstTurn = 0, moved = 0;
-      const was = m.commanders.map(c => ({ x: c.entity.x, y: c.entity.y, h: c.heading }));
+      const was = m.commanders.map(c => ({ x: c.entity.x, y: c.entity.y, h: c.heading, sp: 0 }));
       for (let i = 0; i < 60 * 30; i++) {
         m.update(DT);
         m.commanders.forEach((c, k) => {
           const p = was[k], dx = c.entity.x - p.x, dy = c.entity.y - p.y, d = Math.hypot(dx, dy);
           if (c.control === 'auto' && c.heading !== null && p.h !== null && c.table.phase !== 'using') {
-            worstTurn = Math.max(worstTurn, Math.abs(wrap(c.heading - p.h)) / DT);
+            worstTurn = Math.max(worstTurn, Math.abs(wrap(c.heading - p.h)) / DT - turnRate(p.sp));   // (over what its speed allowed)
             if (d > 0.5 && c.moving) {
               // (a push by a shot or another body is not walking: count her own walking only; along a wall up to
               //  DRIVE.slideMostDeg as her body turns to it)
@@ -30,13 +31,20 @@ describe('Auto drives like a car', () => {
               worstSide = Math.max(worstSide, side); moved++;
             }
           }
-          was[k] = { x: c.entity.x, y: c.entity.y, h: c.heading };
+          was[k] = { x: c.entity.x, y: c.entity.y, h: c.heading, sp: c.speedNow };
         });
       }
       expect(moved).toBeGreaterThan(100);
-      expect(worstTurn * 180 / Math.PI).toBeLessThanOrEqual(DRIVE.turnDegPerSec + 1);
+      expect(worstTurn * 180 / Math.PI).toBeLessThanOrEqual(0.5);
       expect(worstSide * 180 / Math.PI).toBeLessThanOrEqual(DRIVE.slideMostDeg + 0.5);
     }
+  });
+
+  it('turns fast standing, in wide arcs at speed (Developer menu numbers)', () => {
+    expect(turnRate(0) * 180 / Math.PI).toBeCloseTo(TUNING.turnStand);
+    expect(turnRate(0.5) * 180 / Math.PI).toBeCloseTo(TUNING.turnWalk);
+    expect(turnRate(1) * 180 / Math.PI).toBeCloseTo(TUNING.turnFull);
+    expect(turnRate(0.25)).toBeGreaterThan(turnRate(0.75));
   });
 
   it('faces the way it is turned: facing = heading (within the firing cone as a shot leaves)', () => {

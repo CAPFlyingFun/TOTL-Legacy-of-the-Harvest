@@ -21,6 +21,9 @@ export interface Tuning {
   avoidStart: number;     // v0.3.25: start avoiding when an enemy unit is closer than this (tiles)
   avoidUntil: number;     // v0.3.25: keep separating until at least this far apart (tiles)
   avoidStrength: number;  // v0.3.25: how much avoidance matters (0 = never, 1 = normal, 2 = strong)
+  turnStand: number;      // v0.3.82 Auto's car steering: degrees a second it turns standing / very slow…
+  turnWalk: number;       // …at half its speed…
+  turnFull: number;       // …and at full speed (wide arcs); between them, blended by its speed now
 }
 
 export const TUNING_DEFAULTS: Tuning = {
@@ -40,7 +43,10 @@ export const TUNING_DEFAULTS: Tuning = {
   avoidOn: 1,
   avoidStart: 20,   // v0.3.25: tested 12/18, 18/25, 20/30, 25/35 — 20/30 spread them out best
   avoidUntil: 30,   // without the stop-and-go (see tools/avoidance-compare.test.ts)
-  avoidStrength: 1
+  avoidStrength: 1,
+  turnStand: 180,
+  turnWalk: 120,
+  turnFull: 60
 };
 
 const KEY = 'tovl-tuning';

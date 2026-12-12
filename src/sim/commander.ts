@@ -94,11 +94,14 @@ export class Commander {
   private alongWall = 0;
   /** (how far her heading already turned this step) */
   private turned = 0;
+  private turnBudget = 0;
+  /** v0.3.82 how fast she is going now (0 standing .. 1 full speed) */
+  get speedNow(): number { return Math.hypot(this.vel.x, this.vel.y); }
 
   afterRestore(): void {
     const me = this as unknown as { table?: Commander['table'] };
     if (this.heading === undefined) this.heading = null;
-    this.alongWall ??= 0; this.turned ??= 0;
+    this.alongWall ??= 0; this.turned ??= 0; this.turnBudget ??= 0;
     if (!me.table) me.table = { phase: 'none', at: null, t: 0, hint: null };
     if (this.route === undefined) this.route = null;
     if (!Number.isFinite(this.routeBest)) this.routeBest = Infinity;
@@ -217,7 +220,8 @@ export class Commander {
     const c = this.entity, w = this.weapon, t = this.autoTarget;
     const h = (this.heading ??= c.facing || 0);
     this.turned = 0;
-    const turnMost = DRIVE.turnDegPerSec * Math.PI / 180 * dt;
+    const turnMost = turnRate(this.speedNow) * dt;
+    this.turnBudget = turnMost;
     const ml = Math.hypot(mx, my);
     const want = ml > 0.05 ? Math.atan2(mx, -my) : null;
     let goal: number | null = null, sign = 1;
@@ -330,7 +334,7 @@ export class Commander {
         const e = Math.abs(off) <= Math.PI / 2 ? off : wrapA(off - Math.PI);
         if (Math.abs(e) > DRIVE.slideTurnDeg * Math.PI / 180) {
           // (her body turns toward the way she was pushed, as a car's nose follows a wall)
-          const turn = Math.max(0, DRIVE.turnDegPerSec * Math.PI / 180 * dt - this.turned);   // (what is left of this step's turn)
+          const turn = Math.max(0, this.turnBudget - this.turned);   // (what is left of this step's turn)
           this.heading = wrapA(this.heading + Math.max(-turn, Math.min(turn, e)));
           if (Math.abs(e) > DRIVE.slideMostDeg * Math.PI / 180) { c.x = sx; c.y = sy; m.keepInArena(c); this.vel.x = 0; this.vel.y = 0; this.moving = false; this.alongWall = DRIVE.alongWallSec; }
         }
@@ -384,14 +388,25 @@ export class Commander {
 }
 
 /**
- * v0.3.81 AUTO'S CAR STEERING (Joshua: 90° a second): turn rate; more than `turnOnSpotDeg` to turn, she stands and turns;
+ * v0.3.81 AUTO'S CAR STEERING: more than `turnOnSpotDeg` to turn, she stands and turns (its turn speed: `turnRate`);
  * the way she wants more than `reverseFromDeg` behind her, she backs up (at `reverseSpeed` of her speed); with a target
  * she turns to it standing, walks on only within `engageWalkDeg` of the line to it, fires within `fireWithinDeg`. Pushed
  * off her heading by a wall, gear or the room's edge, her body turns toward the way she is pushed (past `slideTurnDeg`);
  * pushed more than `slideMostDeg` across it, she stops and turns instead, then drives on along it for `alongWallSec`.
  * `on` false: the old free movement (the older sim tests, tests/setup.ts).
  */
-export const DRIVE = { on: true, turnDegPerSec: 90, turnOnSpotDeg: 45, reverseFromDeg: 135, reverseSpeed: 0.6, engageWalkDeg: 30, fireWithinDeg: 10, slideTurnDeg: 3, slideMostDeg: 30, alongWallSec: 0.5 };
+export const DRIVE = { on: true, turnOnSpotDeg: 45, reverseFromDeg: 135, reverseSpeed: 0.6, engageWalkDeg: 30, fireWithinDeg: 10, slideTurnDeg: 3, slideMostDeg: 30, alongWallSec: 0.5 };
+
+/**
+ * v0.3.82 (Joshua: "faster forward or backwards speeds the wider the arch... idle or really slow speeds, really fast
+ * turning"): Auto's turn speed (radians a second) by its speed now (0 standing .. 1 full): TUNING's turnStand at 0,
+ * turnWalk at half, turnFull at full, straight lines between (Developer menu → Tuning).
+ */
+export function turnRate(speed: number): number {
+  const s = Math.max(0, Math.min(1, speed));
+  const deg = s <= 0.5 ? TUNING.turnStand + (TUNING.turnWalk - TUNING.turnStand) * (s / 0.5) : TUNING.turnWalk + (TUNING.turnFull - TUNING.turnWalk) * ((s - 0.5) / 0.5);
+  return deg * Math.PI / 180;
+}
 
 /** v0.3.53: a shot leaves once the gun is within this of its direction (radians, 10°), and waits at most AIM_WAIT s. */
 export const AIM_READY = 10 * Math.PI / 180;
