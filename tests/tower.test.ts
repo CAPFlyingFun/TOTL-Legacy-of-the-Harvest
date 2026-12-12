@@ -77,7 +77,7 @@ describe('the HQ tower', () => {
     DRIVE.on = false;
   });
 
-  it('a manual operator turns the launcher and fires it at the aim; empty, the HQ supply refills it after its delay', () => {
+  it('a manual operator turns the launcher and fires it at the aim; unlimited ammo (never reloads)', () => {
     const m = new Match({ mode: 'manual', seed: 1 });
     const p = m.player, T = m.towerOf(TEAM.ORANGE);
     p.tw.want = 'tower';
@@ -86,12 +86,12 @@ describe('the HQ tower', () => {
     const y0 = T.launcher.yaw;
     p.moveX = 1; run(m, 0.5); p.moveX = 0;
     expect(T.launcher.yaw).toBeGreaterThan(y0 + 0.5);
-    T.weapon.ammo = 1;
-    m.fire(0, -1); run(m, 0.1);
-    expect(T.weapon.ammo).toBe(0);
-    expect(T.weapon.reloading).toBe(true);
-    run(m, T.weapon.stats.reloadTime + 0.2);
-    expect(T.weapon.ammo).toBe(T.weapon.magazine);
+    // (v0.3.92 Joshua: unlimited ammo in the tower for now: it never runs dry or reloads)
+    expect(T.weapon.unlimited).toBe(true);
+    let fired = 0;
+    for (let k = 0; k < 150; k++) { m.fire(0, -1); const n = m.projectiles.length; run(m, 0.5); if (m.projectiles.length > 0 || n > 0) fired++; }
+    expect(fired).toBeGreaterThan(100);
+    expect(T.weapon.reloading).toBe(false);
     expect(p.weapon.ammo).toBe(p.weapon.magazine);   // (her own gun untouched)
   });
 

@@ -244,9 +244,9 @@ export const WEAPON_DEFAULTS: Record<string, WeaponStats> = {
   reloadTable:    eq('Reload Table', 'Reload Table', 'fixed', 'live', false, { cost: 2, hp: 120, damage: 0, ...SUPPORT, slots: 1, footW: 3, footH: 2 }),
   /* ---------------- tower (v0.3.92: the HQ command tower's rooftop launcher, sim/tower.ts) ---------------- */
   // Joshua: reaches the whole arena, fires at half the Rapid Gun's rate (0.5 s), the same paint per shot (ATK 1, one
-  // tile) and magazine (100); refilled by the HQ's automatic supply after its reload delay. Its shot flies from the
+  // tile); v0.3.92 (Joshua): UNLIMITED ammo for now (magazine 0 = no magazine; the reload delay kept for later). Its shot flies from the
   // launcher to the aim point (travel time kept) and lands there; a person or pillar in its way near the end stops it.
-  towerLauncher:  eq('Rooftop Paint Launcher', 'Rooftop Launcher', 'tower', 'live', true, { cost: 0, hp: 0, damage: 2, atk: 1, magazine: 100, fireInterval: 0.5, fireIntervalAtBase: 0.5, reloadTime: 4, splash: 0, range: 160, projectileSpeed: 1400, fireJitter: 0, lob: 1, unitShare: 0, slots: 0 }),
+  towerLauncher:  eq('Rooftop Paint Launcher', 'Rooftop Launcher', 'tower', 'live', true, { cost: 0, hp: 0, damage: 2, atk: 1, magazine: 0, fireInterval: 0.5, fireIntervalAtBase: 0.5, reloadTime: 4, splash: 0, range: 160, projectileSpeed: 1400, fireJitter: 0, lob: 1, unitShare: 0, slots: 0 }),
   paintReversalShield: eq('Paint Reversal Shield', 'Reversal Shield', 'fixed', 'future', false, { cost: 5, hp: 120, damage: 0, ...SUPPORT }),
   supplyStation:  eq('Supply Station', 'Supply Station', 'fixed', 'future', false, { cost: 4, hp: 150, damage: 0, ...SUPPORT })
 };
