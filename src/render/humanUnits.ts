@@ -289,7 +289,8 @@ export class HumanUnits {
     const playing = running && m.phase === 'running' && !m.paused;
     this.fpsGuard(dt, playing);
     if (this.live) {
-      this.live.step(dt, playing, !this.liveOff && !this.held);
+      // v0.3.78 (Joshua): yours runs through the loading screen and countdown too, so she is live by GO
+      this.live.step(dt, playing || this.held, !this.liveOff);
       if (this.live.state === 'closed' && !this.live.ch) this.live = null;   // (only frozen ones: shaped, let go)
     }
     // (whose kicks come from the live body this frame: yours while it runs; everyone else has the game's own)
@@ -322,8 +323,9 @@ export class HumanUnits {
  * drawn frozen, breathing (like Anthill Airways), in her shape kept on the device. The live body opens only to read a
  * shape not kept yet (the first time a belly size is used: behind the loading screen, then closed), never to follow
  * her. The live body itself and its code stay, for the farm/house room to come. true = yours live again in matches.
+ * v0.3.78 (Joshua: "turn live on at the beginning of the match and by the time the 5s are up, it will be good to go"): on.
  */
-export const LIVE_IN_MATCHES = false;
+export const LIVE_IN_MATCHES = true;
 
 export function liveCompetitor(m: Pick<Match, 'commanders' | 'player'>, lookOf: (cm: Commander) => CompetitorLook): Commander | null {
   const ok = (cm: Commander) => { const l = lookOf(cm); return l.character === 'mary' && l.pregnant; };

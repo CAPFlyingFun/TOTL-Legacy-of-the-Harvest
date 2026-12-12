@@ -72,10 +72,10 @@ export class LiveSession {
     this.queue = [...targets.filter(t => t.frozen), ...targets.filter(t => !t.frozen)];
     this.ch = targets.find(t => !t.frozen)?.ch ?? null;
     const first = this.queue[0];
-    // (the builder's code, loaded now: only a live body needs it)
-    import('./liveBody').then((m) => m.openLiveBody(renderer, first?.belly ?? 0, first?.pregnant ?? true, (s) => { this.stage = s; }))
+    // (v0.3.78: the one live body, opened at launch and kept: warmLiveBody)
+    warmLiveBody(renderer, first?.belly ?? 0, first?.pregnant ?? true, (s) => { this.stage = s; })
       .then((body) => {
-        if (this.closed) { body.dispose(); return; }
+        if (this.closed) return;
         this.body = body; this.openedIn = body.openedIn; this.state = 'frozen';
         this.next();
       })
@@ -167,6 +167,24 @@ export class LiveSession {
   close(): void {
     if (this.closed) return;
     this.closed = true; this.state = 'closed'; this.kicksLive = false;
-    this.body?.dispose(); this.body = null;
+    this.body = null;   // (v0.3.78: the live body itself is kept open for the next match: warmLiveBody)
   }
+}
+
+/**
+ * v0.3.78 (Joshua: "turn live on at the beginning (first game launch and always run in the background)"): her live body
+ * opens once, when the game starts, and is kept for every match after (a match's LiveSession borrows it); the FPS
+ * safety net still turns it off in a match when the device can't keep up (humanUnits.ts fpsGuard).
+ */
+let shared: Promise<LiveBody> | null = null;
+let sharedStage = '';
+const stageWatchers = new Set<(s: string) => void>();
+export function warmLiveBody(renderer: THREE.WebGLRenderer, belly = 0, pregnant = true, onStage?: (s: string) => void): Promise<LiveBody> {
+  if (onStage) { stageWatchers.add(onStage); if (sharedStage) onStage(sharedStage); }
+  if (!shared) {
+    shared = import('./liveBody').then((m) => m.openLiveBody(renderer, belly, pregnant, (s) => { sharedStage = s; for (const w of stageWatchers) w(s); }));
+    shared.catch(() => { shared = null; });   // (failed: tried again by the next match)
+    void shared.finally(() => stageWatchers.clear());
+  }
+  return shared;
 }
