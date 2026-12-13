@@ -26,7 +26,7 @@ import { TurnSmoother } from '../characters/turnSmoother';
 import { Pace, PACE_TUNING } from '../input/pace';
 import { HeroineVitals, lungsOfSave, type HeroineBody } from '../vitals/heroineVitals';
 import { PROFILE_DEFAULTS, type CharacterId } from '../characters/profiles';
-import { CARRIED_START, atTable, freshNeeds, stepBodyNeeds, windedWeightOf, type CarriedItem, type Eating, type NeedsState } from './bodyNeeds';
+import { CARRIED_START, atTable, freshNeeds, stepBodyNeeds, windedWeightOf, type CarriedItem, type Eating, type GutHold, type NeedsState } from './bodyNeeds';
 import type { ControlMode, Entity, Match } from './match';
 
 type Pt = { x: number; y: number };
@@ -130,6 +130,8 @@ export class Commander {
   wetFor = Infinity;
   needs: NeedsState = freshNeeds();
   tableNeed: 'water' | 'food' | null = null;
+  /** v0.3.100 her bladder and bowels held while the bathroom is paused (Match.bathroomPaused): as the match found them */
+  bathroomHold: GutHold | null = null;
   private fireQueued: Pt | null = null;
   /**
    * v0.3.29: what the AI shoots at when it drives this commander (Semi / Auto).
@@ -230,7 +232,7 @@ export class Commander {
     // (v0.3.100 GDM's needs: a save from before them)
     this.eating ??= { food: 0, water: 0, seconds: 0 }; this.bathroomLeft ??= 0; this.bathroomBowels ??= false; this.mustGoNow ??= false;
     this.windedWeight ??= 0; this.carried ??= { ...CARRIED_START }; this.hitAt ??= -Infinity; if (this.hitAt === null) this.hitAt = -Infinity; this.threat ??= 0;
-    this.waterDepthNow ??= 0; this.wetFor ??= Infinity; if (this.wetFor === null) this.wetFor = Infinity; this.needs ??= freshNeeds(); this.tableNeed ??= null;
+    this.waterDepthNow ??= 0; this.wetFor ??= Infinity; if (this.wetFor === null) this.wetFor = Infinity; this.needs ??= freshNeeds(); this.tableNeed ??= null; this.bathroomHold ??= null;
     const mt = this as unknown as { turn?: SimBodyTurn }; if (!mt.turn) { mt.turn = new SimBodyTurn(); mt.turn.reset(this.entity.facing || 0); }
     if (!Number.isFinite(this.routeBest)) this.routeBest = Infinity;
     this.routeAge ??= 0; this.routeFor ??= 0; this.routeStall ??= 0;

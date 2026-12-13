@@ -1798,9 +1798,19 @@ export class HumanCharacter {
       worldQuat(b, _q2); setWorldQuat(b, _q2.premultiply(q));
       b.updateMatrixWorld(true);
     }
-    // her feet stay where they stood, her knees bent forward over them (the squat's swung out)
-    for (const [side, foot, at, turn, sg] of [['L', fl, AL, footL, 1], ['R', fr, AR, footR, -1]] as const) {
-      const knee = fwd.clone().multiplyScalar(Math.cos(spread)).addScaledVector(left, sg * Math.sin(spread));
+    // HER FEET AT LEAST SHOULDER WIDTH APART while she is down (GDM lowerBody.ts: "a foot closer in steps out as she goes
+    //   down" -- the middles of her ankles her shoulder width apart, her shoulder joints' distance x shoulderWidthFromJoints),
+    //   each from the middle of where her feet stood; her knees over them: bent to reach (winded) pointed out kneesOut, in
+    //   the squat swung out by its spread
+    const sL = this.bones.get('upperArm_L'), sR = this.bones.get('upperArm_R');
+    const shoulderW = sL && sR ? worldPos(sL, new THREE.Vector3()).distanceTo(worldPos(sR, new THREE.Vector3())) * L.shoulderWidthFromJoints : 0.37 * u;
+    const midX = (AL.x + AR.x) / 2, midZ = (AL.z + AR.z) / 2;
+    for (const [side, foot, at0, turn, sg] of [['L', fl, AL, footL, 1], ['R', fr, AR, footR, -1]] as const) {
+      const at = at0.clone();
+      const half = ((at.x - midX) * left.x + (at.z - midZ) * left.z) * sg;
+      if (half < shoulderW / 2) at.addScaledVector(left, sg * (shoulderW / 2 - half) * w);
+      const knee = sq >= ws ? fwd.clone().multiplyScalar(Math.cos(spread)).addScaledVector(left, sg * Math.sin(spread))
+        : fwd.clone().addScaledVector(left, sg * L.kneesOut).normalize();
       this.reachLeg(side, at, 0, foot, knee);
       setWorldQuat(foot, turn.clone());
       foot.updateMatrixWorld(true);
@@ -2097,9 +2107,10 @@ const TABLE_SIDE = { turnDeg: 45, fromBelly: 80, fullBelly: 160, oneHandFrom: 0.
  * v0.3.100 GDM's lowerBody.ts LOWER (the numbers its squat and bend use, as GDM has them): the squat's thigh forward and
  * knee bend (the builder's own squat), its knees' spread (and more for each 100 % of belly), sat back `squatBack` metres;
  * the most she leans forward squatting (no belly .. a full one), the share of a bend at her hips, her arm's reach; going
- * down or up `secondsDeep`; and GDM fastHeroine.ts SQUAT_POINT, the point above the floor ahead of her she squats to.
+ * down or up `secondsDeep`; her feet at least her shoulder width apart down (her shoulder joints' distance x
+ * `shoulderWidthFromJoints`), her knees out `kneesOut` bending to reach; and GDM fastHeroine.ts SQUAT_POINT, the point above the floor ahead of her she squats to.
  */
-const LOWER_POSE = Object.freeze({ squatFlex: 118, squatKnee: 112, squatSpread: 62, squatSpreadPerBump: 6, squatBack: 0.06, hingeDownMost: [65, 42] as const, hingeAtHips: 0.65, armReach: 0.88, secondsDeep: 0.9, squatPoint: { up: 0.32, ahead: 0.22 } });
+const LOWER_POSE = Object.freeze({ shoulderWidthFromJoints: 1.2, kneesOut: 0.3, squatFlex: 118, squatKnee: 112, squatSpread: 62, squatSpreadPerBump: 6, squatBack: 0.06, hingeDownMost: [65, 42] as const, hingeAtHips: 0.65, armReach: 0.88, secondsDeep: 0.9, squatPoint: { up: 0.32, ahead: 0.22 } });
 /** v0.3.100 GDM groundPose.ts WINDED: bent forward `lean` degrees, her hips down `drop` of her leg's length */
 export const WINDED_POSE = Object.freeze({ lean: 40, leanMost: 50, drop: 0.36 });
 

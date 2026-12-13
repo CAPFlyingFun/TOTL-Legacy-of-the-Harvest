@@ -164,7 +164,8 @@ export class VitalsHud {
     });
     this.match = m;
     // v0.3.100 (GDM main.ts: the 🚽 from her urge, hidden while she is already going)
-    const urge = pl.bathroomLeft > 0 ? null : pl.vitals.reading.bathroomUrge;
+    // (v0.3.100: none in battle, the bathroom paused there: Match.bathroomPaused)
+    const urge = pl.bathroomLeft > 0 || m.bathroomPaused ? null : pl.vitals.reading.bathroomUrge;
     if (this.bathroomButton) { this.bathroomButton.hidden = !urge; this.bathroomButton.classList.toggle('is-strong', urge === 2); }
     // (GDM: the fridge's prompt where she stands at it -- here her reload table, on the ground and not squatting; while
     //  its panel is open the prompt says CLOSE; walking away closes it; the counts kept up to date)
@@ -199,6 +200,8 @@ export class VitalsHud {
    */
   test(m: Match, what: VitalsTest): boolean {
     const pl = m.player, v = pl.vitals;
+    // (v0.3.100 the bathroom paused in battle: a bladder or bowels set here is what is held from now on)
+    if (what === 'needToGo' || what === 'needToGo2' || what === 'mustGo' || what === 'sleep8') for (const c of m.commanders) c.bathroomHold = null;
     if (what === 'hungry') v.setFoodBar(0.25);
     else if (what === 'thirsty') v.setWaterBar(0.25);
     else if (what === 'needToGo') v.setBladder(350);

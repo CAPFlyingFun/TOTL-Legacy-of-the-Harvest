@@ -207,6 +207,12 @@ export class Match {
    */
   terrain: Terrain | null = null;
   /**
+   * v0.3.100 THE BATHROOM PAUSED (the owner: "the bathroom doesn't fit during a competition"; GDM's house for TOTL will be
+   * the only place she goes): on in every battle. Her bladder and bowels stay as the match found them, no 🚽, no must-go,
+   * no visits for anyone (sim/bodyNeeds.ts). Off (the house, later): GDM's bathroom as ported.
+   */
+  bathroomPaused = true;
+  /**
    * v0.3.100 WHAT EACH RELOAD TABLE HOLDS TO EAT AND DRINK (the owner: the tables are TOTL's food and water, GDM's fridge
    * and pantry): by table id, each of GDM's items (vitals/food/food.ts FOOD_ITEMS) and how many are left, filled as GDM's
    * fridge and pantry start (START_STOCK) the first time it is opened (sim/bodyNeeds.ts `suppliesOf`).
@@ -916,7 +922,7 @@ export class Match {
     if (!this.defs.reloadTable && WEAPON_DEFAULTS.reloadTable) this.defs.reloadTable = { ...WEAPON_DEFAULTS.reloadTable };
     this.rand = () => rngNext(this.rngState);
     if (!this.clock) this.clock = new GameClock(7, NORMAL_SPEED);   // (v0.3.100: a save from before the clock)
-    this.terrain ??= null; this.lastBlockWho ??= -1; this.supplies ??= {};
+    this.terrain ??= null; this.lastBlockWho ??= -1; this.supplies ??= {}; this.bathroomPaused ??= true;
     this.endListeners = [];
     this.events.length = 0;
     this.acc = 0;

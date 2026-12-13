@@ -150,11 +150,16 @@ export function threatOf(m: Match, cm: Commander): number {
  */
 export function stepBodyNeeds(m: Match, cm: Commander, dt: number, fired: boolean, speed: number, played: boolean): void {
   const threat = cm.threat = threatOf(m, cm);
+  const paused = m.bathroomPaused;
   stepEating(cm, dt);
-  if (cm.bathroomLeft > 0) { cm.bathroomLeft -= dt; if (cm.bathroomLeft <= 0) { cm.bathroomLeft = 0; cm.vitals.relieve(cm.bathroomBowels); } }
+  // (the squat runs out and empties her -- in battle only from the Developer menu's Bathroom: a test)
+  if (cm.bathroomLeft > 0) { cm.bathroomLeft -= dt; if (cm.bathroomLeft <= 0) { cm.bathroomLeft = 0; cm.vitals.relieve(cm.bathroomBowels); cm.bathroomHold = null; } }
   // SHE CAN HOLD IT NO LONGER: whatever she is doing ends first (the table's routine, the tower: she comes down, Commander
-  // towerStep), and she goes where she is
+  // towerStep), and she goes where she is (v0.3.100: never in battle -- the bathroom is paused there)
+  if (paused) cm.mustGoNow = false;
   if (cm.mustGoNow && cm.bathroomLeft <= 0 && !busyNow(cm)) { cm.mustGoNow = false; startVisit(cm); }
+  // (v0.3.100 THE BATHROOM PAUSED IN BATTLE: her bladder and bowels as they were when it started, kept so round her step)
+  const hold = paused ? (cm.bathroomHold ??= gutHold(cm)) : null;
   // (ground and water: a map's terrain, if it has one; TOTL's arenas are flat and dry)
   const e = cm.entity, ter = m.terrain;
   let ground: { x: number; z: number; y: number } | undefined;
@@ -167,8 +172,31 @@ export function stepBodyNeeds(m: Match, cm: Commander, dt: number, fired: boolea
   const wet = cm.wetFor <= WET_HOLD ? 1 : Math.max(0, 1 - (cm.wetFor - WET_HOLD) / WET_DRY);
   // (asleep: TOTL has no bed, so never in play: the Developer menu's Sleep 8 hours passes the time at once, as GDM's)
   cm.vitals.step(dt, { speed, firing: fired, threat, ground, waterDepth: cm.waterDepthNow, wet, seated: cm.tw.at === 'seated', asleep: false });
-  if (played && cm.vitals.reading.bathroomEta === 0 && cm.bathroomLeft <= 0) cm.mustGoNow = true;
+  if (hold) holdGut(cm, hold);
+  if (!paused && played && cm.vitals.reading.bathroomEta === 0 && cm.bathroomLeft <= 0) cm.mustGoNow = true;
   if (!played) needsRoutine(m, cm, dt);
+}
+
+/**
+ * v0.3.100 THE BATHROOM PAUSED (the owner, 2026-12-13: "the bathroom doesn't fit during a competition; the house will be
+ * the only place she goes"): while `Match.bathroomPaused`, her bladder and her bowels are held at what they were when the
+ * match started -- put back after each step of her vitals (GDM's vitals file is kept as it is: this goes round it) --
+ * and the ETA's filling rate with them, so the urge, the countdown and the bathroom bar stand still. Her stomach, her
+ * water and everything else go on. (Her vitals' own fields, reached here only: `gut`, `lastBathroom`, `bathroomRate`.)
+ */
+export interface GutHold { bladderMl: number; rectumMl: number }
+type VitalsInside = { gut: { bladderMl: number; rectumMl: number }; lastBathroom: number; bathroomRate: number };
+function gutHold(cm: Commander): GutHold {
+  const g = (cm.vitals as unknown as VitalsInside).gut;
+  return { bladderMl: g.bladderMl, rectumMl: g.rectumMl };
+}
+function holdGut(cm: Commander, hold: GutHold): void {
+  const v = cm.vitals, inside = v as unknown as VitalsInside;
+  if (inside.gut.bladderMl !== hold.bladderMl) v.setBladder(hold.bladderMl);
+  if (inside.gut.rectumMl !== hold.rectumMl) v.setRectum(hold.rectumMl);
+  // (not filling: no countdown; the next step measures from here)
+  inside.bathroomRate = 0;
+  inside.lastBathroom = v.reading.bathroom;
 }
 
 /**
@@ -185,7 +213,8 @@ export function needsRoutine(m: Match, cm: Commander, dt: number): void {
   st.since = 0;
   const p = NPC_PREFERENCES, n = needsFromReading(cm.vitals.reading);
   const pct = (v: number): string => `${Math.round(v * 100)}%`;
-  if (n.bathroom >= p.bathroomHigh) {
+  // (v0.3.100: not in battle -- the bathroom is paused there, for players and bots alike)
+  if (!m.bathroomPaused && n.bathroom >= p.bathroomHigh) {
     st.thought = `🚽 ${pct(n.bathroom)}: has to go${n.bathroom >= NPC_URGENT ? ' NOW' : ''}`;
     if (cm.bathroomLeft <= 0) cm.mustGoNow = true;
     return;

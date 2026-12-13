@@ -58,8 +58,9 @@ describe("GDM's needs (v0.3.100)", () => {
     expect(pl.carried.snack).toBe(0);
   });
 
-  it('the bathroom: she squats where she stands, no shots, and her bladder is emptied as it ends', () => {
+  it('the bathroom (the house, later: paused off): she squats where she stands, no shots, and is emptied as it ends', () => {
     const m = new Match({ bot: false, seed: 6 });
+    m.bathroomPaused = false;
     still(m);
     const pl = m.player, v = pl.vitals;
     v.setBladder(400);
@@ -79,6 +80,7 @@ describe("GDM's needs (v0.3.100)", () => {
 
   it("mustGoNow: her vitals' countdown at 0 makes her go, once the reload table's routine has ended", () => {
     const m = new Match({ bot: false, seed: 8 });
+    m.bathroomPaused = false;
     still(m);
     const pl = m.player, v = pl.vitals;
     v.setBladder(5000);   // (full: her countdown at 0 -- "at 0:00 she goes wherever she is")
@@ -90,6 +92,7 @@ describe("GDM's needs (v0.3.100)", () => {
     expect(v.reading.bathroomEta).toBeNull();
     // and while busy at a table, it waits for the routine to end first (GDM: "she goes once nothing is running")
     const m2 = new Match({ bot: false, seed: 8 });
+    m2.bathroomPaused = false;
     still(m2);
     const p2 = m2.player, t = m2.tablesFor(p2.team)[0];
     p2.entity.x = t.spot.x; p2.entity.y = t.spot.y; p2.mover.x = t.spot.x; p2.mover.y = t.spot.y;
@@ -137,8 +140,9 @@ describe("GDM's needs (v0.3.100)", () => {
     expect(pl.hitAt).toBeGreaterThan(0);
   });
 
-  it("the AI's needs (GDM NeedsRoutine): bathroom first, thirsty bots go to their reload table and drink there", () => {
+  it("the AI's needs (GDM NeedsRoutine): bathroom first (paused off), thirsty bots go to their reload table and drink there", () => {
     const m = new Match({ bot: true, seed: 11 });
+    m.bathroomPaused = false;
     const bot = m.bot!;
     expect(bot.control).toBe('auto');
     // the bathroom at GDM's 83 %: it goes (mustGoNow, then a squat where it stands)
@@ -195,5 +199,29 @@ describe("GDM's needs (v0.3.100)", () => {
     expect(back.clock.hour).toBeCloseTo(m.clock.hour, 9);
     expect(back.player.mustGoNow).toBe(true);
     expect(back.player.carried.snack).toBe(0);
+  });
+
+  it('THE BATHROOM PAUSED IN BATTLE: bladder and bowels as the match found them to its end, no 🚽, no visits, food goes on', () => {
+    const m = new Match({ bot: true, seed: 14 });
+    expect(m.bathroomPaused).toBe(true);
+    for (const c of m.commanders) { c.vitals.setBladder(450); c.vitals.setRectum(120); }
+    const inside = (c: { vitals: unknown }) => (c.vitals as { gut: { bladderMl: number; rectumMl: number; stomachFoodMl: number } }).gut;
+    const before = m.commanders.map(c => ({ b: inside(c).bladderMl, r: inside(c).rectumMl, food: c.vitals.reading.stomachMl }));
+    let visits = 0, must = 0, eta = 0;
+    // a whole match (and a game clock fast enough that her bladder would have filled several times over)
+    m.clock.speed = 600;
+    for (let i = 0; i < 30 * 60 * 8 && m.phase === 'running'; i++) {
+      m.update(1 / 30);
+      for (const c of m.commanders) { if (c.bathroomLeft > 0) visits++; if (c.mustGoNow) must++; if (c.vitals.reading.bathroomEta !== null) eta++; }
+    }
+    expect(m.phase).toBe('ended');
+    m.commanders.forEach((c, k) => {
+      expect(inside(c).bladderMl).toBe(before[k].b);
+      expect(inside(c).rectumMl).toBe(before[k].r);
+      expect(c.vitals.reading.stomachMl).not.toBe(before[k].food);   // (digestion went on)
+    });
+    expect(visits).toBe(0);
+    expect(must).toBe(0);
+    expect(eta).toBe(0);
   });
 });
