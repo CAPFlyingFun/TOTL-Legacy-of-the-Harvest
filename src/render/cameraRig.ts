@@ -417,7 +417,8 @@ export class CameraRig {
     // (a wider lens close to her, as in GDM: tall screens see more)
     const close = this.style === 'first' || this.style === 'shoulder' || this.style === 'follow' || this.style === 'orbit';
     p.fov = (close ? (p.aspect < 1 ? 70 : 58) : (p.aspect < 1 ? 55 : 45)) + this.fovAdd;
-    p.near = (this.style === 'first' ? 0.02 : 0.08) * UNITS_PER_METRE;
+    // (v0.3.97 first person from 1 cm, GDM's FIRST_NEAR: her shoulders, arms and belly whole however near her eyes they come)
+    p.near = (this.style === 'first' ? 0.01 : 0.08) * UNITS_PER_METRE;
     p.far = 9000;
     if (this.followAim && (this.style === 'first' || this.style === 'shoulder')) this.yaw = this.yawTarget = subject.aim;
     this.styleCam.place(dt, p, this.style as Exclude<CamStyle, 'tactical'>, subject, this.yaw, this.pitch, this.styleZoom, { w: this.worldW, h: this.worldH }, this.styleSmooth, scene);

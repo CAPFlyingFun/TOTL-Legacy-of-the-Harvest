@@ -138,6 +138,7 @@ function weaponModel(def: WeaponDef, accent: string): THREE.Group {
 // ---- small helpers (reused objects: nothing is made per frame) ----
 const _v1 = new THREE.Vector3(), _v2 = new THREE.Vector3(), _v3 = new THREE.Vector3(), _v4 = new THREE.Vector3();
 const _q1 = new THREE.Quaternion(), _q2 = new THREE.Quaternion(), _q3 = new THREE.Quaternion();
+const _v5 = new THREE.Vector3(), _v6 = new THREE.Vector3();
 const _m1 = new THREE.Matrix4(), _m2 = new THREE.Matrix4();
 const _s = new THREE.Vector3();
 function worldPos(o: THREE.Object3D, out: THREE.Vector3): THREE.Vector3 { return out.setFromMatrixPosition(o.matrixWorld); }
@@ -375,6 +376,21 @@ export class HumanCharacter {
   unfreezeLive(): void { if (this.liveSkin) { this.liveSkin.unfreeze(); this.layShape(); } }
   /** v0.3.53 first-person camera: her head (and the hair on it) hidden from her own camera */
   hideHead = false;
+  /**
+   * v0.3.97 FIRST PERSON, HER HEAD LEADS (GDM fastHeroine.ts, Joshua 2026-12-12: "make sure it starts head downward like
+   * GDM"): how far the player looks down (degrees, + down): her neck and head bow to it -- within her neck's reach,
+   * HEAD_DOWN_MOST down and HEAD_UP_MOST up -- and the camera sits at her eyes on her skull (`eyeWorld`).
+   */
+  lookDownDeg = 0;
+  /** her eyes' middle in her head bone's own frame (measured at rest: EYE_AHEAD in front of the base of her skull, EYE_ABOVE over it) */
+  private readonly eyeLocal = new THREE.Vector3();
+  /** v0.3.97 her eyes (world, room units) where her head has them now: the first-person camera's place (GDM `eyeView`) */
+  eyeWorld(out: THREE.Vector3): THREE.Vector3 | null {
+    const h = this.bones.get('head');
+    if (!h) return null;
+    this.root.updateMatrixWorld(true);
+    return h.localToWorld(out.copy(this.eyeLocal));
+  }
   /** v0.3.53: the way her feet face (game angle), for the side and cinematic cameras */
   get facing(): number { return this.legsShown ?? 0; }
   /** v0.3.53: the way her gun points as drawn (the smoothed aim), for the cameras that look where she aims */
@@ -440,6 +456,9 @@ export class HumanCharacter {
       const q = asset.restLocal.get(name), p = asset.restPosition.get(name);
       if (q && p) this.rests.push([b, q, p]);
     }
+    // (her eyes, from her head at rest: she faces +Z, up is +Y, in metres -- the root's scale makes them room units)
+    { const h = this.bones.get('head');
+      if (h) { this.root.updateMatrixWorld(true); const at = worldPos(h, new THREE.Vector3()); this.eyeLocal.copy(h.worldToLocal(at.add(new THREE.Vector3(0, EYE_ABOVE, EYE_AHEAD).multiplyScalar(UNITS_PER_METRE)))); } }
     if (asset.far) {
       this.far = SkeletonUtils.clone(asset.far);
       this.far.traverse((o) => {
@@ -885,6 +904,8 @@ export class HumanCharacter {
       this.shown.insideCm = Math.round(inside * 1000) / 10;
     }
 
+    // ---- 7a') v0.3.97 first person: her neck and head bowed (or raised) to where the player looks -- her head leads
+    if (this.view === 'first') this.tipHead(this.lookDownDeg);
     // ---- 7b) which model is drawn (and the fade between two), and the others' poses
     this.showLevel(lodWant, f.dt);
     this.shown.near = this.level === 0;
@@ -900,6 +921,8 @@ export class HumanCharacter {
   /** v0.3.96 draw model `want`, faded in over HD_FADE from the one drawn now (a dither: each pixel is one model's or the
    *  other's, so she is never see-through and needs no sorting) */
   private showLevel(want: 0 | 1 | 2, dt: number): void {
+    // (first person: no fade -- her head's own hiding copies of her materials are made from the plain ones)
+    if (this.hideHead) { this.endFade(); dt = 0; }
     // (no far model: far is the near one; no middle one: the near one)
     if (want === 2 && !this.far) want = this.mid ? 1 : 0;
     if (want === 1 && !this.mid) want = 0;
@@ -950,6 +973,27 @@ export class HumanCharacter {
    * Turn bones about the world's up, each by its own angle (radians) — added up the chain, as each bone carries the ones
    * above it. v0.3.49: the five bands (spine, spine2 + chest, neck + neck2 + head).
    */
+  /** v0.3.97 her neck and head tipped `downDeg` (+ down) about her own left-right line, within her neck's reach */
+  private tipHead(downDeg: number): void {
+    const a = THREE.MathUtils.clamp(downDeg, -HEAD_UP_MOST, HEAD_DOWN_MOST) * Math.PI / 180;
+    if (Math.abs(a) < 1e-4) return;
+    // (the way she looks, level: her aim as drawn; the axis is her right, so a + turn tips her face down)
+    const yaw = this.aimShown ?? this.legsShown ?? 0;
+    const look = _v5.set(Math.sin(yaw), 0, -Math.cos(yaw));
+    const axis = _v6.crossVectors(UP, look).normalize();
+    const parents: [THREE.Bone, THREE.Quaternion, number][] = [];
+    for (const [name, share] of HEAD_TIP_SHARES) {
+      const b = this.bones.get(name); if (!b) continue;
+      parents.push([b, worldQuat(b.parent!, new THREE.Quaternion()), a * share]);
+    }
+    for (const [b, pq, angle] of parents) {
+      _q1.setFromAxisAngle(axis, angle);
+      _q2.copy(pq).invert().multiply(_q1).multiply(pq);
+      b.quaternion.premultiply(_q2);
+    }
+    parents[0]?.[0].updateMatrixWorld(true);
+  }
+
   private twistBones(list: readonly [string, number][]): void {
     // (each bone's parent's world turn BEFORE any change: the turns all go about the same world axis, so they add)
     const parents: [THREE.Bone, THREE.Quaternion, number][] = [];
@@ -1865,6 +1909,14 @@ const FOOT_LOCK_MOST = 0.25;   // (v0.3.60: a foot that's down stays down: was 7
 const FEET_DRIVE = { accel: 22, catchUp: 4, catchMost: 0.15, catchBase: 0.35, lagMost: 0.35, settle: 0.03, teleport: 2 } as const;
 const clampA = (a: number, most: number) => Math.max(-most, Math.min(most, a));
 const deg = (a: number) => Math.round((wrapAngle(a) * 180) / Math.PI);
+
+/**
+ * v0.3.97 GDM's FIRST PERSON (fastHeroine.ts): her eyes' middle EYE_AHEAD in front of the base of her skull and EYE_ABOVE
+ * over it (metres, measured on her standing); her neck reaches HEAD_DOWN_MOST down and HEAD_UP_MOST up (degrees); her
+ * bow is shared between her neck's two bones and her head.
+ */
+const EYE_AHEAD = 0.075, EYE_ABOVE = 0.051, HEAD_DOWN_MOST = 75, HEAD_UP_MOST = 55;
+const HEAD_TIP_SHARES: readonly [string, number][] = [['neck', 0.3], ['neck2', 0.3], ['head', 0.4]];
 
 /** v0.3.96 THE HIGH-DETAIL MODEL within this many metres of the camera (Joshua: "within 10m"); back to the light one
  *  only past HD_LEAVE (a little give, so she doesn't flick between them); a change faded over HD_FADE seconds. GAME TUNING. */

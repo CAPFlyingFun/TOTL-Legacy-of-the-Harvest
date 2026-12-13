@@ -496,6 +496,7 @@ export class Battlefield {
   }
 
   private readonly subjectHead = new THREE.Vector3();
+  private readonly subjectEye = new THREE.Vector3();
   /** v0.3.58: the HP bars, % and floating numbers, drawn inside the 3D picture (overlaySprites.ts) */
   readonly sprites = new OverlaySprites();
   /**
@@ -637,12 +638,15 @@ export class Battlefield {
       const pl = m.player, ch = this.humans.characterOf(pl), lift = this.lifts.get(c) ?? 0;
       this.humans.firstPerson = this.rig.style === 'first' ? pl : null;
       const head = ch ? ch.headWorld(this.subjectHead) : null;
+      // v0.3.97 first person: her head bows to where you look (next frame's pose), the camera at her eyes
+      if (ch) ch.lookDownDeg = this.rig.style === 'first' ? this.rig.pitch : 0;
+      const eye = ch && this.rig.style === 'first' ? ch.eyeWorld(this.subjectEye) : null;
       // v0.3.58: the others, for the cinematic director (the opponent first)
       const others = this.rig.style === 'cinematic' ? m.commanders.filter(o => o !== pl).map(o => {
         const e = o.entity, dp = m.drawPos(e), och = this.humans.characterOf(o);
         return { x: dp.x, z: dp.y, ground: this.lifts.get(e) ?? 0, facing: och ? och.facing : (e.facing || 0), aim: e.facing || 0, head: null };
       }) : [];
-      this.rig.updateStyle(dt, { x: cp.x, z: cp.y, ground: lift, facing: ch ? ch.facing : (this.shownFacing ?? c.facing ?? 0), aim: ch?.aimYaw ?? (c.facing || 0), head }, { others });
+      this.rig.updateStyle(dt, { x: cp.x, z: cp.y, ground: lift, facing: ch ? ch.facing : (this.shownFacing ?? c.facing ?? 0), aim: ch?.aimYaw ?? (c.facing || 0), head, eye }, { others });
     } else this.humans.firstPerson = null;
     // v0.3.54: what stands between the 3D camera and her (or that the camera is right up against) goes see-through
     if (this.rig.mode === 'tactical') {
