@@ -606,7 +606,7 @@ export class Match {
    */
   private separatePeople(): void {
     const cs = this.commanders, gap = BODY.gap * BODY_U;
-    for (let it = 0; it < 2; it++) {
+    for (let it = 0; it < 4; it++) {   // (v0.3.98: 4 passes: one pushed against a table or a wall is pushed back into the other)
       let any = false;
       for (let a = 0; a < cs.length; a++) for (let b = a + 1; b < cs.length; b++) {
         const A = cs[a], B = cs[b], ea = A.entity, eb = B.entity;

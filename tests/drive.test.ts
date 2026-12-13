@@ -79,7 +79,7 @@ describe('Auto drives like a car', () => {
         m.update(DT);
         m.commanders.forEach((c, k) => {
           const dx = c.entity.x - was[k].x, dy = c.entity.y - was[k].y;
-          if (c.table.phase === 'going' && c.moving && c.heading !== null && Math.hypot(dx, dy) > 0.5 && !(c as unknown as { unstick: unknown }).unstick) {   // (v0.3.91: not while getting itself unstuck)
+          if (c.table.phase === 'going' && c.moving && c.heading !== null && Math.hypot(dx, dy) > 0.5 && !(c as unknown as { unstick: unknown }).unstick && c.pace.level >= 1) {   // (v0.3.98: while she walks -- a nudge from someone while she turns on the spot is not backing up)   // (v0.3.91: not while getting itself unstuck)
             if (Math.abs(wrap(Math.atan2(dx, -dy) - c.heading)) > Math.PI / 2) back++; else fwd++;
           }
           was[k] = { x: c.entity.x, y: c.entity.y };

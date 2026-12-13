@@ -2,6 +2,8 @@ import { describe, it, expect, afterEach, onTestFinished } from 'vitest';
 import { Match } from '../src/sim/match';
 import { CONFIG, TEAM, WEAPONS, WEAPON_DEFAULTS } from '../src/sim/config';
 import { cellCenter, cellAt } from '../src/sim/combat';
+import { Pace } from '../src/input/pace';
+import { U } from '../src/sim/bodies';
 import { TUNING } from '../src/sim/tuning';
 import { Commander } from '../src/sim/commander';
 
@@ -123,16 +125,17 @@ describe('sniper reload', () => {
 
 /** These tests check exact speeds: switch the v0.3.23 speed-up / slow-down off (restored after each test). */
 let easeSaved: [number, number] | null = null;
+/** v0.3.98: how far GDM's pace (input/pace.ts) carries her pushed fully for `seconds` from standing, world units */
+function paceDistance(seconds: number): number { const p = new Pace(); let d = 0; for (let i = 0; i < seconds * 30; i++) { p.step(1 / 30, 1); d += p.speed * U / 30; } return d; }
 function noEase() { easeSaved ??= [TUNING.accelTime, TUNING.stopTime]; TUNING.accelTime = 0; TUNING.stopTime = 0; }
 afterEach(() => { if (easeSaved) { [TUNING.accelTime, TUNING.stopTime] = easeSaved; easeSaved = null; } });
 
 describe('commander movement', () => {
-  it('Off: walks at full speed anywhere', () => {
-    noEase();
+  it('Off: walks at GDM\'s pace anywhere (v0.3.98)', () => {
     const m = setup(1, 1); m.collisionMode = 'off';
     const q = cellCenter(45, ROW); m.commander.x = q.x; m.commander.y = q.y;
     m.moveX = 1; run(m, 0.5);
-    expect(m.commander.x - q.x).toBeCloseTo(CONFIG.commander.speed * 0.5, 0);
+    expect(m.commander.x - q.x).toBeCloseTo(paceDistance(0.5), 0);
   });
 
   it('Soft: full speed on own ground, 40% on enemy ground', () => {
@@ -140,11 +143,11 @@ describe('commander movement', () => {
     const m = setup(1, 1); m.collisionMode = 'soft';
     const x0 = m.commander.x;
     m.moveX = 1; run(m, 0.5);
-    expect(m.commander.x - x0).toBeCloseTo(CONFIG.commander.speed * 0.5, 0);
+    expect(m.commander.x - x0).toBeCloseTo(paceDistance(0.5), 0);
     const m2 = setup(1, 1); m2.collisionMode = 'soft';
     const q = cellCenter(45, ROW); m2.commander.x = q.x; m2.commander.y = q.y;
     m2.moveX = 1; run(m2, 0.5);
-    expect(m2.commander.x - q.x).toBeCloseTo(CONFIG.commander.speed * 0.5 * CONFIG.collision.softSpeedMult, 0);
+    expect(m2.commander.x - q.x).toBeCloseTo(paceDistance(0.5) * CONFIG.collision.softSpeedMult, 0);
   });
   it('cannot walk into the ENEMY base (v0.3.44)', () => {
     const m = new Match({ bot: false });
@@ -223,7 +226,7 @@ describe('control modes + AI controller', () => {
     const x0 = m.commander.x, y0 = m.commander.y;
     run(m, 3);
     expect([m.commander.x, m.commander.y]).toEqual([x0, y0]);
-    m.moveY = -1; run(m, 0.5);
+    m.moveY = -1; run(m, 1);
     expect(m.commander.y).toBeLessThan(y0 - 40);
   });
 
@@ -237,7 +240,7 @@ describe('control modes + AI controller', () => {
   it('Auto: walks toward the front when farther than 16 tiles, stops within 12', () => {
     const m = setup(1, 1); m.mode = 'auto';
     const p = cellCenter(4, ROW); m.commander.x = p.x; m.commander.y = p.y;   // 26 tiles from enemy ground
-    run(m, 0.5);
+    run(m, 1);   // (v0.3.98: GDM's pace, a walk first)
     expect(['advance', 'roam']).toContain(m.player.ai.state);   // either way it walks to the front
     expect(m.commander.x).toBeGreaterThan(p.x + 30);
     run(m, 6);
@@ -259,7 +262,7 @@ describe('control modes + AI controller', () => {
     for (let c = 24; c <= 26; c++) for (let r = ROW - 1; r <= ROW + 1; r++) m.grid.setCell(c, r, TEAM.LETTUCE, 1);
     m.update(1 / 30); m.update(1 / 30);
     expect(m.player.ai.kind).toBe('rescue');
-    run(m, 0.5);
+    run(m, 1.5);   // (v0.3.98: GDM's pace, a walk off the paint; within its 2 s grace)
     expect(m.mover.trapped).toBe(false);
     expect(m.mover.grace.size).toBe(0);
   });
@@ -427,7 +430,7 @@ describe('magazines (handheld Rapid Gun)', () => {
     const m = setup(1, 1);
     empty(m);
     const y0 = m.commander.y;
-    m.moveY = -1; run(m, 0.5);
+    m.moveY = -1; run(m, 1);
     expect(m.commander.y).toBeLessThan(y0 - 40);
   });
 
@@ -682,20 +685,20 @@ describe('lerp + Perlin (v0.3.23)', () => {
     expect(diff).toBeGreaterThan(1);      // a different seed gives different noise
   });
 
-  it('commanders speed up and slow down instead of starting / stopping instantly', () => {
-    const m = setup(1, 1); m.mode = 'manual';
+  it('by hand, GDM\'s pace: a full push walks, then jogs, runs and sprints; let go, she slows to a stop (v0.3.98)', () => {
+    const m = setup(1, 1); m.mode = 'manual'; m.collisionMode = 'off';
     const p = m.player, e = p.entity;
-    const speedOver = (steps: number) => { const y0 = e.y; for (let k = 0; k < steps; k++) m.update(1 / 30); return Math.abs(e.y - y0) / (steps / 30); };
+    const speedOver = (steps: number) => { const y0 = e.y; for (let k = 0; k < steps; k++) m.update(1 / 30); return Math.abs(e.y - y0) / (steps / 30) / U; };
     p.moveX = 0; p.moveY = -1;
-    const first = speedOver(1);
-    expect(first).toBeLessThan(CONFIG.commander.speed * 0.6);   // still speeding up
-    speedOver(12);
-    expect(speedOver(3)).toBeGreaterThan(CONFIG.commander.speed * 0.9);   // at full speed after ~0.15 s
+    expect(speedOver(1)).toBeLessThan(0.5);                      // still speeding up (6 m/s a second)
+    expect(p.pace.name).toBe('WALK');
+    speedOver(75);                                               // 2.5 s at the edge
+    expect(p.pace.name).toBe('SPRINT');
+    expect(speedOver(3)).toBeGreaterThan(5.5);                   // 6.05 m/s
     p.moveY = 0;
-    const gliding = speedOver(1);
-    expect(gliding).toBeGreaterThan(0);                          // glides a little…
-    speedOver(15);
-    expect(speedOver(3)).toBe(0);                                 // …then stops
+    expect(speedOver(1)).toBeGreaterThan(0);                     // slows (9 m/s a second)…
+    speedOver(30);
+    expect(speedOver(3)).toBe(0);                                // …then stops
   });
 
   it('smooth drawing blends between the last two sim steps', () => {

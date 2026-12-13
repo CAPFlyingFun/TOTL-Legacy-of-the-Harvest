@@ -271,7 +271,7 @@ export class AIController {
       let ax = 0, ay = 0;
       for (const i of mv.grace.keys()) { const p = m.tileCenter(i); ax += c.x - p.x; ay += c.y - p.y; }
       if (Math.hypot(ax, ay) < 1e-3) { const b = m.baseOf(me.team); ax = b.x - c.x; ay = b.y - c.y; }
-      this.setMove(ax, ay); this.state = 'retreat';
+      this.setMove(ax, ay, T * 1.5); this.state = 'retreat';   // (v0.3.98: off the paint: a short way)
       return;
     }
 
@@ -429,8 +429,9 @@ export class AIController {
     }
     else if (this.state === 'roam' && this.roamGoal) this.setMove(this.roamGoal.x - c.x, this.roamGoal.y - c.y);
     else if (this.state === 'play' && goal) this.setMove(goal.x - c.x, goal.y - c.y);
-    else if (this.state === 'back' && frontPt) this.setMove(c.x - frontPt.x, c.y - frontPt.y);
-    else if (this.state === 'avoid' && foe) { const d = this.avoidHeading(m, me, foe, frontPt); this.setMove(d.x, d.y); }
+    // (v0.3.98: how far it still has to go -- back to its distance from the front, out to its avoidance distance)
+    else if (this.state === 'back' && frontPt) this.setMove(c.x - frontPt.x, c.y - frontPt.y, Math.max(1, minD + 1 - near) * T);
+    else if (this.state === 'avoid' && foe) { const d = this.avoidHeading(m, me, foe, frontPt); this.setMove(d.x, d.y, Math.max(1, av.until - foeT) * T); }
     else this.move = { x: 0, y: 0 };
     // soft zone: blend a nudge away into the current movement (weight 0 at
     // avoidUntil, growing to 0.6 x strength at avoidStart); standing still
@@ -536,8 +537,11 @@ export class AIController {
     this.target = i >= 0 ? m.tileCenter(i) : null;
   }
 
-  private setMove(x: number, y: number): void {
+  /** v0.3.98 how far away the place it is walking to is (world units): Auto's pace is picked by it (commander.ts) */
+  moveDist = 0;
+  private setMove(x: number, y: number, far?: number): void {
     const l = Math.hypot(x, y);
+    this.moveDist = far ?? l;
     this.move = l > 1e-6 ? { x: x / l, y: y / l } : { x: 0, y: 0 };
   }
 }

@@ -8,6 +8,8 @@
                            HUD snapshots, and serves the dev menu
    ===================================================================== */
 import { CONFIG, VERSION, TEAM, type TeamId } from './sim/config';
+import { MoveStick } from './ui/moveStick';
+import { U } from './sim/bodies';
 import { ROUTINE_TOTAL } from './sim/reloadTables';
 import { Match, type ControlMode, type MatchOptions, type MatchResult } from './sim/match';
 import { LOOK_SLOT, type CompetitorLook } from './characters/humanSettings';
@@ -41,6 +43,8 @@ const CAM3D_KEY = 'tovl-cam3d';
 /** v0.3.53: the 3D camera style you chose, and each style's own tilt and zoom */
 const CAMS_KEY = 'tovl-cams';
 const COLLISION_KEY = 'tovl-collision-v2';   // (v0.3.75: a new key, so a mode saved before collision went off by default doesn't come back)
+/** v0.3.98 GDM main.ts THE LOCK GIVES UP ON A WALL: LOCK_START_SECONDS, LOCK_STUCK_SPEED (m/s), LOCK_STUCK_SECONDS */
+const LOCK = { startSeconds: 1.5, stuckSpeed: 0.3, stuckSeconds: 0.8 } as const;
 /** Control mode descriptions (status line always matches the active mode). */
 const MODE_TEXT: Record<'manual' | 'semi' | 'auto', string> = {
   manual: 'Manual: you move, aim and fire.',
@@ -72,6 +76,17 @@ export class Game {
   /** Aim sources, in priority order: FIRE-button drag, finger on arena, mouse. */
   private fireDrag: { id: number; cx: number; cy: number; dir: { x: number; y: number } | null; basis: number } | null = null;
   private stick: { x: number; y: number } | null = null;
+  /** v0.3.98 GDM's MOVE stick (five rings, the top pace's curve, the lock) */
+  private moveStick: MoveStick | null = null;
+  /** v0.3.98 GDM main.ts `lockRun`: how long the lock has run, how long she has been barely moving, where she was */
+  private lockRun = { for: 0, stuck: 0, x: 0, y: 0 };
+  /** v0.3.98 the MOVE stick's push this frame (GDM Controls `sample`), read once a frame */
+  private movePush(): { x: number; y: number } {
+    const k = this.input.keyMove();
+    if (this.moveStick) { const p = this.moveStick.sample(k.x, k.y); if (p.x || p.y) return p; }
+    const j = this.stick ?? shell().getJoystick();
+    return { x: (j?.x || 0) + k.x, y: (j?.y || 0) + k.y };
+  }
   private stickCenter: { x: number; y: number } | null = null;
   private lookLast: { x: number; y: number } | null = null;
   /** 2D: last aim set with the right-half finger (FIRE shoots this way). */
@@ -114,6 +129,8 @@ export class Game {
       onStick: (phase, p) => this.onStick(phase, p)
     });
     this.bindFireButton();
+    // v0.3.98 GDM's MOVE stick (ui/moveStick.ts), built in TOTL's #joystick: it takes the thumb itself
+    { const joy = document.getElementById('joystick'); this.moveStick = joy ? new MoveStick(joy) : null; }
     // re-apply the saved control layout when the screen size / orientation changes
     let hudT = 0;
     const relayout = () => { clearTimeout(hudT); hudT = window.setTimeout(() => { if (!this.hudEditor.open) HudEditor.applySaved(); }, 120); };
@@ -501,6 +518,7 @@ export class Game {
     // shot. The camera is left exactly as it is (it is yours, whichever mode drives her).
     this.heldAim = null; this.tapStart = null; this.lookLast = null; this.groundTap = null; this.shownAim = null;
     if (this.stick || this.stickCenter) this.onStick('up', { x: 0, y: 0 });
+    this.moveStick?.reset();
     this.match.player.clearInput();
     this.match.moveX = 0; this.match.moveY = 0; this.match.aim = null;
     this.applyAutomation();   // v0.3.36: Auto also handles your equipment
@@ -522,7 +540,7 @@ export class Game {
 
   /** Joystick + WASD → walking; current aim → facing + reticle. */
   private applyControls(m: Match): void {
-    const j = this.stick ?? shell().getJoystick(), k = this.input.keyMove();
+    const push = this.movePush();
     const walk = m.mode !== 'auto' && !this.droneOn;   // Auto drives itself; v0.3.58: the stick flies the drone
     // Joystick / keys are camera-relative ("up" = the way the camera faces).
     // v0.3.16: only YOU turn the camera now, so this is always steady.
@@ -533,8 +551,21 @@ export class Game {
       const turn = (this.input.isHeld('e') ? 1 : 0) - (this.input.isHeld('q') ? 1 : 0);
       if (turn) rig.setYaw(rig.yaw + turn * 1.8 * this.frameDt);
     }
-    const jx = (j?.x || 0) + k.x, jy = (j?.y || 0) + k.y;
+    const jx = push.x, jy = push.y;
     const mv = CameraRig.screenToRoomDir(jx, jy, rig.viewYaw);
+    // v0.3.98 GDM's pace: the top pace chosen on the stick's curve (input/pace.ts `ceiling`), and her pace and ring on it
+    const pl = m.player;
+    pl.pace.ceiling = this.moveStick?.paceCap ?? 4;
+    this.moveStick?.setPace(walk ? pl.pace.name : '', walk ? pl.pace.ring : 0);
+    // (GDM main.ts: THE LOCK lets go when she is busy -- the reload table, the tower -- or BLOCKED: barely moving
+    //  (LOCK_STUCK_SPEED m/s) for LOCK_STUCK_SECONDS once she has had LOCK_START_SECONDS to get going)
+    if (this.moveStick?.autoRun) {
+      const e = pl.entity, dt = Math.max(1e-4, this.frameDt), ran = Math.hypot(e.x - this.lockRun.x, e.y - this.lockRun.y) / dt / U;
+      this.lockRun.for += dt;
+      this.lockRun.stuck = this.lockRun.for > LOCK.startSeconds && ran < LOCK.stuckSpeed ? this.lockRun.stuck + dt : 0;
+      if (!walk || pl.table.phase === 'using' || pl.tw.at !== 'ground' || pl.tw.want === 'tower' || this.lockRun.stuck > LOCK.stuckSeconds) this.moveStick.autoRun = false;
+    } else { this.lockRun.for = 0; this.lockRun.stuck = 0; }
+    this.lockRun.x = pl.entity.x; this.lockRun.y = pl.entity.y;
     m.moveX = walk ? mv.x : 0;
     m.moveY = walk ? mv.y : 0;
     const dir = m.mode === 'manual' ? this.aimDir() : null;   // only Manual aims by hand
@@ -640,6 +671,7 @@ export class Game {
 
   /** Left half of the arena (Manual / Semi-Auto) drives the movement stick. */
   private stickZone(p: { x: number; y: number }): boolean {
+    if (this.moveStick) return false;   // (v0.3.98: GDM's MOVE stick takes the thumb itself, where it is: no floating stick)
     const m = this.match;
     if (!m || (m.mode === 'auto' && !this.droneOn) || this.devBrush.on || this.hudEditor.open || m.paused) return false;
     if (this.placement.claims(this.input.worldAt(p))) return false;   // a press on the planned equipment moves it
@@ -656,7 +688,7 @@ export class Game {
     if (!joy || !knob) return;
     if (phase === 'down') {
       const now = performance.now();
-      if (now - this.lastJoyTap < 320 && !this.droneOn) this.match?.dash();   // double-tap = dash (Strict + Dash)
+      if (CONFIG.collision.dashOn && now - this.lastJoyTap < 320 && !this.droneOn) this.match?.dash();   // double-tap = dash (Strict + Dash)
       this.lastJoyTap = now;
       if (this.stickFloating()) {
         // slide the joystick under the thumb (an offset from its home spot, so
@@ -1113,9 +1145,9 @@ export class Game {
       document.getElementById('arena-wrap')?.classList.toggle('drone-on', on);
       if (!on) this.droneClimb = 0;
     }
-    const j = this.stick ?? shell().getJoystick(), k = this.input.keyMove(), key = (c: string) => (this.input.isHeld(c) ? 1 : 0);
-    r.styleCam.droneInput.x = on ? clamp1((j?.x || 0) + k.x) : 0;
-    r.styleCam.droneInput.y = on ? clamp1(-((j?.y || 0) + k.y)) : 0;
+    const j = this.movePush(), key = (c: string) => (this.input.isHeld(c) ? 1 : 0);
+    r.styleCam.droneInput.x = on ? clamp1(j.x) : 0;
+    r.styleCam.droneInput.y = on ? clamp1(-j.y) : 0;
     r.droneClimb = on ? clamp1(this.droneClimb + key('u') - key('o')) : 0;
   }
 
@@ -1187,7 +1219,7 @@ export class Game {
     else if (k === 'c' || k === 'C') this.cycleCam(1);
     else if (k === '`') this.openDev();
     else if (k === ' ') this.shoot(this.aimDir());
-    else if (k === 'Shift') this.match?.dash();
+    else if (k === 'Shift' && CONFIG.collision.dashOn) this.match?.dash();
     else if (k === 'r' || k === 'R') this.reloadMagazine();
   }
 

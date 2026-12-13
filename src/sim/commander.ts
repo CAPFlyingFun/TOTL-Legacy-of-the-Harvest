@@ -13,7 +13,7 @@
    ===================================================================== */
 import { CONFIG, STARTING_WEAPON, type TeamId, type WeaponStats } from './config';
 import type { TargetMode } from './equipment';
-import { BODY_DEFAULT, type BodyShape } from './bodies';
+import { BODY_DEFAULT, U, type BodyShape } from './bodies';
 import { TOWER, TOWER_LOCAL, freshTowerState, tripPose, roomFloor, launcherHeight, type Role, type Tower, type TowerState } from './tower';
 import { TABLES, ROUTINE_TOTAL, nearestTable, routeTo, type ReloadTable } from './reloadTables';
 import { Weapon } from './weapon';
@@ -22,6 +22,7 @@ import { newMover, stepMover, tryDash, type Mover } from './movement';
 import { AIController } from './ai';
 import { TUNING } from './tuning';
 import { TurnSmoother } from '../characters/turnSmoother';
+import { Pace, PACE_TUNING } from '../input/pace';
 import type { ControlMode, Entity, Match } from './match';
 
 type Pt = { x: number; y: number };
@@ -64,6 +65,14 @@ export class Commander {
    * AI's wish (speed-up and slow-down instead of instant start and dead stop).
    */
   private vel: Pt = { x: 0, y: 0 };
+  /**
+   * v0.3.98 GDM's PACE (input/pace.ts, unchanged): moved by hand (Manual, Semi), how far the MOVE stick is pushed sets
+   * her pace -- WALK, JOG, RUN, SPRINT -- and her speed follows it as GDM's does. `carrying` (how far along she is) and
+   * `ceiling` (the top pace chosen) are set by the game each frame.
+   */
+  readonly pace = new Pace();
+  /** the stick's last way, to tell a turn right round (GDM main.ts `lastMoveX/Y`: she loses a pace) */
+  private lastMove: Pt = { x: 0, y: 0 };
   private fireQueued: Pt | null = null;
   /**
    * v0.3.29: what the AI shoots at when it drives this commander (Semi / Auto).
@@ -156,6 +165,7 @@ export class Commander {
     this.alongWall ??= 0; this.turned ??= 0; this.turnBudget ??= 0; this.backing ??= false; this.reversed ??= 0;
     if (!me.table) me.table = { phase: 'none', at: null, t: 0, hint: null };
     if (this.route === undefined) this.route = null;
+    const mp = this as unknown as { pace?: Pace }; if (!mp.pace) mp.pace = new Pace(); this.lastMove ??= { x: 0, y: 0 };   // (v0.3.98)
     if (!Number.isFinite(this.routeBest)) this.routeBest = Infinity;
     this.routeAge ??= 0; this.routeFor ??= 0; this.routeStall ??= 0;
     this.weapon.needsTable = true;
@@ -563,11 +573,40 @@ export class Commander {
     //   hardly moving for a second (pinned between a pillar, a table and someone), it sidesteps to whichever side is
     //   free for a moment and plans its way again
     if (this.control === 'auto') { [mx, my] = this.getUnstuck(m, mx, my, ml, dt); ml = Math.hypot(mx, my); }
+    // v0.3.98 MOVED BY HAND: GDM's pace (main.ts "2. Move the heroine"): the push sets her pace, the stick's way steers;
+    //   her speed is the pace's (it speeds up and slows down itself), so the lerp below is not used
+    const byHand = this.control !== 'auto';
+    let paceSpeed = 0;
+    // v0.3.98 AUTO'S PACE (Joshua, 2026-12-12: "depends on how far they need to travel... can go up to sprint"): GDM's
+    //   pace as a full push builds it -- a walk at once, then up a pace every 0.6 s -- up to the top pace for how far it
+    //   has to go (AUTO_PACE, tiles); its own slowing into a spot (its push under 1) still slows it
+    if (!byHand) {
+      const T = CONFIG.grid.tile, far = (this.route && this.route.length ? Math.hypot(this.route[this.route.length - 1].x - c.x, this.route[this.route.length - 1].y - c.y) : this.ai.moveDist) / T;
+      this.pace.ceiling = far >= AUTO_PACE.sprint ? 4 : far >= AUTO_PACE.run ? 3 : far >= AUTO_PACE.jog ? 2 : 1;
+      // (and it slows in time to stop where it is going: GDM's slowing, 9 m/s each second, from where it must start)
+      const stopIn = Math.sqrt(2 * PACE_TUNING.slowDown * far * T / U);
+      this.pace.step(dt, ml > 0.05 && this.pace.speed <= stopIn ? 1 : 0);
+      paceSpeed = this.pace.speed * U;
+    }
+    if (byHand) {
+      const push = Math.min(1, ml);
+      if (push > PACE_TUNING.ringsFrom[0]) {
+        const x = mx / push, y = my / push;
+        if (x * this.lastMove.x + y * this.lastMove.y < -0.5) this.pace.turnedBack();
+        this.lastMove.x = x; this.lastMove.y = y;
+      }
+      this.pace.step(dt, push);
+      paceSpeed = this.pace.speed * U;   // (metres a second to world units)
+      // (her way: the stick's; standing on a push in the centre ring, still her way, for the pace to stop her along it)
+      if (ml > 1e-6) { mx /= ml; my /= ml; ml = 1; }
+      else if (this.pace.speed > 0 && Math.hypot(this.lastMove.x, this.lastMove.y) > 0) { mx = this.lastMove.x; my = this.lastMove.y; ml = 1; }
+    }
 
     // ---- 1b) v0.3.23 lerp: ease toward the wanted movement. Speeding up uses
     // accelTime, slowing down / stopping uses stopTime (seconds to ~95%;
     // 0 = instant). Exponential easing, so it's frame-rate independent.
-    {
+    // (v0.3.98: Auto only, for its way -- its speed is GDM's pace; moved by hand, the pace does both)
+    if (!byHand) {
       const v = this.vel;
       if (c.x !== mv.x || c.y !== mv.y) { v.x = 0; v.y = 0; }   // dev tools moved us: start from standing
       const speeding = ml > Math.hypot(v.x, v.y) - 1e-6;
@@ -576,7 +615,7 @@ export class Commander {
       v.x += (mx - v.x) * k; v.y += (my - v.y) * k;
       if (ml < 0.05 && Math.hypot(v.x, v.y) < 0.05) { v.x = 0; v.y = 0; }
       // (v0.3.81 driving: what is left of her speed goes along her heading only, never across it)
-      if (driving && this.heading !== null) { const hx = Math.sin(this.heading), hy = -Math.cos(this.heading), a = v.x * hx + v.y * hy; v.x = hx * a; v.y = hy * a; }
+      if (driving && this.heading !== null) { const hx = Math.sin(this.heading), hy = -Math.cos(this.heading), a0 = v.x * hx + v.y * hy, a = this.backing ? a0 : Math.max(0, a0); v.x = hx * a; v.y = hy * a; }   // (v0.3.98: never backwards unless backing up)
       mx = v.x; my = v.y; ml = Math.hypot(mx, my);
     }
 
@@ -590,7 +629,7 @@ export class Commander {
     // (v0.3.75: on the way to a table with an empty gun, the dev Strict mode's enemy paint only slows her: never stuck)
     const strict = m.collisionMode === 'strict' || m.collisionMode === 'dash';
     const mode = strict && this.weapon.needsTable && this.weapon.ammo <= 0 ? 'soft' : m.collisionMode;
-    const res = stepMover(mv, mode, m.grid, m.locked, mx, my, cc.speed, dt);
+    const res = stepMover(mv, mode, m.grid, m.locked, mx, my, paceSpeed, dt);
     this.moving = res.moved;
     if (res.moved) {
       const sx = c.x, sy = c.y;
@@ -682,6 +721,8 @@ export class Commander {
  * She backs up at most `reverseMostTiles` in one go (about two steps: 1.4 m), then turns and walks forward.
  * `on` false: the old free movement (the older sim tests, tests/setup.ts).
  */
+/** v0.3.98 Auto's top pace by how far it has to go, tiles: from `jog` a jog, `run` a run, `sprint` a sprint (else a walk). GAME TUNING. */
+export const AUTO_PACE = { jog: 4, run: 10, sprint: 20 };
 export const DRIVE = { on: true, turnOnSpotDeg: 45, reverseFromDeg: 135, reverseSpeed: 0.6, engageWalkDeg: 30, fireWithinDeg: 10, slideTurnDeg: 3, slideMostDeg: 30, alongWallSec: 0.5, reverseMostTiles: 3.5 };
 
 /**

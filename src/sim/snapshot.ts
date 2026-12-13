@@ -21,6 +21,7 @@
 import { Match } from './match';
 import { AIController } from './ai';
 import { Commander } from './commander';
+import { Pace } from '../input/pace';
 import { EquipmentAI } from './equipAI';
 import { EquipmentSystem } from './equipment';
 import { TileGrid } from './grid';
@@ -37,7 +38,7 @@ import { TurnSmoother } from '../characters/turnSmoother';
 type Ctor = { prototype: any; name: string };
 const CLASSES: Record<string, Ctor> = {
   Match, AIController, Commander, EquipmentAI, EquipmentSystem, TileGrid, Perlin,
-  PatternState, Coach, ShotShare, SpatialHash, Weapon, TurnSmoother, Tower
+  PatternState, Coach, ShotShare, SpatialHash, Weapon, TurnSmoother, Tower, Pace
 };
 const NAME_OF = new Map<object, string>(Object.entries(CLASSES).map(([n, c]) => [c.prototype, n]));
 

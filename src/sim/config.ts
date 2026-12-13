@@ -119,7 +119,9 @@ export const CONFIG = {
     graceSeconds: 2,      // enemy paint lands under you: 2 s to walk off it
     dashSeconds: 0.3,     // Strict + Dash: dash length…
     dashSpeedMult: 3.2,   // …at 3.2x speed (~8 tiles)
-    dashCooldown: 5       // seconds between dashes
+    dashCooldown: 5,      // seconds between dashes
+    /** v0.3.98 (Joshua, 2026-12-12): the double-tap dash is off in play, kept for later: true brings it back */
+    dashOn: false
   },
 
   /** In-battle team stats. Start values; ATK / tile HP upgrades arrive in Step 3. */

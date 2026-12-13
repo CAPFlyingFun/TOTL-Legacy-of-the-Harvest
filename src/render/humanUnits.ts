@@ -403,6 +403,9 @@ export class HumanUnits {
       // v0.3.91 her body's shape (torso, belly) told to the game: walls, pillars, people and shots meet it
       const lk = this.lookOf(cm), b = cm.body, want = bodyShapeFor(lk.character === 'john', lk.pregnant, lk.belly);
       if (b.r !== want.r || b.bellyR !== want.bellyR || b.bellyFwd !== want.bellyFwd) cm.body = want;
+      // v0.3.98 HOW FAR ALONG SHE IS, for GDM's pace (main.ts PREGNANCY_ARC): 0 at her first visible belly (10 %), 1 at full
+      //   term (150 %); not pregnant, her belly does not slow her
+      cm.pace.carrying = lk.pregnant ? Math.max(0, Math.min(1, (lk.belly - PREGNANCY_ARC.firstBump) / (PREGNANCY_ARC.fullTermBump - PREGNANCY_ARC.firstBump))) : 0;
     }
   }
 }
@@ -448,6 +451,9 @@ export function cameraMetres(x: number, y: number, camera: THREE.Camera, viewW: 
   const ppm = pixelsPerMetre(x, y, camera, viewW, viewH);
   return ppm > 0 ? viewH / (2 * Math.tan((HD_REFERENCE_FOV * Math.PI) / 360) * ppm) : Infinity;
 }
+
+/** v0.3.98 GDM main.ts PREGNANCY_ARC: her first visible belly and full term, belly % */
+const PREGNANCY_ARC = { firstBump: 10, fullTermBump: 150 } as const;
 
 /** A soft round shadow (one picture for every human). */
 function blobMaterial(): THREE.MeshBasicMaterial {
