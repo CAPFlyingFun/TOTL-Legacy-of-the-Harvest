@@ -8,14 +8,12 @@
 //     bigger her belly), at a random spot on the front of her belly, the same smooth bump the builder's kicks make
 //     (liveSkin.ts kickMaterial), up and back down in about half a second; now and then a second one right after.
 //     Each one is told to her (`onKick`): her hand may go to it and she may look down (humanCharacter.ts).
-//   • BREATHING for every one of them (frozen or live: her drawn shape doesn't move by itself): her chest and belly
-//     rise a few millimetres and back, slower standing, quicker moving (liveSkin.ts kickMaterial).
+//   • (v0.3.58-100 her BREATHING was here; v0.3.103 every body breathes the builder's skin breath: skinBreath.ts)
 // Every number marked GAME TUNING.
 // ------------------------------------------------------------
-import { stomachGiveMl } from '@ccbs/actor/abdominalOrgans';
 import * as THREE from 'three';
 import { LIVE_KICKS, type LiveSkin } from './liveSkin';
-import { BREATH } from './breath';
+export type { BreathVitals } from './skinBreath';
 
 /** GAME TUNING (seconds, metres, belly %). */
 export const KICK_SIM = {
@@ -31,35 +29,7 @@ export const KICK_SIM = {
   againChance: 0.3, againAfter: 0.5,
   /** where on her belly (her rest frame: y up from the floor, z forward): height band and how far round her front */
   low: 0.82, high: 1.16, round: 0.75,
-  /** BREATHING: a breath's length standing and moving (s), and how far her chest and belly rise (m) */
-  breathStill: 4.2, breathMoving: 2.6, chest: 0.0035, belly: 0.0028,   // (× BREATH.scale: v0.3.63)
 } as const;
-
-/** v0.3.99 what her breathing takes from her vitals (GDM heroine/fast/skinBreath.ts `BreathNow`; vitals/heroineVitals.ts reading) */
-export interface BreathVitals {
-  /** her breath this instant: 0 all out .. 1 all in */
-  readonly breath: number;
-  /** how much air a whole breath takes now, litres */
-  readonly breathLitres: number;
-  /** breaths a minute */
-  readonly breathsPerMinute: number;
-  /** v0.3.100 what is in her stomach, millilitres (food and water together: GDM skinBreath.ts `BreathNow.stomachMl`) */
-  readonly stomachMl?: number;
-  /** v0.3.100 how far her belly draws in with her stomach nearly empty, millilitres of room (GDM `bellyShrinkMl`) */
-  readonly bellyShrinkMl?: number;
-}
-/**
- * v0.3.99 GDM fastHeroine.ts REST_BREATH: a quiet breath at rest, half a litre -- the breath TOTL's chest and belly rise
- * (KICK_SIM.chest, .belly) stand for; a deeper one rises as much more (GDM skinBreath.ts: her move is the air in her).
- */
-export const REST_BREATH_LITRES = 0.5;
-/**
- * v0.3.100 GDM skinBreath.ts `swept.full`: the volume (cubic metres) her belly's full-stomach move sweeps for each metre
- * it stands out, which GDM measures off its own skin; TOTL's live skin is not swept, so ESTIMATED: the band's height
- * (FULL_BAND, 0.34 m) by about half a front's 0.35 m width, weighted by its rise and fall (about 0.5): 0.06 m^2.
- * A stomach 300 mL past its room puts her belly out 5 mm.
- */
-export const FULL_SWEPT_M2 = 0.06;
 
 interface Kick { slot: number; t: number; out: number; at: THREE.Vector4; dir: THREE.Vector4; vertex: number }
 const between = (a: number, b: number) => a + Math.random() * (b - a);
@@ -69,7 +39,6 @@ export class KickSim {
   private wait = between(2, 6);
   private spots: Uint32Array | null = null;
   private spotsFor = '';
-  private breath = Math.random();
   private liveWas = new Float32Array(LIVE_KICKS);
   /** told of each kick as it begins: her body's point there (for her hand) and the bump's place and way out (rest frame) */
   onKick: ((vertex: number, at: THREE.Vector3, out: THREE.Vector3) => void) | null = null;
@@ -77,25 +46,11 @@ export class KickSim {
   constructor(private readonly skin: LiveSkin) {}
 
   /**
-   * Each frame. `own`: her live body gives the kicks now (the game's own wait); `moving`: for her breathing's pace.
+   * Each frame. `own`: her live body gives the kicks now (the game's own wait).
    * `look` (pregnant, belly %) and `shapeKey` (changes when her drawn shape does: the belly's spots found again).
    */
-  update(dt: number, own: boolean, moving: boolean, pregnant: boolean, belly: number, shapeKey: string, vitals?: BreathVitals): void {
+  update(dt: number, own: boolean, pregnant: boolean, belly: number, shapeKey: string): void {
     const s = this.skin;
-    // breathing (always)
-    if (vitals) {
-      // v0.3.99 FROM HER VITALS (GDM fastHeroine.ts `setVitals` -> skinBreath.ts `set`): where she is in her breath is
-      //   her vitals' own (`breath`, at their `breathsPerMinute`), and how far her chest and belly rise is the air in her
-      //   (`breathLitres x breath`): TOTL's rise is a quiet 0.5 L breath's, so it scales by breathLitres / 0.5
-      const deep = vitals.breathLitres / REST_BREATH_LITRES;
-      // v0.3.100 and her stomach's contents beyond its room (GDM skinBreath.ts `set`: `stomachGiveMl(stomachMl) -
-      //   bellyShrinkMl`, over the volume a metre of her belly's move sweeps: FULL_SWEPT_M2) -- her belly fuller after a meal
-      const roomMl = stomachGiveMl(vitals.stomachMl ?? 0) - (vitals.bellyShrinkMl ?? 0);
-      s.breath.value.set(Math.max(0, Math.min(1, vitals.breath)), KICK_SIM.chest * BREATH.scale * deep, KICK_SIM.belly * BREATH.scale * deep, (roomMl * 1e-6) / FULL_SWEPT_M2);
-    } else {
-      this.breath = (this.breath + dt / (moving ? KICK_SIM.breathMoving : KICK_SIM.breathStill)) % 1;
-      s.breath.value.set(0.5 - 0.5 * Math.cos(this.breath * Math.PI * 2), KICK_SIM.chest * BREATH.scale, KICK_SIM.belly * BREATH.scale, 0);
-    }
     if (own) {
       // her live body's own kicks: each new one told to her too (the nearest point of her belly's front to it)
       this.kicks.length = 0;

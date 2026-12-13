@@ -22,6 +22,7 @@ import { herWeek } from '@ccbs/sarahlab/baby';
 import { readPregnancy } from '@ccbs/sarahlab/pregnancy';
 import { decal as zDecal } from './construct';
 import { loadProfiles, modelOf, firstName, type CharacterId, type CharacterProfile } from '../characters/profiles';
+import { FpsGuard } from '../characters/live/fpsGuard';
 import { clampBelly, loadHumanSettings, saveHumanSettings, LOOK_SLOT, LOOK_SLOTS, type CompetitorLook, type HumanSettings } from '../characters/humanSettings';
 
 /** v0.3.33: a change to the setting — each competitor's look is its own. */
@@ -57,7 +58,7 @@ export class HumanUnits {
    */
   live: import('../characters/live/liveSession').LiveSession | null = null;
   renderer: THREE.WebGLRenderer | null = null;
-  /** The competitor who gets the live body: you, when you play a pregnant woman (v0.3.58: nobody else). */
+  /** The competitor who gets the live body: v0.3.103 the player family's woman (Aurora), whoever you control. */
   liveFor(m: Match): Commander | null { return LIVE_IN_MATCHES ? liveCompetitor(m, (cm) => this.lookOf(cm)) : null; }
   /** v0.3.58: is this competitor a pregnant Mary (a live body's shape: live for you, frozen for the others)? */
   private shaped(cm: Commander): boolean { const l = this.lookOf(cm); return l.character === 'mary' && l.pregnant; }
@@ -265,10 +266,18 @@ export class HumanUnits {
       this.entries.push({ cm, ch, cooldown: cm.weapon.cooldown, ammo: cm.weapon.ammo });
     }
     this.active = true;
+    // v0.3.103 made ready with the player's place live: the live one is the player family's woman (`liveFor`), so a
+    //   player who is not her is frozen (and needs no shaping if a shape is kept for her)
+    const liveCm = this.liveFor(m);
+    const targets = p.targets.filter(t => {
+      const mine = t.ch === p.player;
+      if (mine && liveCm !== m.player) { t.frozen = true; return !t.kept; }
+      return true;
+    });
     // v0.3.62: the live body opened now (the match is starting: behind the loading screen)
-    if (p.targets.length && this.renderer) {
+    if (targets.length && this.renderer) {
       const r = this.renderer, m0 = m;
-      void import('../characters/live/liveSession').then(({ LiveSession }) => { if (this.match === m0 && !this.live) this.live = new LiveSession(r, p.targets); });
+      void import('../characters/live/liveSession').then(({ LiveSession }) => { if (this.match === m0 && !this.live) this.live = new LiveSession(r, targets); });
     }
     return true;
   }
@@ -320,19 +329,18 @@ export class HumanUnits {
    * more than 3 s, and back on once they're above 30 for more than 5 s. (Only while the match is played; the frames
    * are measured eased, so one slow frame doesn't count.)
    */
-  liveOff = false;
-  private fps = 60; private lowFor = 0; private goodFor = 0;
-  private fpsGuard(dt: number, playing: boolean): void {
-    if (!playing || dt <= 0 || (globalThis as { __TOTL_NO_FPS_GUARD__?: boolean }).__TOTL_NO_FPS_GUARD__) { this.lowFor = this.goodFor = 0; return; }
-    this.fps += (Math.min(120, 1 / dt) - this.fps) * Math.min(1, dt * 2);
-    if (!this.liveOff) { this.lowFor = this.fps < 25 ? this.lowFor + dt : 0; if (this.lowFor > 3) { this.liveOff = true; this.goodFor = 0; } }
-    else { this.goodFor = this.fps > 30 ? this.goodFor + dt : 0; if (this.goodFor > 5) { this.liveOff = false; this.lowFor = 0; } }
-  }
+  //  (v0.3.103: the rule itself is shared with the Homestead: characters/live/fpsGuard.ts)
+  readonly guard = new FpsGuard();
+  get liveOff(): boolean { return this.guard.off; }
+  private fpsGuard(dt: number, playing: boolean): void { this.guard.step(dt, playing); }
 
   /**
    * v0.3.88 2v2 SWITCHING: the live body goes with the pregnant woman you control. You switch to another: the one you
    * leave keeps the shape she has (frozen), and the live body follows the one you take (if she is a pregnant Mary;
    * nobody's live otherwise). Only once the first live body of the match has finished shaping everyone.
+   * v0.3.103 (Joshua: "only one live female model, the male can keep the frozen body"): the live one is the player
+   * family's woman whoever you control, so switching no longer moves it (`liveFor` stays hers); kept for a match whose
+   * cast has no characters (an old save: yours, as before).
    */
   private liveCm: Commander | null | undefined = undefined;
   private followSwitch(m: Match): void {
@@ -433,7 +441,6 @@ export class HumanUnits {
 
 const _muzzle = new THREE.Vector3(), _barrel = new THREE.Vector3();
 
-/** v0.3.58: who gets the live body: you, when you play a pregnant woman; nobody else (the others are frozen). */
 /**
  * v0.3.63 (Joshua): NO LIVE BODY IN MATCHES OR LOADING SCREENS. A match has plenty going on; every pregnant Mary is
  * drawn frozen, breathing (like Anthill Airways), in her shape kept on the device. The live body opens only to read a
@@ -443,8 +450,17 @@ const _muzzle = new THREE.Vector3(), _barrel = new THREE.Vector3();
  */
 export const LIVE_IN_MATCHES = true;
 
+/**
+ * WHO GETS THE LIVE BODY. v0.3.58: you, when you play a pregnant woman. v0.3.103 (Joshua: "It's both of them and it will
+ * always be a 2v2 match so they will always be together but only one live female model, the male can keep the frozen
+ * body and still have breathing"): the PLAYER FAMILY'S WOMAN, Aurora (sterling-aurora), whether you control her or
+ * Nathan, when she is drawn as a pregnant woman; every other woman (Sue Gray) frozen. A match with no cast (an old
+ * save, tests): yours, as before.
+ */
+export const LIVE_CHARACTER = 'sterling-aurora';
 export function liveCompetitor(m: Pick<Match, 'commanders' | 'player'>, lookOf: (cm: Commander) => CompetitorLook): Commander | null {
   const ok = (cm: Commander) => { const l = lookOf(cm); return l.character === 'mary' && l.pregnant; };
+  if (m.commanders.some(cm => cm.characterId)) return m.commanders.find(cm => cm.characterId === LIVE_CHARACTER && ok(cm)) ?? null;
   return m.commanders.find(cm => cm === m.player && ok(cm)) ?? null;
 }
 

@@ -78,7 +78,8 @@ visit), and the Test Battle after visits. Draws / triangles: living room 101 / 4
 
 ## Known limits
 
-- No live CCBS body in the Homestead (the GLB's belly and pregnancy targets only; no kicks or breathing there).
+- (v0.3.103: done) Aurora, pregnant, borrows the one live body in the Homestead (`run/homeLive.ts`, the match's FPS
+  safety net with it), and everyone breathes from their own vitals (`characters/live/skinBreath.ts`).
 - The minds' personalities are GDM's Mary and John profiles (`mind/profile.ts`), renamed.
 - The double bed is used from its east side only, so Nathan sleeps in the spare bed.
 - The Homestead's buttons are not in TOTL's Edit HUD yet.

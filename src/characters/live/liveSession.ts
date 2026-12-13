@@ -77,6 +77,10 @@ export class LiveSession {
     warmLiveBody(renderer, first?.belly ?? 0, first?.pregnant ?? true, (s) => { this.stage = s; })
       .then((body) => {
         if (this.closed) return;
+        // (v0.3.103 ONE BORROWER AT A TIME: a match and the Homestead never step her one body together; the one before
+        //  is let go -- its character keeps the shape she has, frozen)
+        if (holder && holder !== this) holder.close();
+        holder = this;
         borrowed++; this.borrowing = true;
         this.body = body; this.openedIn = body.openedIn; this.state = 'frozen';
         this.next();
@@ -135,6 +139,7 @@ export class LiveSession {
   step(dt: number, playing: boolean, still: boolean): void {
     const b = this.body, t = this.at;
     if (!b || this.closed || !t) { this.kicksLive = false; return; }
+    lastStepAt = performance.now();
     const run = playing && (t.frozen || still);
     const skin = t.ch.liveSkin;
     if (!run || !skin) {
@@ -172,8 +177,17 @@ export class LiveSession {
     this.closed = true; this.state = 'closed'; this.kicksLive = false;
     this.body = null;   // (v0.3.78: the live body itself is kept open for the next match: warmLiveBody)
     if (this.borrowing) { this.borrowing = false; borrowed--; }   // (back to running between matches)
+    if (holder === this) holder = null;
   }
 }
+
+/** v0.3.103 the session borrowing her live body now (a match's or the Homestead's), or null */
+let holder: LiveSession | null = null;
+/** (tests, the Developer menu) how many live bodies were opened (one, ever, unless it failed), how many borrow it now,
+ *  and how many steps it has had in the background (between matches, or while its borrower draws no one) */
+export const liveStats = { opened: 0, background: 0, get borrowed(): number { return borrowed; }, get holder(): LiveSession | null { return holder; } };
+
+
 
 /**
  * v0.3.78 (Joshua: "turn live on at the beginning (first game launch and always run in the background)"): her live body
@@ -186,6 +200,7 @@ const stageWatchers = new Set<(s: string) => void>();
 export function warmLiveBody(renderer: THREE.WebGLRenderer, belly = 0, pregnant = true, onStage?: (s: string) => void): Promise<LiveBody> {
   if (onStage) { stageWatchers.add(onStage); if (sharedStage) onStage(sharedStage); }
   if (!shared) {
+    liveStats.opened++;
     shared = import('./liveBody').then((m) => m.openLiveBody(renderer, belly, pregnant, (s) => { sharedStage = s; for (const w of stageWatchers) w(s); }));
     shared.catch(() => { shared = null; });   // (failed: tried again by the next match)
     void shared.finally(() => stageWatchers.clear());
@@ -200,13 +215,17 @@ export function warmLiveBody(renderer: THREE.WebGLRenderer, belly = 0, pregnant 
  * its readings are let go (a match reads its own once it borrows it). Not while the page is hidden.
  */
 let borrowed = 0;
+/** v0.3.103 when the borrower last stepped her (a match on its results screen keeps her borrowed but draws no one) */
+let lastStepAt = 0;
+/** v0.3.103 a borrower that hasn't stepped her for this long (ms) is not drawing her: she runs here meanwhile */
+const IDLE_BORROWER_MS = 1500;
 function runBetweenMatches(body: LiveBody): void {
   let last = performance.now(), owed = 0;
   const tick = (now: number) => {
     const dt = Math.min(0.25, (now - last) / 1000); last = now;
-    if (!borrowed && !document.hidden) {
+    if ((!borrowed || now - lastStepAt > IDLE_BORROWER_MS) && !document.hidden) {
       owed += dt;
-      if (owed >= 1 / LIVE_HZ) { body.step(Math.min(owed, 0.1)); body.takeShape(); owed = 0; }
+      if (owed >= 1 / LIVE_HZ) { body.step(Math.min(owed, 0.1)); body.takeShape(); owed = 0; liveStats.background++; }
     } else owed = 0;
     requestAnimationFrame(tick);
   };

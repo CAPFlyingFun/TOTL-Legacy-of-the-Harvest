@@ -46,7 +46,10 @@ import { BodyTurn } from './bodyTurn';
 import { TurnSmoother } from './turnSmoother';
 import { FootPlant } from './footPlant';
 import { LiveSkin } from './live/liveSkin';
-import { KickSim, type BreathVitals } from './live/kickSim';
+import { KickSim } from './live/kickSim';
+import { SkinBreath, type BreathVitals } from './live/skinBreath';
+import { herWeek } from '@ccbs/sarahlab/baby';
+import { readPregnancy } from '@ccbs/sarahlab/pregnancy';
 import type { LiveShape } from './live/liveBody';
 
 /** What the game tells a character each frame (room units; TOTL's facing angles: 0 = up the field). */
@@ -286,11 +289,18 @@ export class HumanCharacter {
     this.liveSkin.applyLive(shape, pointsAtBase, weightsAtBase);
     if (this.clear) this.clear.measure([]);
     this.shapeVersion++;
+    this.layBreath();   // (v0.3.103: once a shape: the key holds it after)
   }
   /** v0.3.58: the game's own kicks and breathing (a pregnant Mary drawn as the live version), and whether her live body
    *  gives her kicks this frame (set by humanUnits.ts) */
   readonly kickSim: KickSim | null = null;
   kicksFromLive = false;
+  /**
+   * v0.3.103 EVERY BODY BREATHES (skinBreath.ts: the builder's skin breath, GDM's and Anthill's): her high-detail (or
+   * live) body's and her middle model's, from her vitals; her own copies of the palette's body material carry it
+   */
+  readonly breaths: SkinBreath[] = [];
+  private breathOwn: THREE.Material[] = [];
   private shapeVersion = 0;
 
   /* ---- v0.3.58 HER HAND TO A KICK, AND SOMETIMES A LOOK DOWN (Joshua: "trigger the hand moment and look depending on
@@ -402,6 +412,7 @@ export class HumanCharacter {
     if (!this.liveSkin || !this.liveSkin.setShape(points, normals)) return false;
     if (this.clear) this.clear.measure([]);
     this.shapeVersion++;
+    this.layBreath();
     return true;
   }
   /** v0.3.58: her look changed with no shape kept for it: her belly keys again, until one is */
@@ -529,6 +540,10 @@ export class HumanCharacter {
       this.midBoots = this.mergeBoots(this.mid, this.midMeshes, 'mid');
       if (this.midBoots) this.midBoots.visible = false;
     } else this.mid = null;
+    // v0.3.103 her breathing on her high-detail (the live skin's, for the live version) and middle bodies
+    const male = asset.id === 'john';
+    const bodyOf = (list: THREE.Mesh[]) => list.find(m => (m as THREE.SkinnedMesh).isSkinnedMesh && ((m.userData.materialName as string | undefined) ?? (m.material as THREE.Material).name) === 'body') as THREE.SkinnedMesh | undefined;
+    for (const b of [this.liveSkin?.body ?? bodyOf(this.nearMeshes), bodyOf(this.midMeshes)]) if (b) this.breaths.push(new SkinBreath(b, this.root, male));
 
     // a soft blob shadow under the feet (no shadow maps: TOTL's way)
     this.shadow = new THREE.Mesh(shadow.geometry, shadow.material);
@@ -688,13 +703,23 @@ export class HumanCharacter {
         const m = set.get(name);
         if (m) mesh.material = m;
       }
-      // v0.3.56: the live body's baby kicks on her skin: her own copy of the palette's body material
+      // v0.3.103 her breathing: her own copy of the palette's body material on each body that breathes
+      for (const own of this.breathOwn) own.dispose();
+      this.breathOwn = [];
+      const shared = set.get('body');
+      if (shared) for (const sb of this.breaths) { const own = sb.material(shared); this.breathOwn.push(own); sb.mesh.material = own; }
+      // v0.3.56: the live body's baby kicks on her skin, over her breathing copy
       if (this.liveSkin) {
-        const shared = set.get('body');
-        if (shared) { this.kickOwn?.dispose(); this.kickOwn = this.liveSkin.kickMaterial(shared); this.liveSkin.body.material = this.kickOwn; }
+        const under = this.liveSkin.body.material as THREE.Material;
+        if (shared) { this.kickOwn?.dispose(); this.kickOwn = this.liveSkin.kickMaterial(under); this.liveSkin.body.material = this.kickOwn; }
       }
     }
-    if (first || look.belly !== was.belly || look.pregnant !== was.pregnant) this.layShape();
+    if (first || look.belly !== was.belly || look.pregnant !== was.pregnant) {
+      // (v0.3.103 her lower ribs flare wider late in a pregnancy: the builder's breathFlare by her week)
+      const weeks = look.pregnant && look.belly > 0 ? herWeek(look.belly, 1, readPregnancy(undefined)) : 0;
+      for (const sb of this.breaths) sb.setWeeks(weeks);
+      this.layShape();
+    }
     if (first || look.weapon !== was.weapon || look.palette !== was.palette) this.fitWeapon();
     if (!first && look.belly !== was.belly) this.play(this.shown.pace, CLIP_FADE, this.shown.timeScale);
   }
@@ -714,6 +739,15 @@ export class HumanCharacter {
     }
     // v0.3.48: her skin read again in her new shape (once, not per frame)
     if (this.clear) this.clear.measure(this.clear.body.morphTargetInfluences ?? []);
+    this.layBreath();
+  }
+  /** v0.3.103 her trunk measured for her breathing in her shape now (kept for everyone of this body and shape) */
+  private layBreath(): void {
+    const L = this.look;
+    this.breaths.forEach((sb, k) => {
+      const live = !!this.liveSkin && sb.mesh === this.liveSkin.body;
+      sb.lay(`${this.asset.id}${live ? '-live' : ''}|${k}|${Math.round(L.belly)}|${L.pregnant ? 'p' : 'n'}|${live && this.liveSkin!.live ? 'shape' : 'keys'}`);
+    });
   }
 
   private fitWeapon(): void {
@@ -921,8 +955,10 @@ export class HumanCharacter {
 
     // ---- 4d) v0.3.58 her baby's kicks (the game's own when her live body isn't giving them), her breathing, her hand
     //      to a kick and her look down at it
+    // (v0.3.103 everyone's breathing, from their own vitals: skinBreath.ts)
+    for (const sb of this.breaths) sb.set(dt, f.vitals);
     if (this.kickSim) {
-      this.kickSim.update(dt, this.kicksFromLive, pace.name !== 'idle', this.look.pregnant, this.look.belly, `${this.shapeVersion}|${this.look.belly}|${this.look.pregnant}`, f.vitals);
+      this.kickSim.update(dt, this.kicksFromLive, this.look.pregnant, this.look.belly, `${this.shapeVersion}|${this.look.belly}|${this.look.pregnant}`);
       this.stepTouch(dt, f.reload, f.shot);
       this.lookAtTouch();
     }
@@ -2038,6 +2074,7 @@ export class HumanCharacter {
     for (const own of this.fadeOwn.values()) own.dispose();
     for (const s of skeletons) s.dispose();
     if (this.liveSkin) { this.liveSkin.body.geometry.dispose(); this.kickOwn?.dispose(); }
+    for (const own of this.breathOwn) own.dispose();
     for (const own of this.headOwn.values()) own.own.dispose();
   }
 }

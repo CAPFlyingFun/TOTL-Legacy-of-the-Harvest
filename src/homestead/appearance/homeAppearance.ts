@@ -23,6 +23,7 @@
    morph targets in the GLB), and her live body following them.
    ===================================================================== */
 import * as THREE from 'three';
+import { SHARED_OF } from '../../characters/live/skinBreath';
 import type { HumanCharacter } from '../../characters/humanCharacter';
 import { HUMAN_PALETTES, type HumanPalette } from '../../characters/humanMath';
 import { characterUrl } from '../../pwa/deviceFiles';
@@ -132,7 +133,9 @@ export async function dressLook(ch: HumanCharacter, body: 'mary' | 'john', look:
     if (!mesh.isMesh) return;
     const name = (mesh.userData.materialName as string | undefined) ?? (mesh.material as THREE.Material).name;
     if (name !== 'body' && name !== 'hair') return;
-    const m = mesh.material as THREE.MeshStandardMaterial;
+    // (v0.3.103: a body's own breathing or kick copy is patched through the shared material it was made from: its
+    //  shader already calls that one's, so patching the copy too would add the lines twice)
+    const m = (SHARED_OF.get(mesh.material as THREE.Material) ?? mesh.material) as THREE.MeshStandardMaterial;
     if (seen.has(m)) return;
     seen.add(m);
     let w = wrapped.get(m);
