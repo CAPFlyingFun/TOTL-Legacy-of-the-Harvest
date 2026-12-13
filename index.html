@@ -2998,7 +2998,6 @@
     .switch-btn { top: 224px; left: auto; right: 6px; min-width: 150px; font-size: 12px }
     .tower-btn { top: 224px } .tower-btn.two { top: 266px }
   }
-  .arena-wrap.hud-editing .switch-btn { visibility: hidden }
 
   /* v0.3.87 the 2v2 test checkbox on the Quick Battle setup */
   .check-2v2 { display: flex; align-items: center; gap: 8px; margin: 10px 0 2px; font-size: 14px }
@@ -3014,15 +3013,16 @@
   .arena-label.ammo-label.crit .ammo-mini s { background: #ff5a5a }
   .arena-label.ammo-label.reloading .ammo-mini s { background: #8fe36b }
 
-  .arena-wrap.hud-editing .map-tools,
-  .arena-wrap.hud-editing .arena-label {
-   visibility: hidden
-  }
+  /* v0.3.101 every battle HUD element is an Edit HUD control (ui/hudLayout.ts): the ones the page lays out are moved
+     from their spot with `translate` / `scale` (.hud-moved), lifted over the arena; the editor covers the whole screen,
+     since in portrait the score bar, timer, energy bar, cards and buttons sit outside the arena */
+  #battle .hud-moved { z-index: 7 }
+  #battle .hud-rel { position: relative }
 
   .hud-editor {
-   position: absolute;
+   position: fixed;
    inset: 0;
-   z-index: 40;
+   z-index: 60;
    background: #04101a59
   }
 
@@ -3069,7 +3069,7 @@
   .hud-editor-bar {
    position: absolute;
    z-index: 2;
-   top: 8px;
+   top: calc(8px + env(safe-area-inset-top, 0px));
    left: 50%;
    transform: translateX(-50%);
    width: min(340px, calc(100% - 16px));
@@ -3085,7 +3085,7 @@
   /* the panel jumps to the other end of the arena if a control sits under it */
   .hud-editor-bar.at-bottom {
    top: auto;
-   bottom: 8px
+   bottom: calc(8px + env(safe-area-inset-bottom, 0px))
   }
 
   .hud-editor-bar.at-middle {
@@ -3140,7 +3140,14 @@
   }
 
   /* v0.3.100 the vitals card's options, and Export / Import */
-  .hud-editor-bar { max-height: calc(100% - 16px); overflow-y: auto; -webkit-overflow-scrolling: touch }
+  .hud-editor-bar { max-height: calc(100% - 16px - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px)); overflow-y: auto; -webkit-overflow-scrolling: touch }
+  /* v0.3.101 the control picker (every control by name: the small ones are hard to hit) */
+  .hud-pick { display: grid; grid-template-columns: 62px 1fr; align-items: center; gap: 8px; font-size: 12px }
+  .hud-pick select { min-height: 30px; width: 100%; padding: 3px 6px; border-radius: 5px; background: #04101a; color: #d9f4ff; border: 1px solid #5ac8ec; font: inherit; font-size: 12px }
+  /*   each handle's name sits ON its own top border (above it, it read as the name of the control above) */
+  .hud-handle span { position: absolute; top: -8px; left: 50%; transform: translateX(-50%); line-height: 1.1; padding: 1px 4px; z-index: 1 }
+  .hud-handle.small span { font-size: 8px; padding: 1px 3px }
+  .hud-handle.selected span { z-index: 2 }
   .hud-editor-actions.two { grid-template-columns: 1fr 1fr }
   .hud-vitals-opts[hidden], .hud-share[hidden], .hud-share-actions[hidden] { display: none }
   .hud-vitals-opts { display: grid; gap: 5px; padding-top: 4px; border-top: 1px solid #5ac8ec44 }

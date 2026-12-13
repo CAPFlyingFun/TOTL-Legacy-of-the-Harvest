@@ -11,8 +11,9 @@ const store = new Map<string, string>();
 describe('HUD layout storage', () => {
   beforeEach(() => store.clear());
 
-  it('joystick, FIRE, the vitals card and OPEN SUPPLIES are customizable (ammo is now a ring); adding more is one line', () => {
-    expect(HUD_CONTROLS.map(c => c.id)).toEqual(['joystick', 'fire', 'vitals', 'supplies']);
+  it('v0.3.101 every battle HUD element is customizable; adding more is one line', () => {
+    expect(HUD_CONTROLS.map(c => c.id)).toEqual(['joystick', 'fire', 'vitals', 'supplies', 'score', 'pause', 'mission', 'timer', 'modechip',
+      'maptools', 'cam', 'dev', 'ammo', 'tower', 'switch', 'energy', 'deck', 'buttons', 'status']);
   });
 
   it('keeps size within 60–150% and opacity within 20–100%, positions 0..1', () => {

@@ -8,6 +8,10 @@
        show / hide toggle for each stat it draws
      • v0.3.100 EXPORT (both orientations as one JSON: copy or download)
        and IMPORT (paste one: checked, then applied and saved)
+     • v0.3.101 EVERY battle HUD element is a control (score bar, timer,
+       pills, pause, CAM, dev, ammo, Tower, energy bar, cards, buttons…);
+       a picker selects any of them by name, and small ones get a handle
+       at least 44 px across
      • Save / Cancel / Reset
    Edits the layout for the CURRENT orientation (portrait or landscape);
    the other orientation keeps its own saved layout.
@@ -15,8 +19,8 @@
    current control mode hides), and the real controls don't react.
    ===================================================================== */
 import {
-  HUD_CONTROLS, HUD_LIMITS, ORIENTATIONS, VITALS_STAT_KEYS, applySet, buildShare, defaultShare, effectiveSet, hudBox, limitsOf,
-  loadLayouts, orientation, parseShare, readCurrentLayout, sanitize, saveLayouts, saveShare, saveVitalsOptions, shareText,
+  HUD_CONTROLS, HUD_LIMITS, ORIENTATIONS, VITALS_STAT_KEYS, anchorFrac, applySet, boxOf, buildShare, defOf, defaultShare, effectiveSet, elementOf,
+  hudBox, isNatural, limitsOf, loadLayouts, orientation, parseShare, readCurrentLayout, sanitize, saveLayouts, saveShare, saveVitalsOptions, shareText,
   type HudOrientation, type HudSet, type HudVitalsOptions, type VitalsStatKey
 } from './hudLayout';
 import { VITALS_STAT_INFO } from './vitalsHide';
@@ -30,6 +34,8 @@ export interface HudEditorHost {
 
 /** The stats BASICS never shows (vitalsPanel.ts: the list's heart, breathing and speed rows; the gauges' left numbers). */
 const ALL_ONLY: readonly VitalsStatKey[] = ['heart', 'breaths', 'speed'];
+/** v0.3.101 the smallest a handle gets (px): small controls (pause, CAM, dev) stay easy to grab */
+const MIN_HANDLE = 44;
 
 export class HudEditor {
   open = false;
@@ -86,7 +92,6 @@ export class HudEditor {
   }
 
   private build(): void {
-    const wrap = document.getElementById('arena-wrap')!;
     const root = document.createElement('div');
     root.className = 'hud-editor';
     const seg = (data: string, opts: [string, string][]) =>
@@ -96,6 +101,8 @@ export class HudEditor {
     root.innerHTML = `
       <div class="hud-editor-bar" role="dialog" aria-label="Edit HUD">
         <div class="hud-editor-title"><b>Edit HUD</b> <span data-orient></span><small data-sel></small></div>
+        <label class="hud-pick"><span>Control</span><select data-pick aria-label="Select a control">${HUD_CONTROLS.map(d =>
+          `<option value="${d.id}">${d.label}</option>`).join('')}</select></label>
         <label class="hud-editor-row"><span>Size</span><input type="range" step="5" data-size><output data-size-out></output></label>
         <label class="hud-editor-row"><span>Opacity</span><input type="range" min="${HUD_LIMITS.opacityMin * 100}" max="${HUD_LIMITS.opacityMax * 100}" step="5" data-op><output data-op-out></output></label>
         <div class="hud-vitals-opts" data-vitals hidden>
@@ -126,7 +133,7 @@ export class HudEditor {
       h.className = 'hud-handle';
       h.dataset.id = def.id;
       h.setAttribute('aria-label', def.label);
-      h.innerHTML = `<span>${def.label}</span>`;
+      h.innerHTML = `<span>${def.short ?? def.label}</span>`;
       h.addEventListener('pointerdown', e => this.down(e, def.id));
       h.addEventListener('pointermove', e => this.move(e));
       h.addEventListener('pointerup', e => this.up(e));
@@ -135,13 +142,16 @@ export class HudEditor {
       this.handles.set(def.id, h);
     }
     root.appendChild(layer);
-    wrap.appendChild(root);
+    // (v0.3.101 over the whole screen, not only the arena: in portrait the bars above and below it are controls too)
+    document.body.appendChild(root);
     this.root = root;
 
     const q = <T extends HTMLElement>(s: string) => root.querySelector(s) as T;
     const size = q<HTMLInputElement>('[data-size]');
     const op = q<HTMLInputElement>('[data-op]');
     size.oninput = () => { this.patch({ scale: Number(size.value) / 100 }); };
+    const pickSel = q<HTMLSelectElement>('[data-pick]');
+    pickSel.onchange = () => { this.selected = pickSel.value; this.render(); };
     op.oninput = () => { this.patch({ opacity: Number(op.value) / 100 }); };
     q<HTMLButtonElement>('[data-save]').onclick = () => this.finish(true);
     q<HTMLButtonElement>('[data-cancel]').onclick = () => this.finish(false);
@@ -179,8 +189,11 @@ export class HudEditor {
   }
 
   private patch(p: Partial<{ scale: number; opacity: number; x: number; y: number }>): void {
-    const d = this.draft().controls, it = d[this.selected];
+    const d = this.draft().controls;
+    let it = d[this.selected];
     if (!it) return;
+    // (v0.3.101 a control the page lays out, still at its natural spot: start from exactly where it is on this screen)
+    if (isNatural(this.orient, this.selected, it)) { const cur = readCurrentLayout()[this.selected]; if (cur) it = { ...it, x: cur.x, y: cur.y }; }
     d[this.selected] = sanitize({ ...it, ...p }, this.selected);
     this.changed[this.orient] = 'edited';
     applySet(this.draft());
@@ -197,15 +210,15 @@ export class HudEditor {
 
   /** where the pointer is from the control's anchor (its centre, or its top-left corner) */
   private anchorOf(id: string, el: HTMLElement): { x: number; y: number } {
-    const r = el.getBoundingClientRect(), tl = HUD_CONTROLS.find(d => d.id === id)?.anchor === 'topleft';
-    return tl ? { x: r.left, y: r.top } : { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+    const r = el.getBoundingClientRect(), { ax, ay } = anchorFrac(defOf(id));
+    return { x: r.left + ax * r.width, y: r.top + ay * r.height };
   }
 
   private down(e: PointerEvent, id: string): void {
     e.preventDefault();
     this.selected = id;
-    const def = HUD_CONTROLS.find(d => d.id === id)!;
-    const el = document.querySelector(def.selector) as HTMLElement | null;
+    const def = defOf(id)!;
+    const el = elementOf(def);
     const h = this.handles.get(id)!;
     h.setPointerCapture(e.pointerId);
     const a = el ? this.anchorOf(id, el) : { x: e.clientX, y: e.clientY };
@@ -216,7 +229,7 @@ export class HudEditor {
   private move(e: PointerEvent): void {
     const d = this.drag;
     if (!d || d.pointer !== e.pointerId) return;
-    const box = hudBox();
+    const box = boxOf(defOf(d.id)!);
     if (!box || !box.width) return;
     const x = (e.clientX - d.dx - box.left) / box.width, y = (e.clientY - d.dy - box.top) / box.height;
     this.patch({ x, y });
@@ -236,15 +249,20 @@ export class HudEditor {
     if (!this.root) return;
     const layer = this.root.querySelector('.hud-handles') as HTMLElement, lr = layer.getBoundingClientRect();
     for (const def of HUD_CONTROLS) {
-      const h = this.handles.get(def.id)!, el = document.querySelector(def.selector) as HTMLElement | null;
+      const h = this.handles.get(def.id)!, el = elementOf(def);
       const r = el?.getBoundingClientRect();
       if (!el || !r || !r.width) { h.hidden = true; continue; }
       h.hidden = false;
-      h.style.left = (r.left - lr.left - 4) + 'px';
-      h.style.top = (r.top - lr.top - 4) + 'px';
-      h.style.width = (r.width + 8) + 'px';
-      h.style.height = (r.height + 8) + 'px';
+      // (at least MIN_HANDLE across, centred on the control)
+      const w = Math.max(r.width + 8, MIN_HANDLE), ht = Math.max(r.height + 8, MIN_HANDLE);
+      h.style.left = (r.left + r.width / 2 - w / 2 - lr.left) + 'px';
+      h.style.top = (r.top + r.height / 2 - ht / 2 - lr.top) + 'px';
+      h.style.width = w + 'px';
+      h.style.height = ht + 'px';
+      h.classList.toggle('small', r.width < 60);
       h.classList.toggle('selected', def.id === this.selected);
+      // (the selected one on top, so it can always be grabbed where handles overlap)
+      h.style.zIndex = def.id === this.selected ? '2' : '';
     }
   }
 
@@ -254,7 +272,14 @@ export class HudEditor {
     if (!hudBox()) return;
     const q = (s: string) => this.root!.querySelector(s) as HTMLElement;
     const set = this.draft(), it = set.controls[this.selected];
-    const def = HUD_CONTROLS.find(d => d.id === this.selected)!;
+    const def = defOf(this.selected)!;
+    // v0.3.101 the picker: the selected control, and which ones aren't on screen right now
+    const pick = q('[data-pick]') as HTMLSelectElement;
+    for (const opt of Array.from(pick.options)) {
+      const d = defOf(opt.value)!, el = elementOf(d), shown = !!el && el.getBoundingClientRect().width > 0;
+      opt.textContent = d.label + (shown ? '' : ' (not on screen now)');
+    }
+    pick.value = this.selected;
     // the vitals card's options, while it is selected
     const vit = q('[data-vitals]');
     vit.hidden = this.selected !== 'vitals';

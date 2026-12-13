@@ -27,11 +27,12 @@ describe('HUD defaults come from hudDefaults.json', () => {
     for (const o of ['portrait', 'landscape'] as const) {
       expect(Object.keys(d[o].controls).sort()).toEqual(HUD_CONTROLS.map(c => c.id).sort());
       expect(d[o].controls).toEqual((defaultsJson as unknown as HudShare)[o].controls);
-      expect(d[o].vitals).toEqual({ style: 'list', shown: 'basics', units: 'both', hidden: [] });
+      // (v0.3.101 the owner's layout: the card's list, All, both units, nothing hidden)
+      expect(d[o].vitals).toEqual({ style: 'list', shown: 'all', units: 'both', hidden: [] });
     }
-    // the current look: the card at 40 % in portrait, GDM's own size in landscape
-    expect(d.portrait.controls.vitals.scale).toBe(0.4);
-    expect(d.landscape.controls.vitals.scale).toBe(1);
+    // v0.3.101 the owner's card: 70 % in both orientations
+    expect(d.portrait.controls.vitals.scale).toBe(0.7);
+    expect(d.landscape.controls.vitals.scale).toBe(0.7);
   });
 
   it('with nothing saved, each orientation is the defaults; a saved control is laid over them', () => {

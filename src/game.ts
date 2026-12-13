@@ -21,6 +21,7 @@ import { CAM_NAMES, CAM_STYLES, isCamStyle, type CamStyle } from './render/camer
 import { ArenaInput } from './input/arenaInput';
 import { COLLISION_MODES, type CollisionMode } from './sim/movement';
 import { HudEditor } from './ui/hudEditor';
+import { reapplyLayout } from './ui/hudLayout';
 import { shell } from './shell/shellApi';
 import { PerfMonitor } from './perf';
 import { Progression, opponentLoadout } from './progression/progression';
@@ -970,6 +971,7 @@ export class Game {
         this.towerKey = '';
       });
       document.getElementById('arena-wrap')?.appendChild(btn);
+      reapplyLayout();   // (v0.3.101 it is an Edit HUD control: placed where the layout puts it)
     }
     btn.classList.toggle('two', m.commanders.length > 2);
     btn.textContent = label;
@@ -998,6 +1000,7 @@ export class Game {
       btn.id = 'switch-btn'; btn.className = 'switch-btn'; btn.type = 'button';
       btn.addEventListener('click', (e) => { e.stopPropagation(); this.switchCharacter(); });
       document.getElementById('arena-wrap')?.appendChild(btn);
+      reapplyLayout();   // (v0.3.101 an Edit HUD control too)
     }
     btn.textContent = `⇄ ${name}`;
     btn.setAttribute('aria-label', `Switch to ${name}`);
@@ -1162,6 +1165,13 @@ export class Game {
     const menu = document.getElementById('cam-menu');
     if (!menu) return;
     for (const it of menu.querySelectorAll<HTMLElement>('button')) it.classList.toggle('on', it.dataset.cam === this.field.rig.style && this.view === 'tactical');
+    // v0.3.101 CAM moved in Edit HUD: the list opens just under it (right-aligned to it), not in the top-right corner
+    const b = document.getElementById('cam-toggle'), wrap = document.getElementById('arena-wrap');
+    if (b?.classList.contains('hud-moved') && wrap) {
+      const r = b.getBoundingClientRect(), w = wrap.getBoundingClientRect();
+      menu.style.top = Math.round(r.bottom - w.top + 4) + 'px';
+      menu.style.right = Math.max(4, Math.round(w.right - r.right)) + 'px';
+    } else { menu.style.top = ''; menu.style.right = ''; }
     menu.classList.remove('hidden');
   }
   private updateCamButton(): void {
