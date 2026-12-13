@@ -395,6 +395,8 @@ export class HumanUnits {
         cameraMetres: this.presenting ? null : cameraMetres(p.x, p.y, camera, viewW, viewH),
         seat,
         ground: liftOf ? liftOf(cm) : 0,
+        // (v0.3.99 SEMI-AUTO, GDM's aimed gate: not aimed, her arms down; not at a reload table or in the tower)
+        aimed: cm.control === 'semi' && !this.presenting && cm.table.phase !== 'using' && cm.tw.at === 'ground' ? cm.frontAimed : undefined,
       });
       if (liftOf) e.ch.root.position.y = liftOf(cm);   // v0.3.44: standing on a base floor
       // v0.3.85 her drawn barrel told to the game (Auto fires once a ray down it hits its target)

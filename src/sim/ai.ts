@@ -41,6 +41,7 @@ import { PatternState, pickByPattern } from './patterns';
 import { Perlin } from './noise';
 import { Coach } from './plays';
 import { blockedUnder } from './movement';
+import { pickFront } from './aimTargets';
 
 /** v0.3.23 Perlin: how fast the walking sway and aim wobble change (cycles-ish per second). */
 const SWAY_SPEED = 0.35, WOBBLE_SPEED = 0.6;
@@ -184,6 +185,27 @@ export class AIController {
       target = { x: target.x + clamp1(nz.noise1(t * WOBBLE_SPEED, 2) * 1.6) * w, y: target.y + clamp1(nz.noise1(t * WOBBLE_SPEED, 3) * 1.6) * w };
     }
     return { moveX: mx, moveY: my, target, kind: this.kind };
+  }
+
+  /**
+   * v0.3.99 SEMI-AUTO: what it aims at is GDM's pick (aimTargets.ts pickFront: the target most in front of `yaw`),
+   * chosen again every step as GDM's is every frame. Paint under its feet is still answered first (TOTL's rule).
+   */
+  pickFront(m: Match, me: Commander, yaw: number): void {
+    if (me.mover.grace.size) {
+      let best = -1, bd = Infinity;
+      for (const i of me.mover.grace.keys()) {
+        const p = m.tileCenter(i), d = Math.hypot(p.x - me.entity.x, p.y - me.entity.y);
+        if (d < bd) { bd = d; best = i; }
+      }
+      this.setTile(m, best, 'rescue');
+      return;
+    }
+    const cur = this.kind ? { tile: this.targetTile, uid: this.kind === 'equip' ? this.targetUid : 0 } : null;
+    const p = pickFront(m, me, yaw, cur);
+    if (!p) { this.kind = null; this.target = null; this.targetTile = -1; this.targetUid = 0; return; }
+    if (p.uid) { this.kind = 'equip'; this.targetUid = p.uid; this.targetTile = p.tile; this.target = m.tileCenter(p.tile); }
+    else this.setTile(m, p.tile, 'tile');
   }
 
   /** v0.3.91 its shot is blocked (a person or pillar in the way): choose again now (clearShot now sees them) */
