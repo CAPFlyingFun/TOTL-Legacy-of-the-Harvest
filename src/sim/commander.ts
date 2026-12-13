@@ -529,7 +529,6 @@ export class Commander {
     if (goal !== null) { const e = wrapA(goal - h), d = Math.max(-turnMost, Math.min(turnMost, e)); this.heading = wrapA(h + d); this.turned = Math.abs(d); }
     const hd = this.heading!;
     this.backing = sign < 0 && !engage;
-    if (!this.backing && !engage && want !== null) this.reversed = 0;   // (walking forward again: two more steps back allowed)
     if (want === null) return [0, 0];
     // which way along her heading she wants to go, and how much of it
     const along = wrapA(want - hd);
@@ -540,7 +539,7 @@ export class Commander {
       if (Math.abs(along) <= cone) sign = 1;
       else if (Math.abs(wrapA(along - Math.PI)) <= cone && this.reversed < DRIVE.reverseMostTiles * CONFIG.grid.tile) sign = -1;   // (two steps back at most)
       else return [0, 0];
-      this.backing = sign < 0; if (!this.backing) this.reversed = 0;
+      this.backing = sign < 0;
     } else if (Math.abs(wrapA(goal! - hd)) > DRIVE.turnOnSpotDeg * Math.PI / 180) return [0, 0];   // (turning on the spot)
     const off = sign > 0 ? along : wrapA(along - Math.PI);
     const k = ml * Math.max(0, Math.cos(off)) * (sign < 0 ? DRIVE.reverseSpeed : 1);
@@ -721,6 +720,9 @@ export class Commander {
         }
       }
       if (driving && this.backing && this.moving) this.reversed += Math.hypot(c.x - sx, c.y - sy);   // (v0.3.84 how far backed up)
+      // (v0.3.99: the count starts again only once she has really walked forward -- not the moment she turns to, which
+      //  let her stop, turn a step and back up another two steps)
+      if (driving && !this.backing && this.moving) this.reversed = 0;
       mv.x = c.x; mv.y = c.y;
       m.spatial.update(c);
     }
