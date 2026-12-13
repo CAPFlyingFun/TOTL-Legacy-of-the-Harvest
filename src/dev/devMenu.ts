@@ -73,7 +73,7 @@ export class DevMenu {
         </div>
 
         <div class="dev-page" data-dev-page="battle">
-          <div class="notice" data-needs-match>Start a Quick Battle to use the battlefield tools.</div>
+          <div class="notice" data-needs-match>Start a Test Battle (Settings → Developer) to use the battlefield tools.</div>
           <div class="panel" data-match-only><h2>Live readout</h2><div class="dev-stats" id="dev-live"></div></div>
           <div class="panel" data-match-only>
             <h2>🥬 Lettuce bot</h2>
@@ -231,7 +231,7 @@ export class DevMenu {
           </div>
           <div class="panel">
             <h2>Human characters</h2>
-            <p class="muted">Your characters' pregnancy and belly (their look in every competition), and the four test looks for Quick Battle's “Advanced: test looks”. Full preview: <a href="characters.html" target="_blank" rel="noopener">characters.html</a></p>
+            <p class="muted">Your characters' pregnancy and belly (their look in every competition), and the four test looks for Test Battle's “Advanced: test looks”. Full preview: <a href="characters.html" target="_blank" rel="noopener">characters.html</a></p>
             <div class="dev-stats" id="dev-h-info"></div>
             <div id="dev-h-controls"></div>
           </div>

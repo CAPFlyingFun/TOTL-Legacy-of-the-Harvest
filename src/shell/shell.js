@@ -623,10 +623,7 @@
    $('#fresh-start').onclick = () => engine ? engine.startQuickBattle() : DemoEngine.start({
     mid: false
    });
-   $$('[data-mission]').forEach(b => b.onclick = () => DemoEngine.start({
-    mid: false,
-    mission: Number(b.dataset.mission)
-   }));
+   // (v0.3.101: the Campaign screen and its mission previews were removed; Career replaces it on the main menu)
    $('#pause').onclick = () => {
     if (real()) {
      engine.pause(true);

@@ -17,7 +17,7 @@
  <meta name="mobile-web-app-capable" content="yes">
  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
  <meta name="apple-mobile-web-app-title" content="TOTL: Legacy">
- <meta name="claude:search" content="A mobile territory battle game where Team Orange and Team Lettuce paint a split arena of tiles. You start a quick battle, watch the live score bar and match timer, and pinch to zoom around the arena. It looks like an HD retro tactical game with dark metallic blue panels and orange and green tiles, similar to Color Clash style paint battlers.">
+ <meta name="claude:search" content="A mobile territory battle game where Team Orange and Team Lettuce paint a split arena of tiles. It is growing into a farming, family life and Harvest League career game: from the main menu you open Career, pick one of three save slots and start or continue your farm, while territory competitions (2v2, five minutes) will be entered from the farm when an event is on. Developers can still run test battles from Settings, watch the live score bar and match timer, and pinch to zoom around the arena. It looks like an HD retro tactical game with dark metallic blue panels and orange and green tiles, similar to Color Clash style paint battlers.">
  <style>
   :root {
    --bg: #08131f;
@@ -856,38 +856,26 @@
    color: var(--muted)
   }
 
-  .mission {
-   display: flex;
-   align-items: center;
-   gap: 12px;
-   padding: 13px
-  }
-
-  .mission .num {
-   width: 43px;
-   height: 43px;
-   display: grid;
-   place-items: center;
-   border: 1px solid #f4a94d;
-   background: #62401d;
-   border-radius: 6px;
-   font-weight: 900;
-   font-size: 20px
-  }
-
-  .mission h2 {
-   margin: 0 0 4px
-  }
-
-  .mission p {
-   font-size: 12px;
-   color: var(--muted);
-   margin: 0
-  }
-
-  .mission button {
-   margin-left: auto
-  }
+  /* v0.3.101 Career: three save slots (main menu → Career), the New Game name, the Delete confirm */
+  #career, #career-home { max-width: 600px; width: 100%; margin: 0 auto }
+  .career-slot { display: grid; gap: 8px }
+  .career-slot.used { border-color: #5f9a3e; background: linear-gradient(150deg, #1c3a2a, #0d1e30) }
+  .career-slot .career-title { margin: 0; font-size: 18px; overflow-wrap: anywhere }
+  .career-slot.empty .career-title { color: var(--muted) }
+  .career-meta { margin: 0; font-size: 12px; color: var(--muted); line-height: 1.4 }
+  .career-del { flex: none; min-height: 44px; padding: 8px 12px; font-size: 12px; border-color: #a05a4a; color: #ffb4a4 }
+  .career-confirm { display: grid; gap: 8px; padding: 10px; border: 1px solid #ff7a5a; border-radius: 5px; background: #2a1210 }
+  .career-confirm p { margin: 0; font-size: 13px; line-height: 1.4 }
+  .career-confirm .danger { min-height: 44px; background: linear-gradient(165deg, #b23a26, #5a1b14); border-color: #ff7a5a; font-weight: 900; text-transform: uppercase }
+  .career-name { display: grid; gap: 6px }
+  .career-name label { font-weight: 800; font-size: 13px }
+  .career-name input { width: 100%; padding: 11px 10px; font-size: 16px; color: var(--ink); background: #102338; border: 1px solid #9ae955; border-radius: 5px }
+  .career-name small { font-size: 11px }
+  #career-home-body h2 { font-size: 20px; overflow-wrap: anywhere }
+  /* v0.3.101 Settings → Developer → Test Battle (the old Quick Battle, in the old Campaign orange) */
+  .menu.test-battle { min-height: 64px; width: 100% }
+  .menu.test-battle strong { font-size: clamp(17px, 4.4vw, 22px) }
+  .dev-tag { display: inline-block; margin-right: 6px; padding: 2px 6px; border: 1px solid #ffb342; border-radius: 3px; color: #ffcf86; letter-spacing: .08em }
 
   .battle-screen {
    gap: 7px
@@ -3000,7 +2988,7 @@
   }
   .arena-wrap.hud-editing .switch-btn { visibility: hidden }
 
-  /* v0.3.87 the 2v2 test checkbox on the Quick Battle setup */
+  /* v0.3.87 the 2v2 test checkbox on the Test Battle setup (v0.3.101: was Quick Battle) */
   .check-2v2 { display: flex; align-items: center; gap: 8px; margin: 10px 0 2px; font-size: 14px }
   .check-2v2 input { width: 20px; height: 20px; accent-color: #3fd0ff }
 
@@ -3244,55 +3232,33 @@
   </header>
   <section id="home" class="screen home active">
    <div class="hero" role="img" aria-label="Team Orange versus Team Lettuce, futuristic arena artwork from approved concept"></div>
-   <div class="home-menu"><button class="menu orange" data-go="campaign"><span class="mi">⚑</span><span class="mt"><strong>Campaign</strong><small>Battle through story operations</small></span><span class="arrow">›</span></button><button class="menu green" data-go="quick"><span class="mi">⚔</span><span class="mt"><strong>Quick Battle</strong><small>Jump into a territory battle</small></span><span class="arrow">›</span></button><button class="menu purple" data-go="upgrades"><span class="mi">⬡</span><span class="mt"><strong>Upgrades</strong><small>Research and strengthen your team</small></span><span class="arrow">›</span></button><button class="menu blue" data-go="settings"><span class="mi">⚙</span><span class="mt"><strong>Settings</strong><small>Customize your experience</small></span><span class="arrow">›</span></button></div>
+   <div class="home-menu"><button class="menu green" data-go="career"><span class="mi">🌾</span><span class="mt"><strong>Career</strong><small>Your farm, family and the Harvest League</small></span><span class="arrow">›</span></button><button class="menu purple" data-go="upgrades"><span class="mi">⬡</span><span class="mt"><strong>Upgrades</strong><small>Research and strengthen your team</small></span><span class="arrow">›</span></button><button class="menu blue" data-go="settings"><span class="mi">⚙</span><span class="mt"><strong>Settings</strong><small>Customize your experience</small></span><span class="arrow">›</span></button></div>
    <div class="foot">HD retro tactical · <span id="build-version">v0.3.76</span> · 3D arena</div>
   </section>
-  <section id="campaign" class="screen">
+  <!-- v0.3.101 Career: three save slots (src/career/careerScreen.ts fills #career-slots) -->
+  <section id="career" class="screen">
    <header class="head"><button class="iconbtn" data-back aria-label="Back">‹</button>
-    <h1>Campaign</h1><small>Operation select</small>
+    <h1>Career</h1><small>Choose a save</small>
    </header>
    <div class="stack">
-    <div class="panel">
-     <div class="eyebrow">Chapter 01 / Orange frontier</div>
-     <h2 style="margin-top:7px">The Orange Uprising</h2>
-     <div class="muted">Learn to fight, deploy, and eventually automate your army. Missions below are navigation previews.</div>
-    </div>
-    <div class="panel mission">
-     <div class="num">01</div>
-     <div class="grow">
-      <h2>First Contact</h2>
-      <p>Movement · aiming · territory</p>
-     </div><button data-mission="1">Play</button>
-    </div>
-    <div class="panel mission">
-     <div class="num">02</div>
-     <div class="grow">
-      <h2>Hold the Line</h2>
-      <p>Deploy weapons · defend</p>
-     </div><button data-mission="2">Play</button>
-    </div>
-    <div class="panel mission">
-     <div class="num">03</div>
-     <div class="grow">
-      <h2>Reinforcements</h2>
-      <p>Unlock automatic targeting</p>
-     </div><button data-mission="3">Play</button>
-    </div>
-    <div class="panel mission">
-     <div class="num" style="opacity:.5">04</div>
-     <div class="grow">
-      <h2>Heavy Harvest</h2>
-      <p>Future content · merging</p>
-     </div><button disabled>Locked</button>
-    </div>
+    <div class="eyebrow">Farm · family · Harvest League</div>
+    <div class="stack" id="career-slots"></div>
+    <div class="notice">Each slot is its own career. Your upgrades, settings and characters are shared and stay as they are.</div>
    </div>
+  </section>
+  <!-- v0.3.101 the career's first screen: a placeholder until the Homestead (Phase 2); startCareer() in src/career/careerScreen.ts -->
+  <section id="career-home" class="screen">
+   <header class="head"><button class="iconbtn" data-back aria-label="Back">‹</button>
+    <h1>Homestead</h1><small>Coming soon</small>
+   </header>
+   <div class="panel stack" id="career-home-body"></div>
   </section>
   <section id="quick" class="screen">
    <header class="head"><button class="iconbtn" data-back aria-label="Back">‹</button>
-    <h1>Quick Battle</h1><small>Match setup</small>
+    <h1>Test Battle</h1><small>Developer · match setup</small>
    </header>
    <div class="panel setup">
-    <div class="eyebrow">Territory conquest / 1 vs 1</div>
+    <div class="eyebrow"><span class="dev-tag">🛠 Developer</span> Territory conquest / test match</div>
     <h2 style="margin-top:8px">🍊 Team Orange <span style="color:var(--muted)">vs</span> Team Lettuce 🥬</h2><label for="difficulty">Opponent difficulty</label><select id="difficulty">
      <option>Easy</option>
      <option selected>Normal</option>
@@ -3394,6 +3360,7 @@
       </div>
      </div>
      <div class="setting-page" data-setting-page="dev">
+      <button class="menu orange test-battle" data-go="quick" id="dev-test-battle"><span class="mi">⚔</span><span class="mt"><strong>Test Battle</strong><small>Developer · 1v1 / 2v2, 3–10 minutes, test looks and every option</small></span><span class="arrow">›</span></button>
       <div class="panel">
        <h2>🛠 Developer tools</h2>
        <p class="muted">Grant EXP, flip feature unlocks, edit weapon stats and set up battlefield situations without playing whole matches.</p><button class="primary cyan full" id="dev-open-settings">Open developer menu</button>
@@ -3404,8 +3371,8 @@
        <div class="mc-list"></div>
       </div>
       <div class="panel" id="char-panel">
-       <h2>🧪 Test looks <small class="muted">Advanced Quick Battle</small></h2>
-       <p class="muted small">The four slots below are used only when Quick Battle's “Advanced: test looks” is ticked (the switch: every match).</p>
+       <h2>🧪 Test looks <small class="muted">Advanced Test Battle</small></h2>
+       <p class="muted small">The four slots below are used only when Test Battle's “Advanced: test looks” is ticked (the switch: every match).</p>
        <label class="setting-row"><span>Human characters <small class="muted">off = robot commanders</small></span><input class="switch" type="checkbox" data-char="on"></label>
        <div class="char-block" data-who="player">
         <h3>You</h3>
@@ -3437,7 +3404,7 @@
      <div class="setting-page" data-setting-page="account">
       <div class="panel" id="my-characters">
        <h2>👥 My Characters</h2>
-       <p class="muted small">Your two competitors. Their look is the one they have everywhere: pre-battle, competitions and, later, the Homestead. In 1v1 you pick one (Quick Battle); in 2v2 both play and you pick who you control first.</p>
+       <p class="muted small">Your two competitors. Their look is the one they have everywhere: pre-battle, competitions and, later, the Homestead. In 1v1 you pick one (Settings → Developer → Test Battle); in 2v2 both play and you pick who you control first.</p>
        <div class="mc-list"></div>
       </div>
       <div class="panel">
