@@ -34,6 +34,21 @@ export const KICK_SIM = {
   breathStill: 4.2, breathMoving: 2.6, chest: 0.0035, belly: 0.0028,   // (× BREATH.scale: v0.3.63)
 } as const;
 
+/** v0.3.99 what her breathing takes from her vitals (GDM heroine/fast/skinBreath.ts `BreathNow`; vitals/heroineVitals.ts reading) */
+export interface BreathVitals {
+  /** her breath this instant: 0 all out .. 1 all in */
+  readonly breath: number;
+  /** how much air a whole breath takes now, litres */
+  readonly breathLitres: number;
+  /** breaths a minute */
+  readonly breathsPerMinute: number;
+}
+/**
+ * v0.3.99 GDM fastHeroine.ts REST_BREATH: a quiet breath at rest, half a litre -- the breath TOTL's chest and belly rise
+ * (KICK_SIM.chest, .belly) stand for; a deeper one rises as much more (GDM skinBreath.ts: her move is the air in her).
+ */
+export const REST_BREATH_LITRES = 0.5;
+
 interface Kick { slot: number; t: number; out: number; at: THREE.Vector4; dir: THREE.Vector4; vertex: number }
 const between = (a: number, b: number) => a + Math.random() * (b - a);
 
@@ -53,11 +68,19 @@ export class KickSim {
    * Each frame. `own`: her live body gives the kicks now (the game's own wait); `moving`: for her breathing's pace.
    * `look` (pregnant, belly %) and `shapeKey` (changes when her drawn shape does: the belly's spots found again).
    */
-  update(dt: number, own: boolean, moving: boolean, pregnant: boolean, belly: number, shapeKey: string): void {
+  update(dt: number, own: boolean, moving: boolean, pregnant: boolean, belly: number, shapeKey: string, vitals?: BreathVitals): void {
     const s = this.skin;
     // breathing (always)
-    this.breath = (this.breath + dt / (moving ? KICK_SIM.breathMoving : KICK_SIM.breathStill)) % 1;
-    s.breath.value.set(0.5 - 0.5 * Math.cos(this.breath * Math.PI * 2), KICK_SIM.chest * BREATH.scale, KICK_SIM.belly * BREATH.scale, 0);
+    if (vitals) {
+      // v0.3.99 FROM HER VITALS (GDM fastHeroine.ts `setVitals` -> skinBreath.ts `set`): where she is in her breath is
+      //   her vitals' own (`breath`, at their `breathsPerMinute`), and how far her chest and belly rise is the air in her
+      //   (`breathLitres x breath`): TOTL's rise is a quiet 0.5 L breath's, so it scales by breathLitres / 0.5
+      const deep = vitals.breathLitres / REST_BREATH_LITRES;
+      s.breath.value.set(Math.max(0, Math.min(1, vitals.breath)), KICK_SIM.chest * BREATH.scale * deep, KICK_SIM.belly * BREATH.scale * deep, 0);
+    } else {
+      this.breath = (this.breath + dt / (moving ? KICK_SIM.breathMoving : KICK_SIM.breathStill)) % 1;
+      s.breath.value.set(0.5 - 0.5 * Math.cos(this.breath * Math.PI * 2), KICK_SIM.chest * BREATH.scale, KICK_SIM.belly * BREATH.scale, 0);
+    }
     if (own) {
       // her live body's own kicks: each new one told to her too (the nearest point of her belly's front to it)
       this.kicks.length = 0;

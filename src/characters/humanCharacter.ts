@@ -43,11 +43,10 @@ import { gunOnHolder, TABLE_LOOK } from '../render/reloadTableModel';
 import { weaponDef, type HandHold, type WeaponDef, type WeaponMaterials } from './weapons';
 import { BodyClear, BODY_CLEAR, type BodyGroup } from './bodyClear';
 import { BodyTurn } from './bodyTurn';
-import { AIM_TURN } from '../sim/aimTargets';
 import { TurnSmoother } from './turnSmoother';
 import { FootPlant } from './footPlant';
 import { LiveSkin } from './live/liveSkin';
-import { KickSim } from './live/kickSim';
+import { KickSim, type BreathVitals } from './live/kickSim';
 import type { LiveShape } from './live/liveBody';
 
 /** What the game tells a character each frame (room units; TOTL's facing angles: 0 = up the field). */
@@ -83,6 +82,12 @@ export interface HumanFrame {
    * arms come up once her head is within AIM_TURN.raiseWithin of `aim`). Unset: as before (Manual, Auto).
    */
   readonly aimed?: boolean;
+  /**
+   * v0.3.99 HER VITALS (GDM `heroine.setVitals(reading)`, vitals/heroineVitals.ts): her breath this instant (0 out .. 1
+   * in), how deep a breath is (litres) and how many a minute -- her breathing follows them (kickSim.ts). Unset: her own
+   * fixed breathing, as before (previews).
+   */
+  readonly vitals?: BreathVitals;
 }
 
 /** The character's look and body, each its own setting (Joshua, 2026-12-09: pregnancy is NOT the belly slider). */
@@ -890,7 +895,7 @@ export class HumanCharacter {
     // ---- 4d) v0.3.58 her baby's kicks (the game's own when her live body isn't giving them), her breathing, her hand
     //      to a kick and her look down at it
     if (this.kickSim) {
-      this.kickSim.update(dt, this.kicksFromLive, pace.name !== 'idle', this.look.pregnant, this.look.belly, `${this.shapeVersion}|${this.look.belly}|${this.look.pregnant}`);
+      this.kickSim.update(dt, this.kicksFromLive, pace.name !== 'idle', this.look.pregnant, this.look.belly, `${this.shapeVersion}|${this.look.belly}|${this.look.pregnant}`, f.vitals);
       this.stepTouch(dt, f.reload, f.shot);
       this.lookAtTouch();
     }
@@ -916,9 +921,9 @@ export class HumanCharacter {
     this.sinceShot = f.shot ? 0 : this.sinceShot + dt;
     if (f.shot) this.recoil = 1;
     this.recoil *= Math.exp(-16 * dt);
-    // v0.3.99 SEMI-AUTO (GDM main.ts 4. Aim, bodyTurn.ts): not aimed, her arms come down; standing in third person,
-    //   they come up once her head has nearly turned to the target (TURN.raiseWithin)
-    const aimLow = f.aimed === false || (f.aimed === true && this.view !== 'first' && move === null && Math.abs(wrapAngle(f.aim - this.bands.head)) > AIM_TURN.raiseWithin);
+    // v0.3.99 SEMI-AUTO (GDM main.ts 4. Aim, bodyTurn.ts) and WINDED: not aimed, her arms come down (whether she is aimed
+    //   -- standing in third person, once her head is within TURN.raiseWithin -- is the sim's: sim/simBodyTurn.ts)
+    const aimLow = f.aimed === false;
     const lowWanted = (pace.name === 'sprint' && this.sinceShot > LOW_CARRY_AFTER && f.reload === null) || (this.touch.side === 'R' && this.touch.w > 0) || this.relaxed || aimLow ? 1 : 0;   // (v0.3.58: her right hand on her belly: the gun low in her left)
     this.lowCarry += (lowWanted - this.lowCarry) * (1 - Math.exp(-8 * dt));
     const reloadW = f.reload === null ? 0 : Math.sin(Math.PI * Math.min(1, f.reload));

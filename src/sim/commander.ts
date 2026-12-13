@@ -20,7 +20,7 @@ import { Weapon } from './weapon';
 import { segmentHitsShape } from './hitShapes';
 import { newMover, stepMover, tryDash, type Mover } from './movement';
 import { AIController } from './ai';
-import { aimedNow } from './aimTargets';
+import { SimBodyTurn } from './simBodyTurn';
 import { TUNING } from './tuning';
 import { TurnSmoother } from '../characters/turnSmoother';
 import { Pace, PACE_TUNING } from '../input/pace';
@@ -73,6 +73,20 @@ export class Commander {
   frontAimed = false;
   /** v0.3.99 the way she goes over the ground this step, null standing (GDM playerMotion.ts `heading`) */
   moveHeading: number | null = null;
+  /**
+   * v0.3.99 SEMI-AUTO: GDM's BodyTurn in the sim (simBodyTurn.ts, GDM's input/bodyTurn.ts as-is), stepped each Semi step
+   * with what she looks at (her pick) and the way she goes. Only Semi's decisions read it: the pick's way in third
+   * person (its `shoulders`: GDM main.ts `turn.shoulders`) and whether she is aimed (its `aimed`). Her DRAWN head and
+   * body are TOTL's own (characters/bodyTurn.ts), not this. Outside Semi it is kept standing the way she faces.
+   */
+  readonly turn = new SimBodyTurn();
+  /**
+   * v0.3.99 SIDE-STEPPING (GDM main.ts `sideStepping`: her facing held and the stick's move sideways): moved by hand,
+   * going across the way she faces (nearer her side than ahead or back of her). Her vitals feel it as SIDE_EFFORT.
+   */
+  sideStepping = false;
+  /** v0.3.99 how fast she really went over the ground last step, m/s (GDM `motion.speed`): her vitals and their card */
+  groundSpeed = 0;
 
   /**
    * v0.3.23 lerp: the walking input actually used, easing toward the stick /
@@ -189,6 +203,10 @@ export class Commander {
     if (this.route === undefined) this.route = null;
     const mp = this as unknown as { pace?: Pace }; if (!mp.pace) mp.pace = new Pace(); this.lastMove ??= { x: 0, y: 0 };   // (v0.3.98)
     if (!this.vitals) this.vitals = new HeroineVitals(vitalsBodyOf(this.characterId));   // (v0.3.99: a save from before her vitals)
+    // (v0.3.99 Semi's auto-aim and the vitals' inputs: a save from before them)
+    this.pickYaw ??= null; this.firstView ??= false; this.frontAimed ??= false; this.moveHeading ??= null;
+    this.sideStepping ??= false; this.groundSpeed ??= 0;
+    const mt = this as unknown as { turn?: SimBodyTurn }; if (!mt.turn) { mt.turn = new SimBodyTurn(); mt.turn.reset(this.entity.facing || 0); }
     if (!Number.isFinite(this.routeBest)) this.routeBest = Infinity;
     this.routeAge ??= 0; this.routeFor ??= 0; this.routeStall ??= 0;
     this.weapon.needsTable = true;
@@ -202,6 +220,8 @@ export class Commander {
     // (v0.3.75: not while at a reload table; v0.3.92 seated in the tower: the launcher, its own magazine)
     if (this.tw.at === 'trip') return false;
     if (this.tw.at !== 'seated' && (!this.weapon.canFire() || this.table.phase === 'using')) return false;
+    // (v0.3.99 WINDED, GDM main.ts `stanceNoAim`: no firing at all, a tap neither -- GDM's tap still fired one burst)
+    if (this.tw.at !== 'seated' && this.pace.holdLeft > 0) return false;
     let x = dirX ?? 0, y = dirY ?? 0;
     if (dirX === undefined || Math.hypot(x, y) < 1e-6) {
       const f = this.entity.facing || 0;
@@ -535,16 +555,27 @@ export class Commander {
   stepVitals(dt: number, fired: boolean): void {
     if (dt <= 0) return;
     const e = this.entity, travelled = Math.hypot(e.x - (e.px ?? e.x), e.y - (e.py ?? e.y)) / U / dt;
-    this.vitals.step(dt, { speed: Math.min(this.pace.speed, travelled), firing: fired, seated: this.tw.at === 'seated' });
+    this.groundSpeed = Math.min(this.pace.speed, travelled);
+    // (v0.3.99 GDM main.ts: `motion.speed * (sideStepping ? SIDE_EFFORT : 1)`: a metre sideways is more work)
+    this.vitals.step(dt, { speed: this.groundSpeed * (this.sideStepping ? SIDE_EFFORT : 1), firing: fired, seated: this.tw.at === 'seated' });
+  }
+
+  /** v0.3.99 BUSY (the tower, a reload table): GDM main.ts `pace.step(dt, 0, limits)` while busy -- no push, but her pace
+   *  steps, so a winded hold runs down; Semi's BodyTurn kept standing the way she faces */
+  private busyStep(dt: number): void {
+    this.pace.step(dt, 0, this.vitals.reading);
+    this.frontAimed = false; this.turn.reset(this.entity.facing || 0);
   }
 
   step(m: Match, dt: number): void {
     const c = this.entity, cc = CONFIG.commander, mv = this.mover;
+    this.sideStepping = false; this.moveHeading = null;
     // ---- 0) v0.3.92 the HQ tower: riding its lift or seated at its launcher (nothing else this step)
-    if (this.towerStep(m, dt)) return;
+    // (v0.3.99 BUSY, GDM main.ts `pace.step(dt, 0, limits)`: her pace still steps, so a winded hold runs down)
+    if (this.towerStep(m, dt)) { this.busyStep(dt); return; }
     // ---- 0b) v0.3.75 the reload table (on the way to the tower: only one already under way)
     if (this.tw.want === 'tower' && this.table.phase === 'going') { this.table.phase = 'none'; this.table.at = null; }
-    if ((this.tw.want !== 'tower' || this.table.phase === 'using') && this.useTable(m, dt)) return;
+    if ((this.tw.want !== 'tower' || this.table.phase === 'using') && this.useTable(m, dt)) { this.busyStep(dt); return; }
 
     // ---- 1) who drives
     const ai = this.control !== 'manual';
@@ -600,7 +631,7 @@ export class Commander {
       this.autoTarget = null;
       if (d <= TOWER.callRadius) {
         mx = 0; my = 0;
-        if (T.liftReadyAt(0)) { T.lift.rider = m.commanders.indexOf(this); this.tw.at = 'trip'; this.tw.dir = 'up'; this.tw.t = 0; this.route = null; return; }
+        if (T.liftReadyAt(0)) { T.lift.rider = m.commanders.indexOf(this); this.tw.at = 'trip'; this.tw.dir = 'up'; this.tw.t = 0; this.route = null; this.busyStep(dt); return; }
       } else [mx, my] = this.walkTo(m, call.x, call.y, -100, dt);
     }
     let ml = Math.hypot(mx, my);
@@ -623,7 +654,7 @@ export class Commander {
       this.pace.ceiling = far >= AUTO_PACE.sprint ? 4 : far >= AUTO_PACE.run ? 3 : far >= AUTO_PACE.jog ? 2 : 1;
       // (and it slows in time to stop where it is going: GDM's slowing, 9 m/s each second, from where it must start)
       const stopIn = Math.sqrt(2 * PACE_TUNING.slowDown * far * T / U);
-      this.pace.step(dt, ml > 0.05 && this.pace.speed <= stopIn ? 1 : 0);
+      this.pace.step(dt, ml > 0.05 && this.pace.speed <= stopIn ? 1 : 0, this.vitals.reading);   // (v0.3.99 GDM main.ts: what her body allows)
       paceSpeed = this.pace.speed * U;
     }
     if (byHand) {
@@ -639,6 +670,9 @@ export class Commander {
       if (ml > 1e-6) { mx /= ml; my /= ml; ml = 1; }
       else if (this.pace.speed > 0 && Math.hypot(this.lastMove.x, this.lastMove.y) > 0) { mx = this.lastMove.x; my = this.lastMove.y; ml = 1; }
     }
+    // v0.3.99 WINDED (GDM main.ts: the player's `stanceNoAim` while `pace.holdLeft > 0`; the others' `noAim` while
+    //   `windedWeight > 0`): no aiming and no firing, any mode; what she picks and the way she faces go on
+    const winded = this.pace.holdLeft > 0;
 
     // ---- 1b) v0.3.23 lerp: ease toward the wanted movement. Speeding up uses
     // accelTime, slowing down / stopping uses stopTime (seconds to ~95%;
@@ -695,31 +729,43 @@ export class Commander {
     //   playerMotion.ts `heading`: the way she really went if she got a fifth of the step asked, else the stick's way;
     //   null standing), the target most in front of the camera (first person, shoulder) or of her gun, and whether it
     //   is within her reach of the way she goes; not aimed: no target, no shots, her arms down (humanUnits.ts)
-    this.moveHeading = null;
     if (byHand && paceSpeed > 0.01 * U && ml > 1e-6) {
       const asked = paceSpeed * dt, went = Math.hypot(c.x - fromX, c.y - fromY);
       this.moveHeading = went > asked * 0.2 ? Math.atan2(c.x - fromX, -(c.y - fromY)) : Math.atan2(mx, -my);
     }
+    // (v0.3.99 GDM main.ts 2b, then bodyTurn.ts: the pick by the camera's way (first person, shoulder) or her SHOULDERS'
+    //  (the sim's own BodyTurn, `turn`), her BodyTurn stepped with it as the look, and its `aimed` her aimed: one flag for
+    //  her aim, her shots and her arms. Paint under her feet (`grace`) is answered at once, aimed or not: TOTL's rule)
+    let semiLook: Pt | null = null;
     if (semi && this.tw.want !== 'tower') {
       m.shotFrom = this;
-      this.ai.pickFront(m, this, this.pickYaw ?? this.gunFacing);
+      const grace = this.ai.pickFront(m, this, this.pickYaw ?? this.turn.shoulders);
       m.shotFrom = null;
       const p = this.ai.target;
-      const look = p ? Math.atan2(p.x - c.x, -(p.y - c.y)) : null;
-      this.frontAimed = aimedNow(this.frontAimed, this.firstView, look, this.moveHeading);
-      this.autoTarget = this.frontAimed ? p : null;
-    } else if (semi) this.frontAimed = false;
+      const look = p && Math.hypot(p.x - c.x, p.y - c.y) > 1e-6 ? Math.atan2(p.x - c.x, -(p.y - c.y)) : null;
+      this.turn.step(dt, { view: this.firstView ? 'first' : 'third', look, move: this.moveHeading });
+      this.frontAimed = !!p && (grace || this.turn.aimed);
+      this.autoTarget = this.frontAimed && !winded ? p : null;
+      // (where she turns to, as before: her pick while aimed or standing -- her head comes round to it -- else nothing)
+      semiLook = p && (this.frontAimed || this.moveHeading === null) ? p : null;
+    } else { if (semi) this.frontAimed = false; this.turn.reset(c.facing || 0); }
 
     // facing: manual aim → AI target → walking direction
-    const t = this.autoTarget;
+    const t = this.autoTarget, faceAt = semi ? semiLook : t;
     if (!ai && this.aim) c.facing = Math.atan2(this.aim.x, -this.aim.y);
     else if (driving) c.facing = this.heading ?? c.facing;   // (v0.3.81: Auto faces the way its body is turned)
-    else if (ai && t && Math.hypot(t.x - c.x, t.y - c.y) > 1) c.facing = Math.atan2(t.x - c.x, -(t.y - c.y));
+    else if (ai && faceAt && Math.hypot(faceAt.x - c.x, faceAt.y - c.y) > 1) c.facing = Math.atan2(faceAt.x - c.x, -(faceAt.y - c.y));
     else if (this.moving) {
       // v0.3.64: the AI with nothing to aim at keeps facing where it was, until it walks more than 90° away from it
       //   (it snapped to its walking direction whenever a target dropped, then back: her facing jumped)
       const walk = Math.atan2(mx, -my);
       if (!ai || Math.abs(wrapA(walk - (c.facing || 0))) > Math.PI / 2) c.facing = walk;
+    }
+    // v0.3.99 SIDE-STEPPING (GDM main.ts: the four moves, sideways when the stick is more across than ahead or back of the
+    //   way she faces): moved by hand, the way she goes nearer her side than her front or back
+    if (byHand && this.moveHeading !== null) {
+      const off = Math.abs(wrapA(this.moveHeading - (c.facing || 0)));
+      this.sideStepping = off > Math.PI / 4 && off < Math.PI * 3 / 4;
     }
 
     // v0.3.53: the gun comes round to the facing
@@ -734,7 +780,7 @@ export class Commander {
     // the gun's effective range (v0.3.25: no wasted shots that fall short)
     const inReach = !!t && Math.hypot(t.x - c.x, t.y - c.y) <= (w.stats.range + 0.5) * CONFIG.grid.tile;
     const facingTarget = !driving || !t || Math.abs(wrapA(Math.atan2(t.x - c.x, -(t.y - c.y)) - (this.heading ?? 0))) <= DRIVE.fireWithinDeg * Math.PI / 180;
-    const aimed = ai && t && inReach && facingTarget && w.canFire() && !this.fireQueued && ready(t.x - c.x, t.y - c.y);
+    const aimed = ai && !winded && t && inReach && facingTarget && w.canFire() && !this.fireQueued && ready(t.x - c.x, t.y - c.y);
     // v0.3.85 and the gun in her hands is pointing at it: a ray down its barrel hits the target (her head looking at it
     // is not enough); waiting longer than BARREL.waitMost (the drawn gun can't get there), she fires as before
     const onTarget = !aimed || this.barrelOn(m, t!);
@@ -755,6 +801,7 @@ export class Commander {
       this.ai.recordShot();   // v0.3.43: counts toward the player's shot share
     }
 
+    if (winded) { this.fireQueued = null; this.aimWait = 0; }   // (v0.3.99 winded: not a shot, a tap neither)
     if (this.fireQueued && w.canFire()) {
       const d = this.fireQueued;
       c.facing = Math.atan2(d.x, -d.y);
@@ -790,6 +837,8 @@ export function vitalsBodyOf(characterId: string): HeroineBody {
   return male ? { age: 32, weeks: 0, male: true, ...lungsOfSave({ model: 'male-base' }) } : { age: 28, weeks: 0 };
 }
 
+/** v0.3.99 GDM main.ts SIDE_EFFORT: a metre sideways costs this many times a metre forward (her vitals' speed) */
+export const SIDE_EFFORT = 1.25;
 /** v0.3.98 Auto's top pace by how far it has to go, tiles: from `jog` a jog, `run` a run, `sprint` a sprint (else a walk). GAME TUNING. */
 export const AUTO_PACE = { jog: 4, run: 10, sprint: 20 };
 export const DRIVE = { on: true, turnOnSpotDeg: 45, reverseFromDeg: 135, reverseSpeed: 0.6, engageWalkDeg: 30, fireWithinDeg: 10, slideTurnDeg: 3, slideMostDeg: 30, alongWallSec: 0.5, reverseMostTiles: 3.5 };

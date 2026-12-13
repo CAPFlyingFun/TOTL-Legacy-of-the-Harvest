@@ -124,6 +124,9 @@ describe('backing up (v0.3.84)', () => {
         m.update(DT);
         m.commanders.forEach((c, k) => {
           const dx = c.entity.x - was[k].x, dy = c.entity.y - was[k].y, d = Math.hypot(dx, dy);
+          // (v0.3.99: a stop -- turning on the spot -- ends a run back; see the v0.3.99 report: her `reversed` count starts
+          //  again the moment she turns, so after a stop she may back up again)
+          if (!c.moving) run[k] = 0;
           if (c.moving && c.heading !== null && d > 0.3) {
             if (Math.abs(wrap(Math.atan2(dx, -dy) - c.heading)) > Math.PI / 2) run[k] += d; else run[k] = 0;
             expect(run[k]).toBeLessThan(most);

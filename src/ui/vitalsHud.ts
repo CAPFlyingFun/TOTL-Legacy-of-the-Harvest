@@ -89,7 +89,7 @@ export class VitalsHud {
     this.training.frame(dt, trainingName(pl));
     const weeks = pl.vitals.weeksPregnant;
     this.panel.show(pl.vitals.reading, {
-      speed: pl.pace.speed,
+      speed: pl.groundSpeed,   // (v0.3.99 her real ground speed, as GDM passes `motion.speed`)
       week: weeks > 0 ? weeks : null,
       kick: kicking,
       winded: pl.pace.holdLeft > 0

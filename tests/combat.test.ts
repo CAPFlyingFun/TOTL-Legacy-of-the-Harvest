@@ -284,7 +284,8 @@ describe('control modes + AI controller', () => {
     m.grid.setCell(far.col, far.row, TEAM.LETTUCE, 1);                                      // reachable, farther away
     const p = cellCenter(lb.col - 3, lb.row + 3); m.commander.x = p.x; m.commander.y = p.y;
     run(m, 0.1);
-    const t = cellAt(m.autoTarget!.x, m.autoTarget!.y);
+    // (v0.3.99: what she picks; she aims at it once her head has come round to it, GDM's raiseWithin)
+    const t = cellAt(m.player.ai.target!.x, m.player.ai.target!.y);
     expect(t).toEqual(far);
     run(m, 1);
     expect(m.grid.ownerAt(far.col, far.row)).toBe(TEAM.ORANGE);

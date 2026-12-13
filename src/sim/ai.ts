@@ -190,8 +190,9 @@ export class AIController {
   /**
    * v0.3.99 SEMI-AUTO: what it aims at is GDM's pick (aimTargets.ts pickFront: the target most in front of `yaw`),
    * chosen again every step as GDM's is every frame. Paint under its feet is still answered first (TOTL's rule).
+   * True: it is that paint under its feet (v0.3.99: answered at once, whatever her reach or her head: Commander.step).
    */
-  pickFront(m: Match, me: Commander, yaw: number): void {
+  pickFront(m: Match, me: Commander, yaw: number): boolean {
     if (me.mover.grace.size) {
       let best = -1, bd = Infinity;
       for (const i of me.mover.grace.keys()) {
@@ -199,13 +200,14 @@ export class AIController {
         if (d < bd) { bd = d; best = i; }
       }
       this.setTile(m, best, 'rescue');
-      return;
+      return true;
     }
     const cur = this.kind ? { tile: this.targetTile, uid: this.kind === 'equip' ? this.targetUid : 0 } : null;
     const p = pickFront(m, me, yaw, cur);
-    if (!p) { this.kind = null; this.target = null; this.targetTile = -1; this.targetUid = 0; return; }
+    if (!p) { this.kind = null; this.target = null; this.targetTile = -1; this.targetUid = 0; return false; }
     if (p.uid) { this.kind = 'equip'; this.targetUid = p.uid; this.targetTile = p.tile; this.target = m.tileCenter(p.tile); }
     else this.setTile(m, p.tile, 'tile');
+    return false;
   }
 
   /** v0.3.91 its shot is blocked (a person or pillar in the way): choose again now (clearShot now sees them) */

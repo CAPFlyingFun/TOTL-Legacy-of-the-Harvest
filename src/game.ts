@@ -16,7 +16,7 @@ import { Match, type ControlMode, type MatchOptions, type MatchResult } from './
 import { LOOK_SLOT, type CompetitorLook } from './characters/humanSettings';
 import { castFor, firstName, isCharacterId, type CharacterId } from './characters/profiles';
 import { Battlefield, turnToward, type Quality } from './render/battlefield';
-import { CameraRig, type ViewMode } from './render/cameraRig';
+import { CameraRig, followAimFor, type ViewMode } from './render/cameraRig';
 import { CAM_NAMES, CAM_STYLES, isCamStyle, type CamStyle } from './render/cameraStyles';
 import { ArenaInput } from './input/arenaInput';
 import { COLLISION_MODES, type CollisionMode } from './sim/movement';
@@ -598,8 +598,10 @@ export class Game {
     // v0.3.33: the 3D angle you chose is kept — 2D just shows north-up meanwhile
     // (updateYaw eases the picture, not your setting), and Semi-Auto / Auto never turn it
     if (!this.orbitEnabled() && !rig.onCharacter) rig.yawTarget = 0;
-    // v0.3.53: first person and shoulder in Semi-Auto / Auto look where she aims (the camera never steers the AI)
-    rig.followAim = m.mode !== 'manual' && (rig.style === 'first' || rig.style === 'shoulder');
+    // v0.3.53: first person and shoulder in Auto look where she aims (the camera never steers the AI)
+    // (v0.3.99 not in Semi-Auto: GDM never turns the camera to her aim -- the player looks, and she picks by where the
+    //  camera looks, `pickYaw` below)
+    rig.followAim = followAimFor(m.mode, rig.style);
     // v0.3.99 SEMI-AUTO, GDM's auto-aim (sim/aimTargets.ts; GDM main.ts `cameraFollows`): with a camera that follows
     //   her (first person, over the shoulder) she picks the target nearest where it already looks
     const follows = rig.onCharacter && (rig.style === 'first' || rig.style === 'shoulder');

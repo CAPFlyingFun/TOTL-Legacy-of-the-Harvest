@@ -17,6 +17,15 @@ import { UNITS_PER_METRE } from '../characters/humanMath';
 
 export type ViewMode = 'top' | 'tactical';
 
+/**
+ * v0.3.53 / v0.3.99: whether first person and over the shoulder turn the camera to where she aims (`followAim`): in Auto
+ * only. Not in Manual (you aim), not in Semi-Auto (GDM never turns the camera to her aim: you look, and she picks the
+ * target most in front of where the camera looks).
+ */
+export function followAimFor(mode: 'manual' | 'semi' | 'auto', style: string): boolean {
+  return mode === 'auto' && (style === 'first' || style === 'shoulder');
+}
+
 export class CameraRig {
   readonly ortho = new THREE.OrthographicCamera(-1, 1, 1, -1, 1, 6000);
   readonly persp = new THREE.PerspectiveCamera(CONFIG.camera.tacticalFovDeg, 1, 1, 12000);
