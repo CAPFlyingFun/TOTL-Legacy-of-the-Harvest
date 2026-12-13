@@ -219,7 +219,7 @@ export class Game {
       if (s.role === 'me') roles['orange-1'] = 'tower'; else if (s.role !== 'none') roles['orange-2'] = 'tower';
       roles['lettuce-2'] = 'tower';
     }
-    this.whenFilesReady(() => this.start({ duration: s.duration, difficulty: s.difficulty, mode: s.mode, format, cast, testLooks, roles, label: `QUICK / ${format}` }), `Quick Battle · ${format}`, this.looksForCast(cast, testLooks), this.namesForCast(cast));
+    this.whenFilesReady(() => this.start({ duration: s.duration, difficulty: s.difficulty, mode: s.mode, format, cast, testLooks, roles, label: `QUICK / ${format}` }), `Test Battle · ${format}`, this.looksForCast(cast, testLooks), this.namesForCast(cast));
   }
 
   /** v0.3.89 the looks a new match will have: its characters' own (Profile → My Characters), or the four test looks */
@@ -264,7 +264,7 @@ export class Game {
    * device yet, the characters, a pregnant Mary's live body last; 4 s at least), a fade, then 5-4-3-2-1-GO! with the
    * clock held. `go` puts the match on screen.
    */
-  private whenFilesReady(go: () => void, type = 'Quick Battle · 1v1', looks?: CompetitorLook[], names?: { orange: string[]; lettuce: string[] }): void {
+  private whenFilesReady(go: () => void, type = 'Test Battle · 1v1', looks?: CompetitorLook[], names?: { orange: string[]; lettuce: string[] }): void {
     if (starting()) return;
     const h = this.field.humans, f = this.field;
     // (v0.3.88 2v2: the teammates' looks' files too; v0.3.89 the looks of who actually plays)

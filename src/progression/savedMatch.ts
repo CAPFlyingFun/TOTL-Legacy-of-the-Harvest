@@ -71,9 +71,9 @@ export function clearSavedMatch(): void { try { localStorage.removeItem(KEY); } 
 export function askBeforeClear(): boolean { try { return localStorage.getItem(ASK_KEY) !== '0'; } catch { return true; } }
 export function setAskBeforeClear(on: boolean): void { try { localStorage.setItem(ASK_KEY, on ? '1' : '0'); } catch { /* ignore */ } }
 
-/** "Quick Battle · 1:02 left · 🍊 73% vs 🥬 27%" */
+/** "Test Battle · 1:02 left · 🍊 73% vs 🥬 27%" */
 export function describeSaved(s: SavedSummary): string {
   const t = Math.max(0, Math.ceil(s.timeLeft)), mm = Math.floor(t / 60), ss = String(t % 60).padStart(2, '0');
-  const kind = s.story ? s.story : s.label.startsWith('QUICK') ? 'Quick Battle' : s.label;
+  const kind = s.story ? s.story : s.label.startsWith('QUICK') ? 'Test Battle' : s.label;
   return `${kind} · ${mm}:${ss} left · 🍊 ${s.orange.toFixed(0)}% vs 🥬 ${s.lettuce.toFixed(0)}%`;
 }
