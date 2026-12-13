@@ -1,0 +1,179 @@
+/* =====================================================================
+   v0.3.103 THE ONE APPEARANCE EDITOR (Joshua, 2026-12-13: "ONE appearance system and ONE editor").
+   ---------------------------------------------------------------------
+   Settings → My Characters shows it for Nathan and Aurora; the Homestead's 🎨 Appearance opens the very same editor
+   (`openAppearanceEditor`, over the Homestead). Every choice is GDM v0.2.205's (characters/appearance/appearance.ts):
+   hair style and colour, eyes, brows (as made, following the hair, or their own), skin, height, width and body shape,
+   ⭐ the Sterlings' default, 🎲 random, ↺ as made. Kept in the character's profile (`appearance.extra`, GDM's form) the
+   moment it is chosen; everyone drawing them hears it (profiles.ts `onProfilesSaved`): the arena, pre-battle, results
+   and the Homestead show the same look. Colours and hair change live; a height, width or shape makes the character
+   again (GDM: "as an outfit change does").
+   ===================================================================== */
+import { loadProfiles, setAppearance, STERLINGS, type CharacterId } from '../characters/profiles';
+import {
+  BODY_SHAPES, BROW_COLOURS, BROWS_FROM_HAIR, EYE_COLOURS, HAIR_COLOUR_CHOICES, HEIGHT_RANGE, OWN, SKIN_TONES, WIDTH_RANGE,
+  appearanceOfProfile, hairStylesOf, randomAppearance, starLook, toExtra, type Appearance,
+} from '../characters/appearance/appearance';
+
+const CSS = `
+.ae { display: grid; gap: 10px }
+.ae-who { display: flex; gap: 6px }
+.ae-who button, .ae-opts button, .ae-acts button { min-height: 34px; padding: 4px 10px; border-radius: 9px; border: 1px solid #2a4a66; background: #0f2131; color: inherit; font: inherit; font-size: 13px; cursor: pointer }
+.ae-who button { flex: 1; font-weight: 700 }
+.ae button.on:not(.ae-sw) { border-color: #ffb347; background: #3a2810; color: #ffd9a0 }
+.ae-row { display: grid; gap: 5px }
+.ae-row > span { font-size: 12px; text-transform: uppercase; letter-spacing: .06em; color: #8fb0c8 }
+.ae-row > span b { color: #e8f2fa; text-transform: none; letter-spacing: 0; font-weight: 600; margin-left: 6px }
+.ae-opts { display: flex; flex-wrap: wrap; gap: 6px }
+.ae-sw { width: 34px; height: 34px; min-height: 34px; padding: 0 !important; border-radius: 50% !important; border: 2px solid #1d3448 !important }
+.ae-sw.on { outline: 3px solid #ffb347; outline-offset: 1px }
+.ae-sw.eye { background-image: radial-gradient(circle, #000 0 18%, var(--in) 19% 42%, var(--out) 43%) }
+.ae-range { display: flex; align-items: center; gap: 8px }
+.ae-range input { flex: 1; min-width: 0 }
+.ae-range output { min-width: 56px; text-align: right; font-variant-numeric: tabular-nums }
+.ae-acts { display: flex; gap: 6px; flex-wrap: wrap }
+.ae-acts button { flex: 1 1 30% }
+.ae-note { font-size: 12px; color: #8fb0c8; margin: 0 }
+.ae-modal { position: fixed; inset: 0; z-index: 9000; display: grid; place-items: center; background: rgba(2, 8, 14, .62); padding: max(12px, env(safe-area-inset-top)) 16px max(12px, env(safe-area-inset-bottom)) }
+.ae-modal .ae-sheet { width: min(560px, 100%); max-height: 100%; overflow: auto; background: #0b1826; border: 1px solid #2a4a66; border-radius: 14px; padding: 12px 14px 14px; color: #e8f2fa; font: 14px system-ui, sans-serif; box-sizing: border-box }
+.ae-modal header { display: flex; align-items: center; gap: 8px; margin-bottom: 8px }
+.ae-modal header h3 { margin: 0; flex: 1; font-size: 17px }
+.ae-modal header button { min-width: 40px; min-height: 36px; border-radius: 9px; border: 1px solid #2a4a66; background: #0f2131; color: inherit; font-size: 16px }
+`;
+function addStyle(): void {
+  if (typeof document === 'undefined' || document.getElementById('ae-style')) return;
+  const st = document.createElement('style'); st.id = 'ae-style'; st.textContent = CSS;
+  document.head.appendChild(st);
+}
+
+export interface AppearanceEditor { readonly element: HTMLElement; refresh(): void; select(id: CharacterId): void }
+
+/**
+ * The editor, in `host`. `changed(id)` is told after each choice is kept (the caller may make a character again).
+ */
+export function mountAppearanceEditor(host: HTMLElement, changed: (id: CharacterId) => void = () => {}, first: CharacterId = 'sterling-aurora'): AppearanceEditor {
+  addStyle();
+  let who: CharacterId = first;
+  const root = document.createElement('div'); root.className = 'ae';
+  host.appendChild(root);
+
+  const keep = (next: Appearance | null): void => {
+    const p = loadProfiles();
+    setAppearance(p, who, { extra: next ? toExtra(next) : undefined });
+    changed(who);
+    draw();
+  };
+  const now = (): { a: Appearance; male: boolean; name: string; made: boolean } => {
+    const p = loadProfiles()[who];
+    return { a: appearanceOfProfile(p), male: p.base === 'male', name: p.name.split(/\s+/)[0], made: !p.appearance.extra };
+  };
+  const with_ = (patch: Partial<Appearance>): void => keep({ ...now().a, ...patch });
+
+  const button = (label: string, on: boolean, pick: () => void, cls = ''): HTMLButtonElement => {
+    const b = document.createElement('button'); b.type = 'button'; b.textContent = label; b.className = cls;
+    b.classList.toggle('on', on); b.addEventListener('click', pick);
+    return b;
+  };
+  const swatch = (name: string, colour: string, on: boolean, pick: () => void, eye?: { outer: string; inner: string }): HTMLButtonElement => {
+    const b = button('', on, pick, eye ? 'ae-sw eye' : 'ae-sw');
+    b.title = name; b.setAttribute('aria-label', name);
+    if (eye) { b.style.setProperty('--out', eye.outer); b.style.setProperty('--in', eye.inner); } else b.style.background = colour;
+    return b;
+  };
+  const row = (title: string, value: string, ...kids: HTMLElement[]): HTMLElement => {
+    const r = document.createElement('div'); r.className = 'ae-row';
+    const t = document.createElement('span'); t.textContent = title;
+    if (value) { const b = document.createElement('b'); b.textContent = value; t.appendChild(b); }
+    const opts = document.createElement('div'); opts.className = 'ae-opts';
+    opts.append(...kids); r.append(t, opts);
+    return r;
+  };
+  const slider = (title: string, range: { min: number; max: number; step: number }, value: number, unit: string, set: (v: number) => void): HTMLElement => {
+    const r = document.createElement('div'); r.className = 'ae-row';
+    const t = document.createElement('span'); t.textContent = title;
+    const box = document.createElement('div'); box.className = 'ae-range';
+    const minus = button('−', false, () => set(Math.max(range.min, value - range.step)));
+    const plus = button('+', false, () => set(Math.min(range.max, value + range.step)));
+    const input = document.createElement('input'); input.type = 'range';
+    input.min = String(range.min); input.max = String(range.max); input.step = String(range.step); input.value = String(value);
+    input.setAttribute('aria-label', title);
+    const out = document.createElement('output'); out.textContent = `${value > 0 ? '+' : ''}${value}${unit}`;
+    input.addEventListener('input', () => { out.textContent = `${Number(input.value) > 0 ? '+' : ''}${input.value}${unit}`; });
+    // (kept when let go: a height, width or shape makes the character again)
+    input.addEventListener('change', () => set(Number(input.value)));
+    box.append(minus, input, plus, out);
+    r.append(t, box);
+    return r;
+  };
+  const nameOf = (list: readonly { key: string; name: string }[], key: string, own: string): string => list.find((c) => c.key === key)?.name ?? own;
+
+  function draw(): void {
+    const { a, male, made } = now();
+    root.replaceChildren();
+    const tabs = document.createElement('div'); tabs.className = 'ae-who';
+    for (const id of STERLINGS) {
+      const p = loadProfiles()[id];
+      tabs.appendChild(button(`${p.base === 'female' ? '♀' : '♂'} ${p.name.split(/\s+/)[0]}`, id === who, () => { who = id; draw(); }));
+    }
+    root.appendChild(tabs);
+    // HAIR
+    const ownHair = male ? 'Bald' : 'Wavy low ponytail · as made';
+    root.appendChild(row('Hair style', a.hair.style === OWN ? ownHair : nameOf(hairStylesOf(male), a.hair.style, ownHair),
+      button(male ? 'Bald' : 'As made', a.hair.style === OWN, () => with_({ hair: { ...a.hair, style: OWN } })),
+      ...hairStylesOf(male).map((s) => button(s.name, a.hair.style === s.key, () => with_({ hair: { ...a.hair, style: s.key } })))));
+    root.appendChild(row('Hair colour', nameOf(HAIR_COLOUR_CHOICES, a.hair.colour, 'As made'),
+      button('As made', a.hair.colour === OWN, () => with_({ hair: { ...a.hair, colour: OWN } })),
+      ...HAIR_COLOUR_CHOICES.map((c) => swatch(c.name, c.colour, a.hair.colour === c.key, () => with_({ hair: { ...a.hair, colour: c.key } })))));
+    // FACE AND SKIN
+    root.appendChild(row('Eyes', nameOf(EYE_COLOURS, a.eyes, 'As made'),
+      button('As made', a.eyes === OWN, () => with_({ eyes: OWN })),
+      ...EYE_COLOURS.map((c) => swatch(c.name, c.outer, a.eyes === c.key, () => with_({ eyes: c.key }), c))));
+    root.appendChild(row('Brows', a.brows === BROWS_FROM_HAIR ? 'Follow hair' : nameOf(BROW_COLOURS, a.brows, 'As made'),
+      button('As made', a.brows === OWN, () => with_({ brows: OWN })),
+      button('Follow hair', a.brows === BROWS_FROM_HAIR, () => with_({ brows: BROWS_FROM_HAIR })),
+      ...BROW_COLOURS.map((c) => swatch(c.name, c.colour, a.brows === c.key, () => with_({ brows: c.key })))));
+    root.appendChild(row('Skin', nameOf(SKIN_TONES, a.skin, 'As made'),
+      button('As made', a.skin === OWN, () => with_({ skin: OWN })),
+      ...SKIN_TONES.map((c) => swatch(c.name, c.colour, a.skin === c.key, () => with_({ skin: c.key })))));
+    // BUILD
+    root.appendChild(slider('Height', HEIGHT_RANGE, a.height, ' cm', (v) => with_({ height: v })));
+    root.appendChild(slider('Width', WIDTH_RANGE, a.width, '', (v) => with_({ width: v })));
+    root.appendChild(row('Body shape', nameOf(BODY_SHAPES, a.shape, 'As made'),
+      button('As made', a.shape === OWN, () => with_({ shape: OWN })),
+      ...BODY_SHAPES.map((s) => button(s.name, a.shape === s.key, () => with_({ shape: s.key })))));
+    const acts = document.createElement('div'); acts.className = 'ae-acts';
+    acts.append(
+      button('⭐ Default', false, () => keep(starLook(who))),
+      button('🎲 Random', false, () => keep(randomAppearance(male))),
+      button('↺ As made', made, () => keep(null)),
+    );
+    root.appendChild(acts);
+    const note = document.createElement('p'); note.className = 'ae-note';
+    note.textContent = 'The same look everywhere: competitions, pre-battle, results and the Homestead. Height, width and body shape make the character again.';
+    root.appendChild(note);
+  }
+  draw();
+  return { element: root, refresh: draw, select: (id) => { who = id; draw(); } };
+}
+
+/** THE SAME EDITOR over another screen (the Homestead's 🎨 Appearance): closed by ✕, Escape or a tap outside. */
+export function openAppearanceEditor(changed: (id: CharacterId) => void, first: CharacterId = 'sterling-aurora', closed: () => void = () => {}): () => void {
+  addStyle();
+  const modal = document.createElement('div'); modal.className = 'ae-modal'; modal.setAttribute('role', 'dialog'); modal.setAttribute('aria-label', 'Appearance');
+  const sheet = document.createElement('div'); sheet.className = 'ae-sheet';
+  const head = document.createElement('header');
+  const h = document.createElement('h3'); h.textContent = '🎨 Appearance';
+  const x = document.createElement('button'); x.type = 'button'; x.textContent = '✕'; x.setAttribute('aria-label', 'Close');
+  head.append(h, x); sheet.appendChild(head);
+  modal.appendChild(sheet);
+  document.body.appendChild(modal);
+  mountAppearanceEditor(sheet, changed, first);
+  const stop = (e: Event) => e.stopPropagation();
+  for (const ev of ['keydown', 'keyup', 'pointerdown', 'touchstart', 'wheel'] as const) sheet.addEventListener(ev, stop);
+  const close = (): void => { modal.remove(); removeEventListener('keydown', onKey, true); closed(); };
+  const onKey = (e: KeyboardEvent): void => { if (e.key === 'Escape') { e.stopPropagation(); close(); } };
+  addEventListener('keydown', onKey, true);
+  x.addEventListener('click', close);
+  modal.addEventListener('click', (e) => { if (e.target === modal) close(); });
+  return close;
+}

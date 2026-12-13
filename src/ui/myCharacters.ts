@@ -7,27 +7,22 @@
    v0.3.90 (Joshua): customization is APPEARANCE ONLY (no renaming for
    now), and pregnancy and belly are in Settings → Developer (My
    Characters · dev), not here.
-   Hair, eyes, brows, skin, height and build come from the GDM agent's
-   Character Builder work (Trello 02.01) into `appearance.extra`; none of
-   that is duplicated here. Opened from the profile badge (top left).
+   v0.3.103: Profile → My Characters IS the one appearance editor
+   (ui/appearanceEditor.ts: GDM's hair style and colour, eyes, brows, skin,
+   height, width and body shape, ⭐ / 🎲 / ↺), kept in `appearance.extra`.
+   Opened from the profile badge (top left) and from the Homestead's 🎨.
    ===================================================================== */
-import { PROFILE_DEFAULTS, STERLINGS, restoreAppearance, setAppearance, type CharacterId } from '../characters/profiles';
+import { STERLINGS, setAppearance, type CharacterId } from '../characters/profiles';
 import type { HumanUnits } from '../render/humanUnits';
+import { mountAppearanceEditor } from './appearanceEditor';
 
 export function bindMyCharacters(humans: HumanUnits, changed: () => void, root: ParentNode = document): void {
   const main = root.querySelector<HTMLElement>('#my-characters .mc-list');
   const dev = root.querySelector<HTMLElement>('#dev-my-characters .mc-list');
   if (!main && !dev) return;
 
-  // Profile → My Characters: who they are, and the way back to their default look
-  if (main) main.innerHTML = STERLINGS.map((id) => {
-    const fem = humans.profiles[id].base === 'female';
-    return `<div class="mc-card" data-id="${id}">
-      <div class="mc-head"><span class="mc-badge ${fem ? 'f' : 'm'}">${fem ? '♀' : '♂'}</span><b class="mc-full"></b><small class="muted">${fem ? 'Female' : 'Male'}</small></div>
-      <p class="muted small mc-gdm">Appearance (hair, eyes, brows, skin tone, height and build) is coming from the Character Builder. Default hair: medium-to-dark brown.</p>
-      <button type="button" class="mc-restore full">Restore default appearance</button>
-    </div>`;
-  }).join('');
+  // Profile → My Characters: the one appearance editor (v0.3.103)
+  if (main) { main.replaceChildren(); mountAppearanceEditor(main, () => changed()); }
   // Developer → My Characters · dev: pregnancy and belly (the female characters)
   if (dev) dev.innerHTML = STERLINGS.filter(id => humans.profiles[id].base === 'female').map(id => `<div class="mc-card" data-id="${id}">
       <div class="mc-head"><span class="mc-badge f">♀</span><b class="mc-full"></b></div>
@@ -44,9 +39,6 @@ export function bindMyCharacters(humans: HumanUnits, changed: () => void, root: 
       if (preg) preg.checked = p.appearance.pregnant;
       if (belly && document.activeElement !== belly) belly.value = String(p.appearance.belly);
       const out = el.querySelector('output'); if (out) out.textContent = `${p.appearance.belly}%`;
-      const restore = el.querySelector<HTMLButtonElement>('.mc-restore');
-      const d = PROFILE_DEFAULTS[p.id].appearance;
-      if (restore) restore.disabled = p.appearance.pregnant === d.pregnant && p.appearance.belly === d.belly && !p.appearance.extra;
     }
   };
   const apply = () => { humans.setProfiles({ ...humans.profiles }); changed(); show(); };
@@ -57,7 +49,6 @@ export function bindMyCharacters(humans: HumanUnits, changed: () => void, root: 
     el.querySelector('.mc-belly')?.addEventListener('input', e => { setAppearance(p(), id, { belly: Number((e.target as HTMLInputElement).value) }); apply(); });
     el.querySelector('.mc-minus')?.addEventListener('click', () => { setAppearance(p(), id, { belly: p()[id].appearance.belly - 1 }); apply(); });
     el.querySelector('.mc-plus')?.addEventListener('click', () => { setAppearance(p(), id, { belly: p()[id].appearance.belly + 1 }); apply(); });
-    el.querySelector('.mc-restore')?.addEventListener('click', () => { restoreAppearance(p(), id); apply(); });
   }
   show();
 }

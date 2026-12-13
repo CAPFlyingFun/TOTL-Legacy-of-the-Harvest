@@ -48,6 +48,10 @@ import { FootPlant } from './footPlant';
 import { LiveSkin } from './live/liveSkin';
 import { KickSim, type BreathVitals } from './live/kickSim';
 import type { LiveShape } from './live/liveBody';
+import { buildKeyOf, buildSize, hairWorn, type Appearance } from './appearance/appearance';
+import { buildOf, layBuild, type LaidBuild } from './appearance/characterBuild';
+import { dressMaterials, ownCopy } from './appearance/characterLook';
+import type { WornHair } from './appearance/characterHair';
 
 /** What the game tells a character each frame (room units; TOTL's facing angles: 0 = up the field). */
 export interface HumanFrame {
@@ -117,6 +121,12 @@ export interface HumanLook {
   readonly belly: number;
   /** TOTL weapon id (sim/config.ts): rapidGun, rifle, scatterGun, miniGun, paintLauncher */
   readonly weapon: string;
+  /**
+   * v0.3.103 THE CHARACTER'S APPEARANCE (characters/appearance/appearance.ts; its profile's `appearance.extra`): eyes,
+   * brows, skin, hair style and colour live; height, width and body shape as it is MADE (a different build needs a new
+   * character: `fitsBuild`). Unset: as the GLB was made, on the palette's shared materials (test looks, previews).
+   */
+  readonly appearance?: Appearance | null;
 }
 
 const UP = new THREE.Vector3(0, 1, 0);
@@ -477,13 +487,21 @@ export class HumanCharacter {
     this.root.scale.setScalar(UNITS_PER_METRE);
 
     this.near = SkeletonUtils.clone(asset.near);
+    // v0.3.103 HER BUILD (height, width, shape: appearance/characterBuild.ts, GDM's layBuild), laid on her shape and
+    //   skeleton before anything measures her (her live skin, her eyes, her strides, her body contact, her seat), and
+    //   on her middle and far models with the same lift so all three agree
+    const build = buildOf(look.appearance);
+    this.buildKey = this.madeFor = buildKeyOf(build);
+    this.size = buildSize(build);
+    shareSkeleton(this.near);
+    try { this.laid.near = layBuild(this.near, build); } catch (e) { console.error('[appearance] the build could not be laid; as made', e); this.laid.near = null; }
+    if (!this.laid.near) { this.buildKey = ''; this.size = buildSize(null); }
     this.near.traverse((o) => {
       if ((o as THREE.Bone).isBone) this.bones.set(o.name, o as THREE.Bone);
       const mesh = o as THREE.Mesh;
       if (mesh.isMesh) { this.nearMeshes.push(mesh); if (mesh.morphTargetDictionary) this.morphMeshes.push(mesh); this.cullable(mesh); }
     });
     this.root.add(this.near);
-    shareSkeleton(this.near);
     driveHipHalves(this.near);
     this.nearBoots = this.mergeBoots(this.near, this.nearMeshes, 'near');
     // v0.3.56: the live version (Mary pregnant): every target off her body before she is first drawn (liveSkin.ts)
@@ -494,7 +512,8 @@ export class HumanCharacter {
       this.kickSim.onKick = (vertex) => this.noticeKick(vertex);
     }
     for (const [name, b] of this.bones) {
-      const q = asset.restLocal.get(name), p = asset.restPosition.get(name);
+      // (a built body's rest places are its own: the build moved them)
+      const q = asset.restLocal.get(name), p = this.laid.near ? b.position.clone() : asset.restPosition.get(name);
       if (q && p) this.rests.push([b, q, p]);
     }
     // (her eyes, from her head at rest: she faces +Z, up is +Y, in metres -- the root's scale makes them room units)
@@ -506,26 +525,28 @@ export class HumanCharacter {
       } }
     if (asset.far) {
       this.far = SkeletonUtils.clone(asset.far);
+      shareSkeleton(this.far);
+      if (this.laid.near) { try { this.laid.far = layBuild(this.far, build, this.laid.near.lift); } catch (e) { console.error('[appearance] far model', e); } }
       this.far.traverse((o) => {
         if ((o as THREE.Bone).isBone) { const twin = this.bones.get(o.name); if (twin) this.farPairs.push([twin, o as THREE.Bone]); }
         const mesh = o as THREE.Mesh;
         if (mesh.isMesh) { this.farMeshes.push(mesh); if (mesh.morphTargetDictionary) this.morphMeshes.push(mesh); mesh.visible = false; this.cullable(mesh); }
       });
       this.root.add(this.far);
-      shareSkeleton(this.far);
       this.farBoots = this.mergeBoots(this.far, this.farMeshes, 'far');
       if (this.farBoots) this.farBoots.visible = false;
     } else this.far = null;
     // v0.3.96 the middle model: like the far one, its bones copied from hers each frame it is drawn
     if (asset.mid) {
       this.mid = SkeletonUtils.clone(asset.mid);
+      shareSkeleton(this.mid);
+      if (this.laid.near) { try { this.laid.mid = layBuild(this.mid, build, this.laid.near.lift); } catch (e) { console.error('[appearance] middle model', e); } }
       this.mid.traverse((o) => {
         if ((o as THREE.Bone).isBone) { const twin = this.bones.get(o.name); if (twin) this.midPairs.push([twin, o as THREE.Bone]); }
         const mesh = o as THREE.Mesh;
         if (mesh.isMesh) { this.midMeshes.push(mesh); if (mesh.morphTargetDictionary) this.morphMeshes.push(mesh); mesh.visible = false; this.cullable(mesh); }
       });
       this.root.add(this.mid);
-      shareSkeleton(this.mid);
       this.midBoots = this.mergeBoots(this.mid, this.midMeshes, 'mid');
       if (this.midBoots) this.midBoots.visible = false;
     } else this.mid = null;
@@ -552,10 +573,12 @@ export class HumanCharacter {
    * lift) of its lowest. The clips run on the spot, so this is where the foot carries her in each stride.
    */
   private measureStrides(): void {
-    let tables = STRIDES.get(this.asset.id);
+    // (v0.3.103: a built body's legs are its own: its strides measured for its build)
+    const key = `${this.asset.id}|${this.buildKey}`;
+    let tables = STRIDES.get(key);
     if (!tables) {
       tables = new Map();
-      STRIDES.set(this.asset.id, tables);
+      STRIDES.set(key, tables);
       const fl = this.bones.get('foot_L'), fr = this.bones.get('foot_R');
       if (fl && fr) {
         const save = this.root.matrixWorld.clone();
@@ -601,7 +624,7 @@ export class HumanCharacter {
   private nearBoots: THREE.SkinnedMesh | null = null;
   private farBoots: THREE.SkinnedMesh | null = null;
   private mergeBoots(model: THREE.Object3D, meshes: THREE.Mesh[], which: 'near' | 'mid' | 'far'): THREE.SkinnedMesh | null {
-    const made = this.asset.boots(which, this.look.palette);
+    const made = this.bootsFor(which, this.look.palette);
     let body: THREE.SkinnedMesh | null = null;
     model.traverse((o) => { const m = o as THREE.SkinnedMesh; if (m.isSkinnedMesh && (m.material as THREE.Material).name === 'body') body = m; });
     if (!made || !body) return null;
@@ -675,10 +698,10 @@ export class HumanCharacter {
     this.look = look;
     if (first || look.palette !== was.palette) {
       for (const [boots, which] of [[this.nearBoots, 'near'], [this.midBoots, 'mid'], [this.farBoots, 'far']] as const) {
-        const made = boots ? this.asset.boots(which, look.palette) : null;
-        if (boots && made) boots.geometry = made.geometry;
+        const made = boots ? this.bootsFor(which, look.palette) : null;
+        if (boots && made) { if (boots.geometry.userData.ownBoots) boots.geometry.dispose(); boots.geometry = made.geometry; }
       }
-      const set = this.asset.materials(look.palette);
+      const set = this.materialSet(look.palette);
       this.endFade();   // (a fade's own copies are of the old palette's materials)
       for (const own of this.fadeOwn.values()) own.dispose();
       this.fadeOwn.clear();
@@ -696,6 +719,8 @@ export class HumanCharacter {
     }
     if (first || look.belly !== was.belly || look.pregnant !== was.pregnant) this.layShape();
     if (first || look.weapon !== was.weapon || look.palette !== was.palette) this.fitWeapon();
+    // v0.3.103 her colours and hair (live): again after a palette change (her own copies are of the new palette's)
+    if (look.appearance && (first || look.palette !== was.palette || look.appearance !== was.appearance)) void this.dress(look.appearance, first || look.palette !== was.palette);
     if (!first && look.belly !== was.belly) this.play(this.shown.pace, CLIP_FADE, this.shown.timeScale);
   }
 
@@ -2039,6 +2064,148 @@ export class HumanCharacter {
     for (const s of skeletons) s.dispose();
     if (this.liveSkin) { this.liveSkin.body.geometry.dispose(); this.kickOwn?.dispose(); }
     for (const own of this.headOwn.values()) own.own.dispose();
+    // v0.3.103 her own: hair, material copies, built points
+    this.dressToken++;
+    this.hair?.dispose(); this.hair = null;
+    for (const m of this.ownMaterials.values()) m.dispose();
+    if (this.laid.near) for (const m of [...this.nearMeshes, ...this.midMeshes, ...this.farMeshes]) if (m.geometry.userData.ownBuild || m.geometry.userData.ownBoots) m.geometry.dispose();
+  }
+
+  // ---- v0.3.103 APPEARANCE (characters/appearance/) --------------------------------------------------------------------
+
+  /** her build as laid on each model (null: as made), and its key ('' as made) */
+  private readonly laid: { near: LaidBuild | null; mid: LaidBuild | null; far: LaidBuild | null } = { near: null, mid: null, far: null };
+  /** v0.3.103 her build's key ('' as made): her kept live shapes are kept per build (live/shapeCache.ts) */
+  buildKey = '';
+  /** v0.3.103 how much wider (radius) and taller her build makes her, metres (the sim's body: sim/bodies.ts) */
+  size: { readonly radius: number; readonly height: number } = { radius: 0, height: 0 };
+  /** her standing height over her model's as made (1 as made) */
+  get heightRatio(): number { return this.laid.near?.heightRatio ?? 1; }
+  /** Was she made with this appearance's build? (No: a new character is needed for it, as GDM makes her again.) */
+  fitsBuild(a: Appearance | null | undefined): boolean { return buildKeyOf(buildOf(a)) === this.madeFor; }
+  /** the build key she was made for (asked for; `buildKey` is what was laid: '' if it could not be) */
+  private madeFor = '';
+  /** her own copies of the palette's 'body' and 'hair' materials (an appearance's colours are hers alone) */
+  private readonly ownMaterials = new Map<string, THREE.Material>();
+  private ownPalette = '';
+  /** the hairstyle she wears (the builder's file), or null (her GLB's own hair, or none) */
+  private hair: WornHair | null = null;
+  /** her GLB's own hair meshes (Aurora's baked ponytail), put away while another style is worn */
+  private bakedHair: { mesh: THREE.Mesh; list: THREE.Mesh[]; parent: THREE.Object3D }[] | null = null;
+  private dressToken = 0;
+  /** the hair worn now (for tests and the readout): its style, its paired bones' spread (mm) */
+  get hairShown(): { style: string; spreadMm: number; baked: boolean } { return { style: this.hair?.style ?? 'own', spreadMm: this.hair?.spreadMm ?? 0, baked: !this.bakedHair }; }
+
+  /** The palette's materials, her own copies of 'body' and 'hair' in place of the shared ones when she has an appearance. */
+  private materialSet(palette: HumanPalette | string): Map<string, THREE.Material> {
+    const shared = this.asset.materials(palette);
+    if (!this.look.appearance) return shared;
+    if (this.ownPalette !== palette) {
+      for (const m of this.ownMaterials.values()) m.dispose();
+      this.ownMaterials.clear();
+      for (const name of ['body', 'hair']) { const m = shared.get(name); if (m) this.ownMaterials.set(name, ownCopy(m)); }
+      this.ownPalette = palette;
+    }
+    const set = new Map(shared);
+    for (const [name, m] of this.ownMaterials) set.set(name, m);
+    return set;
+  }
+
+  /** The merged boots of a model in a palette: the library's, moved to her build if she has one (her own copy). */
+  private bootsFor(which: 'near' | 'mid' | 'far', palette: HumanPalette | string): { geometry: THREE.BufferGeometry; material: THREE.Material } | null {
+    const made = this.asset.boots(which, palette), laid = this.laid[which];
+    if (!made || !laid) return made;
+    const model = which === 'near' ? this.near : which === 'mid' ? this.mid : this.far;
+    let skin: THREE.SkinnedMesh | null = null;
+    model?.traverse((o) => { const m = o as THREE.SkinnedMesh; if (!skin && m.isSkinnedMesh && ((m.userData.materialName as string | undefined) ?? (m.material as THREE.Material).name) === 'body') skin = m; });
+    if (!skin) return made;
+    const g = made.geometry.clone();
+    const P = g.getAttribute('position') as THREE.BufferAttribute, N = g.getAttribute('normal') as THREE.BufferAttribute;
+    const si = g.getAttribute('skinIndex') as THREE.BufferAttribute, sw = g.getAttribute('skinWeight') as THREE.BufferAttribute;
+    laid.moveOther(P.array as Float32Array, N ? N.array as Float32Array : null, si.array, sw.array, (skin as THREE.SkinnedMesh).bindMatrix);
+    g.computeBoundingSphere();
+    g.userData.ownBoots = true;
+    return { geometry: g, material: made.material };
+  }
+
+  /** Lay her appearance's colours and hair (live; the build is hers from when she was made). */
+  private async dress(a: Appearance, paletteChanged: boolean): Promise<void> {
+    const token = ++this.dressToken, male = this.asset.id === 'john';
+    // 1. the colours, on her own materials (wrapped once: copies made from them before are made again)
+    const wrappedNow = await dressMaterials(this.asset.id, a, { body: this.ownMaterials.get('body') ?? null, hair: this.ownMaterials.get('hair') ?? null });
+    if (token !== this.dressToken) return;
+    if (wrappedNow || paletteChanged) this.refreshCopies();
+    // 2. the hair: the builder's style on her skeleton (her baked hair put away), or her own
+    const want = hairWorn(a, male);
+    if (!want.style) {
+      if (this.hair) { this.dropHair(); }
+      this.showBakedHair(true);
+      return;
+    }
+    if (this.hair && this.hair.style === want.style.key) { this.hair.setColour(want.colour); return; }
+    try {
+      const { wearHair } = await import('./appearance/characterHair');
+      const bodyOf = (model: THREE.Object3D | null): THREE.SkinnedMesh | null => {
+        let b: THREE.SkinnedMesh | null = null;
+        model?.traverse((o) => { const m = o as THREE.SkinnedMesh; if (!b && m.isSkinnedMesh && ((m.userData.materialName as string | undefined) ?? (m.material as THREE.Material).name) === 'body') b = m; });
+        return b;
+      };
+      const near = bodyOf(this.near);
+      if (!near) return;
+      const worn = await wearHair(want.style, male, { near, mid: bodyOf(this.mid), far: bodyOf(this.far) }, want.colour);
+      if (token !== this.dressToken) { worn.dispose(); return; }
+      this.dropHair();
+      this.hair = worn;
+      this.showBakedHair(false);
+      for (const [mesh, list, level] of [[worn.meshes.near, this.nearMeshes, 0], [worn.meshes.mid, this.midMeshes, 1], [worn.meshes.far, this.farMeshes, 2]] as const) {
+        if (!mesh) continue;
+        list.push(mesh);
+        mesh.visible = this.level === level || (level === 1 && !this.mid && this.level === 0);
+      }
+      this.refreshCopies();
+    } catch (e) {
+      console.error('[appearance] hairstyle', e);
+    }
+  }
+  /** Her worn hairstyle taken off (her mesh lists too). */
+  private dropHair(): void {
+    const h = this.hair;
+    if (!h) return;
+    this.endFade();
+    for (const list of [this.nearMeshes, this.midMeshes, this.farMeshes]) for (const m of [h.meshes.near, h.meshes.mid, h.meshes.far]) { const i = m ? list.indexOf(m) : -1; if (i >= 0) list.splice(i, 1); }
+    this.showHead(true);
+    h.dispose();
+    this.hair = null;
+  }
+  /** Her GLB's own hair shown, or put away (while a hairstyle is worn). */
+  private showBakedHair(on: boolean): void {
+    if (on) {
+      if (!this.bakedHair) return;
+      this.endFade();
+      // (on her materials as they are now: a palette change since gave her new copies)
+      const hair = this.materialSet(this.look.palette).get('hair');
+      for (const b of this.bakedHair) { b.parent.add(b.mesh); b.list.push(b.mesh); b.mesh.visible = b.list === this.meshesOf(this.level); if (hair) b.mesh.material = hair; }
+      this.bakedHair = null;
+      return;
+    }
+    if (this.bakedHair) return;
+    this.endFade();
+    this.bakedHair = [];
+    for (const list of [this.nearMeshes, this.midMeshes, this.farMeshes])
+      for (const m of [...list]) {
+        const name = (m.userData.materialName as string | undefined) ?? (m.material as THREE.Material).name;
+        if (name !== 'hair' || !m.parent) continue;
+        this.bakedHair.push({ mesh: m, list, parent: m.parent });
+        list.splice(list.indexOf(m), 1);
+        m.removeFromParent();
+      }
+  }
+  /** Copies of her materials made before (the dither fade's, first person's) made again from her materials as they are now. */
+  private refreshCopies(): void {
+    this.endFade();
+    for (const own of this.fadeOwn.values()) own.dispose();
+    this.fadeOwn.clear();
+    this.showHead(true);
   }
 }
 

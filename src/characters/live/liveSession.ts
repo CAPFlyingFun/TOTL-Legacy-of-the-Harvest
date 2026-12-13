@@ -155,7 +155,7 @@ export class LiveSession {
       this.taken++;
       if (!t.frozen) { this.readings++; this.last = { ...shape, points: shape.points.slice() }; }
       if (this.taken === READINGS) {
-        if (!t.kept) void keepShape(t.belly, t.pregnant, t.ch.liveSkin!.shape());
+        if (!t.kept) void keepShape(t.belly, t.pregnant, t.ch.liveSkin!.shape(), t.ch.buildKey);
         if (t.frozen) { this.next(); return; }
       }
     }

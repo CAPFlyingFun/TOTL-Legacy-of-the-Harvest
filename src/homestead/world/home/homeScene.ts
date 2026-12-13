@@ -106,6 +106,8 @@ export interface WalkerWalls extends Walls {
   chairs: HomeChairs | null;
   /** how far from the house a walker may go (homeBlocks.ts: the lawn's WALK_OUT; Infinity on the Homestead's farm) */
   walkOut: number;
+  /** v0.3.103 their body's radius, metres (homeBlocks.ts BODY_RADIUS as made; wider or slimmer with their build) */
+  radius: number;
 }
 
 /** The drawn home: add `group` to the scene; `update` each frame; `setEnvironment` each frame with the sky's moment. */

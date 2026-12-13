@@ -125,7 +125,7 @@ export class HomeBody {
   constructor(
     readonly name: string,
     readonly actor: 'mary' | 'john',
-    readonly ch: HumanCharacter,
+    public ch: HumanCharacter,
     readonly vitals: HeroineVitals,
     readonly walls: WalkerWalls,
     readonly female: boolean,
@@ -137,6 +137,22 @@ export class HomeBody {
     this.motion.x = start.x; this.motion.z = start.z;
     this.yaw = start.yaw;
     ch.faceAll(totlFacing(start.yaw));
+  }
+
+  /**
+   * v0.3.103 THEIR CHARACTER MADE AGAIN (a new height, width or body shape: GDM makes her again "as an outfit change
+   * does"): the new one put where the old one was, facing the same way, the old one let go of. Everything here reads
+   * `ch` each frame (her seat, her lie, her hands are measured from the body drawn), so the rest follows by itself.
+   */
+  swapCharacter(next: HumanCharacter): void {
+    const old = this.ch, parent = old.root.parent;
+    next.bodyContact = old.bodyContact;
+    next.view = old.view; next.hideHead = old.hideHead;
+    next.faceAll(totlFacing(this.yaw));
+    parent?.add(next.root);
+    this.ch = next;
+    this.thighsKnown = false;
+    old.dispose();
   }
 
   // ---- what the mind's body (homeMindBody.ts) reads and asks ------------------------------------------------------------

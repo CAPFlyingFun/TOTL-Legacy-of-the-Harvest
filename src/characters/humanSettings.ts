@@ -27,6 +27,8 @@ export interface CompetitorLook {
   pregnant: boolean;
   /** 0–200, whole percent (1 % steps). */
   belly: number;
+  /** v0.3.103 a character's appearance (its profile's: characters/appearance/appearance.ts); test looks have none */
+  appearance?: import('./appearance/appearance').Appearance | null;
 }
 
 export interface HumanSettings {
