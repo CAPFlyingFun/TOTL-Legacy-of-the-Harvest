@@ -20,6 +20,7 @@ import { Weapon } from './weapon';
 import { segmentHitsShape } from './hitShapes';
 import { newMover, stepMover, tryDash, type Mover } from './movement';
 import { AIController } from './ai';
+import { aimedNow } from './aimTargets';
 import { TUNING } from './tuning';
 import { TurnSmoother } from '../characters/turnSmoother';
 import { Pace, PACE_TUNING } from '../input/pace';
@@ -59,6 +60,17 @@ export class Commander {
   moving = false;
   /** What the AI is aiming at (Semi-Auto / Auto), for the aim line. */
   autoTarget: Pt | null = null;
+  /**
+   * v0.3.99 SEMI-AUTO, GDM's auto-aim (aimTargets.ts): the camera, told by the game each frame like the stick --
+   * `pickYaw` the way it looks when it follows her (first person, shoulder: GDM main.ts `cameraFollows ? rig.viewYaw`),
+   * else null (she picks by the way her gun is turned); `firstView` first person.
+   */
+  pickYaw: number | null = null;
+  firstView = false;
+  /** v0.3.99 SEMI-AUTO: she is aimed at her pick (GDM bodyTurn.ts `aimed`); false: no aim, no shots, arms down */
+  frontAimed = false;
+  /** v0.3.99 the way she goes over the ground this step, null standing (GDM playerMotion.ts `heading`) */
+  moveHeading: number | null = null;
 
   /**
    * v0.3.23 lerp: the walking input actually used, easing toward the stick /
@@ -514,13 +526,17 @@ export class Commander {
 
     // ---- 1) who drives
     const ai = this.control !== 'manual';
+    const semi = this.control === 'semi';   // (v0.3.99: Semi's target is GDM's pick, made after she moves: below)
     let mx = this.moveX, my = this.moveY;
+    if (!semi) this.frontAimed = false;
     if (ai) {
-      m.shotFrom = this;   // (v0.3.91: its target choice looks for people and pillars in the way)
-      const out = this.ai.think(m, this, dt, this.control === 'auto');
-      m.shotFrom = null;
-      if (this.control === 'auto') { mx = out.moveX; my = out.moveY; [mx, my] = this.steerAround(m, mx, my, dt); }
-      this.autoTarget = out.target;
+      if (!semi) {
+        m.shotFrom = this;   // (v0.3.91: its target choice looks for people and pillars in the way)
+        const out = this.ai.think(m, this, dt, this.control === 'auto');
+        m.shotFrom = null;
+        if (this.control === 'auto') { mx = out.moveX; my = out.moveY; [mx, my] = this.steerAround(m, mx, my, dt); }
+        this.autoTarget = out.target;
+      }
       // v0.3.75: Auto with an empty (or low, near a table) gun walks to its reload table instead
       const goTable = this.table.phase === 'going' && this.control === 'auto' ? this.table.at : null;
       // (v0.3.91: a table someone is using: it waits beside it, out of their way, until it is free)
@@ -626,6 +642,7 @@ export class Commander {
       tryDash(mv, m.collisionMode, ml > 0.05 ? mx : Math.sin(f), ml > 0.05 ? my : -Math.cos(f));
     }
     mv.x = c.x; mv.y = c.y; // dev tools may move the commander directly
+    const fromX = c.x, fromY = c.y;   // (v0.3.99 where this step starts: the way she goes, below)
     // (v0.3.75: on the way to a table with an empty gun, the dev Strict mode's enemy paint only slows her: never stuck)
     const strict = m.collisionMode === 'strict' || m.collisionMode === 'dash';
     const mode = strict && this.weapon.needsTable && this.weapon.ammo <= 0 ? 'soft' : m.collisionMode;
@@ -651,6 +668,25 @@ export class Commander {
       mv.x = c.x; mv.y = c.y;
       m.spatial.update(c);
     }
+
+    // v0.3.99 SEMI-AUTO, GDM's AUTO-AIM (aimTargets.ts; GDM main.ts 2b and bodyTurn.ts): the way she goes (GDM
+    //   playerMotion.ts `heading`: the way she really went if she got a fifth of the step asked, else the stick's way;
+    //   null standing), the target most in front of the camera (first person, shoulder) or of her gun, and whether it
+    //   is within her reach of the way she goes; not aimed: no target, no shots, her arms down (humanUnits.ts)
+    this.moveHeading = null;
+    if (byHand && paceSpeed > 0.01 * U && ml > 1e-6) {
+      const asked = paceSpeed * dt, went = Math.hypot(c.x - fromX, c.y - fromY);
+      this.moveHeading = went > asked * 0.2 ? Math.atan2(c.x - fromX, -(c.y - fromY)) : Math.atan2(mx, -my);
+    }
+    if (semi && this.tw.want !== 'tower') {
+      m.shotFrom = this;
+      this.ai.pickFront(m, this, this.pickYaw ?? this.gunFacing);
+      m.shotFrom = null;
+      const p = this.ai.target;
+      const look = p ? Math.atan2(p.x - c.x, -(p.y - c.y)) : null;
+      this.frontAimed = aimedNow(this.frontAimed, this.firstView, look, this.moveHeading);
+      this.autoTarget = this.frontAimed ? p : null;
+    } else if (semi) this.frontAimed = false;
 
     // facing: manual aim → AI target → walking direction
     const t = this.autoTarget;

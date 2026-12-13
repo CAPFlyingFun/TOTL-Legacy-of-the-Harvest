@@ -43,6 +43,7 @@ import { gunOnHolder, TABLE_LOOK } from '../render/reloadTableModel';
 import { weaponDef, type HandHold, type WeaponDef, type WeaponMaterials } from './weapons';
 import { BodyClear, BODY_CLEAR, type BodyGroup } from './bodyClear';
 import { BodyTurn } from './bodyTurn';
+import { AIM_TURN } from '../sim/aimTargets';
 import { TurnSmoother } from './turnSmoother';
 import { FootPlant } from './footPlant';
 import { LiveSkin } from './live/liveSkin';
@@ -76,6 +77,12 @@ export interface HumanFrame {
   readonly seat?: { w: number; top: number; stick: THREE.Vector3; console: THREE.Vector3 } | null;
   /** v0.3.92 the height of the floor she stands on (room units: a base floor, the lift's cab, the tower's room) */
   readonly ground?: number;
+  /**
+   * v0.3.99 SEMI-AUTO, GDM's auto-aim (sim/aimTargets.ts): false, she is not aimed at anything (no target, or it is
+   * further round than her reach of the way she goes): her arms come down. True: aimed (standing in third person, her
+   * arms come up once her head is within AIM_TURN.raiseWithin of `aim`). Unset: as before (Manual, Auto).
+   */
+  readonly aimed?: boolean;
 }
 
 /** The character's look and body, each its own setting (Joshua, 2026-12-09: pregnancy is NOT the belly slider). */
@@ -909,7 +916,10 @@ export class HumanCharacter {
     this.sinceShot = f.shot ? 0 : this.sinceShot + dt;
     if (f.shot) this.recoil = 1;
     this.recoil *= Math.exp(-16 * dt);
-    const lowWanted = (pace.name === 'sprint' && this.sinceShot > LOW_CARRY_AFTER && f.reload === null) || (this.touch.side === 'R' && this.touch.w > 0) || this.relaxed ? 1 : 0;   // (v0.3.58: her right hand on her belly: the gun low in her left)
+    // v0.3.99 SEMI-AUTO (GDM main.ts 4. Aim, bodyTurn.ts): not aimed, her arms come down; standing in third person,
+    //   they come up once her head has nearly turned to the target (TURN.raiseWithin)
+    const aimLow = f.aimed === false || (f.aimed === true && this.view !== 'first' && move === null && Math.abs(wrapAngle(f.aim - this.bands.head)) > AIM_TURN.raiseWithin);
+    const lowWanted = (pace.name === 'sprint' && this.sinceShot > LOW_CARRY_AFTER && f.reload === null) || (this.touch.side === 'R' && this.touch.w > 0) || this.relaxed || aimLow ? 1 : 0;   // (v0.3.58: her right hand on her belly: the gun low in her left)
     this.lowCarry += (lowWanted - this.lowCarry) * (1 - Math.exp(-8 * dt));
     const reloadW = f.reload === null ? 0 : Math.sin(Math.PI * Math.min(1, f.reload));
     this.reloadTilt += (reloadW - this.reloadTilt) * (1 - Math.exp(-12 * dt));

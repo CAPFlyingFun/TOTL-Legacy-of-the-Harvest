@@ -594,6 +594,11 @@ export class Game {
     if (!this.orbitEnabled() && !rig.onCharacter) rig.yawTarget = 0;
     // v0.3.53: first person and shoulder in Semi-Auto / Auto look where she aims (the camera never steers the AI)
     rig.followAim = m.mode !== 'manual' && (rig.style === 'first' || rig.style === 'shoulder');
+    // v0.3.99 SEMI-AUTO, GDM's auto-aim (sim/aimTargets.ts; GDM main.ts `cameraFollows`): with a camera that follows
+    //   her (first person, over the shoulder) she picks the target nearest where it already looks
+    const follows = rig.onCharacter && (rig.style === 'first' || rig.style === 'shoulder');
+    pl.pickYaw = follows ? rig.viewYaw : null;
+    pl.firstView = rig.onCharacter && rig.style === 'first';
     rig.updateYaw(this.frameDt);   // eases the picture to your 3D turn (or north-up in 2D)
     this.saveTacticalCam();
   }
