@@ -1021,6 +1021,16 @@
    pointer-events: none
   }
 
+  /* v0.3.99 GDM's vitals card (src/vitals/vitalsPanel.ts brings its own styles; ui/vitalsHud.ts puts it here) */
+  /*   portrait: top left, under your ammo and the Tower button (and the 2v2 switch); landscape: right of the energy bar
+       and the cards, along the top (GDM: the top left corner, over the scene) */
+  .vitals-slot { position: absolute; left: 7px; top: 96px; z-index: 5; pointer-events: none }
+  .arena-wrap:has(.tower-btn.two) .vitals-slot { top: 138px }
+  @media (orientation:landscape) and (min-width:650px) {
+   .vitals-slot, .arena-wrap:has(.tower-btn.two) .vitals-slot { left: calc(var(--side) + 14px); top: 46px }
+  }
+  .arena-wrap.hud-editing .vitals-slot { visibility: hidden }
+
   .map-tools {
    position: absolute;
    right: 7px;

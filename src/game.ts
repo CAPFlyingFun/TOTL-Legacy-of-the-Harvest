@@ -9,6 +9,7 @@
    ===================================================================== */
 import { CONFIG, VERSION, TEAM, type TeamId } from './sim/config';
 import { MoveStick } from './ui/moveStick';
+import { VitalsHud } from './ui/vitalsHud';
 import { U } from './sim/bodies';
 import { ROUTINE_TOTAL } from './sim/reloadTables';
 import { Match, type ControlMode, type MatchOptions, type MatchResult } from './sim/match';
@@ -78,6 +79,8 @@ export class Game {
   private stick: { x: number; y: number } | null = null;
   /** v0.3.98 GDM's MOVE stick (five rings, the top pace's curve, the lock) */
   private moveStick: MoveStick | null = null;
+  /** v0.3.99 GDM's vitals card, their training and their test tools (ui/vitalsHud.ts; the vitals are each Commander's) */
+  readonly vitalsHud = new VitalsHud();
   /** v0.3.98 GDM main.ts `lockRun`: how long the lock has run, how long she has been barely moving, where she was */
   private lockRun = { for: 0, stuck: 0, x: 0, y: 0 };
   /** v0.3.98 the MOVE stick's push this frame (GDM Controls `sample`), read once a frame */
@@ -300,6 +303,7 @@ export class Game {
     this.applyControlUi(this.match.mode);
     requestAnimationFrame(() => HudEditor.applySaved());
     this.match.onEnd(r => this.finish(r));
+    this.vitalsHud.attach(this.match);   // v0.3.99 their training attached to their vitals (again after a load)
     this.field.setMatch(this.match);
     this.field.rig.fit();
     this.hudKey = '';
@@ -420,6 +424,8 @@ export class Game {
       this.updateSwitchButton(m);   // v0.3.88 2v2
       this.updateTowerButton(m);   // v0.3.92 the HQ tower
       this.updateMoveStatus(m);
+      // v0.3.99 GDM's vitals card: the played one's reading (her vitals are stepped with the match), and their training
+      this.vitalsHud.frame(dt, m, (this.field.humans.characterOf(m.player)?.kickSim?.kicking ?? 0) > 0);
       const s = shell().getSettings();
       this.field.setColorblind(!!s.colorblind);
       this.field.setQuality((s.quality as Quality) || 'High');
@@ -557,13 +563,13 @@ export class Game {
     const pl = m.player;
     pl.pace.ceiling = this.moveStick?.paceCap ?? 4;
     this.moveStick?.setPace(walk ? pl.pace.name : '', walk ? pl.pace.ring : 0);
-    // (GDM main.ts: THE LOCK lets go when she is busy -- the reload table, the tower -- or BLOCKED: barely moving
+    // (GDM main.ts: THE LOCK lets go when she is WINDED (v0.3.99: her vitals' winded hold, `pace.holdLeft`), busy -- the reload table, the tower -- or BLOCKED: barely moving
     //  (LOCK_STUCK_SPEED m/s) for LOCK_STUCK_SECONDS once she has had LOCK_START_SECONDS to get going)
     if (this.moveStick?.autoRun) {
       const e = pl.entity, dt = Math.max(1e-4, this.frameDt), ran = Math.hypot(e.x - this.lockRun.x, e.y - this.lockRun.y) / dt / U;
       this.lockRun.for += dt;
       this.lockRun.stuck = this.lockRun.for > LOCK.startSeconds && ran < LOCK.stuckSpeed ? this.lockRun.stuck + dt : 0;
-      if (!walk || pl.table.phase === 'using' || pl.tw.at !== 'ground' || pl.tw.want === 'tower' || this.lockRun.stuck > LOCK.stuckSeconds) this.moveStick.autoRun = false;
+      if (!walk || pl.pace.holdLeft > 0 || pl.table.phase === 'using' || pl.tw.at !== 'ground' || pl.tw.want === 'tower' || this.lockRun.stuck > LOCK.stuckSeconds) this.moveStick.autoRun = false;
     } else { this.lockRun.for = 0; this.lockRun.stuck = 0; }
     this.lockRun.x = pl.entity.x; this.lockRun.y = pl.entity.y;
     m.moveX = walk ? mv.x : 0;

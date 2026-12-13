@@ -15,6 +15,7 @@ import { shell } from '../shell/shellApi';
 import { BREATH, setBreath } from '../characters/live/breath';
 import { TURN_SMOOTH, setTurnFull } from '../characters/turnSmoother';
 import type { Game } from '../game';
+import type { VitalsTest } from '../ui/vitalsHud';
 import { simulateSafeAreas, readSafeAreas, screenLine } from '../viewport';
 
 const LEVEL_BTNS = [1, 2, 3, 5, 10].map(n => `<button data-v="${n}">${n}</button>`).join('');
@@ -83,6 +84,25 @@ export class DevMenu {
             <div class="setting-row"><span>Play (both) 🏈🏀</span><div class="seg" id="dev-play">
               <button data-v="coach" class="on">Coach calls</button>${PLAYS.map(p => `<button data-v="${p}">${PLAY_INFO[p].emoji} ${esc(PLAY_INFO[p].name)}</button>`).join('')}</div></div>
             <p class="muted">Same commander, handheld Rapid Gun, magazine, movement rules and AI as yours. Put yourself in Auto to watch AI vs AI. Mixed = each side switches pattern at random about once a minute. Coach calls = each side's coach picks plays from the game situation; pick one play to lock both sides to it.</p>
+          </div>
+          <div class="panel">
+            <h2>❤️ Vitals · GDM's (v0.3.99)</h2>
+            <div class="setting-row"><span>Vitals shown</span><div class="seg" id="dev-vit-shown"><button data-v="basics">Basics</button><button data-v="all">All</button></div></div>
+            <div class="setting-row"><span>Vitals style</span><div class="seg" id="dev-vit-style"><button data-v="list">List</button><button data-v="gauges">Gauges</button></div></div>
+            <div class="setting-row"><span>Units</span><div class="seg" id="dev-vit-units"><button data-v="imperial">Imperial</button><button data-v="metric">Metric</button><button data-v="both">Both</button></div></div>
+            <div class="dev-stats" id="dev-vit-live" data-match-only></div>
+            <h3 data-match-only>Food &amp; drink (test)</h3>
+            <div class="dev-grid" data-match-only>
+              <button data-vit="hungry">Make hungry</button><button data-vit="thirsty">Make thirsty</button>
+              <button data-vit="needToGo">Need to go</button><button data-vit="needToGo2">Need to go #2</button>
+              <button data-vit="mustGo">Must go now</button><button data-vit="tired">Make tired</button>
+              <button data-vit="sleep8">Sleep 8 hours</button>
+            </div>
+            <h3>Training (earned by doing)</h3>
+            <div class="dev-stats" id="dev-vit-training"></div>
+            <div class="setting-row"><span>Training speed</span><div class="seg" id="dev-vit-trainspeed"><button data-v="1">1× (as in the game)</button><button data-v="10">10× (test)</button><button data-v="100">100× (test)</button></div></div>
+            <button class="full" id="dev-vit-reset">Reset training</button>
+            <p class="muted">GDM's Settings → HUD and TEST TOOLS. Basics: health, water, food and stamina; another (energy nearly gone, the bathroom near full...) takes a place while it is urgent. All: her heart, breathing and speed and all eleven stats. Make hungry / thirsty: her bar to 25%. Need to go: bladder 350 mL (#2: rectum 200 mL); Must go now: 520 mL. Make tired: her energy to 10%. Sleep 8 hours: everyone sleeps 8 game hours at once. Training (fitness, Endurance, Recovery, Strength) is each character's, kept on this device.</p>
           </div>
           <div class="panel">
             <h2>Rapid Gun · handheld starting weapon (saved on this device)</h2>
@@ -257,6 +277,21 @@ export class DevMenu {
     const share = this.$<HTMLInputElement>('#dev-share');
     share.oninput = () => { this.$('#dev-share-out').textContent = share.value + '%'; };
     this.$('#dev-share-apply').onclick = () => { if (g.match) { Scenarios.frontLine(g.match.grid, Number(share.value) / 100, 0.6, 11); this.refresh(); } };
+
+    // v0.3.99 GDM's vitals: the card's choices, its test buttons, their training (ui/vitalsHud.ts)
+    const vh = g.vitalsHud;
+    this.$('#dev-vit-shown').onclick = e => { const v = (e.target as HTMLElement).dataset.v; if (v === 'basics' || v === 'all') { vh.setChoices({ shown: v }); this.refresh(); } };
+    this.$('#dev-vit-style').onclick = e => { const v = (e.target as HTMLElement).dataset.v; if (v === 'list' || v === 'gauges') { vh.setChoices({ style: v }); this.refresh(); } };
+    this.$('#dev-vit-units').onclick = e => { const v = (e.target as HTMLElement).dataset.v; if (v === 'imperial' || v === 'metric' || v === 'both') { vh.setChoices({ units: v }); this.refresh(); } };
+    this.$$('[data-vit]').forEach(b => b.onclick = () => { if (g.match) { vh.test(g.match, b.dataset.vit as VitalsTest); this.refresh(); } });
+    this.$('#dev-vit-trainspeed').onclick = e => { const v = (e.target as HTMLElement).dataset.v; if (v) { vh.training.speed = Number(v); this.refresh(); } };
+    // (two taps, as GDM's: hours of training are never lost to a slip of the finger)
+    { const b = this.$('#dev-vit-reset'); let armed = 0;
+      b.onclick = () => {
+        if (!armed) { b.textContent = 'Tap again to reset'; armed = window.setTimeout(() => { armed = 0; b.textContent = 'Reset training'; }, 3000); return; }
+        window.clearTimeout(armed); armed = 0; b.textContent = 'Reset training';
+        vh.training.reset(); shell().toast('Training reset: fitness 20, no upgrades'); this.refresh();
+      }; }
 
     this.$('#dev-collision').onclick = e => {
       const v = (e.target as HTMLElement).dataset.v as CollisionMode | undefined; if (!v) return;
@@ -553,6 +588,21 @@ export class DevMenu {
       setIf('#dev-autodeploy', m.autoDeploy[TEAM.ORANGE]); setIf('#dev-botdeploy', m.autoDeploy[TEAM.LETTUCE]);
       const c = (t: number, k: string) => m.equipment.list.filter(e => e.team === t && e.kind === k).length;
       this.$('#dev-eq-ai').textContent = `Now (turrets / cannons / walls): 🍊 ${c(1, 'rapidGunTurret')} / ${c(1, 'cannon')} / ${c(1, 'shieldWall')} (▦ ${m.equipment.slotsUsed(1)}) · 🥬 ${c(2, 'rapidGunTurret')} / ${c(2, 'cannon')} / ${c(2, 'shieldWall')} (▦ ${m.equipment.slotsUsed(2)}) · bot: ${m.equipAI[2].last || '—'}`;
+    }
+
+    // v0.3.99 GDM's vitals: the card's choices, the played one's vitals and training
+    { const vh = g.vitalsHud;
+      this.seg(this.$('#dev-vit-shown'), vh.choices.shown); this.seg(this.$('#dev-vit-style'), vh.choices.style); this.seg(this.$('#dev-vit-units'), vh.choices.units);
+      this.seg(this.$('#dev-vit-trainspeed'), String(vh.training.speed));
+      const t = vh.shownTraining;
+      this.$('#dev-vit-training').innerHTML = t ? stat('Whose', t.who) + stat('Fitness', Math.round(t.values.fitness)) + stat('Endurance', `${Math.round(t.values.endurance)}%`) + stat('Recovery', `${Math.round(t.values.recovery)}%`) + stat('Strength', `${Math.round(t.values.strength)}%`) : stat('Training', 'shown once a match is on');
+      if (live && m) {
+        const pl = m.player, r = pl.vitals.reading, pc = (v: number) => `${Math.round(v * 100)}%`;
+        this.$('#dev-vit-live').innerHTML = stat('Pace', `${pl.pace.name || 'standing'} · ${pl.pace.speed.toFixed(2)} m/s`) + stat('Heart / breathing', `${r.heartRate.toFixed(0)} bpm · ${r.breathsPerMinute.toFixed(0)} br/min`) +
+          stat('Stamina / pool', `${pc(r.stamina)} / ${pc(r.staminaPool)}`) + stat('Effort / capacity', `${pc(r.effort)} / ${r.capacity.toFixed(2)}`) +
+          stat('Energy (sleepiness · fatigue)', `${pc(r.energy)} (${pc(r.sleepiness)} · ${pc(r.fatigue)})`) + stat('Stomach / bladder', `${r.stomachMl.toFixed(0)} mL · ${pc(r.bathroom)}`) +
+          stat('Weeks pregnant', pl.vitals.weeksPregnant.toFixed(1)) + stat('Winded', pl.pace.holdLeft > 0 ? `${pl.pace.windedFor.toFixed(1)} s` : pl.pace.winded ? `getting paces back (${pl.pace.regained})` : 'no');
+      }
     }
 
     // v0.3.26 starting stats

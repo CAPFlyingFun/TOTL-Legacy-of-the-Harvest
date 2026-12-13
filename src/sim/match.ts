@@ -10,7 +10,8 @@ import { TileGrid } from './grid';
 import { SpatialHash } from './spatial';
 import { rngNext } from './scenarios';
 import type { CollisionMode, Mover } from './movement';
-import { Commander } from './commander';
+import { Commander, vitalsBodyOf } from './commander';
+import { HeroineVitals } from '../vitals/heroineVitals';
 import type { Weapon } from './weapon';
 import { advanceProjectile, traceShot, walkCells, cellAt, type Impact, type Projectile, type TeamStats } from './combat';
 import { segmentHitsShape, reach } from './hitShapes';
@@ -374,6 +375,7 @@ export class Match {
     }
     // v0.3.89 who plays each place (their names and looks come from their character profiles)
     for (const c of this.commanders) c.characterId = opts.cast?.[c.id] ?? '';
+    for (const c of this.commanders) c.vitals = new HeroineVitals(vitalsBodyOf(c.characterId));   // v0.3.99 her own body's vitals
     this.testLooks = !!opts.testLooks;
     // v0.3.93 ROLES: a Tower Operator starts in its seat up in the tower (no ride before the match)
     for (const c of this.commanders) { const r = opts.roles?.[c.id]; if (r === 'tower') { c.role = 'tower'; this.seatNow(c); } }
@@ -927,8 +929,11 @@ export class Match {
     // alternate who goes first each step so neither team gets an edge
     const cs = this.commanders, n = cs.length, first = this.ticks % n;
     for (const cm of cs) { cm.entity.px = cm.entity.x; cm.entity.py = cm.entity.y; }
+    const shots0 = this.projectiles.length;   // (v0.3.99: the shots they fire this step, for their vitals)
     for (let k = 0; k < n; k++) cs[(first + k) % n].step(this, dt);
     this.separatePeople();   // v0.3.91
+    // v0.3.99 GDM'S VITALS: everyone's, from what they just did (how far they really went, whether they fired)
+    for (let k = 0; k < n; k++) { let fired = false; for (let i = shots0; i < this.projectiles.length; i++) if (this.projectiles[i].by === k) { fired = true; break; } cs[k].stepVitals(dt, fired); }
     for (const t of this.towers) t.step(dt);   // v0.3.92 an empty lift fetching someone
     for (const t of [TEAM.ORANGE, TEAM.LETTUCE] as TeamId[])
       if ((this.autoDeploy[t] || this.autoRetire[t]) && (t === TEAM.ORANGE || this.bot)) this.equipAI[t].tick(this, dt, this.autoDeploy[t], this.autoRetire[t]);

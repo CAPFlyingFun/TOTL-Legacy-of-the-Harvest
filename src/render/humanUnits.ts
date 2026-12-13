@@ -18,6 +18,8 @@ import type { HumanLibrary } from '../characters/library';
 import type { HumanCharacter } from '../characters/humanCharacter';
 import { teamPalette, UNITS_PER_METRE } from '../characters/humanMath';
 import { bodyShapeFor } from '../sim/bodies';
+import { herWeek } from '@ccbs/sarahlab/baby';
+import { readPregnancy } from '@ccbs/sarahlab/pregnancy';
 import { decal as zDecal } from './construct';
 import { loadProfiles, modelOf, firstName, type CharacterId, type CharacterProfile } from '../characters/profiles';
 import { clampBelly, loadHumanSettings, saveHumanSettings, LOOK_SLOT, LOOK_SLOTS, type CompetitorLook, type HumanSettings } from '../characters/humanSettings';
@@ -406,6 +408,10 @@ export class HumanUnits {
       // v0.3.98 HOW FAR ALONG SHE IS, for GDM's pace (main.ts PREGNANCY_ARC): 0 at her first visible belly (10 %), 1 at full
       //   term (150 %); not pregnant, her belly does not slow her
       cm.pace.carrying = lk.pregnant ? Math.max(0, Math.min(1, (lk.belly - PREGNANCY_ARC.firstBump) / (PREGNANCY_ARC.fullTermBump - PREGNANCY_ARC.firstBump))) : 0;
+      // v0.3.99 HER VITALS' PREGNANCY (GDM main.ts: `vitals.setWeeks(herPregnant() ? plan.weekFor(belly) : 0)`): the week her
+      //   belly stands for, off the builder's chart (GDM's PregnancyPlan.weekFor; TOTL keeps no numbers of her own: the
+      //   builder's defaults)
+      cm.vitals.setWeeks(lk.pregnant ? weekOfBelly(lk.belly) : 0);
     }
   }
 }
@@ -450,6 +456,14 @@ export function cameraMetres(x: number, y: number, camera: THREE.Camera, viewW: 
   }
   const ppm = pixelsPerMetre(x, y, camera, viewW, viewH);
   return ppm > 0 ? viewH / (2 * Math.tan((HD_REFERENCE_FOV * Math.PI) / 360) * ppm) : Infinity;
+}
+
+/** v0.3.99 the week a belly % stands for (GDM heroine/pregnancyPlan.ts `weekFor`: the builder's `herWeek`, one baby), kept per belly */
+const WEEKS = new Map<number, number>();
+function weekOfBelly(belly: number): number {
+  let w = WEEKS.get(belly);
+  if (w === undefined) { w = herWeek(belly, 1, readPregnancy(undefined)); WEEKS.set(belly, w); }
+  return w;
 }
 
 /** v0.3.98 GDM main.ts PREGNANCY_ARC: her first visible belly and full term, belly % */

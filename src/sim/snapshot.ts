@@ -22,6 +22,7 @@ import { Match } from './match';
 import { AIController } from './ai';
 import { Commander } from './commander';
 import { Pace } from '../input/pace';
+import { HeroineVitals } from '../vitals/heroineVitals';
 import { EquipmentAI } from './equipAI';
 import { EquipmentSystem } from './equipment';
 import { TileGrid } from './grid';
@@ -38,14 +39,16 @@ import { TurnSmoother } from '../characters/turnSmoother';
 type Ctor = { prototype: any; name: string };
 const CLASSES: Record<string, Ctor> = {
   Match, AIController, Commander, EquipmentAI, EquipmentSystem, TileGrid, Perlin,
-  PatternState, Coach, ShotShare, SpatialHash, Weapon, TurnSmoother, Tower, Pace
+  PatternState, Coach, ShotShare, SpatialHash, Weapon, TurnSmoother, Tower, Pace, HeroineVitals
 };
 const NAME_OF = new Map<object, string>(Object.entries(CLASSES).map(([n, c]) => [c.prototype, n]));
 
 /** Fields not worth saving: rebuilt empty on load. */
 const TRANSIENT: Record<string, Record<string, () => unknown>> = {
   EquipmentSystem: { trapCache: () => new Map() },
-  Match: { endListeners: () => [] }
+  Match: { endListeners: () => [] },
+  // v0.3.99 her training is the device's (vitals/trainingKeeper.ts), not the match's: attached again by the game on load
+  HeroineVitals: { trainedBy: () => null }
 };
 
 const TYPED: Record<string, { new (b: ArrayBuffer): ArrayBufferView }> = {

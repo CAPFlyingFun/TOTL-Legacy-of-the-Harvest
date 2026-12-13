@@ -23,6 +23,8 @@ import { AIController } from './ai';
 import { TUNING } from './tuning';
 import { TurnSmoother } from '../characters/turnSmoother';
 import { Pace, PACE_TUNING } from '../input/pace';
+import { HeroineVitals, lungsOfSave, type HeroineBody } from '../vitals/heroineVitals';
+import { PROFILE_DEFAULTS, type CharacterId } from '../characters/profiles';
 import type { ControlMode, Entity, Match } from './match';
 
 type Pt = { x: number; y: number };
@@ -73,6 +75,14 @@ export class Commander {
   readonly pace = new Pace();
   /** the stick's last way, to tell a turn right round (GDM main.ts `lastMoveX/Y`: she loses a pace) */
   private lastMove: Pt = { x: 0, y: 0 };
+  /**
+   * v0.3.99 GDM'S VITALS (src/vitals/heroineVitals.ts, unchanged): her heart, breathing, stamina, health, food, water...
+   * Stepped every sim step for everyone, played or not (GDM steps both characters), from how fast she really went and
+   * whether she fired (`stepVitals`, Match.fixedStep). Moved by hand (Manual, Semi), what they allow -- her stamina, her
+   * pool, her share of full speed, her breathing -- goes to her pace (GDM main.ts `pace.step(dt, push, limits)`, from
+   * the last step's reading). Made for her character by Match (`vitalsBodyOf`).
+   */
+  vitals: HeroineVitals = new HeroineVitals(vitalsBodyOf(''));
   private fireQueued: Pt | null = null;
   /**
    * v0.3.29: what the AI shoots at when it drives this commander (Semi / Auto).
@@ -166,6 +176,7 @@ export class Commander {
     if (!me.table) me.table = { phase: 'none', at: null, t: 0, hint: null };
     if (this.route === undefined) this.route = null;
     const mp = this as unknown as { pace?: Pace }; if (!mp.pace) mp.pace = new Pace(); this.lastMove ??= { x: 0, y: 0 };   // (v0.3.98)
+    if (!this.vitals) this.vitals = new HeroineVitals(vitalsBodyOf(this.characterId));   // (v0.3.99: a save from before her vitals)
     if (!Number.isFinite(this.routeBest)) this.routeBest = Infinity;
     this.routeAge ??= 0; this.routeFor ??= 0; this.routeStall ??= 0;
     this.weapon.needsTable = true;
@@ -504,6 +515,17 @@ export class Commander {
     return [Math.sin(hd) * sign * k, -Math.cos(hd) * sign * k];
   }
 
+  /**
+   * v0.3.99 HER VITALS, ONE STEP (GDM main.ts "5b. Her vitals" / "9. THEIR VITALS"): what she just did moves them on --
+   * her real ground speed (GDM playerMotion: the pace's speed, never more than she really travelled), whether she fired,
+   * and seated at the tower's console (GDM: `seated`). Level ground, no threat, no water: TOTL has none of those yet.
+   */
+  stepVitals(dt: number, fired: boolean): void {
+    if (dt <= 0) return;
+    const e = this.entity, travelled = Math.hypot(e.x - (e.px ?? e.x), e.y - (e.py ?? e.y)) / U / dt;
+    this.vitals.step(dt, { speed: Math.min(this.pace.speed, travelled), firing: fired, seated: this.tw.at === 'seated' });
+  }
+
   step(m: Match, dt: number): void {
     const c = this.entity, cc = CONFIG.commander, mv = this.mover;
     // ---- 0) v0.3.92 the HQ tower: riding its lift or seated at its launcher (nothing else this step)
@@ -595,7 +617,7 @@ export class Commander {
         if (x * this.lastMove.x + y * this.lastMove.y < -0.5) this.pace.turnedBack();
         this.lastMove.x = x; this.lastMove.y = y;
       }
-      this.pace.step(dt, push);
+      this.pace.step(dt, push, this.vitals.reading);   // (v0.3.99 GDM: what her body allows, as of the last step)
       paceSpeed = this.pace.speed * U;   // (metres a second to world units)
       // (her way: the stick's; standing on a push in the centre ring, still her way, for the pace to stop her along it)
       if (ml > 1e-6) { mx /= ml; my /= ml; ml = 1; }
@@ -721,6 +743,17 @@ export class Commander {
  * She backs up at most `reverseMostTiles` in one go (about two steps: 1.4 m), then turns and walks forward.
  * `on` false: the old free movement (the older sim tests, tests/setup.ts).
  */
+/**
+ * v0.3.99 A CHARACTER'S OWN BODY FOR HER VITALS (GDM main.ts): a woman as Blaze is made, `{ age: 28 }` (her weeks set from
+ * her look as she plays: humanUnits.ts); a man as John is, JOHN_BODY `{ age: 32, weeks: 0, male: true }` with his own
+ * lungs and heart (`lungsOfSave` of the builder's male body: TOTL keeps no saved lungs, so his sex's defaults).
+ * No character (tests, robots): a woman's.
+ */
+export function vitalsBodyOf(characterId: string): HeroineBody {
+  const male = PROFILE_DEFAULTS[characterId as CharacterId]?.base === 'male';
+  return male ? { age: 32, weeks: 0, male: true, ...lungsOfSave({ model: 'male-base' }) } : { age: 28, weeks: 0 };
+}
+
 /** v0.3.98 Auto's top pace by how far it has to go, tiles: from `jog` a jog, `run` a run, `sprint` a sprint (else a walk). GAME TUNING. */
 export const AUTO_PACE = { jog: 4, run: 10, sprint: 20 };
 export const DRIVE = { on: true, turnOnSpotDeg: 45, reverseFromDeg: 135, reverseSpeed: 0.6, engageWalkDeg: 30, fireWithinDeg: 10, slideTurnDeg: 3, slideMostDeg: 30, alongWallSec: 0.5, reverseMostTiles: 3.5 };
