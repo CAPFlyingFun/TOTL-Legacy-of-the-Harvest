@@ -597,6 +597,41 @@ export class HumanCharacter {
     (mesh as THREE.SkinnedMesh).boundingSphere = s;
   }
 
+  /** v0.3.98 each foot where the clip has it last frame, in her own frame (metres), and whether it was down */
+  private readonly carryPrev = { L: new THREE.Vector3(), R: new THREE.Vector3(), downL: false, downR: false, clip: '' };
+  private footCarry(dt: number, f: HumanFrame): void {
+    const u = UNITS_PER_METRE, fl = this.bones.get('foot_L'), fr = this.bones.get('foot_R');
+    if (!this.drawn || !fl || !fr) return;
+    // her feet in her own frame (as the clip puts them; no rotation or place of her root in it)
+    const r = this.root;
+    r.position.set(0, 0, 0); r.rotation.set(0, 0, 0); r.updateMatrixWorld(true);
+    const L = worldPos(fl, _v1).divideScalar(u), R = worldPos(fr, _v2).divideScalar(u);
+    const table = this.playing && this.shown.pace !== 'idle' ? this.strides.get(this.shown.clip) : undefined;
+    let downL = false, downR = false;
+    if (table && this.playing) {
+      const ph = ((this.playing.time / this.playing.getClip().duration) % 1 + 1) % 1, k = Math.min(table.n - 1, Math.floor(ph * table.n));
+      downL = table.L[k] === 1; downR = table.R[k] === 1;
+    }
+    const P = this.carryPrev;
+    let mx = 0, mz = 0, n = 0;
+    if (P.clip !== '' && table) {
+      if (downL && P.downL) { mx += P.L.x - L.x; mz += P.L.z - L.z; n++; }
+      if (downR && P.downR) { mx += P.R.x - R.x; mz += P.R.z - R.z; n++; }
+    }
+    // her own frame turned as she faces (root yaw π − legs), metres to room units
+    const yaw = Math.PI - (this.legsShown ?? 0), c = Math.cos(yaw), s = Math.sin(yaw);
+    let wx: number, wz: number;
+    if (n > 0) { mx /= n; mz /= n; wx = (c * mx + s * mz) * u; wz = (-s * mx + c * mz) * u; }
+    else if (this.shown.pace !== 'idle') { wx = this.velocity.x * dt; wz = this.velocity.y * dt; }   // (both feet up)
+    else { wx = 0; wz = 0; }
+    this.drawn.x += wx; this.drawn.y += wz;
+    this.moved.set(wx / dt, wz / dt);
+    // (never further behind than FEET_DRIVE.lagMost: past it she is carried -- a safety, not her steps)
+    const lx = f.x - this.drawn.x, ly = f.y - this.drawn.y, lag = Math.hypot(lx, ly), lagMost = FEET_DRIVE.lagMost * u;
+    if (lag > lagMost) { this.drawn.x = f.x - (lx / lag) * lagMost; this.drawn.y = f.y - (ly / lag) * lagMost; }
+    P.L.copy(L); P.R.copy(R); P.downL = downL; P.downR = downR; P.clip = this.shown.clip;
+  }
+
   /** Change its look (palette, pregnancy, belly, weapon); only what changed is redone. */
   setLook(look: Partial<HumanLook>): void { this.applyLook({ ...this.look, ...look }, false); }
   get currentLook(): HumanLook { return this.look; }
@@ -757,21 +792,12 @@ export class HumanCharacter {
       const a = Math.hypot(ax, ay), most = (speeding ? FEET_DRIVE.accel : FEET_DRIVE.brake) * u * dt;
       if (a > most) { ax *= most / a; ay *= most / a; }
       this.velocity.x += ax; this.velocity.y += ay;
-      const was = { x: this.drawn.x, y: this.drawn.y };
-      this.drawn.x += this.velocity.x * dt; this.drawn.y += this.velocity.y * dt;
-      // never further behind than a short stride
-      const lx = f.x - this.drawn.x, ly = f.y - this.drawn.y, lag = Math.hypot(lx, ly), lagMost = FEET_DRIVE.lagMost * u;
-      if (lag > lagMost) { this.drawn.x = f.x - (lx / lag) * lagMost; this.drawn.y = f.y - (ly / lag) * lagMost; }
-      // v0.3.98 HER FEET GO AT THE SPEED SHE REALLY MOVES (Joshua: "it accelerates faster than the animation"): held at
-      //   most `lagMost` behind, she can be carried faster than her steps; her steps (the clip's rate) follow how far she
-      //   really went this frame, eased a little
-      const realX = (this.drawn.x - was.x) / dt, realY = (this.drawn.y - was.y) / dt;
-      this.moved.x += (realX - this.moved.x) * (1 - Math.exp(-FEET_DRIVE.stepEase * dt));
-      this.moved.y += (realY - this.moved.y) * (1 - Math.exp(-FEET_DRIVE.stepEase * dt));
+      // (v0.3.98: this is the speed her STEPS are played at; her body is carried by her planted foot after the clip
+      //  is laid on -- `footCarry` below -- so it can never go faster or slower than her feet)
     }
     this.last = { x: f.x, y: f.y };
-    this.speed = this.moved.length() / UNITS_PER_METRE;
-    const move = this.speed > 0.25 ? Math.atan2(this.moved.x, -this.moved.y) : null;
+    this.speed = this.velocity.length() / UNITS_PER_METRE;
+    const move = this.speed > 0.25 ? Math.atan2(this.velocity.x, -this.velocity.y) : null;
 
     // ---- 2) HEAD-LED TURNING (v0.3.49, GDM's bodyTurn.ts): her head turns to the aim first, then her shoulders, torso
     //      and feet follow, each a moment behind; standing still, all of her comes round within 1.3 s.
@@ -817,6 +843,10 @@ export class HumanCharacter {
     this.shown.pace = pace.name; this.shown.timeScale = this.playing?.timeScale ?? ts;
     for (const [b, q, p] of this.rests) { b.quaternion.copy(q); b.position.copy(p); }
     this.mixer.update(dt);
+    // v0.3.98 HER PLANTED FOOT CARRIES HER (Joshua, 2026-12-12: "if her feet are truly sticking to the floor, there should
+    //   be no slipping... her feet drive her body not her animation"): the foot the clip has down moved back under her
+    //   by so much this frame; her body goes forward by exactly that. No foot down (a run's flight): at her speed.
+    this.footCarry(dt, f);
 
     // ---- place the root and pose from the clip
     this.root.position.set(this.drawn!.x, f.ground ?? 0, this.drawn!.y);   // (v0.3.60: where her steps have taken her; v0.3.92 on her floor)
@@ -1994,7 +2024,7 @@ const FOOT_LOCK_MOST = 0.25;   // (v0.3.60: a foot that's down stays down: was 7
  */
 /** (v0.3.98: speeding up at `accel`, slowing at `brake` m/s², a human's; up to `lagMost` behind; toward a stopped spot no faster
  *  than she can stop in `brakeShare` of the way; her steps' speed eased over `stepEase` a second. Were accel 22, lagMost 0.35.) */
-const FEET_DRIVE = { accel: 7, brake: 12, brakeShare: 0.8, stepEase: 20, catchUp: 4, catchMost: 0.15, catchBase: 0.35, lagMost: 1.8, settle: 0.03, teleport: 3 } as const;
+const FEET_DRIVE = { accel: 3.5, brake: 7, brakeShare: 0.8, catchUp: 4, catchMost: 0.15, catchBase: 0.35, lagMost: 3, settle: 0.03, teleport: 4 } as const;
 const clampA = (a: number, most: number) => Math.max(-most, Math.min(most, a));
 const deg = (a: number) => Math.round((wrapAngle(a) * 180) / Math.PI);
 
