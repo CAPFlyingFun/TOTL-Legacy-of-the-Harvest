@@ -35,7 +35,10 @@ export interface Appearance {
   pregnant: boolean;
   /** belly 0–200 % in 1 % steps (female) */
   belly: number;
-  /** the GDM appearance settings when they arrive (Trello 02.01: hair style/colour, eyes, brows, skin, build) */
+  /**
+   * v0.3.103 THE APPEARANCE (GDM's form: { hair: { style, colour }, eyes, brows, skin, height, width, shape }; Trello
+   * 02.01): characters/appearance/appearance.ts reads it (`appearanceOfProfile`). Absent: the character as made.
+   */
   extra?: Record<string, unknown>;
 }
 
@@ -85,8 +88,19 @@ export function loadProfiles(): Record<CharacterId, CharacterProfile> {
   return Object.fromEntries(CHARACTER_IDS.map(id => [id, clean(id, raw[id])])) as Record<CharacterId, CharacterProfile>;
 }
 
+/**
+ * v0.3.103 ONE APPEARANCE EVERYWHERE: everyone who draws the characters (the arena's HumanUnits, the Homestead) hears
+ * each save, so a change made in one place shows in every other (Settings → My Characters is the one editor).
+ */
+const listeners = new Set<(p: Record<CharacterId, CharacterProfile>) => void>();
+export function onProfilesSaved(cb: (p: Record<CharacterId, CharacterProfile>) => void): () => void {
+  listeners.add(cb);
+  return () => listeners.delete(cb);
+}
+
 export function saveProfiles(p: Record<CharacterId, CharacterProfile>): void {
   try { localStorage.setItem(KEY, JSON.stringify(p)); } catch { /* no storage */ }
+  for (const cb of [...listeners]) { try { cb(p); } catch (e) { console.error('[profiles]', e); } }
 }
 
 /** Change one's look (only what is given). */

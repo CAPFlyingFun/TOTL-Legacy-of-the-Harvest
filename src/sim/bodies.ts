@@ -51,9 +51,13 @@ export function bellyFront(belly: number): number {
   return t[t.length - 1][1];
 }
 
-/** The body of a look: the model's base ('male' / 'female'), pregnant or not, belly %. */
-export function bodyShapeFor(male: boolean, pregnant: boolean, belly: number): BodyShape {
-  const r = (male ? BODY.torsoMale : BODY.torso) * U;
+/**
+ * The body of a look: the model's base ('male' / 'female'), pregnant or not, belly %. v0.3.103 `build`: how much wider
+ * its build makes its torso circle (metres: characters/appearance/appearance.ts `buildSize`; the owner: "if the body is
+ * bigger or smaller the skin and collisions need to adapt"). Bodies only: no damage hitboxes change.
+ */
+export function bodyShapeFor(male: boolean, pregnant: boolean, belly: number, build: { readonly radius: number } | null = null): BodyShape {
+  const r = ((male ? BODY.torsoMale : BODY.torso) + (build?.radius ?? 0)) * U;
   if (male || !pregnant) return { r, bellyR: 0, bellyFwd: 0 };
   const front = bellyFront(belly) * U, br = BODY.belly * U;
   // (a belly that doesn't reach past the torso circle needs no circle of its own)

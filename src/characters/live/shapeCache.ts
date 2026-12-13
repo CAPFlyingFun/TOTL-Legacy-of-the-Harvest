@@ -21,17 +21,19 @@ export interface KeptShape { points: Float32Array; normals: Float32Array }
 
 const memory = new Map<string, KeptShape>();
 const supported = (): boolean => typeof caches !== 'undefined' && typeof location !== 'undefined';
-function keyOf(belly: number, pregnant: boolean): string {
+// (v0.3.103, the look agent: her BUILD in the key too -- a height, width or shape changes her base shape, and the shape
+//  kept is her drawn one: characters/appearance/characterBuild.ts. '' as made: the same keys as before)
+function keyOf(belly: number, pregnant: boolean, build = ''): string {
   let v = 'dev';
   try { v = typeof __CCBS_VERSION__ === 'string' ? __CCBS_VERSION__ : 'dev'; } catch { /* (tests) */ }
   const rev = characterUrl('', 'mary-live.glb').split('?r=')[1] ?? 'none';
-  return `shape-v4/${rev}/${v}/${Math.round(belly)}-${pregnant ? 'p' : 'n'}`;
+  return `shape-v4/${rev}/${v}/${Math.round(belly)}-${pregnant ? 'p' : 'n'}${build ? `-${encodeURIComponent(build)}` : ''}`;
 }
 const urlOf = (key: string): string => new URL(`__totl-shapes/${key}`, location.href).href;
 
 /** Her kept shape at this belly, or null (from the page's memory first, then the device). */
-export async function keptShape(belly: number, pregnant: boolean): Promise<KeptShape | null> {
-  const key = keyOf(belly, pregnant), hit = memory.get(key);
+export async function keptShape(belly: number, pregnant: boolean, build = ''): Promise<KeptShape | null> {
+  const key = keyOf(belly, pregnant, build), hit = memory.get(key);
   if (hit) return hit;
   if (!supported()) return null;
   try {
@@ -45,8 +47,8 @@ export async function keptShape(belly: number, pregnant: boolean): Promise<KeptS
 }
 
 /** Keep her shape at this belly (best effort). */
-export async function keepShape(belly: number, pregnant: boolean, shape: KeptShape): Promise<void> {
-  const key = keyOf(belly, pregnant);
+export async function keepShape(belly: number, pregnant: boolean, shape: KeptShape, build = ''): Promise<void> {
+  const key = keyOf(belly, pregnant, build);
   const copy = { points: shape.points.slice(), normals: shape.normals.slice() };
   memory.set(key, copy);
   if (!supported()) return;

@@ -21,7 +21,8 @@ import { bodyShapeFor } from '../sim/bodies';
 import { herWeek } from '@ccbs/sarahlab/baby';
 import { readPregnancy } from '@ccbs/sarahlab/pregnancy';
 import { decal as zDecal } from './construct';
-import { loadProfiles, modelOf, firstName, type CharacterId, type CharacterProfile } from '../characters/profiles';
+import { loadProfiles, modelOf, firstName, onProfilesSaved, type CharacterId, type CharacterProfile } from '../characters/profiles';
+import { appearanceOfProfile } from '../characters/appearance/appearance';
 import { clampBelly, loadHumanSettings, saveHumanSettings, LOOK_SLOT, LOOK_SLOTS, type CompetitorLook, type HumanSettings } from '../characters/humanSettings';
 
 /** v0.3.33: a change to the setting — each competitor's look is its own. */
@@ -72,6 +73,8 @@ export class HumanUnits {
 
   constructor(private readonly baseUrl: string) {
     this.shadow = { geometry: new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), material: blobMaterial() };
+    // v0.3.103 a look changed anywhere (My Characters, the Homestead's 🎨): the arena's characters follow it
+    onProfilesSaved((p) => { if (p !== this.profiles) this.setProfiles(loadProfiles()); });
   }
 
   /** MB of character files downloaded, and why loading failed (for the dev menu) */
@@ -107,6 +110,13 @@ export class HumanUnits {
 
   /** each character's pregnancy and belly brought to its look now (live one followed, frozen ones laid again) */
   private applyLooks(): void {
+    // v0.3.103 a new height, width or shape makes the characters again (GDM: "as an outfit change does"); colours and
+    //   hair are laid on live
+    if (this.entries.some(e => !e.ch.fitsBuild(this.lookOf(e.cm).appearance))) { this.build(); return; }
+    for (const e of this.entries) {
+      const a = this.lookOf(e.cm).appearance ?? null;
+      if (JSON.stringify(a) !== JSON.stringify(e.ch.currentLook.appearance ?? null)) e.ch.setLook({ appearance: a });
+    }
     for (const e of this.entries) {
       const l = this.lookOf(e.cm), was = e.ch.currentLook;
       if (l.pregnant === was.pregnant && l.belly === was.belly) continue;
@@ -116,7 +126,7 @@ export class HumanUnits {
       if (!e.ch.liveSkin) continue;
       e.ch.unfreezeLive();
       void import('../characters/live/shapeCache').then(async ({ keptShape }) => {
-        const k = await keptShape(l.belly, l.pregnant);
+        const k = await keptShape(l.belly, l.pregnant, e.ch.buildKey);
         if (k) e.ch.setLiveShape(k.points, k.normals);
         else if (this.live) this.live.shapeAlso({ ch: e.ch, belly: l.belly, pregnant: l.pregnant, frozen: true });
       });
@@ -149,7 +159,7 @@ export class HumanUnits {
   lookOf(cm: Commander, m: Match | null = this.match): CompetitorLook {
     // v0.3.89 a competition: the character playing this place, in their own saved look (Profile → My Characters)
     const p = cm.characterId && !m?.testLooks ? this.profiles[cm.characterId as CharacterId] : undefined;
-    if (p) return { character: modelOf(p.base), pregnant: p.appearance.pregnant, belly: p.appearance.belly };
+    if (p) return { character: modelOf(p.base), pregnant: p.appearance.pregnant, belly: p.appearance.belly, appearance: appearanceOfProfile(p) };
     // (Advanced Quick Battle, or a match saved before the profiles: the four test looks, Settings → Characters)
     const slot = LOOK_SLOT[cm.id] ?? (cm === m?.player ? 'player' : 'opponent');
     return this.settings[slot];
@@ -165,7 +175,7 @@ export class HumanUnits {
   /** v0.3.89 the look a character will have (for files and making them ready before a match) */
   lookOfCharacter(id: CharacterId): CompetitorLook {
     const p = this.profiles[id];
-    return { character: modelOf(p.base), pregnant: p.appearance.pregnant, belly: p.appearance.belly };
+    return { character: modelOf(p.base), pregnant: p.appearance.pregnant, belly: p.appearance.belly, appearance: appearanceOfProfile(p) };
   }
 
   /** A new match (or none): the old characters go, the new ones are made (once their files are in). */
@@ -221,13 +231,13 @@ export class HumanUnits {
       await Promise.all([lib.load(P.id, P.live), lib.load(O.id, O.live)]);
       if (job !== this.preparing || this.inPlay()) return;
       const { HUMAN_WEAPON_IDS } = await import('../characters/weapons');
-      const make = (l: CompetitorLook, team: number, live: boolean) => new code.HumanCharacter(lib.get(l.character, live)!, { palette: teamPalette(team as 1 | 2), pregnant: l.pregnant, belly: l.belly, weapon: HUMAN_WEAPON_IDS[0] }, this.shadow);
+      const make = (l: CompetitorLook, team: number, live: boolean) => new code.HumanCharacter(lib.get(l.character, live)!, { palette: teamPalette(team as 1 | 2), pregnant: l.pregnant, belly: l.belly, weapon: HUMAN_WEAPON_IDS[0], appearance: l.appearance ?? null }, this.shadow);
       const player = make(s.player, 1, P.live), opponent = make(s.opponent, 2, O.live);
       const targets: import('../characters/live/liveSession').LiveTarget[] = [];
       for (const [ch, l, mine] of [[player, s.player, true], [opponent, s.opponent, false]] as const) {
         if (!ch.liveSkin) continue;
         const { keptShape } = await import('../characters/live/shapeCache');
-        const k = await keptShape(l.belly, l.pregnant);
+        const k = await keptShape(l.belly, l.pregnant, ch.buildKey);
         if (k) ch.setLiveShape(k.points, k.normals);
         const live = mine && LIVE_IN_MATCHES;
         if (live || !k) targets.push({ ch, belly: l.belly, pregnant: l.pregnant, frozen: !live, kept: !!k });
@@ -252,7 +262,7 @@ export class HumanUnits {
     const p = this.prepared;
     if (!p || p.key !== this.lookKey() || m.commanders.length !== 2 || !this.layer) return false;
     // (v0.3.89: made for these very looks: the match's own two)
-    const same = (a: CompetitorLook, b: CompetitorLook) => a.character === b.character && a.pregnant === b.pregnant && a.belly === b.belly;
+    const same = (a: CompetitorLook, b: CompetitorLook) => a.character === b.character && a.pregnant === b.pregnant && a.belly === b.belly && JSON.stringify(a.appearance ?? null) === JSON.stringify(b.appearance ?? null);
     const opp = m.commanders.find(c => c !== m.player)!;
     const want = { player: this.lookOf(m.player), opponent: this.lookOf(opp) };
     const made = { ...this.settings, ...(this.prepLooks ?? {}) };
@@ -291,14 +301,14 @@ export class HumanUnits {
       this.shaping = m.commanders.some(cm => this.shaped(cm));
       for (const cm of m.commanders) {
         const l = this.lookOf(cm), asset = lib.get(l.character, this.shaped(cm))!;
-        const ch = new code.HumanCharacter(asset, { palette: teamPalette(cm.team), pregnant: l.pregnant, belly: l.belly, weapon: cm.weapon.id }, this.shadow);
+        const ch = new code.HumanCharacter(asset, { palette: teamPalette(cm.team), pregnant: l.pregnant, belly: l.belly, weapon: cm.weapon.id, appearance: l.appearance ?? null }, this.shadow);
         this.layer.add(ch.root);
         ch.bodyContact = this.bodyContact;
         this.entries.push({ cm, ch, cooldown: cm.weapon.cooldown, ammo: cm.weapon.ammo });
         // v0.3.58: her shape kept on the device, laid on at once; who still needs the live body (yours always: it runs)
         if (ch.liveSkin) {
           const { keptShape } = await import('../characters/live/shapeCache');
-          const k = await keptShape(l.belly, l.pregnant);
+          const k = await keptShape(l.belly, l.pregnant, ch.buildKey);
           if (job !== this.building) return;
           if (k) ch.setLiveShape(k.points, k.normals);
           if (cm === liveCm || !k) targets.push({ ch, belly: l.belly, pregnant: l.pregnant, frozen: cm !== liveCm, kept: !!k });
@@ -418,7 +428,7 @@ export class HumanUnits {
         cm.barrel = l > 1e-6 ? { x: _muzzle.x, y: _muzzle.z, dx: _barrel.x / l, dy: _barrel.z / l, at: m.elapsed } : null;
       } else cm.barrel = null;
       // v0.3.91 her body's shape (torso, belly) told to the game: walls, pillars, people and shots meet it
-      const lk = this.lookOf(cm), b = cm.body, want = bodyShapeFor(lk.character === 'john', lk.pregnant, lk.belly);
+      const lk = this.lookOf(cm), b = cm.body, want = bodyShapeFor(lk.character === 'john', lk.pregnant, lk.belly, e.ch.size);
       if (b.r !== want.r || b.bellyR !== want.bellyR || b.bellyFwd !== want.bellyFwd) cm.body = want;
       // v0.3.98 HOW FAR ALONG SHE IS, for GDM's pace (main.ts PREGNANCY_ARC): 0 at her first visible belly (10 %), 1 at full
       //   term (150 %); not pregnant, her belly does not slow her

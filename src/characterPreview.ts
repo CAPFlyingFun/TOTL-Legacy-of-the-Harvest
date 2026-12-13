@@ -17,6 +17,7 @@ import { teamPalette, UNITS_PER_METRE, type HumanPalette } from './characters/hu
 import { pixelsPerMetre } from './render/humanUnits';
 import { Weapon } from './sim/weapon';
 import { CONFIG } from './sim/config';
+import { cleanAppearance, type Appearance } from './characters/appearance/appearance';
 
 interface Options {
   count: number; who: 'mix' | HumanId; pregnant: boolean; belly: number; weapon: string;
@@ -78,6 +79,8 @@ const shadow = (() => {
 interface Runner { ch: HumanCharacter; team: number; weapon: Weapon; centre: THREE.Vector2; phase: number; radius: number; x: number; y: number; aim: number }
 let runners: Runner[] = [];
 let clock = 0;
+/** v0.3.103 characters a script stood here with an appearance (`charPreview.stand`): still, facing `aim` */
+const standing: { ch: HumanCharacter; x: number; y: number; aim: number }[] = [];
 
 /** who and which team the i-th character is: both genders on both teams */
 function castOf(i: number): { who: HumanId; team: number } {
@@ -153,6 +156,7 @@ function frame(dt: number): void {
     const ppm = opts.lod === 'near' ? null : opts.lod === 'far' ? 0 : pixelsPerMetre(r.x, r.y, camera, innerWidth, innerHeight);
     r.ch.update({ dt, x: r.x, y: r.y, aim: r.aim, shot, reload: r.weapon.reloading ? r.weapon.reloadProgress : null, pixelsPerMetre: ppm });
   }
+  for (const s of standing) s.ch.update({ dt, x: s.x, y: s.y, aim: s.aim, shot: false, reload: null, pixelsPerMetre: opts.lod === 'near' ? null : opts.lod === 'far' ? 0 : pixelsPerMetre(s.x, s.y, camera, innerWidth, innerHeight) });
   const t1 = performance.now();
   placeCamera();
   renderer.render(scene, camera);
@@ -262,6 +266,17 @@ rebuild().then(() => {
     picture: () => { renderer.render(scene, camera); return renderer.domElement.toDataURL('image/jpeg', 0.9); },
     stats,
     camera: () => camera,
+    /** v0.3.103 stand a character with an appearance (GDM's form) at (x, y), facing `aim`; its HumanCharacter back */
+    stand: async (who: HumanId, appearance: Partial<Appearance> | null, x = 0, y = 0, aim = Math.PI, palette?: string) => {
+      await library.load(who);
+      const a = appearance ? cleanAppearance(appearance, who === 'john') : null;
+      const ch = new HumanCharacter(library.get(who)!, { palette: palette ?? teamPalette(1), pregnant: false, belly: 0, weapon: opts.weapon, appearance: a }, shadow);
+      scene.add(ch.root);
+      ch.faceAll(aim);
+      standing.push({ ch, x, y, aim });
+      return ch;
+    },
+    clearStanding: () => { for (const s of standing) s.ch.dispose(); standing.length = 0; },
     /** the free camera: from (x, height, y) at (x, height, y), field of view */
     look: (from: number[], at: number[], fov = 30) => { opts.view = 'free'; free.from.fromArray(from); free.at.fromArray(at); free.fov = fov; },
   };

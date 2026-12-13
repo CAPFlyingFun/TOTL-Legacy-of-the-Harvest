@@ -236,6 +236,13 @@ export class HomeWalls implements Walls {
    * more land (the Homestead's 1 km² farm, world/farm/: Infinity, the farm's own fence keeps them in).
    */
   walkOut = WALK_OUT;
+  /**
+   * v0.3.103 THIS WALKER'S BODY'S RADIUS (metres): BODY_RADIUS as made, more or less as their build is wider or slimmer
+   * (characters/appearance/appearance.ts `buildSize`; the owner: "if the body is bigger or smaller ... collisions need
+   * to adapt"). Low things keep their own LOW_CLEAR.
+   */
+  radius = BODY_RADIUS;
+  private clearOf(b: { readonly low?: boolean }): number { return b.low ? LOW_CLEAR : this.radius; }
   /** each thing's kin (a chair's table; a table's chairs) */
   private readonly kin = new Map<string, Set<string>>();
 
@@ -292,7 +299,7 @@ export class HomeWalls implements Walls {
     const c = this.chairs?.get(objectId);
     if (!c) return false;
     const chairs = this.chairs!;
-    return chairs.bump(c, x, z, BODY_RADIUS, (out) => people.some((p) => chairs.hits(c, out, p.x, p.z, BODY_RADIUS) && !chairs.hits(c, c.out, p.x, p.z, BODY_RADIUS)));
+    return chairs.bump(c, x, z, this.radius, (out) => people.some((p) => chairs.hits(c, out, p.x, p.z, BODY_RADIUS) && !chairs.hits(c, c.out, p.x, p.z, BODY_RADIUS)));
   }
 
   /** Whether a body at (x, z) overlaps `objectId`'s box or any of its kin's (by more than a centimetre). */
@@ -300,7 +307,7 @@ export class HomeWalls implements Walls {
     const push = { x: 0, z: 0 }, kin = this.kin.get(objectId);
     for (const b of this.blocks) {
       if (b.objectId !== objectId && !(b.objectId !== null && kin?.has(b.objectId))) continue;
-      if (this.pushOut(b, x, z, clearOf(b), push) && Math.hypot(push.x, push.z) > 0.01) return true;
+      if (this.pushOut(b, x, z, this.clearOf(b), push) && Math.hypot(push.x, push.z) > 0.01) return true;
     }
     return false;
   }
@@ -310,7 +317,7 @@ export class HomeWalls implements Walls {
     for (const b of this.blocks) {
       if (b.solid && !b.solid()) continue;
       if (this.letsThrough(b.objectId, x, z)) continue;
-      if (this.pushOut(b, x, z, clearOf(b), push) && Math.hypot(push.x, push.z) > 0.01) return true;
+      if (this.pushOut(b, x, z, this.clearOf(b), push) && Math.hypot(push.x, push.z) > 0.01) return true;
     }
     return false;
   }
@@ -320,7 +327,7 @@ export class HomeWalls implements Walls {
     const people = this.people();
     // (her belly's circle, if it stands out past her body's: its middle `off` in front of hers, the way she faces)
     const belly = this.belly();
-    const off = belly && belly.ahead > BODY_RADIUS ? belly.ahead - BELLY_RADIUS : -1;
+    const off = belly && belly.ahead > this.radius ? belly.ahead - BELLY_RADIUS : -1;
     const fx = belly ? Math.sin(belly.yaw) : 0, fz = belly ? Math.cos(belly.yaw) : 0;
     const push = { x: 0, z: 0 };
     for (let pass = 0; pass < (people.length ? 5 : 3); pass++) {
@@ -340,7 +347,7 @@ export class HomeWalls implements Walls {
       for (const b of this.blocks) {
         if (b.solid && !b.solid()) continue;
         if (this.letsThrough(b.objectId, nx, nz)) continue;
-        const r = clearOf(b);
+        const r = this.clearOf(b);
         let into = this.pushOut(b, nx, nz, r, push);
         // (a chair left out, walked into from behind: bumped in toward its table, and only what is left of it stops them)
         if (into && this.bumpChair(b.objectId, nx, nz, people)) { moved = true; into = this.pushOut(b, nx, nz, r, push); }

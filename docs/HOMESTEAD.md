@@ -87,31 +87,46 @@ visit), and the Test Battle after visits. Draws / triangles: living room 101 / 4
 
 ## CHARACTER CUSTOMIZATION: what is done, what is left
 
-**Done (Homestead only):** eyes (8), brows (as made, follow hair, 7), skin (8), hair colour (16), ⭐ Sterling,
-🎲 Random, ↺ As made. Kept in the profile's `appearance.extra` in GDM's form:
-`{ eyes, brows, skin, hair: { style, colour }, height, width, shape }` (keys of `appearance.json`'s lists; absent: as made).
-How: `src/homestead/appearance/homeAppearance.ts` (`prepareLooks` wraps the Homestead's own per-palette materials,
-`dressLook` sets them) over GDM's kit `totlAppearance.ts` and `public/assets/characters/appearance/` (face and skin masks,
-`appearance.json`). The Homestead asks the library for its own palette (the team colour moved by one: `homeAccent`) so
-the arena's materials are never touched.
+**Done (v0.3.103, the whole game): ONE appearance system and ONE editor.**
 
-**Left, for the TOTL agent:**
+- **The record**: the profile's `appearance.extra`, GDM's form `{ hair: { style, colour }, eyes, brows, skin, height,
+  width, shape }` (`src/characters/appearance/appearance.ts`, GDM's `appearance.ts` + `hairChoices.ts` ported, pure).
+  No record: AS MADE (`madeLook`): Aurora her baked wavy low ponytail, Nathan GDM's side part in dark brown
+  (TOTL_DEFAULTS), the Grays as their GLBs. A part an old record does not name is as made. ⭐ = GDM's TOTL defaults,
+  except Aurora keeps her baked style (owner: "Aurora's default is her current baked look"), in chestnut.
+- **The editor**: Settings → Profile → My Characters (`src/ui/appearanceEditor.ts`): hair style, hair colour, eyes,
+  brows (as made / follow hair / own), skin, height ±12 cm, width ±10, body shape (the builder's five), ⭐ 🎲 ↺. The
+  Homestead's ⚙ → 🎨 Appearance opens the same editor over the Homestead. Pregnancy and belly stay in Developer → My
+  Characters · dev, as before.
+- **Everyone reads the same profile**: `profiles.ts onProfilesSaved` tells the arena's HumanUnits (and so pre-battle and
+  results, which show the match's own characters) and the open Homestead. Colours and hair change live; a new height,
+  width or shape makes the character again (arena: `HumanUnits.build`; Homestead: `HomeBody.swapCharacter`).
+- **Colours** (`characterLook.ts`, GDM's kit `totlAppearance.ts`, moved here from `homestead/appearance/`): each
+  character with an appearance wears ITS OWN copies of its palette's `body` and `hair` materials (`ownCopy`, the palette
+  swap chained), shared by its HD, middle and far models, so the dither fade and first-person hiding copies carry them.
+  The Homestead's `homeAccent` palette trick is gone.
+- **Hair styles** (`characterHair.ts`, GDM `fastHair.ts`): the builder's files in `public/ccbs/models/hair/` (her six)
+  and `hair/male/` (his six), copied from GDM's `Char_B/public/models/hair/` at origin/main `a123312` (16 MB; their
+  device-file group is `hair`, fetched when first worn; his side part ships with John's files). Hung by BONE: the files'
+  `Bone_NNN` are TOTL's role-named bones in the same order (GDM's export kept the order), paired by the skeleton's shape;
+  the hair keeps its own inverse binds (GDM `hangOnBody`). Measured: Aurora as made 0.0002 mm between bones. Full file
+  on the HD model, light file on mid and far. A chosen style puts away her baked hair; first person hides it with her
+  head. Brows follow the hair (`browFromHair`).
+- **Height, width, shape** (`characterBuild.ts`, GDM `layBuild`): laid once as the character is made, on each of its
+  three models' shape AND skeleton, then bound again; the lift that keeps her soles on the floor measured on the HD model
+  and used for all three. TOTL's GLB points are packed (a mesh scale of about 0.00012): every move is taken through the
+  skeleton's rest frame. Measured: Mary 1.70 → 1.82 / 1.58 m, John 1.76 → 1.88 / 1.65 m, soles within 1 cm of the floor;
+  a pregnant live-model Aurora at 150 % with +12 cm stands 1.82 m. Built BEFORE her live skin takes her points, so every
+  live shape and belly key adds on top of her built body (GDM's order); her kept live shapes are keyed by build too
+  (`live/shapeCache.ts`: the key only).
+- **Collisions** (no damage hitboxes): the arena's torso circle (`sim/bodies.ts bodyShapeFor(..., ch.size)`), the
+  Homestead walker's walls (`HomeWalls.radius`) and people kept apart all grow or shrink with the build's shoulders.
+- **Checked**: tall Nathan (+10 cm) sitting at a dining chair and lying on a bed; first-person camera exactly at his eyes
+  (arena and Homestead); the same look in the arena, the Homestead and on all three models (screenshots of v0.3.103).
 
-1. **The arena reading `appearance.extra`.** The same two calls on the arena's materials: wrap the palette's `body` and
-   `hair` materials once (`addAppearance`, `addHairColour`), then set per character. Note that `library.ts materials()`
-   shares one set per palette between every character on a body, so per-character colours need either a set per
-   character (as the Homestead does with its own accent) or the colours as per-mesh uniforms. A live body's material
-   (`liveSkin.ts kickMaterial`) chains the shared one's shader, so wrapping before the character is made carries over.
-2. **Hair styles, and Nathan's hair.** `john.glb` has no hair (Nathan is bald); Aurora's hair is baked into `mary.glb`
-   (wavy low ponytail). Each style is its own file in the builder, bound to the builder's skeleton, not TOTL's export
-   skeleton. Either export each style bound to the export skeleton (GDM's exporter, below) or load the builder's files
-   with TOTL's ccbs copy and rebind by bone role. Nathan's default (Trello 02.01): side part, dark brown.
-3. **Height, width, body shape.** Not in the exported GLBs. TOTL's ccbs copy already has the builder's build
-   (`ccbs/src/actor/bodyBuild.ts` `buildAmounts`, `ccbs/src/view/bodyBuild.ts`); GDM lays it on the shape AND the
-   skeleton once as a character is made, then binds again, so feet, seats, camera height and contact all follow. Then
-   check sitting, lying, walking, first-person eye height and the duvet (GDM measured all of them for v0.2.205).
-4. **After any re-export of the models**, the face and skin masks must be made again (they are tied to the texture
-   layout), and checked on the HD set too (`mary-hd.glb` shares `mary.glb`'s layout today).
+**Left**: the braid's face-lock easing and GDM's strand shader (hairStrands.ts) are not ported (the builder's own look is
+worn). After any re-export of the models, the face and skin masks must be made again (they are tied to the texture
+layout), and the hair pairing re-checked (`hairShown.spreadMm` about 0 as made).
 
 **GDM source references** (repo `CAPFlyingFun/Galaxy-Defenders-Motherlands`, main v0.2.207; paths under `Game/`, except
 `Char_B/...` and `exports/...`, which are at the repo's root):

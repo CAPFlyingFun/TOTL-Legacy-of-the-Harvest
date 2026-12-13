@@ -27,7 +27,9 @@ import type { Game } from '../../game';
 import type { HumanCharacter } from '../../characters/humanCharacter';
 import type { HumanLibrary } from '../../characters/library';
 import { UNITS_PER_METRE, teamPalette } from '../../characters/humanMath';
-import { PROFILE_DEFAULTS, firstName, loadProfiles, setAppearance, type CharacterId } from '../../characters/profiles';
+import { PROFILE_DEFAULTS, firstName, loadProfiles, onProfilesSaved, type CharacterId } from '../../characters/profiles';
+import { appearanceOfProfile } from '../../characters/appearance/appearance';
+import { openAppearanceEditor } from '../../ui/appearanceEditor';
 import { HeroineVitals } from '../../vitals/heroineVitals';
 import { VitalsPanel } from '../../vitals/vitalsPanel';
 import { FoodPanel } from '../../vitals/food/foodPanel';
@@ -50,7 +52,6 @@ import { HomeWorld } from '../world/home/homeWorld';
 import { HomeMindBody } from '../world/home/homeMindBody';
 import { BODY_RADIUS, PEOPLE_APART, PLAYER_APART } from '../world/home/homeBlocks';
 import { HomesteadLife } from './homesteadLife';
-import { appearanceChoices, dressLook, homeAccent, prepareLooks, randomLook, type AppearanceChoices, type HomeLook } from '../appearance/homeAppearance';
 import { HomeBody, totlFacing } from './homeBody';
 import { HomeCamera } from './homeCamera';
 import { HomesteadStage } from './stage';
@@ -131,9 +132,9 @@ export class HomesteadRun {
   private readonly onHidden = (): void => { if (document.hidden && this.open) this.save(); };
   /** their round shadows' one shape and look (let go on leaving) */
   private shadow: { geometry: THREE.BufferGeometry; material: THREE.MeshBasicMaterial } | null = null;
-  /** the appearance kit's choices (loaded once), and whose look Settings shows */
-  private looks: AppearanceChoices | null = null;
-  private lookWho: CharacterId = 'sterling-aurora';
+  /** v0.3.103 whose look the 🎨 editor opens on; its listener while the Homestead is open; the editor's closer */
+  private offProfiles: (() => void) | null = null;
+  private closeEditor: (() => void) | null = null;
 
   constructor(private readonly game: Game) {
     this.key.position.set(-4, 10, 6);
@@ -175,6 +176,8 @@ export class HomesteadRun {
   leave(): void {
     if (this.open) this.save();
     this.open = false;
+    this.offProfiles?.(); this.offProfiles = null;
+    this.closeEditor?.(); this.closeEditor = null;
     cancelAnimationFrame(this.raf);
     removeEventListener('visibilitychange', this.onHidden);
     this.disposeAll();
@@ -224,9 +227,9 @@ export class HomesteadRun {
     const lib: HumanLibrary = (this.game.field.humans.library ??= new HumanLibrary(base));
     await Promise.all([lib.load('mary'), lib.load('john')]);
     const profiles = loadProfiles();
-    // (the Homestead's own palette: the team's colour by a hair, so its materials carry Aurora's and Nathan's appearance
-    //  without touching the arena's: appearance/homeAppearance.ts)
-    const palette = homeAccent(teamPalette(this.team === 'lettuce' ? TEAM.LETTUCE : TEAM.ORANGE));
+    // (v0.3.103: the team's own palette, as the arena's: each character's appearance is on its own materials,
+    //  characters/appearance/characterLook.ts)
+    const palette = teamPalette(this.team === 'lettuce' ? TEAM.LETTUCE : TEAM.ORANGE);
     const shadow = { geometry: new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), material: blobMaterial() };
     this.shadow = shadow;
     this.world = new HomeWorld(lab.layout);
@@ -236,9 +239,8 @@ export class HomesteadRun {
     for (const [id, actor, gdmProfile] of [['sterling-aurora', 'mary', MARY_PROFILE], ['sterling-nathan', 'john', JOHN_PROFILE]] as const) {
       const p = profiles[id] ?? PROFILE_DEFAULTS[id];
       const female = p.base === 'female';
-      this.looks ??= await appearanceChoices();
-      await prepareLooks(lib.get(actor)!, palette, actor);
-      const ch: HumanCharacter = new HumanCharacter(lib.get(actor)!, { palette, pregnant: female && p.appearance.pregnant, belly: female ? p.appearance.belly : 0, weapon: 'rapidGun' }, shadow);
+      // (v0.3.103: the profile's appearance, the same one the arena reads)
+      const ch: HumanCharacter = new HumanCharacter(lib.get(actor)!, { palette, pregnant: female && p.appearance.pregnant, belly: female ? p.appearance.belly : 0, weapon: 'rapidGun', appearance: appearanceOfProfile(p) }, shadow);
       ch.bodyContact = true;
       chars.add(ch.root);
       const name = firstName(p);
@@ -247,6 +249,7 @@ export class HomesteadRun {
       walls.walkOut = Infinity;   // (on the farm: past the house's lawn as far as its fence)
       const farmWalls = { move: (x: number, z: number, sx: number, sz: number, out: { x: number; z: number }) => { walls.move(x, z, sx, sz, out); farm.constrain(x, z, out); return out; } };
       const start = saved?.people[actor] ?? lab.starts[actor] ?? { x: 0, z: 0, yaw: 0 };
+      walls.radius = BODY_RADIUS + ch.size.radius;   // (v0.3.103: as wide as their build)
       const body = new HomeBody(name, actor, ch, vitals, walls, female, lab.layout, farmWalls, start);
       body.bellyFront = female ? bellyFrontOf(p.appearance.pregnant, p.appearance.belly) : 0.15;
       const mb = new HomeMindBody(body.hooks(actor, () => 'mixed'), lab.layout, lab.nav, lab.chairs);
@@ -254,7 +257,6 @@ export class HomesteadRun {
       if (saved?.minds[actor]) mind.load(saved.minds[actor]);
       const bubble = new ThoughtBubble(stage.ui);
       const life = new HomesteadLife(body, mind, mb, lab.layout, world);
-      void dressLook(ch, actor, p.appearance.extra as HomeLook | undefined);
       made.push({ id, name, body, mind, mb, bubble, life, cam: null });
       this.game.vitalsHud.training.attach(name, vitals);
     }
@@ -266,12 +268,17 @@ export class HomesteadRun {
         for (const o of made) {
           if (o === me || o.body.sitShare() > 0 || o.body.lieShare() > 0) continue;
           const passing = (o === this.playing && o.body.motion.speed > 0.2) || o.mb.going;
-          out.push({ x: o.body.motion.x, z: o.body.motion.z, apart: me === this.playing ? PLAYER_APART : PEOPLE_APART, yieldTo: o === this.playing, passing });
+          // (v0.3.103: kept apart by their builds' widths too)
+          const wider = me.body.ch.size.radius + o.body.ch.size.radius;
+          out.push({ x: o.body.motion.x, z: o.body.motion.z, apart: (me === this.playing ? PLAYER_APART : PEOPLE_APART) + wider, yieldTo: o === this.playing, passing });
         }
         return out;
       };
-      me.body.walls.belly = () => me.body.sitShare() <= 0 && me.body.bellyFront > BODY_RADIUS ? { ahead: me.body.bellyFront, yaw: me.body.yaw } : null;
+      me.body.walls.belly = () => me.body.sitShare() <= 0 && me.body.bellyFront > me.body.walls.radius ? { ahead: me.body.bellyFront, yaw: me.body.yaw } : null;
     }
+    // v0.3.103 ONE LOOK EVERYWHERE: a look changed anywhere (the 🎨 editor, Settings → My Characters) is theirs here too
+    this.offProfiles?.();
+    this.offProfiles = onProfilesSaved(() => this.followLooks());
     this.playing = made.find((m) => m.body.actor === (saved?.played ?? 'mary')) ?? made[0];
     this.playing.mind.setMode('manual');
 
@@ -473,54 +480,41 @@ export class HomesteadRun {
   }
 
   /**
-   * APPEARANCE (Trello 02.01; GDM v0.2.205's choices through its TOTL kit): for Aurora or Nathan, eyes, brows, skin and
-   * hair colour as swatches, the Sterling look, a random one, or as made. Kept in their profile (`appearance.extra`), live.
+   * 🎨 APPEARANCE (v0.3.103): the one editor (ui/appearanceEditor.ts, Settings → My Characters' own), opened over the
+   * Homestead on whoever is played. Each choice is kept in their profile; `followLooks` lays it on here.
    */
   private fillAppearance(panel: HTMLElement, row: (title: string, note: string, options: readonly [string, string][], now: string, pick: (v: string) => void) => void): void {
-    const c = this.looks;
-    const who = this.people.find((p) => p.id === this.lookWho) ?? this.people[0];
-    if (!c || !who) return;
-    const h = document.createElement('h3'); h.textContent = '🎨 Appearance'; panel.appendChild(h);
-    row('Who', '', this.people.map((p) => [p.id, p.name] as [string, string]), who.id, (v) => { this.lookWho = v as CharacterId; });
-    const look: HomeLook = { ...(this.lookOf(who) ?? {}) };
-    const keep = (next: HomeLook | undefined): void => {
-      const profiles = loadProfiles();
-      setAppearance(profiles, who.id, { extra: next ? { ...next } as Record<string, unknown> : undefined });
-      void dressLook(who.body.ch, who.body.actor, next);
-    };
-    const swatches = (title: string, note: string, list: readonly { key: string; name: string; colour: string }[], now: string | undefined, extra: readonly [string, string][], pick: (key: string) => void): void => {
-      const r = document.createElement('div'); r.className = 'hs-row';
-      const t = document.createElement('span'); t.textContent = title; r.appendChild(t);
-      const box = document.createElement('div'); box.className = 'hs-choices';
-      for (const [key, label] of extra) {
-        const b = document.createElement('button'); b.type = 'button'; b.textContent = label;
-        b.classList.toggle('is-on', (now ?? 'own') === key);
-        b.addEventListener('click', () => { pick(key); this.fillSettings(); });
-        box.appendChild(b);
-      }
-      for (const o of list) {
-        const b = document.createElement('button'); b.type = 'button'; b.className = 'hs-swatch'; b.title = o.name; b.setAttribute('aria-label', o.name);
-        b.style.background = o.colour;
-        b.classList.toggle('is-on', now === o.key);
-        b.addEventListener('click', () => { pick(o.key); this.fillSettings(); });
-        box.appendChild(b);
-      }
-      r.appendChild(box);
-      if (note) { const s = document.createElement('small'); s.textContent = note; r.appendChild(s); }
-      panel.appendChild(r);
-    };
-    const set = (k: 'eyes' | 'brows' | 'skin', v: string): void => { if (v === 'own') delete look[k]; else look[k] = v; keep(look); };
-    swatches('Eyes', '', c.eyes, look.eyes, [['own', 'As made']], (v) => set('eyes', v));
-    swatches('Skin', '', c.skin, look.skin, [['own', 'As made']], (v) => set('skin', v));
-    const male = who.body.actor === 'john';
-    swatches('Hair colour', male ? 'Nathan\'s model has no hair yet (it needs a hair export): his hair colour shows in his brows when they follow it.' : '',
-      c.hair, look.hair?.colour, [['own', 'As made']], (v) => { if (v === 'own') delete look.hair; else look.hair = { ...(look.hair ?? {}), colour: v }; keep(look); });
-    swatches('Brows', '', c.brows, look.brows, [['own', 'As made'], ['hair', 'Follow hair']], (v) => set('brows', v));
-    row('Looks', 'The Sterling look: both with medium-to-dark brown hair (Trello 02.01). Hair style, height, width and body shape need more export work.',
-      [['sterling', '⭐ Sterling'], ['random', '🎲 Random'], ['own', '↺ As made']], '', (v) => {
-        const next = v === 'sterling' ? { ...(male ? c.sterling.nathan : c.sterling.aurora) } : v === 'random' ? randomLook(c) : undefined;
-        keep(next);
+    row('🎨 Appearance', 'Hair, eyes, brows, skin, height, width and body shape: the same editor as Settings → My Characters, the same look everywhere.',
+      [['open', '🎨 Appearance']], '', () => this.openAppearance());
+    void panel;
+  }
+  /** The one appearance editor, over the Homestead, on whoever is played. */
+  openAppearance(): void {
+    this.closeEditor?.();
+    if (this.stage) this.stage.panel.hidden = true;
+    const first = (this.playing?.id ?? 'sterling-aurora') as CharacterId;
+    this.closeEditor = openAppearanceEditor(() => this.followLooks(), first, () => { this.closeEditor = null; });
+  }
+  /**
+   * Each one's look brought to their profile's: colours and hair laid on live; a new height, width or body shape makes
+   * their character again (put where the old one stood: HomeBody `swapCharacter`).
+   */
+  private followLooks(): void {
+    const lib = this.game.field.humans.library;
+    const profiles = loadProfiles();
+    for (const person of this.people) {
+      const a = appearanceOfProfile(profiles[person.id]), ch = person.body.ch;
+      if (ch.fitsBuild(a)) { if (JSON.stringify(a) !== JSON.stringify(ch.currentLook.appearance ?? null)) ch.setLook({ appearance: a }); continue; }
+      if (!lib) continue;
+      void import('../../characters/humanCharacter').then(({ HumanCharacter }) => {
+        if (!this.open || !this.people.includes(person) || !this.shadow) return;
+        const asset = lib.get(person.body.actor);
+        if (!asset) return;
+        const next = new HumanCharacter(asset, { ...person.body.ch.currentLook, appearance: a }, this.shadow);
+        person.body.walls.radius = BODY_RADIUS + next.size.radius;
+        person.body.swapCharacter(next);
       });
+    }
   }
   /** 🍊 or 🥬: the farm's crops, lights, sign and section names, the Sterlings' colours (a new palette remakes them). */
   private async setTeam(team: FarmTeam): Promise<void> {
@@ -528,20 +522,10 @@ export class HomesteadRun {
     this.team = team;
     this.farm?.setFaction(team);
     if (this.strategy?.on) this.strategy.heading = team === 'lettuce' ? 0 : Math.PI;
-    const palette = homeAccent(teamPalette(team === 'lettuce' ? TEAM.LETTUCE : TEAM.ORANGE));
-    const lib = this.game.field.humans.library;
-    for (const p of this.people) if (lib) await prepareLooks(lib.get(p.body.actor)!, palette, p.body.actor);
-    for (const p of this.people) {
-      const l = p.body.ch.currentLook;
-      p.body.ch.setLook({ ...l, palette });
-      void dressLook(p.body.ch, p.body.actor, this.lookOf(p));
-    }
+    const palette = teamPalette(team === 'lettuce' ? TEAM.LETTUCE : TEAM.ORANGE);
+    // (v0.3.103: their own material copies are made again from the new palette, their appearance laid on them)
+    for (const p of this.people) p.body.ch.setLook({ ...p.body.ch.currentLook, palette });
     this.save();
-  }
-
-  /** A character's appearance as kept in their profile (`appearance.extra`; none: as made). */
-  private lookOf(p: Person): HomeLook | undefined {
-    return loadProfiles()[p.id]?.appearance.extra as HomeLook | undefined;
   }
 
   // ---- each frame ----------------------------------------------------------------------------------------------------

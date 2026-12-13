@@ -67,11 +67,13 @@ function deviceFilesList(): Plugin {
   return {
     name: 'write-device-files',
     generateBundle(_options, bundle) {
-      const files: { path: string; rev: string; bytes: number; group: 'mary' | 'john' | 'live' }[] = [];
+      const files: { path: string; rev: string; bytes: number; group: 'mary' | 'john' | 'live' | 'hair' }[] = [];
       for (const [name, rev] of Object.entries(CHARACTER_FILES.rev))
         files.push({ path: `assets/characters/${name}`, rev, bytes: CHARACTER_FILES.size[name], group: groupOf(name) });
       for (const [name, rev] of Object.entries(CCBS_FILES.rev))
-        files.push({ path: `ccbs/${name}`, rev, bytes: CCBS_FILES.size[name], group: 'live' });
+        // (v0.3.103 the hairstyles' files: no match waits for them, each fetched and kept when first worn -- but Nathan's own
+        //  side part, worn by default, comes with John's files)
+        files.push({ path: `ccbs/${name}`, rev, bytes: CCBS_FILES.size[name], group: name.startsWith('models/hair/male/side-part') ? 'john' : name.startsWith('models/hair/') ? 'hair' : 'live' });
       for (const [name, out] of Object.entries(bundle)) {
         if (!LIVE_CODE.test(name)) continue;
         const body = out.type === 'chunk' ? out.code : out.source;

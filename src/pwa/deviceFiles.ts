@@ -28,7 +28,8 @@
 
 declare const __TOTL_CHARACTER_REV__: Record<string, string> | undefined;
 
-export type FileGroup = 'mary' | 'john' | 'live';
+/** (v0.3.103 'hair': the hairstyles' files, fetched when first worn: no match waits for them) */
+export type FileGroup = 'mary' | 'john' | 'live' | 'hair';
 export interface DeviceFile { path: string; rev: string; bytes: number; group: FileGroup }
 export interface KeptStatus { have: number; total: number; haveBytes: number; totalBytes: number; supported: boolean }
 
