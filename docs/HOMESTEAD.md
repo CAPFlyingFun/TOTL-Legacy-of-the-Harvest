@@ -78,7 +78,8 @@ visit), and the Test Battle after visits. Draws / triangles: living room 101 / 4
 
 ## Known limits
 
-- No live CCBS body in the Homestead (the GLB's belly and pregnancy targets only; no kicks or breathing there).
+- (v0.3.103: done) Aurora, pregnant, borrows the one live body in the Homestead (`run/homeLive.ts`, the match's FPS
+  safety net with it), and everyone breathes from their own vitals (`characters/live/skinBreath.ts`).
 - The minds' personalities are GDM's Mary and John profiles (`mind/profile.ts`), renamed.
 - The double bed is used from its east side only, so Nathan sleeps in the spare bed.
 - v0.3.103: the Homestead's controls are in TOTL's Edit HUD (Settings → ✥ Edit HUD), with their own layout per
@@ -125,6 +126,16 @@ visit), and the Test Battle after visits. Draws / triangles: living room 101 / 4
   (`live/shapeCache.ts`: the key only).
 - **Collisions** (no damage hitboxes): the arena's torso circle (`sim/bodies.ts bodyShapeFor(..., ch.size)`), the
   Homestead walker's walls (`HomeWalls.radius`) and people kept apart all grow or shrink with the build's shoulders.
+- **With the live body and breathing** (the look and live branches merged): each body mesh wears ONE chain of
+  materials, each shader chunk once: the palette's shared `body` → the character's own copy with the kit's colours
+  (`addAppearance`, wrapped once) → a breathing copy per breathing mesh (HD or live, and mid: `skinBreath.ts material`)
+  → Aurora's kick copy on the live skin (`liveSkin.ts kickMaterial`) → the dither fade's or first person's copy.
+  `humanCharacter.ts layBodyCopies` makes the breathing and kick copies, again on a palette change and after the kit's
+  first wrap (`refreshCopies`); program keys stack (`…|totl-appearance-v1|breath|livekick3`). The kit never wraps a
+  breathing or kick copy (`SHARED_OF`: the material under it). All of a character's copies are disposed with it.
+  The breath width table is keyed by build too (a rebuilt tall Nathan is measured again), the live session never copies
+  one build's shape onto another (`liveSession.ts next`), and a Homestead rebuild hands Aurora's live body to her new
+  character (`homesteadRun.ts followLooks`: HomeLive closed and borrowed again, her kept shape the new build's).
 - **Checked**: tall Nathan (+10 cm) sitting at a dining chair and lying on a bed; first-person camera exactly at his eyes
   (arena and Homestead); the same look in the arena, the Homestead and on all three models (screenshots of v0.3.103).
 

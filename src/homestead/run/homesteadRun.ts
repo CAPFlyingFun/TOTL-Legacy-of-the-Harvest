@@ -58,6 +58,8 @@ import { BODY_RADIUS, PEOPLE_APART, PLAYER_APART } from '../world/home/homeBlock
 import { HomesteadLife } from './homesteadLife';
 import { HomeBody, totlFacing } from './homeBody';
 import { HomeCamera } from './homeCamera';
+import { HomeLive } from './homeLive';
+import { LIVE_CHARACTER } from '../../render/humanUnits';
 import { HomesteadStage } from './stage';
 import { readHomestead, writeHomestead, type FarmTeam, type HomesteadSave } from './homesteadSave';
 
@@ -112,6 +114,8 @@ export class HomesteadRun {
   private clock = new GameClock(8, NORMAL_SPEED);
   // the people
   private people: Person[] = [];
+  /** v0.3.103 Aurora's live body, borrowed from the one opened at launch (homeLive.ts); null when she isn't pregnant */
+  private live: HomeLive | null = null;
   private playing: Person | null = null;
   private world: HomeWorld | null = null;
   private society: Society | null = null;
@@ -238,8 +242,10 @@ export class HomesteadRun {
     const { HumanLibrary } = await import('../../characters/library');
     const { HumanCharacter } = await import('../../characters/humanCharacter');
     const lib: HumanLibrary = (this.game.field.humans.library ??= new HumanLibrary(base));
-    await Promise.all([lib.load('mary'), lib.load('john')]);
     const profiles = loadProfiles();
+    // (v0.3.103 the player family's woman is the live one, as in a match: drawn as the live version when pregnant)
+    const liveOf = (id: CharacterId): boolean => id === LIVE_CHARACTER && (profiles[id] ?? PROFILE_DEFAULTS[id]).base === 'female' && !!(profiles[id] ?? PROFILE_DEFAULTS[id]).appearance.pregnant;
+    await Promise.all([lib.load('mary'), lib.load('john'), ...(liveOf(LIVE_CHARACTER) ? [lib.load('mary', true)] : [])]);
     // (v0.3.103: the team's own palette, as the arena's: each character's appearance is on its own materials,
     //  characters/appearance/characterLook.ts)
     const palette = teamPalette(this.team === 'lettuce' ? TEAM.LETTUCE : TEAM.ORANGE);
@@ -252,8 +258,10 @@ export class HomesteadRun {
     for (const [id, actor, gdmProfile] of [['sterling-aurora', 'mary', MARY_PROFILE], ['sterling-nathan', 'john', JOHN_PROFILE]] as const) {
       const p = profiles[id] ?? PROFILE_DEFAULTS[id];
       const female = p.base === 'female';
-      // (v0.3.103: the profile's appearance, the same one the arena reads)
-      const ch: HumanCharacter = new HumanCharacter(lib.get(actor)!, { palette, pregnant: female && p.appearance.pregnant, belly: female ? p.appearance.belly : 0, weapon: 'rapidGun', appearance: appearanceOfProfile(p) }, shadow);
+      // (v0.3.103: the profile's appearance, the same one the arena reads; Aurora pregnant on the live version)
+      const asset = lib.get(actor, liveOf(id))!;
+      const ch: HumanCharacter = new HumanCharacter(asset, { palette, pregnant: female && p.appearance.pregnant, belly: female ? p.appearance.belly : 0, weapon: 'rapidGun', appearance: appearanceOfProfile(p) }, shadow);
+      if (ch.liveSkin) this.live = new HomeLive(renderer, ch, p.appearance.belly, p.appearance.pregnant);
       ch.bodyContact = true;
       chars.add(ch.root);
       const name = firstName(p);
@@ -340,6 +348,7 @@ export class HomesteadRun {
 
   /** Lets go of everything made for this visit (the characters' models stay in the arena's library). */
   private disposeAll(): void {
+    this.live?.close(); this.live = null;   // (v0.3.103: her live body given back, never left borrowed)
     for (const p of this.people) { p.bubble.hide(); p.life.dispose(); p.body.dispose(); }
     this.stage?.ui.querySelectorAll('.gd-thought').forEach((e) => e.remove());
     this.people = []; this.playing = null; this.world = null; this.society = null;
@@ -552,11 +561,17 @@ export class HomesteadRun {
       if (!lib) continue;
       void import('../../characters/humanCharacter').then(({ HumanCharacter }) => {
         if (!this.open || !this.people.includes(person) || !this.shadow) return;
-        const asset = lib.get(person.body.actor);
+        // (her live version again if she was drawn on it: the live body follows her into her new build)
+        const old = person.body.ch, wasLive = !!old.liveSkin;
+        const asset = lib.get(person.body.actor, wasLive);
         if (!asset) return;
-        const next = new HumanCharacter(asset, { ...person.body.ch.currentLook, appearance: a }, this.shadow);
+        const next = new HumanCharacter(asset, { ...old.currentLook, appearance: a }, this.shadow);
         person.body.walls.radius = BODY_RADIUS + next.size.radius;
+        // (v0.3.103 merge: her live body let go by the old character before it is disposed, borrowed again for the new one,
+        //  its kept shape the new build's: homeLive.ts)
+        if (this.live && this.live.ch === old) { this.live.close(); this.live = null; }
         person.body.swapCharacter(next);
+        if (next.liveSkin) this.live = new HomeLive(this.game.field.renderer, next, next.currentLook.belly, next.currentLook.pregnant);
       });
     }
   }
@@ -596,6 +611,8 @@ export class HomesteadRun {
   private step(dt: number): void {
     const stage = this.stage!, cam = this.cam!, lab = this.lab!, farm = this.farm!, me = this.playing!, strategy = this.strategy!;
     const input = stage.takeInput();
+    // v0.3.103 her live body stepped before she is drawn (the match's FPS safety net with it)
+    this.live?.step(dt);
     // THE CLOCK AND THE SKY (GDM main.ts `stepSky`): the sun by day, the moon by night; Team Lettuce's compass turned
     this.clock.advance(dt);
     environmentAt(this.env, this.clock.hour, 'clear', true, 0);
@@ -733,6 +750,7 @@ export class HomesteadRun {
     stage.setReadout(this.showReadout ? [
       `${this.stats.fps.toFixed(0)} fps · ${this.stats.frameMs.toFixed(1)} ms · ${this.stats.draws} draws · ${Math.round(this.stats.tris / 1000)}K`,
       `${this.clock.text} · ${this.team} · ${me.name} ${body.motion.x.toFixed(1)}, ${body.motion.z.toFixed(1)}`,
+      this.live ? this.live.text : 'live: none (Aurora not pregnant)',
     ] : null);
   }
 

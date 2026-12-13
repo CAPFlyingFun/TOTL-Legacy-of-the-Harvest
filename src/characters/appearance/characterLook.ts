@@ -17,6 +17,7 @@ import { browFromHair } from '@ccbs/sarahlab/hairColours';
 import { characterUrl } from '../../pwa/deviceFiles';
 import { addAppearance, addHairColour, loadAppearanceKit, type AppearanceKit } from './totlAppearance';
 import { appearanceColours, type Appearance } from './appearance';
+import { SHARED_OF } from '../live/skinBreath';
 
 const kits = new Map<'mary' | 'john', Promise<AppearanceKit | null>>();
 
@@ -58,6 +59,12 @@ export async function dressMaterials(body: 'mary' | 'john', a: Appearance, mater
   let wrapped = false;
   const male = body === 'john';
   const face = appearanceColours(a, male, browFromHair);
+  // (v0.3.103, ported from the live branch's homeAppearance.ts dressLook: a body's own BREATHING or KICK copy is never
+  //  wrapped itself -- its shader already calls the material it was made from, so wrapping the copy too would add the
+  //  kit's lines twice; the material under it is wrapped, and the copies are made again over it: humanCharacter.ts
+  //  refreshCopies / layBodyCopies)
+  const source = (m: THREE.Material | null): THREE.Material | null => (m ? SHARED_OF.get(m) ?? m : null);
+  materials = { body: source(materials.body), hair: source(materials.hair) };
   if (materials.body) {
     let w = wraps.get(materials.body);
     if (!w) { w = addAppearance(materials.body as THREE.MeshStandardMaterial, kit) as { set(c: unknown): void }; wraps.set(materials.body, w); wrapped = true; }

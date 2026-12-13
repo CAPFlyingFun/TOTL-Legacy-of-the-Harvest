@@ -128,8 +128,11 @@ export class Battlefield {
     this.humans.renderer = this.renderer;   // v0.3.56: the live body compiles its (never drawn) materials with it
     // v0.3.78 (Joshua): her live body opened at launch (when you play a pregnant woman), kept for every match
     setTimeout(() => {
-      void Promise.all([import('../characters/humanSettings'), import('../characters/live/liveSession')]).then(([hs, ls]) => {
+      void Promise.all([import('../characters/humanSettings'), import('../characters/live/liveSession'), import('../characters/profiles')]).then(([hs, ls, pr]) => {
         const h = hs.loadHumanSettings(), me = h.player;
+        // (v0.3.103: the live one is the player family's woman, Aurora, in matches and the Homestead alike)
+        const aurora = pr.loadProfiles()['sterling-aurora'].appearance;
+        if (aurora.pregnant) return ls.warmLiveBody(this.renderer, aurora.belly, true);
         if (h.on && hs.HAS_BELLY[me.character] && me.pregnant) return ls.warmLiveBody(this.renderer, me.belly, true);
       }).catch(() => { /* (the match opens it) */ });
     }, 1500);
