@@ -82,6 +82,8 @@ export class HomeBody {
   ground = 0;
   /** asleep (their mind's sleep): the body breathes as asleep */
   asleep = false;
+  /** the way their mind holds them square now (homeMindBody.ts `holdYaw`): the seat's way as they sit down */
+  holdHint: number | null = null;
 
   // ---- sitting
   private sitAsk = 0;            // seconds of sitting still asked for (GDM `sitFor`)
@@ -183,7 +185,8 @@ export class HomeBody {
   /** Down onto the seat behind her: which seat (for its height), the way she faces, where she stood. */
   private beginSit(): void {
     this.standAt = { x: this.motion.x, z: this.motion.z };
-    this.sitYaw = this.facing();
+    // (the seat's own way, as their mind holds them for it; else the way they face)
+    this.sitYaw = this.holdHint ?? this.facing();
     // (the seat behind her: the nearest seat-like thing to where her hips will be)
     const back = { x: this.motion.x - Math.sin(this.sitYaw) * SEAT_BACK, z: this.motion.z - Math.cos(this.sitYaw) * SEAT_BACK };
     let best: SmartObject | null = null, far = 1.2;

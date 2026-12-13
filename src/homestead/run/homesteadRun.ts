@@ -63,6 +63,8 @@ const SAVE_EVERY = 20;
 const LOCK = { startSeconds: 1.5, stuckSpeed: 0.3, stuckSeconds: 0.8 } as const;
 /** GDM v0.2.207: a tap on someone reaches this far round their body line, metres, and never less than this many pixels. */
 const TAP_BODY_HALF = 0.3, TAP_REACH_PX = 28;
+/** The longest a frame counts for, seconds (test pages: `?hs_step=`). */
+const STEP_MOST = (() => { const v = Number(new URLSearchParams(location.search).get('hs_step')); return v > 0 && v <= 0.5 ? v : 0.1; })();
 
 /** One of the two at home: their body, their mind and their thoughts. */
 interface Person {
@@ -413,6 +415,10 @@ export class HomesteadRun {
     else if (k === 'r') this.showReadout = !this.showReadout;
   }
   private thoughtKey = false;
+  /** first person, doing what they asked: the player has dragged the view (it no longer follows their look) */
+  private viewFreed = false;
+  /** first person was left for third while they lie down (back to first once they are up) */
+  private thirdForLying = false;
 
   // ---- the Homestead's settings --------------------------------------------------------------------------------------
 
@@ -466,7 +472,9 @@ export class HomesteadRun {
   private frame(now: number): void {
     if (!this.open) return;
     this.raf = requestAnimationFrame((t) => this.frame(t));
-    const realDt = Math.min(0.1, Math.max(0, (now - this.last) / 1000));
+    // (a frame counts for at most a tenth of a second: a stall is not a jump; test pages may allow more, `?hs_step=0.25`,
+    //  as GDM's `?step_max=`: a software browser at 2 frames a second then plays at about real time)
+    const realDt = Math.min(STEP_MOST, Math.max(0, (now - this.last) / 1000));
     this.last = now;
     if (document.hidden) return;
     const t0 = performance.now();
@@ -522,7 +530,19 @@ export class HomesteadRun {
     if (me.mind.asked || mb.walkTo || down) {
       // (doing what they asked: their mind walks them, as it walks the one not played)
       this.walkByMind(me, dt);
+      // FIRST PERSON, THE VIEW EASES TO WHERE THEIR BODY LOOKS (GDM main.ts ASKED_VIEW_SECONDS, v0.2.181) until the
+      // player drags it, which frees it until the action is done; lying down, third person (GDM: "lying is not for
+      // first person yet"), back to first once they are up
+      if (input.dragX || input.dragY) this.viewFreed = true;
+      if (cam.mode === 'first' && !this.viewFreed && !strategy.on) {
+        const k = 1 - Math.exp(-dt / 0.35), want = body.look ?? body.yaw;
+        cam.yaw += Math.atan2(Math.sin(want - cam.yaw), Math.cos(want - cam.yaw)) * k;
+        cam.pitch += ((body.sitShare() > 0 ? 0.2 : 0.3) - cam.pitch) * k;
+      }
+      if (body.lieShare() > 0 && cam.mode === 'first') { cam.mode = 'third'; this.thirdForLying = true; stage.viewButton.textContent = '3rd'; }
     } else {
+      this.viewFreed = false;
+      if (this.thirdForLying && body.lieShare() <= 0 && body.sitShare() <= 0) { this.thirdForLying = false; cam.mode = 'first'; stage.viewButton.textContent = '1st'; }
       body.pace.step(dt, pushLen, body.vitals.reading);
       body.motion.update(dt, push.x, -push.y, cam.yaw, body.pace.speed);
       // the lock lets go on a wall (GDM main.ts LOCK_*)
@@ -539,8 +559,10 @@ export class HomesteadRun {
     }
     stick.setPace(body.pace.name, body.pace.ring);
     body.firstPerson = cam.mode === 'first' && !strategy.on;
-    if (body.firstPerson && !down) { body.look = cam.yaw; body.lookDown = cam.pitch * 180 / Math.PI; }
-    else body.lookDown = 0;
+    // (first person, walking by the stick: their head and body look where the camera looks)
+    const byStick = !(me.mind.asked || mb.walkTo || down);
+    if (body.firstPerson && byStick) body.look = cam.yaw;
+    body.lookDown = body.firstPerson && !down ? cam.pitch * 180 / Math.PI : 0;
 
     // THE OTHER(S): their mind decides; their body walks, sits, lies
     for (const o of others) {
@@ -611,6 +633,7 @@ export class HomesteadRun {
   /** Their mind's walk (homeMindBody.ts `walkTo`), at a walk or the chair's pace; their facing as their mind holds it. */
   private walkByMind(p: Person, dt: number): void {
     const b = p.body, mb = p.mb, m = b.motion;
+    b.holdHint = mb.holdYaw;
     b.pace.ceiling = 1;
     b.pace.step(dt, 0, b.vitals.reading);
     const to = mb.walkTo;
@@ -622,10 +645,13 @@ export class HomesteadRun {
       b.look = null;
     } else {
       m.update(dt, 0, 0, b.yaw, 0);
-      if (mb.holdYaw !== null) b.yaw = mb.holdYaw;
-      // (looking at what they are doing, or where their mind looks)
-      const thing = p.mind.thing;
-      b.look = mb.lookYaw ?? (thing && !down ? Math.atan2(thing.at.x - m.x, thing.at.z - m.z) : null);
+      // (held square -- their back to a seat to sit, facing the sink: TOTL's body turns as one, head first, so the hold
+      //  wins over a look; otherwise looking at what they are doing, or where their mind looks)
+      if (mb.holdYaw !== null) { b.yaw = mb.holdYaw; b.look = null; }
+      else {
+        const thing = p.mind.thing;
+        b.look = mb.lookYaw ?? (thing && !down ? Math.atan2(thing.at.x - m.x, thing.at.z - m.z) : null);
+      }
     }
     if (!down) m.nudge();
   }

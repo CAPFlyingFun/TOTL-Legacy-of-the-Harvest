@@ -850,8 +850,10 @@ export class HumanCharacter {
     this.bands.step(dt, { view: this.view, look: this.aimShown, move: move === null ? null : want.legs, smooth: this.view === 'third' });
     // (the shooter's bladed stance: standing, her feet turned a little with her chest; moving, her legs go her way)
     this.standW += ((move === null ? 1 : 0) - this.standW) * (1 - Math.exp(-6 * dt));
-    this.legsShown = wrapAngle(this.bands.feet + BLADE * BLADE_FEET * this.standW);
-    const chestYaw = this.bands.shoulders + BLADE;
+    // (TOTL Homestead: unarmed, no shooter's blade -- she stands square to where she faces)
+    const blade = f.unarmed ? 0 : BLADE;
+    this.legsShown = wrapAngle(this.bands.feet + blade * BLADE_FEET * this.standW);
+    const chestYaw = this.bands.shoulders + blade;
     const spineInc = clampA(wrapAngle(this.bands.belly - this.legsShown), 0.8);
     const chestInc = clampA(wrapAngle(chestYaw - (this.legsShown + spineInc)), 0.8);
     const headInc = clampA(wrapAngle(this.bands.head - (this.legsShown + spineInc + chestInc)), 1.3);

@@ -611,7 +611,8 @@ const sleep: ActivityDef = {
     const bed = ch.pick!, h = c.profile.habits;
     let slept = 0;
     // (in their own bed, their BELT AND GUNS off onto their nightstand first, and on again once up: home life)
-    const stand = bed.object.type === 'bed' && bed.slot.owner === c.id ? pickSlot(c, ['nightstand'], { filter: (_o, s) => s.owner === c.id }) : null;
+    // (TOTL Homestead: only a body that wears a belt -- `wearing` says so -- goes to its nightstand; TOTL's has none)
+    const stand = bed.object.type === 'bed' && bed.slot.owner === c.id && c.body.wearing?.() !== undefined ? pickSlot(c, ['nightstand'], { filter: (_o, s) => s.owner === c.id }) : null;
     return [
       { kind: 'reserve', pick: bed },
       ...(stand ? gearSteps(stand, 'gearOff') : []),
