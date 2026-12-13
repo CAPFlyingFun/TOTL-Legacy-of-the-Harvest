@@ -1,0 +1,505 @@
+{
+  "revision": "B-materials-1",
+  "purpose": "Original procedural starter textures and Three.js material recipes; not finished meshes or UV atlases. Geometry remains unchanged.",
+  "units": "meters",
+  "textures": {
+    "resolution": [
+      512,
+      512
+    ],
+    "wrap": "RepeatWrapping",
+    "normalConvention": "OpenGL (+Y), standard Three.js tangent space",
+    "colorSpace": "albedo sRGB; normals linear/no color space",
+    "note": "Set repeat from UV physical size / tileSize_m; clone texture only when a separate transform is needed. No baked shadows."
+  },
+  "materials": {
+    "pearl_panel": {
+      "name": "Pearl ceramic panel",
+      "type": "MeshStandardMaterial",
+      "color": "#ffffff",
+      "map": "textures/pearl_panel_basecolor.webp",
+      "normalMap": "textures/pearl_panel_normal.png",
+      "normalScale": [
+        0.2,
+        0.2
+      ],
+      "roughness": 0.38,
+      "metalness": 0.08,
+      "tileSize_m": [
+        1,
+        1
+      ],
+      "baseColorSpace": "SRGBColorSpace",
+      "normalColorSpace": "NoColorSpace"
+    },
+    "champagne_brushed": {
+      "name": "Champagne brushed alloy",
+      "type": "MeshStandardMaterial",
+      "color": "#ffffff",
+      "map": "textures/champagne_brushed_basecolor.webp",
+      "normalMap": "textures/champagne_brushed_normal.png",
+      "normalScale": [
+        0.25,
+        0.25
+      ],
+      "roughness": 0.34,
+      "metalness": 0.72,
+      "tileSize_m": [
+        0.6,
+        0.6
+      ],
+      "baseColorSpace": "SRGBColorSpace",
+      "normalColorSpace": "NoColorSpace"
+    },
+    "graphite_brushed": {
+      "name": "Graphite alloy",
+      "type": "MeshStandardMaterial",
+      "color": "#ffffff",
+      "map": "textures/graphite_brushed_basecolor.webp",
+      "normalMap": "textures/graphite_brushed_normal.png",
+      "normalScale": [
+        0.25,
+        0.25
+      ],
+      "roughness": 0.43,
+      "metalness": 0.68,
+      "tileSize_m": [
+        1,
+        1
+      ],
+      "baseColorSpace": "SRGBColorSpace",
+      "normalColorSpace": "NoColorSpace"
+    },
+    "stone_tile": {
+      "name": "Warm porcelain floor",
+      "type": "MeshStandardMaterial",
+      "color": "#ffffff",
+      "map": "textures/stone_tile_basecolor.webp",
+      "normalMap": "textures/stone_tile_normal.png",
+      "normalScale": [
+        0.42,
+        0.42
+      ],
+      "roughness": 0.31,
+      "metalness": 0.03,
+      "tileSize_m": [
+        1.2,
+        1.2
+      ],
+      "baseColorSpace": "SRGBColorSpace",
+      "normalColorSpace": "NoColorSpace"
+    },
+    "wood": {
+      "name": "Warm walnut veneer",
+      "type": "MeshStandardMaterial",
+      "color": "#ffffff",
+      "map": "textures/wood_basecolor.webp",
+      "normalMap": "textures/wood_normal.png",
+      "normalScale": [
+        0.35,
+        0.35
+      ],
+      "roughness": 0.49,
+      "metalness": 0,
+      "tileSize_m": [
+        0.8,
+        1.2
+      ],
+      "baseColorSpace": "SRGBColorSpace",
+      "normalColorSpace": "NoColorSpace"
+    },
+    "cream_weave": {
+      "name": "Cream upholstery",
+      "type": "MeshStandardMaterial",
+      "color": "#ffffff",
+      "map": "textures/cream_weave_basecolor.webp",
+      "normalMap": "textures/cream_weave_normal.png",
+      "normalScale": [
+        0.42,
+        0.42
+      ],
+      "roughness": 0.85,
+      "metalness": 0,
+      "tileSize_m": [
+        0.22,
+        0.22
+      ],
+      "baseColorSpace": "SRGBColorSpace",
+      "normalColorSpace": "NoColorSpace"
+    },
+    "orange_weave": {
+      "name": "Harvest orange upholstery",
+      "type": "MeshStandardMaterial",
+      "color": "#ffffff",
+      "map": "textures/orange_weave_basecolor.webp",
+      "normalMap": "textures/orange_weave_normal.png",
+      "normalScale": [
+        0.42,
+        0.42
+      ],
+      "roughness": 0.85,
+      "metalness": 0,
+      "tileSize_m": [
+        0.22,
+        0.22
+      ],
+      "baseColorSpace": "SRGBColorSpace",
+      "normalColorSpace": "NoColorSpace"
+    },
+    "green_weave": {
+      "name": "Lettuce green textile",
+      "type": "MeshStandardMaterial",
+      "color": "#ffffff",
+      "map": "textures/green_weave_basecolor.webp",
+      "normalMap": "textures/green_weave_normal.png",
+      "normalScale": [
+        0.42,
+        0.42
+      ],
+      "roughness": 0.85,
+      "metalness": 0,
+      "tileSize_m": [
+        0.22,
+        0.22
+      ],
+      "baseColorSpace": "SRGBColorSpace",
+      "normalColorSpace": "NoColorSpace"
+    },
+    "rug": {
+      "name": "Warm woven rug",
+      "type": "MeshStandardMaterial",
+      "color": "#ffffff",
+      "map": "textures/rug_basecolor.webp",
+      "normalMap": "textures/rug_normal.png",
+      "normalScale": [
+        0.5,
+        0.5
+      ],
+      "roughness": 0.95,
+      "metalness": 0,
+      "tileSize_m": [
+        0.4,
+        0.4
+      ],
+      "baseColorSpace": "SRGBColorSpace",
+      "normalColorSpace": "NoColorSpace"
+    },
+    "bath_tile": {
+      "name": "Bathroom ceramic",
+      "type": "MeshStandardMaterial",
+      "color": "#ffffff",
+      "map": "textures/bath_tile_basecolor.webp",
+      "normalMap": "textures/bath_tile_normal.png",
+      "normalScale": [
+        0.35,
+        0.35
+      ],
+      "roughness": 0.4,
+      "metalness": 0.02,
+      "tileSize_m": [
+        1.2,
+        1.2
+      ],
+      "baseColorSpace": "SRGBColorSpace",
+      "normalColorSpace": "NoColorSpace"
+    },
+    "porch_paver": {
+      "name": "Exterior nonslip stone",
+      "type": "MeshStandardMaterial",
+      "color": "#ffffff",
+      "map": "textures/porch_paver_basecolor.webp",
+      "normalMap": "textures/porch_paver_normal.png",
+      "normalScale": [
+        0.5,
+        0.5
+      ],
+      "roughness": 0.83,
+      "metalness": 0,
+      "tileSize_m": [
+        1.2,
+        1.2
+      ],
+      "baseColorSpace": "SRGBColorSpace",
+      "normalColorSpace": "NoColorSpace"
+    },
+    "glass": {
+      "name": "Panoramic glazing",
+      "type": "MeshStandardMaterial",
+      "color": "#c0ebf2",
+      "roughness": 0.15,
+      "metalness": 0,
+      "transparent": true,
+      "opacity": 0.25,
+      "depthWrite": false
+    },
+    "neon_orange": {
+      "name": "Orange accent light",
+      "type": "MeshStandardMaterial",
+      "color": "#ffad45",
+      "roughness": 0.38,
+      "metalness": 0.05,
+      "emissive": "#ff841d",
+      "emissiveIntensity": 2.0
+    },
+    "neon_cyan": {
+      "name": "Cyan accent light",
+      "type": "MeshStandardMaterial",
+      "color": "#76f1ff",
+      "roughness": 0.38,
+      "metalness": 0.05,
+      "emissive": "#16c9ef",
+      "emissiveIntensity": 2.0
+    },
+    "neon_green": {
+      "name": "Green status light",
+      "type": "MeshStandardMaterial",
+      "color": "#99e975",
+      "roughness": 0.4,
+      "metalness": 0.05,
+      "emissive": "#6ad538",
+      "emissiveIntensity": 1.5
+    },
+    "screen": {
+      "name": "Inactive terminal glass",
+      "type": "MeshStandardMaterial",
+      "color": "#0b2637",
+      "roughness": 0.21,
+      "metalness": 0.25
+    },
+    "sanitary": {
+      "name": "White sanitary ceramic",
+      "type": "MeshStandardMaterial",
+      "color": "#e9e7df",
+      "roughness": 0.2,
+      "metalness": 0.03
+    },
+    "rubber": {
+      "name": "Dark rubber seals",
+      "type": "MeshStandardMaterial",
+      "color": "#20272c",
+      "roughness": 0.88,
+      "metalness": 0
+    },
+    "linen": {
+      "name": "Ivory bed linen",
+      "type": "MeshStandardMaterial",
+      "color": "#eee4d3",
+      "roughness": 0.88,
+      "metalness": 0
+    },
+    "ceiling_diffuser": {
+      "name": "Warm ceiling diffuser",
+      "type": "MeshStandardMaterial",
+      "color": "#fff0cb",
+      "roughness": 0.4,
+      "metalness": 0,
+      "emissive": "#ffda92",
+      "emissiveIntensity": 1.1
+    }
+  },
+  "architecture": {
+    "outside_wall": "pearl_panel",
+    "inside_wall": "pearl_panel",
+    "structural_frame": "champagne_brushed",
+    "roof": "graphite_brushed",
+    "standard_ceiling": "pearl_panel",
+    "ceiling_diffuser": "ceiling_diffuser",
+    "floor": "stone_tile",
+    "bathroom_floor": "bath_tile",
+    "bathroom_wall": "bath_tile",
+    "porch": "porch_paver",
+    "window_glazing": "glass",
+    "window_frame": "champagne_brushed",
+    "door_panel": "pearl_panel",
+    "door_frame": "champagne_brushed",
+    "door_seal": "rubber",
+    "primary_trim": "neon_orange",
+    "secondary_trim": "neon_cyan",
+    "status_trim": "neon_green",
+    "living_room_rug": "rug"
+  },
+  "furniture_by_geometry_id": {
+    "bed_primary": {
+      "body": "pearl_panel",
+      "trim": "champagne_brushed",
+      "frame": "champagne_brushed",
+      "linen": "linen",
+      "blanket": "orange_weave",
+      "headboard": "cream_weave",
+      "accent": "neon_orange"
+    },
+    "wardrobe_primary": {
+      "body": "pearl_panel",
+      "trim": "champagne_brushed",
+      "front": "wood",
+      "accent": "neon_orange"
+    },
+    "nightstand": {
+      "body": "pearl_panel",
+      "trim": "champagne_brushed",
+      "top": "wood",
+      "base": "champagne_brushed"
+    },
+    "shower": {
+      "body": "sanitary",
+      "trim": "champagne_brushed",
+      "glazing": "glass",
+      "accent": "neon_cyan"
+    },
+    "toilet": {
+      "body": "sanitary",
+      "trim": "champagne_brushed"
+    },
+    "vanity": {
+      "body": "sanitary",
+      "trim": "champagne_brushed"
+    },
+    "bed_spare": {
+      "body": "pearl_panel",
+      "trim": "champagne_brushed",
+      "frame": "champagne_brushed",
+      "linen": "linen",
+      "blanket": "orange_weave",
+      "headboard": "cream_weave",
+      "accent": "neon_orange"
+    },
+    "spare_storage": {
+      "body": "pearl_panel",
+      "trim": "champagne_brushed",
+      "front": "wood",
+      "accent": "neon_orange"
+    },
+    "utility_1": {
+      "body": "pearl_panel",
+      "trim": "champagne_brushed",
+      "panel": "graphite_brushed",
+      "screen": "screen",
+      "accent": "neon_cyan"
+    },
+    "utility_2": {
+      "body": "pearl_panel",
+      "trim": "champagne_brushed",
+      "panel": "graphite_brushed",
+      "screen": "screen",
+      "accent": "neon_cyan"
+    },
+    "utility_3": {
+      "body": "pearl_panel",
+      "trim": "champagne_brushed",
+      "panel": "graphite_brushed",
+      "screen": "screen",
+      "accent": "neon_cyan"
+    },
+    "desk": {
+      "body": "pearl_panel",
+      "trim": "champagne_brushed",
+      "top": "wood",
+      "screen": "screen",
+      "accent": "neon_cyan"
+    },
+    "office_chair": {
+      "body": "pearl_panel",
+      "trim": "champagne_brushed",
+      "seat": "cream_weave",
+      "legs": "champagne_brushed"
+    },
+    "office_storage": {
+      "body": "pearl_panel",
+      "trim": "champagne_brushed",
+      "front": "wood",
+      "accent": "neon_orange"
+    },
+    "sofa": {
+      "body": "pearl_panel",
+      "trim": "champagne_brushed",
+      "upholstery": "cream_weave",
+      "cushions": [
+        "orange_weave",
+        "green_weave"
+      ],
+      "base": "champagne_brushed",
+      "accent": "neon_cyan"
+    },
+    "coffee": {
+      "body": "pearl_panel",
+      "trim": "champagne_brushed",
+      "top": "wood",
+      "base": "champagne_brushed"
+    },
+    "media": {
+      "body": "pearl_panel",
+      "trim": "champagne_brushed",
+      "front": "wood",
+      "accent": "neon_orange"
+    },
+    "kitchen_n": {
+      "body": "pearl_panel",
+      "trim": "champagne_brushed",
+      "countertop": "stone_tile",
+      "cabinet": "wood",
+      "accent": "neon_orange"
+    },
+    "kitchen_e": {
+      "body": "pearl_panel",
+      "trim": "champagne_brushed",
+      "countertop": "stone_tile",
+      "cabinet": "wood",
+      "accent": "neon_orange"
+    },
+    "island": {
+      "body": "pearl_panel",
+      "trim": "champagne_brushed",
+      "countertop": "stone_tile",
+      "cabinet": "wood",
+      "accent": "neon_orange"
+    },
+    "stool_1": {
+      "body": "pearl_panel",
+      "trim": "champagne_brushed",
+      "seat": "orange_weave",
+      "legs": "champagne_brushed"
+    },
+    "stool_2": {
+      "body": "pearl_panel",
+      "trim": "champagne_brushed",
+      "seat": "orange_weave",
+      "legs": "champagne_brushed"
+    },
+    "stool_3": {
+      "body": "pearl_panel",
+      "trim": "champagne_brushed",
+      "seat": "orange_weave",
+      "legs": "champagne_brushed"
+    },
+    "dining": {
+      "body": "pearl_panel",
+      "trim": "champagne_brushed",
+      "top": "wood",
+      "base": "champagne_brushed"
+    },
+    "dining_chair_1": {
+      "body": "pearl_panel",
+      "trim": "champagne_brushed",
+      "seat": "cream_weave",
+      "legs": "champagne_brushed"
+    },
+    "dining_chair_2": {
+      "body": "pearl_panel",
+      "trim": "champagne_brushed",
+      "seat": "cream_weave",
+      "legs": "champagne_brushed"
+    },
+    "dining_chair_3": {
+      "body": "pearl_panel",
+      "trim": "champagne_brushed",
+      "seat": "cream_weave",
+      "legs": "champagne_brushed"
+    },
+    "dining_chair_4": {
+      "body": "pearl_panel",
+      "trim": "champagne_brushed",
+      "seat": "cream_weave",
+      "legs": "champagne_brushed"
+    }
+  }
+}

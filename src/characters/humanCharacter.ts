@@ -95,6 +95,17 @@ export interface HumanFrame {
   readonly winded?: number;
   /** v0.3.100 SQUATTING ON PURPOSE (GDM `heroine.squatFor`: the bathroom, where there is no toilet): down into the squat */
   readonly squat?: boolean;
+  /**
+   * TOTL HOMESTEAD (GDM agent, 2026-12-13): at home she carries no weapon -- it is not drawn, and her hands are left to
+   * the clip (and to `after`). Unset: armed, as in a match.
+   */
+  readonly unarmed?: boolean;
+  /**
+   * TOTL HOMESTEAD (GDM agent, 2026-12-13): laid on LAST, after every pose of hers (her head held steady included) and
+   * before her middle and far models copy her bones -- the Homestead's own poses (lying in bed, her hands on her thighs,
+   * a glass to her mouth: src/homestead/body/). Unset: nothing.
+   */
+  readonly after?: (body: HumanCharacter) => void;
 }
 
 /** The character's look and body, each its own setting (Joshua, 2026-12-09: pregnancy is NOT the belly slider). */
@@ -419,6 +430,10 @@ export class HumanCharacter {
   }
   /** v0.3.53: the way her feet face (game angle), for the side and cinematic cameras */
   get facing(): number { return this.legsShown ?? 0; }
+  /** TOTL HOMESTEAD (GDM agent): one of her bones by its export name (hips, spine2, upperArm_L...), for a pose laid on in `after` */
+  bone(name: string): THREE.Bone | undefined { return this.bones.get(name); }
+  /** TOTL HOMESTEAD (GDM agent): how her palm and fingers lie in her hand bone (library.ts HandRest), for a hand the Homestead places */
+  handRest(side: 'L' | 'R'): HandRest { return this.asset.hands[side]; }
   /** v0.3.53: the way her gun points as drawn (the smoothed aim), for the cameras that look where she aims */
   get aimYaw(): number | null { return this.aimShown; }
   /** v0.3.53: her head bone in the world (room units), for the shoulder and first-person cameras */
@@ -957,9 +972,9 @@ export class HumanCharacter {
 
     // ---- 5-6b) the weapon, the arms on it, and the arms kept off her body
     // (v0.3.92 seated in the tower: the gun stowed, her hands on the joystick and the console)
-    if (this.weapon) this.weapon.visible = this.seatW < 0.5;
+    if (this.weapon) this.weapon.visible = this.seatW < 0.5 && !f.unarmed;   // (TOTL Homestead: none at home)
     if (f.seat && this.seatW >= 0.5) this.seatHands(f.seat);
-    else {
+    else if (!f.unarmed) {
       const contact = this.bodyContact && near && !!this.clear && this.clear.samples > 0;
       // the gun's standoff eases back in when it can (a 3D offset: out of her skin, the way her skin faces where it touched)
       const so = this.standoff, len = so.length();
@@ -1001,6 +1016,8 @@ export class HumanCharacter {
     //      from a jog up, and eased, so a clip change or a step doesn't jolt it
     if (this.view === 'first') this.tipHead(this.lookDownDeg);
     this.steadyHead(f.dt);
+    // (TOTL Homestead: its own poses laid on last, so her middle and far models copy them too)
+    f.after?.(this);
     // ---- 7b) which model is drawn (and the fade between two), and the others' poses
     this.showLevel(lodWant, f.dt);
     this.shown.near = this.level === 0;

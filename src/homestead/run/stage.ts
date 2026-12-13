@@ -1,0 +1,261 @@
+/* =====================================================================
+   homestead/run/stage.ts — THE HOMESTEAD'S SCREEN: its picture and its controls (TOTL Homestead, 2026-12-13).
+
+   One full-screen layer over TOTL's own screens while the Homestead is open (the Career's `#career-home` screen stays
+   the one TOTL's shell has on, so its play time and its Back work as its agent made them). It holds:
+     the PICTURE     TOTL's own 3D canvas, borrowed from the arena while the Homestead is open (as the pre-battle screen
+                     borrows it: battlefield.ts `presentOn`), so the Sterlings' models and every picture they wear are
+                     sent to the graphics chip once and serve both places
+     TOP LEFT        ⟵ (back to the Career menu, saved) and the vitals card (TOTL's own VitalsPanel: GDM's card)
+     TOP RIGHT       ⚙ (the Homestead's settings), 🗺️ (the strategy view), 👁 1st/3rd person, 🔄 switch character
+     BOTTOM LEFT     the MOVE stick (TOTL's own: ui/moveStick.ts, GDM's five rings, top pace and lock)
+     BOTTOM RIGHT    the prompt: what the one played can do where they stand (GDM's), ⇄ for the next choice
+   A drag on the picture turns the view, two fingers pinch the zoom, a quick tap on someone shows or hides their
+   thoughts (GDM v0.2.207). On a computer: WASD, the mouse dragged, the wheel, E use, T thoughts, V view, M map, Q
+   switch, Esc back.
+   ===================================================================== */
+import './homestead.css';
+
+const el = <K extends keyof HTMLElementTagNameMap>(tag: K, cls = '', parent?: HTMLElement, text = ''): HTMLElementTagNameMap[K] => {
+  const e = document.createElement(tag);
+  if (cls) e.className = cls;
+  if (text) e.textContent = text;
+  parent?.appendChild(e);
+  return e;
+};
+
+/** What the stage tells the run. */
+export interface StageEvents {
+  back(): void;
+  settings(): void;
+  strategy(): void;
+  view(): void;
+  swap(): void;
+  use(): void;
+  more(): void;
+  bathroom(): void;
+  key(key: string): void;
+}
+
+/** A finger or the mouse on the picture this frame (the run reads and clears it). */
+export interface ViewInput { dragX: number; dragY: number; pinch: number; taps: { x: number; y: number }[]; hover: { x: number; y: number } | null }
+
+/** GAME TUNING (GDM Controls): a tap moves under this many pixels and lifts within this long. */
+const TAP_SLOP = 12, TAP_SECONDS = 0.35;
+
+export class HomesteadStage {
+  readonly root: HTMLDivElement;
+  readonly ui: HTMLDivElement;
+  readonly topLeft: HTMLDivElement;
+  readonly vitalsSlot: HTMLDivElement;
+  readonly moveHolder: HTMLDivElement;
+  readonly panel: HTMLDivElement;
+  readonly loading: HTMLDivElement;
+  private readonly loadingText: HTMLDivElement;
+  private readonly promptButton: HTMLButtonElement;
+  private readonly promptWord: HTMLSpanElement;
+  private readonly promptMore: HTMLSpanElement;
+  private readonly notice: HTMLDivElement;
+  private readonly bathButton: HTMLButtonElement;
+  readonly strategyButton: HTMLButtonElement;
+  readonly viewButton: HTMLButtonElement;
+  readonly swapButton: HTMLButtonElement;
+  private readonly readout: HTMLDivElement;
+  private noticeTimer = 0;
+  /** the canvas while it is here, and where it came from */
+  private canvasHome: { canvas: HTMLCanvasElement; parent: Node; next: Node | null } | null = null;
+
+  /** the input on the picture since it was last read */
+  private readonly input: ViewInput = { dragX: 0, dragY: 0, pinch: 0, taps: [], hover: null };
+  private readonly pointers = new Map<number, { x: number; y: number }>();
+  private tapFrom: { id: number; x: number; y: number; t: number } | null = null;
+  private pinchFrom = 0;
+  /** keys held (WASD) */
+  readonly keys = new Set<string>();
+  private readonly onKeyDown = (e: KeyboardEvent): void => {
+    if (!this.root.isConnected || this.root.hidden) return;
+    const t = e.target as HTMLElement | null;
+    if (t && t.closest('input, textarea, select')) return;
+    const k = e.key.toLowerCase();
+    this.keys.add(k);
+    if (!e.repeat) this.events.key(k);
+  };
+  private readonly onKeyUp = (e: KeyboardEvent): void => { this.keys.delete(e.key.toLowerCase()); };
+  private readonly onBlur = (): void => { this.keys.clear(); this.pointers.clear(); this.tapFrom = null; };
+
+  constructor(private readonly events: StageEvents) {
+    this.root = el('div', 'hs-stage');
+    this.root.hidden = true;
+    this.ui = el('div', 'hs-ui', this.root);
+    // TOP LEFT: back, and the vitals card
+    this.topLeft = el('div', 'hs-top-left', this.ui);
+    const back = el('button', 'hs-button hs-back', this.topLeft, '⟵');
+    back.type = 'button'; back.title = 'Back to the Career menu (saved)'; back.setAttribute('aria-label', 'Back to the Career menu');
+    tap(back, () => this.events.back());
+    this.vitalsSlot = el('div', 'hs-vitals', this.topLeft);
+    this.bathButton = el('button', 'hs-button hs-bath', this.topLeft, '🚽');
+    this.bathButton.type = 'button'; this.bathButton.hidden = true; this.bathButton.setAttribute('aria-label', 'Go to the bathroom');
+    tap(this.bathButton, () => this.events.bathroom());
+    // TOP RIGHT: the rail
+    const rail = el('div', 'hs-rail', this.ui);
+    const settings = el('button', 'hs-button', rail, '⚙');
+    settings.type = 'button'; settings.setAttribute('aria-label', 'Homestead settings');
+    tap(settings, () => this.events.settings());
+    this.strategyButton = el('button', 'hs-button', rail, '🗺️');
+    this.strategyButton.type = 'button'; this.strategyButton.setAttribute('aria-label', 'Strategy view');
+    tap(this.strategyButton, () => this.events.strategy());
+    this.viewButton = el('button', 'hs-button hs-word', rail, '1st');
+    this.viewButton.type = 'button'; this.viewButton.setAttribute('aria-label', 'First or third person');
+    tap(this.viewButton, () => this.events.view());
+    this.swapButton = el('button', 'hs-button', rail, '🔄');
+    this.swapButton.type = 'button'; this.swapButton.setAttribute('aria-label', 'Switch character');
+    tap(this.swapButton, () => this.events.swap());
+    // BOTTOM LEFT: the MOVE stick (built by the run: TOTL's MoveStick in this holder)
+    this.moveHolder = el('div', 'hs-move', this.ui);
+    // BOTTOM RIGHT: the prompt
+    this.promptButton = el('button', 'hs-button hs-prompt', this.ui);
+    this.promptButton.type = 'button'; this.promptButton.hidden = true;
+    this.promptWord = el('span', '', this.promptButton);
+    this.promptMore = el('span', 'hs-more', this.promptButton, '⇄');
+    this.promptButton.addEventListener('pointerdown', (e) => {
+      e.stopPropagation(); e.preventDefault();
+      // (the ⇄ part goes round the choices; the rest does the one shown)
+      if (e.target === this.promptMore) this.events.more(); else this.events.use();
+    });
+    this.notice = el('div', 'hs-notice', this.ui);
+    this.readout = el('div', 'hs-readout', this.ui);
+    this.panel = el('div', 'hs-panel', this.ui);
+    this.panel.hidden = true;
+    this.panel.addEventListener('pointerdown', (e) => e.stopPropagation());
+    this.loading = el('div', 'hs-loading', this.root);
+    el('div', 'hs-loading-title', this.loading, 'The Homestead');
+    this.loadingText = el('div', 'hs-loading-text', this.loading, 'Opening the farm…');
+    this.wireView();
+  }
+
+  // ---- showing it ----------------------------------------------------------------------------------------------------
+
+  /** On screen, with TOTL's canvas borrowed into it. */
+  open(canvas: HTMLCanvasElement): void {
+    if (!this.root.isConnected) document.body.appendChild(this.root);
+    if (!this.canvasHome) {
+      this.canvasHome = { canvas, parent: canvas.parentNode!, next: canvas.nextSibling };
+      canvas.classList.add('hs-canvas');
+      this.root.prepend(canvas);
+    }
+    this.root.hidden = false;
+    addEventListener('keydown', this.onKeyDown);
+    addEventListener('keyup', this.onKeyUp);
+    addEventListener('blur', this.onBlur);
+  }
+  /** Off screen, the canvas given back to the arena where it was. */
+  close(): void {
+    this.root.hidden = true;
+    const h = this.canvasHome;
+    if (h) {
+      h.canvas.classList.remove('hs-canvas');
+      h.parent.insertBefore(h.canvas, h.next && h.next.parentNode === h.parent ? h.next : null);
+      this.canvasHome = null;
+    }
+    removeEventListener('keydown', this.onKeyDown);
+    removeEventListener('keyup', this.onKeyUp);
+    removeEventListener('blur', this.onBlur);
+    this.keys.clear(); this.pointers.clear(); this.tapFrom = null;
+    this.panel.hidden = true;
+  }
+  setLoading(text: string | null): void {
+    this.loading.hidden = text === null;
+    if (text !== null) this.loadingText.textContent = text;
+  }
+
+  // ---- what it shows -------------------------------------------------------------------------------------------------
+
+  /** The prompt's word (null: hidden), and "2/3" when there is more than one choice. */
+  setPrompt(word: string | null, more: string | null = null): void {
+    this.promptButton.hidden = word === null;
+    if (word === null) return;
+    if (this.promptWord.textContent !== word) this.promptWord.textContent = word;
+    this.promptMore.hidden = more === null;
+    if (more !== null) this.promptMore.textContent = `⇄ ${more}`;
+  }
+  setBathroom(urge: 0 | 1 | 2 | null): void {
+    this.bathButton.hidden = !urge;
+    this.bathButton.classList.toggle('is-strong', urge === 2);
+  }
+  showNotice(text: string, seconds = 2): void {
+    this.notice.textContent = text;
+    this.notice.classList.add('is-on');
+    clearTimeout(this.noticeTimer);
+    this.noticeTimer = window.setTimeout(() => this.notice.classList.remove('is-on'), seconds * 1000);
+  }
+  setReadout(lines: readonly string[] | null): void {
+    this.readout.hidden = !lines;
+    if (lines) { const t = lines.join('\n'); if (this.readout.textContent !== t) this.readout.textContent = t; }
+  }
+
+  // ---- the picture as an input ---------------------------------------------------------------------------------------
+
+  /** The drag, pinch, taps and hover since the last frame (then cleared). */
+  takeInput(): ViewInput {
+    const out: ViewInput = { ...this.input, taps: [...this.input.taps] };
+    this.input.dragX = 0; this.input.dragY = 0; this.input.pinch = 0; this.input.taps.length = 0;
+    return out;
+  }
+
+  private wireView(): void {
+    const r = this.root;
+    const at = (e: PointerEvent | WheelEvent) => { const b = r.getBoundingClientRect(); return { x: e.clientX - b.left, y: e.clientY - b.top }; };
+    r.addEventListener('pointerdown', (e) => {
+      if (e.target !== r && !(e.target as HTMLElement).classList.contains('hs-canvas') && !(e.target as HTMLElement).classList.contains('hs-ui')) return;
+      // (a new touch with no finger left anywhere: anything kept from a lost finger is let go -- GDM v0.2.157)
+      if (e.isPrimary) this.pointers.clear();
+      try { r.setPointerCapture(e.pointerId); } catch { /* (not capturable) */ }
+      const p = at(e);
+      this.pointers.set(e.pointerId, p);
+      if (this.pointers.size === 1) this.tapFrom = { id: e.pointerId, x: p.x, y: p.y, t: performance.now() };
+      else { this.tapFrom = null; this.pinchFrom = this.spread(); }
+      e.preventDefault();
+    });
+    r.addEventListener('pointermove', (e) => {
+      const p = at(e);
+      if (e.pointerType === 'mouse') this.input.hover = p;
+      const was = this.pointers.get(e.pointerId);
+      if (!was) return;
+      if (this.pointers.size === 1) { this.input.dragX += p.x - was.x; this.input.dragY += p.y - was.y; }
+      this.pointers.set(e.pointerId, p);
+      if (this.pointers.size === 2) {
+        const now = this.spread();
+        if (this.pinchFrom > 0 && now > 0) this.input.pinch += Math.log(this.pinchFrom / now);
+        this.pinchFrom = now;
+      }
+      if (this.tapFrom && this.tapFrom.id === e.pointerId && Math.hypot(p.x - this.tapFrom.x, p.y - this.tapFrom.y) > TAP_SLOP) this.tapFrom = null;
+    });
+    const up = (e: PointerEvent) => {
+      const t = this.tapFrom;
+      if (t && t.id === e.pointerId && (performance.now() - t.t) / 1000 <= TAP_SECONDS) this.input.taps.push({ x: t.x, y: t.y });
+      if (t && t.id === e.pointerId) this.tapFrom = null;
+      this.pointers.delete(e.pointerId);
+      this.pinchFrom = this.pointers.size === 2 ? this.spread() : 0;
+    };
+    r.addEventListener('pointerup', up);
+    r.addEventListener('pointercancel', (e) => { this.pointers.delete(e.pointerId); this.tapFrom = null; });
+    r.addEventListener('lostpointercapture', (e) => { this.pointers.delete(e.pointerId); });
+    r.addEventListener('pointerleave', (e) => { if (e.pointerType === 'mouse') this.input.hover = null; });
+    r.addEventListener('wheel', (e) => { e.preventDefault(); this.input.pinch += Math.sign(e.deltaY) * 0.12; }, { passive: false });
+    r.addEventListener('contextmenu', (e) => e.preventDefault());
+  }
+  private spread(): number {
+    const ps = [...this.pointers.values()];
+    return ps.length >= 2 ? Math.hypot(ps[0].x - ps[1].x, ps[0].y - ps[1].y) : 0;
+  }
+
+  dispose(): void {
+    this.close();
+    this.root.remove();
+  }
+}
+
+/** A button that acts on the touch going down (and stops it reaching the picture). */
+function tap(b: HTMLElement, fn: () => void): void {
+  b.addEventListener('pointerdown', (e) => { e.stopPropagation(); e.preventDefault(); fn(); });
+}

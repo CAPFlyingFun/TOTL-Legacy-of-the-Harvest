@@ -42,6 +42,9 @@ export function startCareer(slot: CareerSlot): void {
   active = { slot, since: Date.now() };
   fillPlaceholder(save);
   shell().navigate('career-home');
+  // (GDM agent, 2026-12-13: the Homestead opens over this screen for the slot -- src/homestead/homestead.ts; the
+  //  placeholder stays under it, and is what shows if the Homestead cannot open)
+  dispatchEvent(new CustomEvent('tovl:homestead', { detail: { slot, save } }));
 }
 
 /** Play time so far added to the active career (leaving its screen, hiding the app, every 30 s). */

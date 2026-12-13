@@ -1,0 +1,790 @@
+/* =====================================================================
+   homestead/run/homesteadRun.ts — THE HOMESTEAD, RUNNING (TOTL Homestead, GDM agent, 2026-12-13).
+
+   Joshua: "begin porting the work you've developed specifically for TOTL into the actual game... Connect this
+   environment to the Career menu's New Game and Continue functionality."
+
+   Opened by the Career (career/careerScreen.ts `startCareer` → homestead.ts), for one save slot:
+     THE PLACE      GDM's Homestead Lab (world/homestead/: the Rev B house, its furniture, doors, shower, collisions,
+                    see-through walls and roof) and the 1 km² Layout A farm round it (world/farm/: orchards or lettuce,
+                    greenhouses, garage, workshop, reservoir, roads, fence, the land beyond), Team Orange or Team Lettuce
+                    (Lettuce turned half round), the career's farm name on the gate sign, GDM's sky and clock.
+     THE STERLINGS  TOTL's own Nathan and Aurora (characters/humanCharacter.ts, their profiles' looks), each a HomeBody
+                    (homeBody.ts): their walk, pace, vitals, sitting and lying.
+     THEIR MINDS    GDM's mind (mind/): the one not played lives by it (autonomous: eats, drinks, the bathroom, sleeps,
+                    pastimes, talks); the one played does what the prompt asks through it (mind.ts `doNow`).
+     THE VIEW       first or third person (homeCamera.ts), the strategy view over the farm (camera/strategyCamera.ts).
+     THE SCREEN     stage.ts: TOTL's MOVE stick, TOTL's vitals card, the prompt, the food panel, thought bubbles.
+     KEPT           per career slot (homesteadSave.ts); their vitals by name, as TOTL's matches keep them.
+
+   THE PICTURE IN TWO SCALES: the world is built in metres (GDM's), the characters live in TOTL's room units
+   (UNITS_PER_METRE a metre: humanCharacter.ts works in them). Each frame the world is drawn with the camera in metres,
+   then the characters with the same camera scaled to units (its position and its near and far planes times U: the
+   same picture, and the same depth, so walls still hide them), then the world's glass and water over them.
+   ===================================================================== */
+import * as THREE from 'three';
+import type { Game } from '../../game';
+import type { HumanCharacter } from '../../characters/humanCharacter';
+import type { HumanLibrary } from '../../characters/library';
+import { UNITS_PER_METRE, teamPalette } from '../../characters/humanMath';
+import { PROFILE_DEFAULTS, firstName, loadProfiles, type CharacterId } from '../../characters/profiles';
+import { HeroineVitals } from '../../vitals/heroineVitals';
+import { VitalsPanel } from '../../vitals/vitalsPanel';
+import { FoodPanel } from '../../vitals/food/foodPanel';
+import { needsFromReading } from '../../vitals/food/mindBridge';
+import { MoveStick } from '../../ui/moveStick';
+import { GameClock, NORMAL_SPEED } from '../../sim/gameClock';
+import { loadVitals, saveVitals } from '../../ui/vitalsCarry';
+import { vitalsBodyOf } from '../../sim/commander';
+import { TEAM } from '../../sim/config';
+import { bellyFront } from '../../sim/bodies';
+import { shell } from '../../shell/shellApi';
+import type { CareerSave } from '../../career/saves';
+import { createHomesteadScene, type HomesteadScene } from '../world/homestead/homesteadScene';
+import { createFarmScene, type FarmScene } from '../world/farm/farmScene';
+import { environmentAt, makeEnvironment } from '../world/island/proceduralSky';
+import { StrategyCamera } from '../camera/strategyCamera';
+import { ThoughtBubble } from '../ui/thoughtBubble';
+import { Mind, Society, MARY_PROFILE, JOHN_PROFILE, interactionsNear, nearestInteraction, type Interaction } from '../mind';
+import { HomeWorld } from '../world/home/homeWorld';
+import { HomeMindBody } from '../world/home/homeMindBody';
+import { BODY_RADIUS, PEOPLE_APART, PLAYER_APART } from '../world/home/homeBlocks';
+import { HomeBody, totlFacing } from './homeBody';
+import { HomeCamera } from './homeCamera';
+import { HomesteadStage } from './stage';
+import { readHomestead, writeHomestead, type FarmTeam, type HomesteadSave } from './homesteadSave';
+
+const U = UNITS_PER_METRE;
+/** The world's glass, water and other see-through things are drawn on this layer, after the characters. */
+const SEE_THROUGH_LAYER = 2;
+/** GAME TUNING: saved this often while it runs, seconds (and on leaving, and when the app is hidden). */
+const SAVE_EVERY = 20;
+/** GAME TUNING (GDM main.ts LOCK_*): the MOVE stick's lock lets go when she makes no headway for this long. */
+const LOCK = { startSeconds: 1.5, stuckSpeed: 0.3, stuckSeconds: 0.8 } as const;
+/** GDM v0.2.207: a tap on someone reaches this far round their body line, metres, and never less than this many pixels. */
+const TAP_BODY_HALF = 0.3, TAP_REACH_PX = 28;
+
+/** One of the two at home: their body, their mind and their thoughts. */
+interface Person {
+  readonly id: CharacterId;
+  readonly name: string;
+  readonly body: HomeBody;
+  readonly mind: Mind;
+  readonly mb: HomeMindBody;
+  readonly bubble: ThoughtBubble;
+  /** their own camera, kept for when they are played again (GDM v0.2.134) */
+  cam: { yaw: number; pitch: number } | null;
+}
+
+export class HomesteadRun {
+  private stage: HomesteadStage | null = null;
+  private slot = 1;
+  private career: CareerSave | null = null;
+  private team: FarmTeam = 'orange';
+  private open = false;
+  private raf = 0;
+  private last = 0;
+  private building: Promise<void> | null = null;
+
+  // the world
+  private worldScene: THREE.Scene | null = null;
+  private charScene: THREE.Scene | null = null;
+  private lab: HomesteadScene | null = null;
+  private farm: FarmScene | null = null;
+  private readonly hemi = new THREE.HemisphereLight(0xcfe0ff, 0x1a2740, 1.7);
+  private readonly key = new THREE.DirectionalLight(0xffffff, 1.5);
+  private readonly hemiU = new THREE.HemisphereLight(0xcfe0ff, 0x1a2740, 1.7);
+  private readonly keyU = new THREE.DirectionalLight(0xffffff, 1.5);
+  private readonly env = makeEnvironment();
+  /** the haze's colour now (the picture is cleared to it) */
+  private readonly haze = new THREE.Color(0x9fc6df);
+  private clock = new GameClock(8, NORMAL_SPEED);
+  // the people
+  private people: Person[] = [];
+  private playing: Person | null = null;
+  private world: HomeWorld | null = null;
+  private society: Society | null = null;
+  // the view and the controls
+  private cam: HomeCamera | null = null;
+  private readonly camU = new THREE.PerspectiveCamera();
+  private strategy: StrategyCamera | null = null;
+  private stick: MoveStick | null = null;
+  private vitalsPanel: VitalsPanel | null = null;
+  private food: FoodPanel | null = null;
+  private foodAt: { object: NonNullable<Interaction['object']>; slot: NonNullable<Interaction['slot']>; x: number; z: number } | null = null;
+  private choices: Interaction[] = [];
+  private choiceAt = 0;
+  private choiceKey = '';
+  private readonly lockRun = { for: 0, stuck: 0 };
+  private saveTimer = 0;
+  private thoughts: 'on' | 'compact' | 'off' = 'on';
+  private readonly flips = new Map<string, boolean>();
+  private seeThrough: 'auto' | 'roof' | 'cutaway' = 'auto';
+  private stats = { fps: 60, frames: 0, t: 0, draws: 0, tris: 0, frameMs: 0 };
+  private showReadout = false;
+  private readonly onHidden = (): void => { if (document.hidden && this.open) this.save(); };
+
+  constructor(private readonly game: Game) {
+    this.key.position.set(-4, 10, 6);
+    this.keyU.position.set(-4, 10, 6);
+  }
+
+  get isOpen(): boolean { return this.open; }
+
+  // ---- opening and closing -------------------------------------------------------------------------------------------
+
+  /** Opens the Homestead for this career slot (New Game or Continue). */
+  async openFor(slot: number, career: CareerSave): Promise<void> {
+    if (this.open || this.building) return;
+    this.slot = slot; this.career = career;
+    const saved = readHomestead(slot, career.created);
+    this.team = saved?.team ?? 'orange';
+    const stage = (this.stage ??= new HomesteadStage({
+      back: () => this.leave(),
+      settings: () => this.toggleSettings(),
+      strategy: () => this.toggleStrategy(),
+      view: () => this.toggleView(),
+      swap: () => this.swap(),
+      use: () => this.use(),
+      more: () => { if (this.choices.length > 1) this.choiceAt = (this.choiceAt + 1) % this.choices.length; },
+      bathroom: () => this.goToToilet(),
+      key: (k) => this.onKey(k),
+    }));
+    stage.open(this.game.field.canvas);
+    stage.setLoading('Opening the farm…');
+    this.building = this.build(saved).catch((e) => {
+      console.error('[homestead] could not open', e);
+      stage.setLoading(`The Homestead could not open: ${(e as Error)?.message ?? e}`);
+      window.setTimeout(() => this.leave(), 3500);
+    }).finally(() => { this.building = null; });
+    await this.building;
+  }
+
+  /** Back to the Career menu, everything kept. */
+  leave(): void {
+    if (this.open) this.save();
+    this.open = false;
+    cancelAnimationFrame(this.raf);
+    removeEventListener('visibilitychange', this.onHidden);
+    this.disposeAll();
+    this.stage?.close();
+    if (shell().currentScreen() === 'career-home') shell().navigate('career');
+  }
+
+  private async build(saved: HomesteadSave | null): Promise<void> {
+    const stage = this.stage!, renderer = this.game.field.renderer;
+    const breathe = (): Promise<void> => new Promise((done) => setTimeout(done, 0));
+    const base = import.meta.env.BASE_URL;
+    // THE PLACE: the house, then the farm round it
+    const world = new THREE.Scene();
+    // (no scene background: three.js clears the picture for a colour background on EVERY render call, which would wipe
+    //  the characters' pass; the haze colour is cleared to by hand once a frame instead: `render`)
+    world.background = null;
+    world.fog = new THREE.Fog(0x9fc6df, 180, 2600);
+    world.add(this.hemi, this.key, this.key.target);
+    const lab = await createHomesteadScene(renderer, base, (t) => stage.setLoading(t));
+    world.add(lab.group);
+    await breathe();
+    stage.setLoading('The farm round it…');
+    const farm = await createFarmScene(lab.materials, this.team, (t) => stage.setLoading(`The farm: ${t}…`));
+    farm.setName(this.career?.name ?? '');
+    world.add(farm.group);
+    // (the world's glass and water drawn after the characters: their own layer. Not the sky, which is drawn first of
+    //  all with no depth: drawn after, it covered everything)
+    world.traverse((o) => {
+      const m = (o as THREE.Mesh).material as THREE.Material | THREE.Material[] | undefined;
+      if (!m) return;
+      const list = Array.isArray(m) ? m : [m];
+      if (list.some((x) => x.transparent) && list.every((x) => x.depthTest !== false)) o.layers.set(SEE_THROUGH_LAYER);
+    });
+    this.worldScene = world; this.lab = lab; this.farm = farm;
+    // THE CHARACTERS' SCENE (TOTL's room units): their own lights (set each frame from the sky's), the arena's reflections
+    const chars = new THREE.Scene();
+    chars.add(this.hemiU, this.keyU, this.keyU.target);
+    chars.environment = this.game.field.scene.environment;
+    chars.environmentIntensity = 0.35;
+    this.charScene = chars;
+    await breathe();
+
+    // THE STERLINGS: TOTL's own models (the arena's library: loaded once, shared)
+    stage.setLoading('Nathan and Aurora…');
+    const { HumanLibrary } = await import('../../characters/library');
+    const { HumanCharacter } = await import('../../characters/humanCharacter');
+    const lib: HumanLibrary = (this.game.field.humans.library ??= new HumanLibrary(base));
+    await Promise.all([lib.load('mary'), lib.load('john')]);
+    const profiles = loadProfiles();
+    const palette = teamPalette(this.team === 'lettuce' ? TEAM.LETTUCE : TEAM.ORANGE);
+    const shadow = { geometry: new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), material: blobMaterial() };
+    this.world = new HomeWorld(lab.layout);
+    if (saved?.larder) this.world.load(saved.larder);
+    this.society = new Society();
+    const made: Person[] = [];
+    for (const [id, actor, gdmProfile] of [['sterling-aurora', 'mary', MARY_PROFILE], ['sterling-nathan', 'john', JOHN_PROFILE]] as const) {
+      const p = profiles[id] ?? PROFILE_DEFAULTS[id];
+      const female = p.base === 'female';
+      const ch: HumanCharacter = new HumanCharacter(lib.get(actor)!, { palette, pregnant: female && p.appearance.pregnant, belly: female ? p.appearance.belly : 0, weapon: 'rapidGun' }, shadow);
+      ch.bodyContact = true;
+      chars.add(ch.root);
+      const name = firstName(p);
+      const vitals = loadVitals(name) ?? new HeroineVitals(vitalsBodyOf(id));
+      const walls = lab.walkerWalls();
+      walls.walkOut = Infinity;   // (on the farm: past the house's lawn as far as its fence)
+      const farmWalls = { move: (x: number, z: number, sx: number, sz: number, out: { x: number; z: number }) => { walls.move(x, z, sx, sz, out); farm.constrain(x, z, out); return out; } };
+      const start = saved?.people[actor] ?? lab.starts[actor] ?? { x: 0, z: 0, yaw: 0 };
+      const body = new HomeBody(name, actor, ch, vitals, walls, female, lab.layout, farmWalls, start);
+      body.bellyFront = female ? bellyFrontOf(p.appearance.pregnant, p.appearance.belly) : 0.15;
+      const mb = new HomeMindBody(body.hooks(actor, () => 'mixed'), lab.layout, lab.nav, lab.chairs);
+      const mind = new Mind({ ...gdmProfile, name: p.name }, mb, this.world, this.society, { mode: 'autonomous' });
+      if (saved?.minds[actor]) mind.load(saved.minds[actor]);
+      const bubble = new ThoughtBubble(stage.ui);
+      made.push({ id, name, body, mind, mb, bubble, cam: null });
+      this.game.vitalsHud.training.attach(name, vitals);
+    }
+    this.people = made;
+    // (each is solid to the other, standing; her belly too: GDM v0.2.181/182)
+    for (const me of made) {
+      me.body.walls.people = () => {
+        const out: { x: number; z: number; apart: number; yieldTo: boolean; passing: boolean }[] = [];
+        for (const o of made) {
+          if (o === me || o.body.sitShare() > 0 || o.body.lieShare() > 0) continue;
+          const passing = (o === this.playing && o.body.motion.speed > 0.2) || o.mb.going;
+          out.push({ x: o.body.motion.x, z: o.body.motion.z, apart: me === this.playing ? PLAYER_APART : PEOPLE_APART, yieldTo: o === this.playing, passing });
+        }
+        return out;
+      };
+      me.body.walls.belly = () => me.body.sitShare() <= 0 && me.body.bellyFront > BODY_RADIUS ? { ahead: me.body.bellyFront, yaw: me.body.yaw } : null;
+    }
+    this.playing = made.find((m) => m.body.actor === (saved?.played ?? 'mary')) ?? made[0];
+    this.playing.mind.setMode('manual');
+
+    // THE CLOCK, THE VIEW, THE CONTROLS
+    this.clock = new GameClock(8, NORMAL_SPEED);
+    if (saved?.clock) this.clock.load(saved.clock);
+    const cam = (this.cam = new HomeCamera(innerWidth / Math.max(1, innerHeight)));
+    cam.groundAt = farm.heightAt;
+    cam.keepClear = (from, to) => farm.keepClear(from, to);
+    cam.mode = saved?.view?.mode ?? 'first';
+    if (saved?.view) cam.zoom = saved.view.zoom;
+    cam.yaw = this.playing.body.yaw; cam.pitch = 0.12;
+    this.strategy = new StrategyCamera();
+    this.strategy.groundAt = farm.heightAt;
+    if (!this.stick) this.stick = new MoveStick(stage.moveHolder);
+    if (!this.vitalsPanel) {
+      this.vitalsPanel = new VitalsPanel();
+      stage.vitalsSlot.appendChild(this.vitalsPanel.element);
+      const c = this.game.vitalsHud.choices;
+      this.vitalsPanel.setStyle(c.style); this.vitalsPanel.setShown(c.shown); this.vitalsPanel.setUnits(c.units);
+    }
+    if (!this.food) {
+      this.food = new FoodPanel(stage.ui, (item) => {
+        const at = this.foodAt;
+        this.foodAt = null;
+        if (at) this.doAsked({ word: item.name.toUpperCase(), activity: 'eatItem', object: at.object, slot: at.slot, item });
+      }, () => { this.foodAt = null; });
+    }
+    stage.viewButton.textContent = cam.mode === 'first' ? '1st' : '3rd';
+    stage.setLoading(null);
+    this.showReadout = /[?&]hs_readout=1/.test(location.search);
+    this.open = true;
+    addEventListener('visibilitychange', this.onHidden);
+    stage.showNotice(`${this.career?.name ?? 'The Homestead'} · now playing ${this.playing.name}`, 2.4);
+    this.last = performance.now();
+    this.raf = requestAnimationFrame((t) => this.frame(t));
+    // (for test pages: the running Homestead)
+    (window as unknown as Record<string, unknown>).totlHomestead = this;
+  }
+
+  /** Lets go of everything made for this visit (the characters' models stay in the arena's library). */
+  private disposeAll(): void {
+    for (const p of this.people) { p.bubble.hide(); p.body.dispose(); }
+    this.stage?.ui.querySelectorAll('.gd-thought').forEach((e) => e.remove());
+    this.people = []; this.playing = null; this.world = null; this.society = null;
+    this.food?.close(); this.foodAt = null;
+    if (this.lab) {
+      const done = new Set<unknown>();
+      this.lab.group.traverse((o) => {
+        const m = o as THREE.Mesh;
+        if (m.geometry && !done.has(m.geometry)) { done.add(m.geometry); m.geometry.dispose(); }
+        for (const x of (Array.isArray(m.material) ? m.material : m.material ? [m.material] : [])) {
+          if (done.has(x)) continue;
+          done.add(x);
+          for (const v of Object.values(x)) if ((v as THREE.Texture)?.isTexture && !done.has(v)) { done.add(v); (v as THREE.Texture).dispose(); }
+          x.dispose();
+        }
+      });
+      this.lab.materials.dispose();
+    }
+    this.farm?.dispose();
+    this.lab = null; this.farm = null; this.worldScene = null; this.charScene = null;
+    this.strategy = null;
+  }
+
+  /** Everything kept for this slot; their vitals by name (as matches keep them). */
+  save(): void {
+    if (!this.career || !this.cam || !this.world) return;
+    const s: HomesteadSave = {
+      version: 1, team: this.team, played: (this.playing?.body.actor ?? 'mary'),
+      clock: this.clock.save(),
+      people: Object.fromEntries(this.people.map((p) => [p.body.actor, { x: p.body.motion.x, z: p.body.motion.z, yaw: p.body.yaw }])),
+      minds: Object.fromEntries(this.people.map((p) => [p.body.actor, p.mind.save()])),
+      larder: this.world.save(),
+      view: { mode: this.cam.mode, zoom: this.cam.zoom },
+      saved: new Date().toISOString(), career: this.career.created,
+    };
+    writeHomestead(this.slot, s);
+    for (const p of this.people) saveVitals(p.name, p.body.vitals);
+  }
+
+  // ---- the player's buttons ------------------------------------------------------------------------------------------
+
+  private toggleView(): void {
+    const cam = this.cam; if (!cam || this.strategy?.on) return;
+    cam.mode = cam.mode === 'first' ? 'third' : 'first';
+    this.stage!.viewButton.textContent = cam.mode === 'first' ? '1st' : '3rd';
+  }
+
+  private strategyFromFirst = false;
+  private toggleStrategy(): void {
+    const s = this.strategy, cam = this.cam, me = this.playing;
+    if (!s || !cam || !me) return;
+    if (!s.on) {
+      this.strategyFromFirst = cam.mode === 'first';
+      cam.mode = 'third';
+      s.open(me.body.motion.x, me.body.motion.z, this.team === 'lettuce' ? 0 : Math.PI);
+    } else {
+      s.close();
+      if (this.strategyFromFirst) cam.mode = 'first';
+    }
+    this.stage!.strategyButton.classList.toggle('is-on', s.on);
+    this.stage!.viewButton.textContent = cam.mode === 'first' ? '1st' : '3rd';
+  }
+
+  /** 🔄: the other one is played; the one left lives by their mind (GDM `swapCharacter`). */
+  private swap(): void {
+    const from = this.playing, cam = this.cam;
+    if (!from || !cam) return;
+    const to = this.people.find((p) => p !== from);
+    if (!to) return;
+    from.cam = { yaw: cam.yaw, pitch: cam.pitch };
+    from.mind.setMode('autonomous');
+    to.mind.setMode('manual');
+    to.mb.release();
+    this.playing = to;
+    this.food?.close(); this.foodAt = null;
+    if (to.cam) { cam.yaw = to.cam.yaw; cam.pitch = to.cam.pitch; } else { cam.yaw = to.body.facing(); cam.pitch = 0.12; }
+    this.stage!.showNotice(`Now playing ${to.name}`, 1.6);
+  }
+
+  /** The prompt: what they asked for, or STOP / GET UP while they do it; at the fridge or pantry, its panel. */
+  private use(): void {
+    const me = this.playing; if (!me) return;
+    if (this.food?.isOpen) { this.food.close(); this.foodAt = null; return; }
+    if (me.mind.asked) { this.stopAsked(); return; }
+    const choice = this.choices[this.choiceAt];
+    if (!choice) return;
+    if (choice.panel && choice.object && choice.slot && this.world) {
+      this.foodAt = { object: choice.object, slot: choice.slot, x: me.body.motion.x, z: me.body.motion.z };
+      this.food?.open(choice.panel, this.world.items(choice.object.id));
+      return;
+    }
+    this.doAsked(choice);
+  }
+  private doAsked(choice: Interaction): void {
+    const me = this.playing; if (!me) return;
+    if (!me.mind.doNow(choice)) this.stage?.showNotice(`Can't ${choice.word.toLowerCase()} now`, 1.6);
+  }
+  private stopAsked(): void { const me = this.playing; if (!me) return; me.mind.stopNow(); me.mb.release(); }
+  /** 🚽: the nearest toilet, as the prompt would (GDM's 🚽 at home). */
+  private goToToilet(): void {
+    const me = this.playing, w = this.world; if (!me || !w) return;
+    const t = nearestInteraction(w, me.mind.id, { x: me.body.motion.x, z: me.body.motion.z }, 'toilet', 'USE TOILET', 'toilet');
+    if (!t) { this.stage?.showNotice('No toilet free', 1.4); return; }
+    if (me.mind.asked) this.stopAsked();
+    this.doAsked(t);
+  }
+
+  private onKey(k: string): void {
+    if (k === 'escape') { if (!this.stage?.panel.hidden) this.toggleSettings(); else this.leave(); }
+    else if (k === 'e' || k === 'enter') this.use();
+    else if (k === 'v' || k === 'c') this.toggleView();
+    else if (k === 'm') this.toggleStrategy();
+    else if (k === 'q' || k === 'tab') this.swap();
+    else if (k === 't') this.thoughtKey = true;
+    else if (k === 'r') this.showReadout = !this.showReadout;
+  }
+  private thoughtKey = false;
+
+  // ---- the Homestead's settings --------------------------------------------------------------------------------------
+
+  private toggleSettings(): void {
+    const panel = this.stage!.panel;
+    if (!panel.hidden) { panel.hidden = true; return; }
+    this.fillSettings();
+    panel.hidden = false;
+  }
+  private fillSettings(): void {
+    const panel = this.stage!.panel;
+    panel.replaceChildren();
+    const h = document.createElement('h3'); h.textContent = `⚙ ${this.career?.name ?? 'Homestead'}`; panel.appendChild(h);
+    const row = (title: string, note: string, options: readonly [string, string][], now: string, pick: (v: string) => void) => {
+      const r = document.createElement('div'); r.className = 'hs-row';
+      const t = document.createElement('span'); t.textContent = title; r.appendChild(t);
+      const c = document.createElement('div'); c.className = 'hs-choices';
+      for (const [v, label] of options) {
+        const b = document.createElement('button'); b.type = 'button'; b.textContent = label;
+        b.classList.toggle('is-on', v === now);
+        b.addEventListener('click', () => { pick(v); this.fillSettings(); });
+        c.appendChild(b);
+      }
+      r.appendChild(c);
+      if (note) { const s = document.createElement('small'); s.textContent = note; r.appendChild(s); }
+      panel.appendChild(r);
+    };
+    row('Farm team', 'Team Lettuce is the same farm turned half round, its crops lettuce.', [['orange', '🍊 Orange'], ['lettuce', '🥬 Lettuce']], this.team, (v) => this.setTeam(v as FarmTeam));
+    row('Game speed', 'Game hours a real hour (6x: a day in 4 real hours).', [['1', '1x'], ['6', '6x'], ['30', '30x'], ['120', '120x']], String(this.clock.speed), (v) => { this.clock.speed = Number(v); });
+    row('Thoughts', 'Over the one not played. Tap someone (T on a computer) to show or hide theirs.', [['on', 'Show'], ['compact', 'Compact'], ['off', 'Hide']], this.thoughts, (v) => { this.thoughts = v as typeof this.thoughts; this.flips.clear(); });
+    row('See-through', 'Third person: what stands between the camera and them drawn faint, the roof faded inside.', [['auto', 'Auto'], ['cutaway', 'Cutaway'], ['roof', 'Roof on']], this.seeThrough, (v) => { this.seeThrough = v as typeof this.seeThrough; });
+    row('Fridge and pantry', '', [['restock', 'Restock']], '', () => { this.world?.restock(); this.stage?.showNotice('Restocked', 1.2); });
+    row('Readout', 'FPS, draws and triangles.', [['on', 'Show'], ['off', 'Hide']], this.showReadout ? 'on' : 'off', (v) => { this.showReadout = v === 'on'; });
+  }
+  /** 🍊 or 🥬: the farm's crops, lights, sign and section names, the Sterlings' colours (a new palette remakes them). */
+  private setTeam(team: FarmTeam): void {
+    if (team === this.team) return;
+    this.team = team;
+    this.farm?.setFaction(team);
+    if (this.strategy?.on) this.strategy.heading = team === 'lettuce' ? 0 : Math.PI;
+    const palette = teamPalette(team === 'lettuce' ? TEAM.LETTUCE : TEAM.ORANGE);
+    for (const p of this.people) {
+      const l = p.body.ch.currentLook;
+      p.body.ch.setLook({ ...l, palette });
+    }
+    this.save();
+  }
+
+  // ---- each frame ----------------------------------------------------------------------------------------------------
+
+  private frame(now: number): void {
+    if (!this.open) return;
+    this.raf = requestAnimationFrame((t) => this.frame(t));
+    const realDt = Math.min(0.1, Math.max(0, (now - this.last) / 1000));
+    this.last = now;
+    if (document.hidden) return;
+    const t0 = performance.now();
+    try { this.step(realDt); } catch (e) { console.error('[homestead] frame', e); }
+    this.stats.frameMs = performance.now() - t0;
+    // (frames a second, over each half second)
+    this.stats.frames++; this.stats.t += realDt;
+    if (this.stats.t >= 0.5) { this.stats.fps = this.stats.frames / this.stats.t; this.stats.frames = 0; this.stats.t = 0; }
+  }
+
+  private readonly v1 = new THREE.Vector3();
+  private readonly v2 = new THREE.Vector3();
+
+  private step(dt: number): void {
+    const stage = this.stage!, cam = this.cam!, lab = this.lab!, farm = this.farm!, me = this.playing!, strategy = this.strategy!;
+    const input = stage.takeInput();
+    // THE CLOCK AND THE SKY (GDM main.ts `stepSky`): the sun by day, the moon by night; Team Lettuce's compass turned
+    this.clock.advance(dt);
+    environmentAt(this.env, this.clock.hour, 'clear', true, 0);
+    if (this.team === 'lettuce') for (const d of [this.env.sunDir, this.env.moonDir, this.env.keyDir]) { d.x = -d.x; d.z = -d.z; }
+    for (const [h, k] of [[this.hemi, this.key], [this.hemiU, this.keyU]] as const) {
+      h.color.copy(this.env.hemiSky); h.groundColor.copy(this.env.hemiGround); h.intensity = this.env.hemiIntensity;
+      k.color.copy(this.env.keyColour); k.intensity = this.env.keyIntensity;
+    }
+    lab.setEnvironment(this.env, dt);
+    const ws = this.worldScene!;
+    this.haze.copy(this.env.fog);
+    ws.fog?.color.copy(this.env.fog);
+
+    // THE VIEW, turned and pinched (the strategy view takes them while it is open)
+    const stick = this.stick!, keys = stage.keys;
+    const kx = (keys.has('d') || keys.has('arrowright') ? 1 : 0) - (keys.has('a') || keys.has('arrowleft') ? 1 : 0);
+    const ky = (keys.has('s') || keys.has('arrowdown') ? 1 : 0) - (keys.has('w') || keys.has('arrowup') ? 1 : 0);
+    const push = stick.sample(kx, ky);
+    if (strategy.on) {
+      strategy.steer(dt, cam.camera, stage.root.clientHeight, { dragX: input.dragX, dragY: input.dragY, pinch: input.pinch, moveX: push.x, moveY: -push.y, lookX: 0, lookY: 0 });
+    } else {
+      cam.drag(input.dragX, input.dragY);
+      if (cam.mode === 'third') cam.pinch(input.pinch);
+    }
+
+    // THE ONE PLAYED
+    const others = this.people.filter((p) => p !== me);
+    const pushLen = strategy.on ? 0 : Math.min(1, Math.hypot(push.x, push.y));
+    const mb = me.mb, body = me.body;
+    // (the stick lets go of what they asked for; they get up first, held still until they are up)
+    if (pushLen > 0.25 && me.mind.asked) this.stopAsked();
+    const down = body.sitShare() > 0 || body.lieShare() > 0;
+    mb.frame(dt);
+    me.mind.tick(dt, this.timeNow(), needsFromReading(body.vitals.reading));
+    body.pace.ceiling = stick.paceCap;
+    body.pace.carrying = body.female ? Math.min(1, (body.ch.currentLook.belly ?? 0) / 150) : 0;
+    if (me.mind.asked || mb.walkTo || down) {
+      // (doing what they asked: their mind walks them, as it walks the one not played)
+      this.walkByMind(me, dt);
+    } else {
+      body.pace.step(dt, pushLen, body.vitals.reading);
+      body.motion.update(dt, push.x, -push.y, cam.yaw, body.pace.speed);
+      // the lock lets go on a wall (GDM main.ts LOCK_*)
+      if (stick.autoRun) {
+        this.lockRun.for += dt;
+        this.lockRun.stuck = this.lockRun.for > LOCK.startSeconds && body.motion.speed < LOCK.stuckSpeed ? this.lockRun.stuck + dt : 0;
+        if (this.lockRun.stuck > LOCK.stuckSeconds || body.pace.holdLeft > 0) stick.autoRun = false;
+      } else { this.lockRun.for = 0; this.lockRun.stuck = 0; }
+      // which way they face: first person, where they look; third person, the way they go
+      if (cam.mode === 'first' && !strategy.on) body.yaw = cam.yaw;
+      else if (body.motion.heading !== null && body.motion.speed > 0.05) body.yaw = body.motion.heading;
+      body.look = null;
+      body.motion.nudge();
+    }
+    stick.setPace(body.pace.name, body.pace.ring);
+    body.firstPerson = cam.mode === 'first' && !strategy.on;
+    if (body.firstPerson && !down) { body.look = cam.yaw; body.lookDown = cam.pitch * 180 / Math.PI; }
+    else body.lookDown = 0;
+
+    // THE OTHER(S): their mind decides; their body walks, sits, lies
+    for (const o of others) {
+      o.mb.frame(dt);
+      o.mind.tick(dt, this.timeNow(), needsFromReading(o.body.vitals.reading));
+      this.walkByMind(o, dt);
+      o.body.firstPerson = false;
+    }
+
+    // THEIR VITALS (GDM main.ts 9: seated or lying they rest, asleep their sleep, exercise felt as a walk or jog)
+    for (const p of this.people) {
+      const v = p.body.vitals, m = p.body.motion;
+      v.gameHoursPerSecond = this.clock.hoursPerRealSecond;
+      const work = p.mb.workload > 0 ? 1.1 + ((p.mb.workload - 0.3) / 0.3) * (2.64 - 1.1) : 0;
+      p.body.ground = farm.heightAt(m.x, m.z);
+      v.step(dt, { speed: Math.max(m.speed, work), firing: false, ground: { x: m.x, z: m.z, y: p.body.ground }, seated: p.mb.seated, asleep: p.mb.asleep, sleepQuality: p.mb.sleepQuality });
+      p.body.asleep = p.mb.asleep;
+    }
+    this.game.vitalsHud.training.frame(dt, me.name);
+
+    // THE HOUSE: its doors open for whoever is near
+    lab.update(dt, this.people.map((p) => ({ x: p.body.motion.x, z: p.body.motion.z })));
+
+    // THE CAMERA (metres), then the bodies drawn for it, then the camera at the played one's eyes
+    this.fit();
+    const camera = cam.camera;
+    this.copyUnits(camera);
+    const viewH = stage.root.clientHeight;
+    for (const p of this.people) p.body.draw(dt, this.camU, viewH);
+    const eye = me.body.ch.eyeWorld(this.v1) ? this.v1.divideScalar(U) : null;
+    const feet = this.v2.set(body.motion.x, body.ground, body.motion.z);
+    if (strategy.on) strategy.place(dt, camera);
+    else cam.place(dt, eye, feet);
+    this.copyUnits(camera);
+    // THE HOMESTEAD SEEN THROUGH (GDM v0.2.207): third person, what is between the camera and them faint, the roof faded
+    const seen = cam.mode === 'third' && !strategy.on && this.seeThrough !== 'roof';
+    lab.setOverhead(strategy.on ? (this.seeThrough === 'roof' ? 'roof' : 'cutaway') : this.seeThrough);
+    const headEye = me.body.ch.headWorld(this.v1) ? this.v1.divideScalar(U) : feet.clone().setY(body.ground + 1.6);
+    lab.view(camera, { x: body.motion.x, z: body.motion.z }, { on: seen, fromAbove: strategy.on, eye: headEye, feetY: body.ground, dt });
+    farm.update(camera, strategy.on, dt);
+    // the key light over them, toward the sun or moon (the characters' too, in units)
+    const kd = this.env.keyDir;
+    this.key.position.set(body.motion.x + kd.x * 12, body.ground + kd.y * 12, body.motion.z + kd.z * 12);
+    this.key.target.position.set(body.motion.x, body.ground, body.motion.z);
+    this.keyU.position.copy(this.key.position).multiplyScalar(U);
+    this.keyU.target.position.copy(this.key.target.position).multiplyScalar(U);
+    this.key.target.updateMatrixWorld(); this.keyU.target.updateMatrixWorld();
+
+    this.render();
+
+    // THE SCREEN: thoughts, the card, the prompt, the bathroom
+    this.thoughtsFrame(dt, input);
+    const r = body.vitals.reading;
+    this.vitalsPanel?.show(r, { speed: body.motion.speed, week: null, kick: (body.ch.kickSim?.kicking ?? 0) > 0, winded: body.pace.holdLeft > 0 });
+    stage.setBathroom(r.bathroomUrge && !me.mind.asked ? r.bathroomUrge : null);
+    // (it can wait no longer: they go now, whatever they are doing: GDM `mustGoNow`)
+    if (r.bathroomEta !== null && r.bathroomEta <= 0 && me.mind.activity !== 'toilet') this.goToToilet();
+    this.promptFrame();
+    // (kept now and then)
+    this.saveTimer += dt;
+    if (this.saveTimer >= SAVE_EVERY) { this.saveTimer = 0; this.save(); }
+    stage.setReadout(this.showReadout ? [
+      `${this.stats.fps.toFixed(0)} fps · ${this.stats.frameMs.toFixed(1)} ms · ${this.stats.draws} draws · ${Math.round(this.stats.tris / 1000)}K`,
+      `${this.clock.text} · ${this.team} · ${me.name} ${body.motion.x.toFixed(1)}, ${body.motion.z.toFixed(1)}`,
+    ] : null);
+  }
+
+  /** Their mind's walk (homeMindBody.ts `walkTo`), at a walk or the chair's pace; their facing as their mind holds it. */
+  private walkByMind(p: Person, dt: number): void {
+    const b = p.body, mb = p.mb, m = b.motion;
+    b.pace.ceiling = 1;
+    b.pace.step(dt, 0, b.vitals.reading);
+    const to = mb.walkTo;
+    const down = b.sitShare() > 0 || b.lieShare() > 0;
+    if (to && !down) {
+      const away = Math.hypot(to.x - m.x, to.z - m.z), toward = Math.atan2(to.x - m.x, to.z - m.z);
+      m.update(dt, 0, 1, toward, dt > 0 ? Math.min(b.pace.paceSpeed(0), mb.walkSpeed ?? Infinity, away / dt) : 0);
+      b.yaw = mb.faceWalking ?? (m.heading !== null && m.speed > 0.05 ? m.heading : toward);
+      b.look = null;
+    } else {
+      m.update(dt, 0, 0, b.yaw, 0);
+      if (mb.holdYaw !== null) b.yaw = mb.holdYaw;
+      // (looking at what they are doing, or where their mind looks)
+      const thing = p.mind.thing;
+      b.look = mb.lookYaw ?? (thing && !down ? Math.atan2(thing.at.x - m.x, thing.at.z - m.z) : null);
+    }
+    if (!down) m.nudge();
+  }
+
+  private timeNow(): { day: number; hour: number; seconds: number } { return { day: this.clock.day, hour: this.clock.hour, seconds: this.clock.totalSeconds }; }
+
+  /** The picture fitted to the screen (TOTL's quality setting caps its sharpness, as the arena's). */
+  private fit(): void {
+    const r = this.game.field.renderer, canvas = this.game.field.canvas, cam = this.cam!.camera;
+    const box = canvas.getBoundingClientRect();
+    if (!box.width || !box.height) return;
+    const q = (shell().getSettings().quality as string) || 'High';
+    const dpr = Math.min(window.devicePixelRatio || 1, ({ Low: 1, Medium: 1.5, High: 2, Ultra: 3 } as Record<string, number>)[q] ?? 2);
+    if (r.getPixelRatio() !== dpr) r.setPixelRatio(dpr);
+    const size = r.getSize(new THREE.Vector2());
+    if (size.x !== Math.round(box.width) || size.y !== Math.round(box.height)) r.setSize(Math.round(box.width), Math.round(box.height), false);
+    const aspect = box.width / box.height;
+    if (Math.abs(cam.aspect - aspect) > 1e-4) { cam.aspect = aspect; cam.updateProjectionMatrix(); }
+  }
+
+  /** The camera in units for the characters: the same view, its place and its near and far planes times U. */
+  private copyUnits(camera: THREE.PerspectiveCamera): void {
+    const c = this.camU;
+    c.fov = camera.fov; c.aspect = camera.aspect; c.near = camera.near * U; c.far = camera.far * U;
+    c.position.copy(camera.position).multiplyScalar(U);
+    c.quaternion.copy(camera.quaternion);
+    c.updateProjectionMatrix();
+    c.updateMatrixWorld();
+  }
+
+  /** The world (metres), the characters over it (units, the same depth), then the world's glass and water. */
+  private render(): void {
+    const r = this.game.field.renderer, camera = this.cam!.camera;
+    r.info.reset();
+    const auto = r.autoClear;
+    r.autoClear = false;
+    r.setClearColor(this.haze, 1);
+    r.clear();
+    camera.layers.set(0);
+    r.render(this.worldScene!, camera);
+    this.camU.layers.set(0);
+    r.render(this.charScene!, this.camU);
+    camera.layers.set(SEE_THROUGH_LAYER);
+    r.render(this.worldScene!, camera);
+    camera.layers.set(0);
+    r.autoClear = auto;
+    this.stats.draws = r.info.render.calls;
+    this.stats.tris = r.info.render.triangles;
+  }
+
+  // ---- the thoughts over them (GDM v0.2.207: shown over everyone not played; a tap or T shows or hides) ---------------
+
+  private thoughtsShown(p: Person): boolean { return this.flips.get(p.name) ?? (this.thoughts !== 'off' && p !== this.playing); }
+  private thoughtsFrame(dt: number, input: ReturnType<HomesteadStage['takeInput']>): void {
+    const camera = this.cam!.camera;
+    // a tap on someone: theirs shown or hidden
+    for (const t of input.taps) {
+      const who = this.personAt(t.x, t.y);
+      if (who) this.flip([who], false);
+    }
+    if (this.thoughtKey) {
+      this.thoughtKey = false;
+      const over = input.hover ? this.personAt(input.hover.x, input.hover.y) : null;
+      this.flip(over ? [over] : this.people, !over);
+    }
+    for (const p of this.people) {
+      if (!this.thoughtsShown(p) || this.strategy?.on) { p.bubble.hide(); continue; }
+      p.bubble.setCompact(this.thoughts === 'compact');
+      const at = p.body.headPoint(new THREE.Vector3());
+      at.y += 0.3;
+      p.bubble.update(dt, camera, at, () => this.thoughtWords(p));
+    }
+  }
+  private flip(who: Person[], everyone: boolean): void {
+    const show = everyone ? !this.people.some((p) => this.thoughtsShown(p)) : !this.thoughtsShown(who[0]);
+    for (const p of everyone ? this.people : who) this.flips.set(p.name, show);
+    this.stage?.showNotice(everyone ? `💭 Thoughts ${show ? 'shown' : 'hidden'} for everyone` : `💭 ${who[0].name}'s thoughts ${show ? 'shown' : 'hidden'}`, 1.6);
+  }
+  /** Who is under a point of the screen (their body a line from feet to eyes), or null. */
+  private personAt(x: number, y: number): Person | null {
+    const camera = this.cam!.camera, w = this.stage!.root.clientWidth, h = this.stage!.root.clientHeight;
+    let best: Person | null = null, bestD = Infinity;
+    for (const p of this.people) {
+      const feet = new THREE.Vector3(p.body.motion.x, p.body.ground, p.body.motion.z);
+      const head = p.body.headPoint(new THREE.Vector3());
+      const toScreen = (v: THREE.Vector3) => { const c = v.clone().applyMatrix4(camera.matrixWorldInverse); if (c.z > -0.1) c.z = -0.1; const n = c.applyMatrix4(camera.projectionMatrix); return { x: (n.x + 1) / 2 * w, y: (1 - n.y) / 2 * h, depth: -v.clone().applyMatrix4(camera.matrixWorldInverse).z }; };
+      const a = toScreen(feet), b = toScreen(head);
+      if (a.depth <= 0 && b.depth <= 0) continue;
+      const vx = b.x - a.x, vy = b.y - a.y, l2 = vx * vx + vy * vy || 1;
+      const t = Math.max(0, Math.min(1, ((x - a.x) * vx + (y - a.y) * vy) / l2));
+      const d = Math.hypot(x - (a.x + vx * t), y - (a.y + vy * t));
+      const depth = Math.max(0.1, (a.depth + b.depth) / 2);
+      const reach = Math.max(TAP_REACH_PX, TAP_BODY_HALF * camera.projectionMatrix.elements[5] * h / 2 / depth);
+      if (d <= reach && depth < bestD) { best = p; bestD = depth; }
+    }
+    return best;
+  }
+  private thoughtWords(p: Person): readonly string[] {
+    const mind = p.mind, d = mind.debug(), n = d.needs, pc = (v: number): string => `${Math.round(v * 100)}%`;
+    if (this.thoughts === 'compact') {
+      const doing = mind.doing.charAt(0).toUpperCase() + mind.doing.slice(1);
+      const line = `${p.name} · ${doing}`;
+      const n0 = (v: number): number => Math.round(v * 100);
+      return [line.length > 32 ? `${line.slice(0, 31)}…` : line, `🍽️${n0(n.food)} 💧${n0(n.water)} 🚽${n0(n.bathroom)} 🔋${n0(n.energy)}${n.asleep ? ' 💤' : ''}${d.failed ? ' ✗' : ''}`];
+    }
+    const side = p.body.lyingSide;
+    return [
+      `🧠 ${p.name} · ${this.clock.text}`,
+      `▶ ${mind.thought}`,
+      p.body.lieShare() > 0 ? `🛌 ${Math.abs(side) < 0.05 ? 'on the back' : Math.abs(side) > 0.95 ? `on the ${side > 0 ? 'left' : 'right'} side` : 'turning over'}`
+        : `🚶 ${d.nav}${d.destination ? ` → ${d.destination}` : ''}`,
+      `⚖️ ${d.scores.slice(0, 3).map((x) => `${x.short} ${Math.round(x.score)}`).join(' · ')}`,
+      `🍽️ ${pc(n.food)} 💧 ${pc(n.water)} 🚽 ${pc(n.bathroom)} 🔋 ${pc(n.energy)}${n.asleep ? ' 💤' : ''}`,
+      ...(d.failed ? [`✗ ${d.failed.text} (${d.failed.when})`] : []),
+    ];
+  }
+
+  // ---- the prompt (GDM main.ts: what the one played can do where they stand) -----------------------------------------
+
+  private promptFrame(): void {
+    const stage = this.stage!, me = this.playing!, w = this.world!;
+    if (this.strategy?.on) { stage.setPrompt(null); return; }
+    // (the food panel: closed if they walk away, kept up to date)
+    if (this.food?.isOpen) {
+      const at = this.foodAt;
+      const away = !at || Math.hypot(me.body.motion.x - at.x, me.body.motion.z - at.z) > 1.2;
+      if (away || me.mind.asked) { this.food.close(); this.foodAt = null; }
+      else this.food.update(w.items(at.object.id));
+    }
+    if (this.food?.isOpen) { stage.setPrompt('CLOSE'); return; }
+    if (me.mind.asked) { stage.setPrompt(me.body.lieShare() > 0 || me.body.sitShare() > 0 ? 'GET UP' : 'STOP'); return; }
+    const others = this.people.filter((p) => p !== me).map((p) => ({ id: p.mind.id, name: p.name, position: { x: p.body.motion.x, z: p.body.motion.z }, asleep: p.mind.asleep }));
+    const facing = this.cam!.mode === 'first' ? this.cam!.yaw : me.body.facing();
+    this.choices = interactionsNear(w, me.mind.id, { x: me.body.motion.x, z: me.body.motion.z }, facing, others);
+    const key = this.choices.map((c) => `${c.object?.id ?? c.with}:${c.word}`).join('|');
+    if (key !== this.choiceKey) { this.choiceKey = key; this.choiceAt = 0; }
+    if (!this.choices.length) { stage.setPrompt(null); return; }
+    stage.setPrompt(this.choices[this.choiceAt].word, this.choices.length > 1 ? `${this.choiceAt + 1}/${this.choices.length}` : null);
+  }
+}
+
+/** A soft round shadow under each of them (TOTL's own blob shadow: humanUnits.ts `blobMaterial`). */
+function blobMaterial(): THREE.MeshBasicMaterial {
+  const c = document.createElement('canvas');
+  c.width = c.height = 64;
+  const x = c.getContext('2d')!;
+  const g = x.createRadialGradient(32, 32, 2, 32, 32, 31);
+  g.addColorStop(0, 'rgba(0,0,0,0.5)');
+  g.addColorStop(1, 'rgba(0,0,0,0)');
+  x.fillStyle = g;
+  x.fillRect(0, 0, 64, 64);
+  return new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(c), transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 });
+}
+
+/** How far her belly stands out in front of her middle, metres (TOTL's measured belly front: sim/bodies.ts `bellyFront`,
+ *  0.081 / 0.236 / 0.295 / 0.353 m at 0 / 100 / 150 / 200 %); not pregnant, a flat front's. */
+function bellyFrontOf(pregnant: boolean, belly: number): number {
+  return pregnant ? bellyFront(belly) : bellyFront(0);
+}
+
+// (keeps the TOTL facing helper in the bundle for test pages)
+export { totlFacing };

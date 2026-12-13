@@ -22,6 +22,7 @@ import { bindCharacterPanel } from './ui/characterPanel';
 import { bindMyCharacters, bindProfileButton } from './ui/myCharacters';
 import { bindDevicePanel, startKeeping } from './ui/devicePanel';
 import { bindCareerScreen } from './career/careerScreen';
+import { bindHomestead } from './homestead/homestead';
 
 setupViewport(); // real screen height + safe areas, before anything is laid out
 
@@ -40,6 +41,7 @@ document.getElementById('format2v2')?.addEventListener('change', () => game.refr
 document.getElementById('qb-character')?.addEventListener('change', () => game.refreshQuickCharacters());   // (v0.3.93: the tower choices name them)
 bindDevicePanel();   // v0.3.57: Settings → Profile → On this device
 bindCareerScreen();   // v0.3.101: main menu → Career (three save slots; startCareer() is the hook for the Homestead)
+bindHomestead(game);   // (GDM agent, 2026-12-13: New Game / Continue open the Homestead over the career screen: src/homestead/)
 
 /* v0.3.33 iOS: belt and braces for the CSS — on the battle screen a long
    press never starts a text selection, a callout menu or an image drag
