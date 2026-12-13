@@ -1,0 +1,23 @@
+{
+  "format": "totl-hud",
+  "version": 1,
+  "app": "0.3.100",
+  "portrait": {
+    "controls": {
+      "joystick": { "x": 0.1182, "y": 0.9174, "scale": 1, "opacity": 1 },
+      "fire": { "x": 0.885, "y": 0.9195, "scale": 1, "opacity": 1 },
+      "vitals": { "x": 0.0172, "y": 0.1587, "scale": 0.4, "opacity": 1 },
+      "supplies": { "x": 0.0172, "y": 0.2208, "scale": 0.4, "opacity": 1 }
+    },
+    "vitals": { "style": "list", "shown": "basics", "units": "both", "hidden": [] }
+  },
+  "landscape": {
+    "controls": {
+      "joystick": { "x": 0.0522, "y": 0.8804, "scale": 1, "opacity": 1 },
+      "fire": { "x": 0.9603, "y": 0.9079, "scale": 1, "opacity": 1 },
+      "vitals": { "x": 0.2326, "y": 0.1818, "scale": 1, "opacity": 1 },
+      "supplies": { "x": 0.2326, "y": 0.4067, "scale": 1, "opacity": 1 }
+    },
+    "vitals": { "style": "list", "shown": "basics", "units": "both", "hidden": [] }
+  }
+}

@@ -1029,7 +1029,7 @@
   @media (orientation:landscape) and (min-width:650px) {
    .vitals-slot, .arena-wrap:has(.tower-btn.two) .vitals-slot { left: calc(var(--side) + 14px); top: 46px }
   }
-  .arena-wrap.hud-editing .vitals-slot { visibility: hidden }
+  /* (v0.3.100 the card is an Edit HUD control: shown in the editor, its handle takes the touches) */
   /* v0.3.100 THE CARD AT 40 % (the owner: "way too big... shown at 40% of its current size", as the MOVE stick's
        STICK_SHOWN 0.4): a CSS scale on its slot from its top left corner, GDM's panel code untouched; its buttons are in
        the slot, so they are shrunk with it */
@@ -1046,15 +1046,29 @@
   /*   its buttons under it (GDM hud.css .gd-button, .gd-bathroom, .gd-prompt; GDM's colours): the 🚽 from her urge,
        OPEN SUPPLIES at her reload table */
   .vitals-buttons { display: flex; gap: 10px; margin-top: 10px; align-items: center; pointer-events: none }
-  .vitals-buttons [hidden] { display: none !important }
-  .vitals-buttons .gd-button { pointer-events: auto; display: flex; align-items: center; justify-content: center; border: 2px solid rgba(94, 232, 200, 0.55);
+  .vitals-buttons [hidden], .supplies-slot [hidden] { display: none !important }
+  .vitals-buttons .gd-button, .supplies-slot .gd-button { pointer-events: auto; display: flex; align-items: center; justify-content: center; border: 2px solid rgba(94, 232, 200, 0.55);
    border-radius: 50%; background: rgba(16, 26, 46, 0.72); color: #eaf2ff; font: inherit; font-weight: 700; letter-spacing: 0.04em; touch-action: none;
    -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px) }
   .vitals-buttons .gd-bathroom { width: 44px; height: 44px; font-size: 22px; border-color: rgba(255, 194, 74, 0.85) }
   .vitals-buttons .gd-bathroom.is-strong { border-color: rgba(255, 90, 90, 0.95); animation: gd-bathroom-pulse 1s ease-in-out infinite }
   @keyframes gd-bathroom-pulse { 50% { box-shadow: 0 0 14px rgba(255, 90, 90, 0.9) } }
-  .vitals-buttons .gd-prompt { min-width: 140px; height: 42px; padding: 0 18px; border-radius: 21px; border-color: rgba(255, 95, 162, 0.9); color: #ffd6e7;
+  .vitals-buttons .gd-prompt, .supplies-slot .gd-prompt { min-width: 140px; height: 42px; padding: 0 18px; border-radius: 21px; border-color: rgba(255, 95, 162, 0.9); color: #ffd6e7;
    font-size: 14px; letter-spacing: 0.06em; white-space: nowrap }
+  /* v0.3.100 EDIT HUD: the card and OPEN SUPPLIES (now in a slot of its own) are placed, sized and faded like the
+       joystick and FIRE (ui/hudLayout.ts; their defaults in ui/hudDefaults.json, from where the CSS above put them).
+       Both are placed by their TOP-LEFT corner and scaled from it. */
+  .supplies-slot { position: absolute; left: 7px; top: 134px; z-index: 5; pointer-events: none; transform-origin: 0 0 }
+  #arena-wrap .vitals-slot.hud-placed, #arena-wrap .supplies-slot.hud-placed { left: var(--hud-x); top: var(--hud-y); right: auto; bottom: auto;
+   transform: scale(var(--hud-scale, 1)); transform-origin: 0 0 }
+  /*   (portrait, 2v2: both go down under the switch button, as the card did before) */
+  #arena-wrap:has(.tower-btn.two) .vitals-slot.hud-placed, #arena-wrap:has(.tower-btn.two) .supplies-slot.hud-placed { margin-top: 42px }
+  @media (orientation:landscape) and (min-width:650px) {
+   #arena-wrap:has(.tower-btn.two) .vitals-slot.hud-placed, #arena-wrap:has(.tower-btn.two) .supplies-slot.hud-placed { margin-top: 0 }
+  }
+  .arena-wrap.hud-editing .supplies-slot .gd-prompt { display: flex !important; pointer-events: none }
+  /*   a stat hidden in Edit HUD (ui/vitalsHide.ts marks GDM's rows from outside its panel) */
+  .gd-vitals .vh-off { display: none !important }
   /* GDM's food panel (vitals/food/foodPanel.css) is laid out for a phone on its side: upright, the whole width */
   @media (orientation:portrait) { .arena-wrap .gd-food { width: calc(100% - 24px) } .arena-wrap .gd-food-grid { grid-template-columns: repeat(2, minmax(0, 1fr)) } }
 
@@ -3074,6 +3088,12 @@
    bottom: 8px
   }
 
+  .hud-editor-bar.at-middle {
+   top: 50%;
+   bottom: auto;
+   transform: translate(-50%, -50%)
+  }
+
   .hud-handles {
    z-index: 1
   }
@@ -3119,6 +3139,34 @@
    padding: 4px
   }
 
+  /* v0.3.100 the vitals card's options, and Export / Import */
+  .hud-editor-bar { max-height: calc(100% - 16px); overflow-y: auto; -webkit-overflow-scrolling: touch }
+  .hud-editor-actions.two { grid-template-columns: 1fr 1fr }
+  .hud-vitals-opts[hidden], .hud-share[hidden], .hud-share-actions[hidden] { display: none }
+  .hud-vitals-opts { display: grid; gap: 5px; padding-top: 4px; border-top: 1px solid #5ac8ec44 }
+  .hud-vitals-segs { display: grid; gap: 4px }
+  .hud-opt { display: grid; grid-template-columns: 62px 1fr; align-items: center; gap: 8px; font-size: 12px }
+  .hud-seg { flex-wrap: nowrap }
+  .hud-seg button { flex: 1; padding: 5px 4px; min-height: 28px }
+  .hud-stats { display: grid; grid-template-columns: repeat(5, 1fr); gap: 3px }
+  .hud-stat { display: grid; justify-items: center; gap: 1px; padding: 3px 1px; min-height: 36px; font-size: 14px; line-height: 1; opacity: .45;
+   border-style: dashed }
+  .hud-stat small { font-size: 9px; letter-spacing: .02em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100% }
+  .hud-stat.on { opacity: 1; border-style: solid; background: linear-gradient(#176b87, #113b53); border-color: var(--cyan) }
+  .hud-stat.on.dim { opacity: .7 }
+  .hud-share { position: absolute; inset: 0; z-index: 5; display: grid; place-items: center; background: #020a12cc; padding: 12px }
+  .hud-share-box { width: min(460px, 100%); max-height: 100%; display: grid; grid-template-rows: auto 1fr auto auto; gap: 8px; padding: 12px;
+   background: linear-gradient(#12304a, #081625); border: 1px solid #5ac8ec; clip-path: var(--cut); box-shadow: 0 0 18px #0009 }
+  .hud-share-title { display: grid; gap: 2px; font-size: 14px; text-transform: uppercase; letter-spacing: .06em }
+  .hud-share-title small { font-size: 11px; text-transform: none; letter-spacing: 0; color: #8eb8d5 }
+  .hud-share textarea { width: 100%; min-height: 160px; height: 46vh; resize: none; box-sizing: border-box; padding: 8px; border-radius: 5px;
+   background: #04101a; color: #d9f4ff; border: 1px solid #557897; font: 12px/1.35 ui-monospace, Menlo, monospace; -webkit-user-select: text; user-select: text }
+  .hud-share-msg { margin: 0; min-height: 14px; font-size: 12px; color: #8eb8d5 }
+  .hud-share-msg.ok { color: #8fe36b }
+  .hud-share-msg.error { color: #ff8a8a }
+  .hud-share-actions { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 6px }
+  .hud-share-actions button { min-height: 36px; font-size: 12px }
+
   .hud-editor-tip {
    margin: 0;
    font-size: 10px;
@@ -3136,6 +3184,14 @@
    .hud-editor-tip {
     display: none
    }
+
+   /* v0.3.100 the vitals card's options beside the rest (the phone on its side is short) */
+   .hud-editor-bar.with-vitals { width: min(620px, calc(100% - 16px)); grid-template-columns: 300px 1fr; column-gap: 12px }
+   .hud-editor-bar.with-vitals > :not(.hud-vitals-opts) { grid-column: 1 }
+   .hud-editor-bar.with-vitals .hud-vitals-opts { grid-column: 2; grid-row: 1 / span 6; border-top: 0; padding-top: 0; align-content: start }
+   .hud-stat { min-height: 30px }
+   .hud-seg button { min-height: 24px; padding: 3px 4px }
+   .hud-share textarea { height: 40vh }
   }
 
   /* v0.3.15: ammo now shows as a ring around the commander; the bottom
