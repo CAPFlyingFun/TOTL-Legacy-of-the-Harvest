@@ -52,7 +52,10 @@ export interface HumanAsset {
    * `live` numbers), or null for the light one. Its body takes the hidden live body's shape (humanCharacter.ts).
    */
   readonly live: TotlLiveMeta | null;
+  /** the model every system works on (v0.3.96: the HIGH-DETAIL one when there is one, `<id>-hd.glb`, shown within 10 m) */
   readonly near: THREE.Group;
+  /** v0.3.96 the middle model (`<id>.glb`, the light one: shown past 10 m) when `near` is the high-detail one, else null */
+  readonly mid: THREE.Group | null;
   readonly far: THREE.Group | null;
   readonly clips: Record<string, THREE.AnimationClip>;
   /** the bellies the clip sets were taken at (Mary 0, 100, 200; John 0) */
@@ -75,7 +78,7 @@ export interface HumanAsset {
    * boot's foot and shaft, in its gear and its accent), 8 draw calls a character; merged here into one, each piece's
    * points bound wholly to the bone it rode, coloured on its points. Shared by every copy wearing the palette.
    */
-  boots(model: 'near' | 'far', palette: HumanPalette | string): { geometry: THREE.BufferGeometry; material: THREE.Material } | null;
+  boots(model: 'near' | 'mid' | 'far', palette: HumanPalette | string): { geometry: THREE.BufferGeometry; material: THREE.Material } | null;
 }
 
 export class HumanLibrary {
@@ -113,19 +116,32 @@ export class HumanLibrary {
       bytes += buf.byteLength;
       return buf;
     };
-    const [nearBuf, farBuf, maskBuf, metaBuf] = await Promise.all([
+    // v0.3.96 THE HIGH-DETAIL MODEL (Joshua, 2026-12-12: "is it using the higher quality version from GDM?... keep it
+    // exactly as GDM"): `<id>-hd.glb` is GDM's own near set -- her face, hands, arms, bust and belly at 100 %, her
+    // shoulders at 60 %, the rest at 30 % -- made by GDM's TOTL export. When it is there it is the model every system
+    // works on (near) and the light `<id>.glb` is the middle one (mid), shown past 10 m (humanCharacter.ts HD_WITHIN).
+    const [hdBuf, hdMetaBuf, farBuf, maskBuf] = await Promise.all([
       // (v0.3.57: each address carries the file's fingerprint: kept on the device until it changes, pwa/deviceFiles.ts)
-      counted(characterUrl(dir, `${id}${live ? '-live' : ''}.glb`)),
+      counted(characterUrl(dir, `${id}-hd${live ? '-live' : ''}.glb`)).catch(() => null),
+      live ? counted(characterUrl(dir, `${id}-hd.json`)).catch(() => null) : Promise.resolve(null),
       counted(characterUrl(dir, `${id}-far.glb`)).catch(() => null),
       counted(characterUrl(dir, `${id}-palette-mask.png`)),
-      live ? counted(characterUrl(dir, `${id}.json`)) : Promise.resolve(null),
     ]);
+    const hd = !!hdBuf && (!live || !!hdMetaBuf);
+    // (the middle model: with a high-detail one, the light one, never the live one -- its belly from its keys, as the far
+    //  one's; without, this is the near model as before, the live one for the live version)
+    const [plainBuf, plainMetaBuf] = await Promise.all([
+      counted(characterUrl(dir, `${id}${live && !hd ? '-live' : ''}.glb`)),
+      live && !hd ? counted(characterUrl(dir, `${id}.json`)) : Promise.resolve(null),
+    ]);
+    const metaBuf = hd ? hdMetaBuf : plainMetaBuf;
     const liveMeta = metaBuf ? ((JSON.parse(new TextDecoder().decode(metaBuf)) as { live?: TotlLiveMeta }).live ?? null) : null;
-    if (live && !liveMeta) throw new Error(`${id}.json has no "live" numbers`);
-    const near = await loader.parseAsync(nearBuf, dir);
+    if (live && !liveMeta) throw new Error(`${id}${hd ? '-hd' : ''}.json has no "live" numbers`);
+    const near = await loader.parseAsync(hd ? hdBuf! : plainBuf, dir);
+    const plain = hd ? await loader.parseAsync(plainBuf, dir) : null;
     const far = farBuf ? await loader.parseAsync(farBuf, dir) : null;
-    carryBellyWithHips(near.scene);
-    if (far) carryBellyWithHips(far.scene);
+    for (const scene of [near.scene, plain?.scene, far?.scene]) if (scene) { rootIntoHips(scene); carryBellyWithHips(scene); }
+    if (hd) { blurHipWeights(near.scene); addHipHalves(near.scene); }
     const mask = await pictureOf(maskBuf);
 
     const clips: Record<string, THREE.AnimationClip> = {};
@@ -172,10 +188,10 @@ export class HumanLibrary {
       return set;
     };
 
-    const bootParts = { near: bootPieces(near.scene), far: far ? bootPieces(far.scene) : null };
+    const bootParts = { near: bootPieces(near.scene), mid: plain ? bootPieces(plain.scene) : null, far: far ? bootPieces(far.scene) : null };
     const bootMaterial = new THREE.MeshStandardMaterial({ vertexColors: true, metalness: 0.25, roughness: 0.42, name: 'boots' });
     const bootCache = new Map<string, THREE.BufferGeometry>();
-    const boots = (model: 'near' | 'far', palette: HumanPalette | string) => {
+    const boots = (model: 'near' | 'mid' | 'far', palette: HumanPalette | string) => {
       const parts = bootParts[model];
       if (!parts) return null;
       const accent = palette in HUMAN_PALETTES ? HUMAN_PALETTES[palette as HumanPalette].accent : palette;
@@ -185,7 +201,7 @@ export class HumanLibrary {
       return { geometry: g, material: bootMaterial };
     };
 
-    return { id, live: liveMeta, near: near.scene, far: far ? far.scene : null, clips, clipBellies, bellies, pregnantBellies: [...pregKeys].sort((a, b) => a - b), ownAccent, hands, restLocal, restPosition, bytes, materials, boots };
+    return { id, live: liveMeta, near: near.scene, mid: plain ? plain.scene : null, far: far ? far.scene : null, clips, clipBellies, bellies, pregnantBellies: [...pregKeys].sort((a, b) => a - b), ownAccent, hands, restLocal, restPosition, bytes, materials, boots };
   }
 }
 
@@ -245,6 +261,168 @@ export function carryBellyWithHips(root: THREE.Object3D): number {
     si.needsUpdate = true; sw.needsUpdate = true;
   });
   return moved;
+}
+
+/**
+ * v0.3.96 HER ROOT BONE'S SKIN GIVEN TO HER HIPS. The files give a third of her belly and lower back and part of her
+ * buttocks to the skeleton's root bone (on the floor under her), which only carries her along: measured, it moves that
+ * skin within 1.2 cm of where her hips bone would, standing and seated. Sitting is a different matter: her hips come down
+ * and her thighs turn up 90 degrees, and the root's skin, neither turning nor coming down with them, was left hanging --
+ * her belly flattened (v0.3.95 brought the root bone down with her hips for it) and the backs of her hips in a flap.
+ * Given to her hips, it moves with her pelvis as the rest of it does. GAME TUNING.
+ */
+export function rootIntoHips(root: THREE.Object3D): void {
+  root.traverse((o) => {
+    const mesh = o as THREE.SkinnedMesh;
+    if (!mesh.isSkinnedMesh || mesh.geometry.userData.rootIntoHips) return;
+    const bones = mesh.skeleton.bones, R = bones.findIndex((b) => b.name === 'root'), H = bones.findIndex((b) => b.name === 'hips');
+    const si = mesh.geometry.attributes.skinIndex as THREE.BufferAttribute, sw = mesh.geometry.attributes.skinWeight as THREE.BufferAttribute;
+    if (R < 0 || H < 0 || !si) return;
+    mesh.geometry.userData.rootIntoHips = true;
+    for (let v = 0; v < si.count; v++) {
+      let cr = -1, ch = -1;
+      for (let c = 0; c < 4; c++) { const b = si.getComponent(v, c); if (b === R && sw.getComponent(v, c) > 0) cr = c; else if (b === H) ch = c; }
+      if (cr < 0) continue;
+      if (ch < 0) si.setComponent(v, cr, H);
+      else { sw.setComponent(v, ch, sw.getComponent(v, ch) + sw.getComponent(v, cr)); sw.setComponent(v, cr, 0); }
+    }
+    si.needsUpdate = true; sw.needsUpdate = true;
+  });
+}
+
+/**
+ * v0.3.96 HER WEIGHTS EVENED ROUND HER HIPS (CCBS birthWeights.ts: "where her buttock's skin and her thigh's meet, their
+ * weights change abruptly, so a deep hip bend drove the two skins through each other in a saw-tooth seam; blurred over
+ * her mesh, the two bend together into one smooth fold"). Within `near` metres of a hip joint (all of it; none past
+ * `far`) and under `above` metres over them, her pelvis's and thighs' shares are evened with her neighbours' `passes`
+ * times, `rate` of the way each time; her other bones' shares are kept. Her points at one place (a seam in her texture)
+ * count as one. Standing she is unchanged (weights only move skin as she bends). GAME TUNING.
+ */
+export const HIP_BLUR = Object.freeze({ near: 0.12, far: 0.22, above: 0.12, passes: 12, rate: 0.5, bones: ['hips', 'upperLeg_L', 'upperLeg_R'] as const });
+export function blurHipWeights(root: THREE.Object3D): void {
+  root.traverse((o) => {
+    const mesh = o as THREE.SkinnedMesh;
+    const g = mesh.geometry;
+    if (!mesh.isSkinnedMesh || !g?.index || g.userData.hipBlur || !(mesh.morphTargetDictionary && Object.keys(mesh.morphTargetDictionary).some((n) => n.startsWith('belly_') || n.startsWith('body:')) || (mesh.material as THREE.Material).name === 'body')) return;
+    const sk = mesh.skeleton, ix = (n: string) => sk.bones.findIndex((b) => b.name === n);
+    const set = HIP_BLUR.bones.map(ix);
+    if (set.some((i) => i < 0)) return;
+    g.userData.hipBlur = true;
+    const P = g.attributes.position, si = g.attributes.skinIndex as THREE.BufferAttribute, sw = g.attributes.skinWeight as THREE.BufferAttribute, n = P.count;
+    g.computeBoundingBox();
+    const bb = g.boundingBox!, perM = (bb.max.y - bb.min.y) / 1.7, Q = 2e5 / (bb.max.y - bb.min.y);
+    const joints = [ix('upperLeg_L'), ix('upperLeg_R')].map((t) => new THREE.Vector3().setFromMatrixPosition(sk.boneInverses[t].clone().invert()).applyMatrix4(mesh.bindMatrixInverse));
+    const jy = (joints[0].y + joints[1].y) / 2;
+    // each point's share of the evening, and its place (points at one place as one)
+    const share = new Float32Array(n), key = new Int32Array(n), keys = new Map<string, number>();
+    const v = new THREE.Vector3();
+    let K = 0;
+    for (let i = 0; i < n; i++) {
+      v.fromBufferAttribute(P, i);
+      const d = Math.min(v.distanceTo(joints[0]), v.distanceTo(joints[1])) / perM;
+      const t = Math.min(1, Math.max(0, (HIP_BLUR.far - d) / (HIP_BLUR.far - HIP_BLUR.near)));
+      share[i] = (v.y - jy) / perM > HIP_BLUR.above ? 0 : t * t * (3 - 2 * t);
+      // (her points' own units may be packed small numbers: the place is read against her height)
+      const k = `${Math.round((v.x - bb.min.x) * Q)},${Math.round((v.y - bb.min.y) * Q)},${Math.round((v.z - bb.min.z) * Q)}`;
+      let at = keys.get(k); if (at === undefined) { at = K++; keys.set(k, at); }
+      key[i] = at;
+    }
+    // neighbours by place
+    const nb: Set<number>[] = Array.from({ length: K }, () => new Set<number>());
+    const idx = g.index.array;
+    for (let t = 0; t < idx.length; t += 3) {
+      const a = key[idx[t]], b = key[idx[t + 1]], c = key[idx[t + 2]];
+      nb[a].add(b).add(c); nb[b].add(a).add(c); nb[c].add(a).add(b);
+    }
+    // the three shares at each place (its first point's), and how much of each place is evened
+    const W = new Float32Array(K * 3), S = new Float32Array(K), seen = new Uint8Array(K);
+    for (let i = 0; i < n; i++) {
+      const k = key[i]; if (seen[k]) continue; seen[k] = 1; S[k] = share[i];
+      for (let c = 0; c < 4; c++) { const j = set.indexOf(si.getComponent(i, c)); if (j >= 0) W[k * 3 + j] += sw.getComponent(i, c); }
+    }
+    const next = new Float32Array(K * 3);
+    for (let pass = 0; pass < HIP_BLUR.passes; pass++) {
+      next.set(W);
+      for (let k = 0; k < K; k++) {
+        if (S[k] <= 0 || !nb[k].size) continue;
+        const tot = W[k * 3] + W[k * 3 + 1] + W[k * 3 + 2];
+        if (tot <= 0) continue;
+        let a = 0, b = 0, c = 0, m = 0;
+        for (const o of nb[k]) { const ot = W[o * 3] + W[o * 3 + 1] + W[o * 3 + 2]; if (ot <= 0) continue; a += W[o * 3] / ot; b += W[o * 3 + 1] / ot; c += W[o * 3 + 2] / ot; m++; }
+        if (!m) continue;
+        // (the three keep their own total: only how it is split between them is evened)
+        const r = HIP_BLUR.rate * S[k];
+        next[k * 3] = W[k * 3] + r * (tot * a / m - W[k * 3]);
+        next[k * 3 + 1] = W[k * 3 + 1] + r * (tot * b / m - W[k * 3 + 1]);
+        next[k * 3 + 2] = W[k * 3 + 2] + r * (tot * c / m - W[k * 3 + 2]);
+      }
+      W.set(next);
+    }
+    // written back: the three in the point's slots (its other bones kept), the least dropped if there is no room
+    for (let i = 0; i < n; i++) {
+      const k = key[i]; if (S[k] <= 0) continue;
+      const others: [number, number][] = [];
+      for (let c = 0; c < 4; c++) { const b = si.getComponent(i, c), w = sw.getComponent(i, c); if (w > 0 && !set.includes(b)) others.push([b, w]); }
+      const all: [number, number][] = [...others, ...set.map((b, j) => [b, W[k * 3 + j]] as [number, number]).filter(([, w]) => w > 1e-4)];
+      if (!all.length) continue;
+      all.sort((x, y) => y[1] - x[1]);
+      const keep = all.slice(0, 4), sum = keep.reduce((t, [, w]) => t + w, 0) || 1;
+      for (let c = 0; c < 4; c++) { si.setComponent(i, c, keep[c]?.[0] ?? 0); sw.setComponent(i, c, keep[c] ? keep[c][1] / sum : 0); }
+    }
+    si.needsUpdate = true; sw.needsUpdate = true;
+  });
+}
+
+/**
+ * v0.3.96 THE HIP'S HALF-TURN (CCBS birthNormals.ts "THE HIP'S HALF-TURN"; Joshua, 2026-12-12: seated, the tops of her
+ * legs and her hips not smooth). Skin her pelvis and a thigh share is skinned by averaging the two bones' moves, and the
+ * average of two turns is a shorter reach than either: at a deeply bent hip (sitting) that skin falls in toward the
+ * joint and the backs of her hips hang in a flap. As a game rig's helper joint does, a bone at each hip joint turns HALF
+ * way between her pelvis and that thigh (humanCharacter.ts `driveHipHalves`), and their shared skin is handed to it:
+ * half and half all to the half-turn, mostly pelvis to the pelvis and the half-turn, mostly thigh to the thigh and the
+ * half-turn. Standing, all three are as they were bound; a small bend (walking) is near what it was. At load, once.
+ */
+export const HIP_HALF = Object.freeze({ pelvis: 'hips', sides: [['upperLeg_L', 'hipHalf_L'], ['upperLeg_R', 'hipHalf_R']] as const });
+export function addHipHalves(root: THREE.Object3D): void {
+  const done = new Map<THREE.Skeleton, THREE.Skeleton>();
+  const meshes: THREE.SkinnedMesh[] = [];
+  root.traverse((o) => { if ((o as THREE.SkinnedMesh).isSkinnedMesh) meshes.push(o as THREE.SkinnedMesh); });
+  for (const mesh of meshes) {
+    const old = mesh.skeleton;
+    let sk = done.get(old);
+    if (!sk) {
+      const bones = [...old.bones], inverses = old.boneInverses.map((m) => m.clone());
+      const hips = bones.find((b) => b.name === HIP_HALF.pelvis);
+      if (!hips || bones.some((b) => b.name.startsWith('hipHalf_'))) { done.set(old, old); continue; }
+      let top: THREE.Object3D = hips; while (top.parent && (top.parent as THREE.Bone).isBone) top = top.parent;
+      const holder = top.parent ?? top;
+      for (const [, name] of HIP_HALF.sides) {
+        const b = new THREE.Bone(); b.name = name;
+        b.matrixAutoUpdate = false; b.matrixWorldAutoUpdate = false;   // (its world matrix is set each frame)
+        holder.add(b); bones.push(b); inverses.push(new THREE.Matrix4());   // (bound as itself: its world IS its skinning)
+      }
+      sk = new THREE.Skeleton(bones, inverses);
+      done.set(old, sk);
+    }
+    if (sk !== old) mesh.bind(sk, mesh.bindMatrix);
+    const g = mesh.geometry, si = g.attributes.skinIndex as THREE.BufferAttribute, sw = g.attributes.skinWeight as THREE.BufferAttribute;
+    if (!si || g.userData.hipHalves) continue;
+    g.userData.hipHalves = true;
+    const ix = (n: string) => sk!.bones.findIndex((b) => b.name === n), P = ix(HIP_HALF.pelvis);
+    for (const [thighName, halfName] of HIP_HALF.sides) {
+      const T = ix(thighName), H = ix(halfName);
+      if (T < 0 || H < 0 || P < 0) continue;
+      for (let v = 0; v < si.count; v++) {
+        let cp = -1, ct = -1;
+        for (let c = 0; c < 4; c++) { const b = si.getComponent(v, c); if (sw.getComponent(v, c) <= 0) continue; if (b === P) cp = c; else if (b === T) ct = c; }
+        if (cp < 0 || ct < 0) continue;
+        const wp = sw.getComponent(v, cp), wt = sw.getComponent(v, ct), pair = wp + wt, f = wt / pair;
+        if (f <= 0.5) { sw.setComponent(v, cp, pair * (1 - 2 * f)); si.setComponent(v, ct, H); sw.setComponent(v, ct, pair * 2 * f); }
+        else { sw.setComponent(v, ct, pair * (2 * f - 1)); si.setComponent(v, cp, H); sw.setComponent(v, cp, pair * (2 - 2 * f)); }
+      }
+    }
+    si.needsUpdate = true; sw.needsUpdate = true;
+  }
 }
 
 /** A PNG's bytes as a texture (the palette mask: plain numbers, laid as the colour picture is, not turned). */

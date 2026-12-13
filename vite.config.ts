@@ -59,7 +59,7 @@ const CCBS_FILES = tableOf('public/ccbs');
 /** TOTL's character files, keyed by file name (library.ts). */
 const CHARACTER_FILES = tableOf('public/assets/characters');
 /** Which match needs a character file: Mary's, John's, or the live body's. */
-const groupOf = (name: string): 'mary' | 'john' | 'live' => (/^mary-live\.glb$|^mary\.json$/.test(name) ? 'live' : name.startsWith('john') ? 'john' : 'mary');
+const groupOf = (name: string): 'mary' | 'john' | 'live' => (/^mary(-hd)?-live\.glb$|^mary(-hd)?\.json$/.test(name) ? 'live' : name.startsWith('john') ? 'john' : 'mary');
 const LIVE_CODE = /^assets\/(liveBody|creaseWorker|meshopt|basis_transcoder|KTX2Loader)/;
 
 /** device-files.json: every big file, its fingerprint, size and group (the live body's code: hashed names, known only now). */

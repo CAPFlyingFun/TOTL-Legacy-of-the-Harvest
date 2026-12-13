@@ -36,6 +36,7 @@
 import * as THREE from 'three';
 import * as SkeletonUtils from 'three/examples/jsm/utils/SkeletonUtils.js';
 import type { HandRest, HumanAsset, HumanId } from './library';
+import { HIP_HALF } from './library';
 import { bellyWeights, bodyYaw, ease, LodChooser, nearestClipBelly, paceForSticky, reloadStage, STAND_BELOW, TIME_SCALE_RANGE, UNITS_PER_METRE, wrapAngle, type HumanPalette, type PaceName } from './humanMath';
 import { routineStep } from '../sim/reloadTables';
 import { gunOnHolder, TABLE_LOOK } from '../render/reloadTableModel';
@@ -63,6 +64,9 @@ export interface HumanFrame {
   readonly reload: number | null;
   /** how many screen pixels a metre of the character is (chooses near or far model); null: keep the near model */
   readonly pixelsPerMetre: number | null;
+  /** v0.3.96 how far the camera is from her (metres; an overhead camera's the distance that would draw her this size):
+   *  within HD_WITHIN her high-detail model. Unset or null: as `pixelsPerMetre` alone says */
+  readonly cameraMetres?: number | null;
   /** v0.3.75 at a reload table: its centre (room units), the way she faces it, seconds into the routine */
   readonly table?: { x: number; y: number; facing: number; t: number } | null;
   /**
@@ -173,6 +177,18 @@ export class HumanCharacter {
   readonly id: HumanId;
   private readonly near: THREE.Object3D;
   private readonly far: THREE.Object3D | null;
+  /** v0.3.96 the middle model (the light one) when `near` is the high-detail one (library.ts), else null */
+  private readonly mid: THREE.Object3D | null;
+  private readonly midPairs: [THREE.Bone, THREE.Bone][] = [];
+  private readonly midMeshes: THREE.Mesh[] = [];
+  private midBoots: THREE.SkinnedMesh | null = null;
+  /** v0.3.96 which model she is drawn with (0 high detail / near, 1 middle, 2 far), and a fade from one to another */
+  private level: 0 | 1 | 2 = 0;
+  private fade: { from: 0 | 1 | 2; to: 0 | 1 | 2; t: number } | null = null;
+  /** a fade's dithered copies of her materials, by material and model (library.ts shares one set between her models) */
+  private readonly fadeOwn = new Map<string, THREE.Material>();
+  private readonly fadeUniform = [new THREE.Vector2(1, 1), new THREE.Vector2(1, 1), new THREE.Vector2(1, 1)];
+  private hdNear = true;
   private readonly bones = new Map<string, THREE.Bone>();
   /** every bone with its rest turn and place: put back each frame before the clip, as the clips leave out bones that do
    * not move (the packer drops a track that stays at rest), and the twist is ADDED to what is there */
@@ -411,6 +427,7 @@ export class HumanCharacter {
     });
     this.root.add(this.near);
     shareSkeleton(this.near);
+    driveHipHalves(this.near);
     this.nearBoots = this.mergeBoots(this.near, this.nearMeshes, 'near');
     // v0.3.56: the live version (Mary pregnant): every target off her body before she is first drawn (liveSkin.ts)
     if (asset.live) {
@@ -435,6 +452,19 @@ export class HumanCharacter {
       this.farBoots = this.mergeBoots(this.far, this.farMeshes, 'far');
       if (this.farBoots) this.farBoots.visible = false;
     } else this.far = null;
+    // v0.3.96 the middle model: like the far one, its bones copied from hers each frame it is drawn
+    if (asset.mid) {
+      this.mid = SkeletonUtils.clone(asset.mid);
+      this.mid.traverse((o) => {
+        if ((o as THREE.Bone).isBone) { const twin = this.bones.get(o.name); if (twin) this.midPairs.push([twin, o as THREE.Bone]); }
+        const mesh = o as THREE.Mesh;
+        if (mesh.isMesh) { this.midMeshes.push(mesh); if (mesh.morphTargetDictionary) this.morphMeshes.push(mesh); mesh.visible = false; this.cullable(mesh); }
+      });
+      this.root.add(this.mid);
+      shareSkeleton(this.mid);
+      this.midBoots = this.mergeBoots(this.mid, this.midMeshes, 'mid');
+      if (this.midBoots) this.midBoots.visible = false;
+    } else this.mid = null;
 
     // a soft blob shadow under the feet (no shadow maps: TOTL's way)
     this.shadow = new THREE.Mesh(shadow.geometry, shadow.material);
@@ -506,7 +536,7 @@ export class HumanCharacter {
   /** The boots, one skinned mesh in place of their 8 rigid pieces (library.ts `boots`), bound to the model's skeleton. */
   private nearBoots: THREE.SkinnedMesh | null = null;
   private farBoots: THREE.SkinnedMesh | null = null;
-  private mergeBoots(model: THREE.Object3D, meshes: THREE.Mesh[], which: 'near' | 'far'): THREE.SkinnedMesh | null {
+  private mergeBoots(model: THREE.Object3D, meshes: THREE.Mesh[], which: 'near' | 'mid' | 'far'): THREE.SkinnedMesh | null {
     const made = this.asset.boots(which, this.look.palette);
     let body: THREE.SkinnedMesh | null = null;
     model.traverse((o) => { const m = o as THREE.SkinnedMesh; if (m.isSkinnedMesh && (m.material as THREE.Material).name === 'body') body = m; });
@@ -545,12 +575,15 @@ export class HumanCharacter {
     const was = this.look;
     this.look = look;
     if (first || look.palette !== was.palette) {
-      for (const [boots, which] of [[this.nearBoots, 'near'], [this.farBoots, 'far']] as const) {
+      for (const [boots, which] of [[this.nearBoots, 'near'], [this.midBoots, 'mid'], [this.farBoots, 'far']] as const) {
         const made = boots ? this.asset.boots(which, look.palette) : null;
         if (boots && made) boots.geometry = made.geometry;
       }
       const set = this.asset.materials(look.palette);
-      for (const mesh of [...this.nearMeshes, ...this.farMeshes]) {
+      this.endFade();   // (a fade's own copies are of the old palette's materials)
+      for (const own of this.fadeOwn.values()) own.dispose();
+      this.fadeOwn.clear();
+      for (const mesh of [...this.nearMeshes, ...this.midMeshes, ...this.farMeshes]) {
         const name = (mesh.userData.materialName as string | undefined) ?? (mesh.material as THREE.Material).name;
         mesh.userData.materialName = name;
         const m = set.get(name);
@@ -760,7 +793,6 @@ export class HumanCharacter {
     // ---- 4c') v0.3.92 SITTING (the tower's seat): her hips down onto the seat, thighs along it, shins down to her feet
     this.seatW = f.seat ? f.seat.w : 0;
     if (f.seat && f.seat.w > 0.001) this.sitPose(f.seat);
-    else if (this.rootSat) this.unsitRoot();
 
     // ---- 4d) v0.3.58 her baby's kicks (the game's own when her live body isn't giving them), her breathing, her hand
     //      to a kick and her look down at it
@@ -798,7 +830,19 @@ export class HumanCharacter {
     // ---- 7a) near or far (only the near model gets body contact: the far one is a few pixels tall)
     // (v0.3.95: seated, always her detailed model: the far one's few points can't bend her hips 90 degrees -- the backs of
     //  her hips and thighs hung in a ragged flap. One or two seated at a time: Joshua, 2026-12-12, "fix it before pushing")
-    const near = f.pixelsPerMetre === null || this.seatW > 0.001 ? true : this.lod.choose(f.pixelsPerMetre);
+    const nearSet = f.pixelsPerMetre === null || this.seatW > 0.001 ? true : this.lod.choose(f.pixelsPerMetre);
+    // v0.3.96 THREE MODELS (Joshua, 2026-12-12: "only have a character within 10m switch to the higher quality, but fade
+    // between so it doesn't look obvious"): within HD_WITHIN of the camera her high-detail model (GDM's near set), past it
+    // the light one, far off the far one; each change faded over HD_FADE. Without a high-detail file, near and far.
+    if (this.mid) {
+      const m = f.cameraMetres;
+      if (m === undefined || m === null) this.hdNear = true;
+      else if (this.hdNear && m > HD_LEAVE) this.hdNear = false;
+      else if (!this.hdNear && m <= HD_WITHIN) this.hdNear = true;
+    }
+    const lodWant: 0 | 1 | 2 = !nearSet ? 2 : this.mid && !this.hdNear ? 1 : 0;
+    // (her body contact needs a model near enough to see it: the high-detail one or the middle one)
+    const near = lodWant !== 2;
 
     // ---- 5-6b) the weapon, the arms on it, and the arms kept off her body
     // (v0.3.92 seated in the tower: the gun stowed, her hands on the joystick and the console)
@@ -841,16 +885,60 @@ export class HumanCharacter {
       this.shown.insideCm = Math.round(inside * 1000) / 10;
     }
 
-    // ---- 7b) the far model's pose
-    if (near !== this.shown.near) {
-      for (const m of this.nearMeshes) m.visible = near;
-      for (const m of this.farMeshes) m.visible = !near;
-      this.shown.near = near;
-    }
+    // ---- 7b) which model is drawn (and the fade between two), and the others' poses
+    this.showLevel(lodWant, f.dt);
+    this.shown.near = this.level === 0;
     // v0.3.55: first person, her head and hair left out of the camera's picture only (GDM's way): nothing is moved or
     //   shrunk, so her neck stays whole and any shadow keeps her whole head
     this.showHead(!this.hideHead);
-    if (!near) for (const [a, b] of this.farPairs) { b.position.copy(a.position); b.quaternion.copy(a.quaternion); b.scale.copy(a.scale); }
+    const drawn = (l: 0 | 1 | 2) => this.level === l || (this.fade !== null && (this.fade.from === l || this.fade.to === l));
+    if (drawn(2)) for (const [a, b] of this.farPairs) { b.position.copy(a.position); b.quaternion.copy(a.quaternion); b.scale.copy(a.scale); }
+    if (drawn(1)) for (const [a, b] of this.midPairs) { b.position.copy(a.position); b.quaternion.copy(a.quaternion); b.scale.copy(a.scale); }
+  }
+
+  private meshesOf(l: 0 | 1 | 2): THREE.Mesh[] { return l === 0 ? this.nearMeshes : l === 1 ? (this.mid ? this.midMeshes : this.nearMeshes) : (this.far ? this.farMeshes : this.nearMeshes); }
+  /** v0.3.96 draw model `want`, faded in over HD_FADE from the one drawn now (a dither: each pixel is one model's or the
+   *  other's, so she is never see-through and needs no sorting) */
+  private showLevel(want: 0 | 1 | 2, dt: number): void {
+    // (no far model: far is the near one; no middle one: the near one)
+    if (want === 2 && !this.far) want = this.mid ? 1 : 0;
+    if (want === 1 && !this.mid) want = 0;
+    if (this.fade) {
+      if (want !== this.fade.to) { this.endFade(); }
+      else {
+        this.fade.t = Math.min(1, this.fade.t + dt / HD_FADE);
+        this.fadeUniform[this.fade.to].set(this.fade.t, 1); this.fadeUniform[this.fade.from].set(this.fade.t, 0);
+        if (this.fade.t >= 1) this.endFade();
+        return;
+      }
+    }
+    if (want === this.level) return;
+    const from = this.level;
+    this.level = want;
+    for (const m of this.meshesOf(want)) m.visible = true;
+    if (dt <= 0 || dt > 0.25) { for (const m of this.meshesOf(from)) m.visible = false; return; }   // (a jump: straight there)
+    this.fade = { from, to: want, t: 0 };
+    this.fadeUniform[want].set(0, 1); this.fadeUniform[from].set(0, 0);
+    for (const [l, list] of [[from, this.meshesOf(from)], [want, this.meshesOf(want)]] as const)
+      for (const m of list) {
+        if (Array.isArray(m.material)) continue;
+        const shared = m.material, k = `${shared.uuid}|${l}`;
+        let own = this.fadeOwn.get(k);
+        if (!own) { own = lodFadeMaterial(shared, this.fadeUniform[l]); this.fadeOwn.set(k, own); }
+        m.userData.lodShared = shared; m.material = own;
+      }
+  }
+  private endFade(): void {
+    const f = this.fade;
+    if (!f) return;
+    this.fade = null;
+    for (const l of [f.from, f.to] as const)
+      for (const m of this.meshesOf(l)) {
+        const shared = m.userData.lodShared as THREE.Material | undefined;
+        if (shared && m.material === this.fadeOwn.get(`${shared.uuid}|${l}`)) m.material = shared;
+        m.userData.lodShared = undefined;
+        if (l !== this.level && this.meshesOf(l) !== this.meshesOf(this.level)) m.visible = false;
+      }
   }
 
   private clipBellyNow(): number {
@@ -1456,18 +1544,10 @@ export class HumanCharacter {
    * of her, a stance apart, her knees bent forward over them (reachLeg). The seat itself is slid back for her belly
    * (render/towerModel.ts seatBackOf), so her thighs and belly clear the console.
    */
-  /** v0.3.95 the root bone moved with her seated hips (sitPose), put back when she stands */
-  private rootSat = false;
-  private unsitRoot(): void {
-    const hips = this.bones.get('hips'), rb = hips?.parent as THREE.Bone | undefined, rest = rb && this.asset.restPosition.get(rb.name);
-    if (rb && rest) { rb.position.copy(rest); rb.updateMatrixWorld(true); }
-    this.rootSat = false;
-  }
   private sitPose(seat: { w: number; top: number }): void {
     const hips = this.bones.get('hips'), fl = this.bones.get('foot_L'), fr = this.bones.get('foot_R');
     const hl = this.bones.get('upperLeg_L'), hr = this.bones.get('upperLeg_R');
     if (!hips || !fl || !fr || !hl || !hr || !hips.parent) return;
-    if (this.rootSat) this.unsitRoot();   // (from last frame: the clip doesn't move the root bone back)
     const u = UNITS_PER_METRE, w = seat.w;
     const HL = worldPos(hl, new THREE.Vector3()), HR = worldPos(hr, new THREE.Vector3());
     const left = this.leftG.copy(HL).sub(HR).setY(0).normalize();
@@ -1480,15 +1560,7 @@ export class HumanCharacter {
     hp.y -= drop;
     // (v0.3.94: and back into the seat, her bottom to its back: she sat on its front edge)
     hp.addScaledVector(fwd, -SIT.hipsBack * u * w);
-    // (v0.3.95: her belly's skin is carried a third by the skeleton's root bone, which stayed on the floor while her hips
-    //  came down: her belly's underside was held up and flattened. The root bone now comes down and back with her hips.)
-    const rb = hips.parent as THREE.Bone, rest = this.asset.restPosition.get(rb.name);
-    if ((rb as THREE.Bone).isBone && rb.parent && rest) {
-      rb.position.copy(rest); rb.updateMatrixWorld(true);
-      const was = worldPos(hips, new THREE.Vector3()), at = worldPos(rb, new THREE.Vector3()).add(hp).sub(was);
-      rb.position.copy(rb.parent.worldToLocal(at)); rb.updateMatrixWorld(true);
-      this.rootSat = true;
-    }
+    // (v0.3.96: the skin her root bone carried is her hips' now -- library.ts rootIntoHips -- so the root stays put)
     hips.position.copy(hips.parent.worldToLocal(hp));
     hips.updateMatrixWorld(true);
     // her feet: in front of her hips by a thigh's length, a stance apart, flat on the floor (their ankles' height kept)
@@ -1666,7 +1738,8 @@ export class HumanCharacter {
     this.mixer.stopAllAction();
     this.mixer.uncacheRoot(this.near);
     const skeletons = new Set<THREE.Skeleton>();
-    for (const m of [...this.nearMeshes, ...this.farMeshes]) { const s = (m as THREE.SkinnedMesh).skeleton; if (s) skeletons.add(s); }
+    for (const m of [...this.nearMeshes, ...this.midMeshes, ...this.farMeshes]) { const s = (m as THREE.SkinnedMesh).skeleton; if (s) skeletons.add(s); }
+    for (const own of this.fadeOwn.values()) own.dispose();
     for (const s of skeletons) s.dispose();
     if (this.liveSkin) { this.liveSkin.body.geometry.dispose(); this.kickOwn?.dispose(); }
     for (const own of this.headOwn.values()) own.own.dispose();
@@ -1678,6 +1751,38 @@ export class HumanCharacter {
  * skeleton, each worked out and sent to the graphics chip every frame. They are bound to the same bones in the same order
  * (one glTF skin), so all are given the body's.
  */
+/**
+ * v0.3.96 the hip's half-turn bones (library.ts `addHipHalves`), set just before her skeleton is read for drawing:
+ * turned half way between her pelvis's move and her thigh's (their skinning moves) about her hip joint, carried where
+ * her thigh carries the joint.
+ */
+function driveHipHalves(model: THREE.Object3D): void {
+  const seen = new Set<THREE.Skeleton>();
+  model.traverse((o) => {
+    const m = o as THREE.SkinnedMesh;
+    if (!m.isSkinnedMesh || seen.has(m.skeleton)) return;
+    const sk = m.skeleton; seen.add(sk);
+    const at = (n: string) => sk.bones.findIndex((b) => b.name === n), P = at(HIP_HALF.pelvis);
+    const sides = HIP_HALF.sides.map(([t, h]) => [at(t), at(h)] as const).filter(([t, h]) => t >= 0 && h >= 0);
+    if (P < 0 || !sides.length) return;
+    const joints = sides.map(([t]) => new THREE.Vector3().setFromMatrixPosition(sk.boneInverses[t].clone().invert()));
+    const Sp = new THREE.Matrix4(), St = new THREE.Matrix4(), qp = new THREE.Quaternion(), qt = new THREE.Quaternion(), sp = new THREE.Vector3(), st = new THREE.Vector3(), tp = new THREE.Vector3(), tt = new THREE.Vector3();
+    const q = new THREE.Quaternion(), s = new THREE.Vector3(), j = new THREE.Vector3(), M = new THREE.Matrix4(), T = new THREE.Matrix4();
+    const update = sk.update.bind(sk);
+    sk.update = () => {
+      Sp.multiplyMatrices(sk.bones[P].matrixWorld, sk.boneInverses[P]).decompose(tp, qp, sp);
+      sides.forEach(([t, h], i) => {
+        St.multiplyMatrices(sk.bones[t].matrixWorld, sk.boneInverses[t]).decompose(tt, qt, st);
+        q.slerpQuaternions(qp, qt, 0.5); s.lerpVectors(sp, st, 0.5);
+        j.copy(joints[i]).applyMatrix4(St);   // (where the thigh carries the joint)
+        M.compose(j, q, s).multiply(T.makeTranslation(-joints[i].x, -joints[i].y, -joints[i].z));   // x -> R·S·(x - J) + J'
+        sk.bones[h].matrixWorld.copy(M);
+      });
+      update();
+    };
+  });
+}
+
 function shareSkeleton(model: THREE.Object3D): void {
   let shared: THREE.Skeleton | null = null;
   model.traverse((o) => {
@@ -1760,6 +1865,28 @@ const FOOT_LOCK_MOST = 0.25;   // (v0.3.60: a foot that's down stays down: was 7
 const FEET_DRIVE = { accel: 22, catchUp: 4, catchMost: 0.15, catchBase: 0.35, lagMost: 0.35, settle: 0.03, teleport: 2 } as const;
 const clampA = (a: number, most: number) => Math.max(-most, Math.min(most, a));
 const deg = (a: number) => Math.round((wrapAngle(a) * 180) / Math.PI);
+
+/** v0.3.96 THE HIGH-DETAIL MODEL within this many metres of the camera (Joshua: "within 10m"); back to the light one
+ *  only past HD_LEAVE (a little give, so she doesn't flick between them); a change faded over HD_FADE seconds. GAME TUNING. */
+const HD_WITHIN = 10, HD_LEAVE = 10.5, HD_FADE = 0.35;
+/** A copy of `shared` drawn as a DITHER (v0.3.96): `uniform[level]` (t, mode) -- coming in (mode 1) it keeps the pixels
+ *  under t, going out (mode 0) those over it, the same pattern, so the two models fill each pixel between them. */
+function lodFadeMaterial(shared: THREE.Material, fade: THREE.Vector2): THREE.Material {
+  const own = shared.clone();
+  const u = { value: fade };
+  const before = shared.onBeforeCompile, key = shared.customProgramCacheKey;
+  own.onBeforeCompile = (shader, renderer) => {
+    before.call(shared, shader, renderer);
+    shader.uniforms.uLodFade = u;
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', '#include <common>\nuniform vec2 uLodFade;')
+      .replace('#include <clipping_planes_fragment>', `#include <clipping_planes_fragment>
+{ float h = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
+  if (uLodFade.y > 0.5 ? h >= uLodFade.x : h < uLodFade.x) discard; }`);
+  };
+  own.customProgramCacheKey = () => `${key.call(shared)}|lodfade`;
+  return own;
+}
 
 /** v0.3.55: how many of her head's bones (the skull and what hangs on it) the first-person shader knows. */
 const HEAD_BONES = 16;

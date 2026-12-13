@@ -390,6 +390,7 @@ export class HumanUnits {
         // v0.3.75 at a reload table
         table: cm.table.phase === 'using' && cm.table.at ? { x: cm.table.at.x, y: cm.table.at.y, facing: cm.table.at.facing, t: cm.table.t } : null,
         pixelsPerMetre: this.presenting ? null : pixelsPerMetre(p.x, p.y, camera, viewW, viewH),
+        cameraMetres: this.presenting ? null : cameraMetres(p.x, p.y, camera, viewW, viewH),
         seat,
         ground: liftOf ? liftOf(cm) : 0,
       });
@@ -431,6 +432,21 @@ export function pixelsPerMetre(x: number, y: number, camera: THREE.Camera, viewW
   _b.copy(_a).addScaledVector(_r, UNITS_PER_METRE);
   _a.project(camera); _b.project(camera);
   return Math.hypot((_b.x - _a.x) * viewW / 2, (_b.y - _a.y) * viewH / 2);
+}
+
+/**
+ * v0.3.96 How far the camera is from a character's chest, metres (its high-detail model within 10 m). An overhead
+ * (orthographic) camera has no distance: the distance a 50-degree lens would be at to draw her this size.
+ */
+const HD_REFERENCE_FOV = 50;
+export function cameraMetres(x: number, y: number, camera: THREE.Camera, viewW: number, viewH: number): number {
+  if ((camera as THREE.PerspectiveCamera).isPerspectiveCamera) {
+    _a.set(x, 1.2 * UNITS_PER_METRE, y);
+    _r.setFromMatrixPosition(camera.matrixWorld);
+    return _a.distanceTo(_r) / UNITS_PER_METRE;
+  }
+  const ppm = pixelsPerMetre(x, y, camera, viewW, viewH);
+  return ppm > 0 ? viewH / (2 * Math.tan((HD_REFERENCE_FOV * Math.PI) / 360) * ppm) : Infinity;
 }
 
 /** A soft round shadow (one picture for every human). */
