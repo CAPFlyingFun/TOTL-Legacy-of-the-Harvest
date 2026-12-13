@@ -1,7 +1,7 @@
 /* moveStick.css — v0.3.98: Galaxy Defenders' MOVE stick, its look copied from GDM main Game/src/ui/hud.css
    (.gd-stick, .gd-stick-knob, .gd-stick-label, the rings, the top pace's curve, the lock's lane, the 200 px stick).
    Its colours are GDM's own variables, set here on the stick. */
-#joystick.gd-walk-stick { --navy: rgba(16, 26, 46, 0.72); --line: rgba(94, 232, 200, 0.55); --teal: #5ee8c8; --gold: #ffd56b; --text: #eaf2ff; }
+#joystick .gd-walk-stick { --navy: rgba(16, 26, 46, 0.72); --line: rgba(94, 232, 200, 0.55); --teal: #5ee8c8; --gold: #ffd56b; --text: #eaf2ff; }
 .gd-stick {
   position: relative;
   width: 124px;
@@ -117,6 +117,10 @@
 /* (the knob, held at the top edge by the lock: gold) */
 .gd-walk-stick.is-locked .gd-stick-knob { background: rgba(255, 213, 107, 0.7); }
 .gd-walk-stick { width: 200px; height: 200px; }
-/* (TOTL's own #joystick rules, overridden for GDM's stick: its look, and the stick itself takes the thumb) */
-#joystick.gd-walk-stick { width: 200px; height: 200px; display: block; place-items: unset; box-shadow: none; pointer-events: auto !important; color: var(--text); font-family: inherit; }
-#joystick.gd-walk-stick:before, #joystick.gd-walk-stick:after { content: none; }
+/* (TOTL's #joystick holds GDM's stick: it is --gd-shown of GDM's 200 px, and the stick inside it is drawn at 200 px
+    and scaled down from its top-left corner to fill it -- so the rings, the curve and the lane keep GDM's proportions) */
+#joystick.gd-move-holder { width: calc(200px * var(--gd-shown)); height: calc(200px * var(--gd-shown)); display: block; place-items: unset;
+  border: none; background: none; box-shadow: none; pointer-events: none !important; overflow: visible; }
+#joystick.gd-move-holder:before, #joystick.gd-move-holder:after { content: none; }
+#joystick.gd-move-holder > .gd-walk-stick { position: absolute; left: 0; top: 0; transform: scale(var(--gd-shown)); transform-origin: 0 0;
+  pointer-events: auto; color: var(--text); font-family: inherit; }

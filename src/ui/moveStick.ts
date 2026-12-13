@@ -22,6 +22,9 @@ import './moveStick.css';
  */
 const MOVE_TRAVEL = 100;
 
+/** v0.3.98 TOTL shows GDM's stick at this share of its size (Joshua: "about 60% smaller"). GAME TUNING. */
+const STICK_SHOWN = 0.4;
+
 /** The top pace's four choices, slowest first (input/pace.ts PACES). */
 const PACE_CAP_NAMES = ['WALK', 'JOG', 'RUN', 'SPRINT'] as const;
 /**
@@ -158,10 +161,18 @@ export class MoveStick {
   private shownRing = -1;
   private shownLocked = false;
 
-  constructor(private readonly stick: HTMLElement) {
+  private readonly stick: HTMLElement;
+  /**
+   * @param holder TOTL's #joystick: it keeps its place in TOTL's layout, STICK_SHOWN of GDM's size (Joshua, 2026-12-12:
+   *   "way too big... about 60% smaller"); GDM's stick is drawn inside it at its own 200 px and scaled down to fit, so
+   *   every ring, the curve and the lane keep GDM's proportions and a full push is still its rim
+   */
+  constructor(holder: HTMLElement) {
     try { const v = Number(localStorage.getItem(PACE_CAP_KEY)); if (v >= 1 && v <= 4) this.paceCap = Math.round(v); } catch { /* (no storage: 4) */ }
-    stick.replaceChildren();
-    stick.classList.add('gd-stick', 'gd-walk-stick');
+    holder.replaceChildren();
+    holder.classList.add('gd-move-holder');
+    holder.style.setProperty('--gd-shown', String(STICK_SHOWN));
+    const stick = this.stick = element('div', 'gd-stick gd-walk-stick', holder);
     element('span', 'gd-stick-label', stick, 'MOVE');
     // THE FIVE RINGS (input/pace.ts): four circles, one where each ring begins
     this.rings = PACE_TUNING.ringsFrom.map((from) => {
@@ -210,7 +221,8 @@ export class MoveStick {
       knob.style.transform = `translate(${dx}px, ${dy}px)`;
       this.stickX = dx / travel; this.stickY = dy / travel;
     };
-    stick.addEventListener('pointerdown', (event) => { stick.setPointerCapture(event.pointerId); move(event); event.preventDefault(); });
+    // (stopped here: TOTL's #joystick around it has its own pointer handling, which would take the thumb from it)
+    stick.addEventListener('pointerdown', (event) => { event.stopPropagation(); stick.setPointerCapture(event.pointerId); move(event); event.preventDefault(); });
     stick.addEventListener('pointermove', (event) => { if (stick.hasPointerCapture(event.pointerId) && !stick.hidden) move(event); });
     stick.addEventListener('pointerup', release);
     stick.addEventListener('pointercancel', release);
