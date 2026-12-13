@@ -7,7 +7,9 @@ import { Pace, PACE_TUNING } from '../src/input/pace';
 import { HeroineVitals } from '../src/vitals/heroineVitals';
 import { CONFIG } from '../src/sim/config';
 import { snapshot, restore } from '../src/sim/snapshot';
-import { NORMAL_SPEED } from '../src/sim/gameClock';
+import { MATCH_CLOCK_SPEED } from '../src/sim/match';
+import { CARRY_KEY, GATE, bringMatchVitals, gateFor, keepMatchVitals, loadVitals, saveVitals, type KeepStore } from '../src/ui/vitalsCarry';
+import { trainingName } from '../src/ui/vitalsHud';
 import { CARRIED_START, INTAKE, NPC_PREFERENCES, THREAT, WINDED_IN, startVisit, supplyItems, takeSupply, threatOf, useCarried, windedWeightOf } from '../src/sim/bodyNeeds';
 import { needsFromReading } from '../src/vitals/food/mindBridge';
 import { FOOD_ITEMS } from '../src/vitals/food/food';
@@ -187,13 +189,14 @@ describe("GDM's needs (v0.3.100)", () => {
     expect(pl.eating.seconds).toBe(INTAKE.smallMeal.seconds);
   });
 
-  it("GDM's game clock runs at 6x and sets everyone's slow clocks; it and the needs come back with a saved match", () => {
+  it("GDM's game clock runs at x1 in a match and sets everyone's slow clocks; it and the needs come back with a saved match", () => {
     const m = new Match({ bot: true, seed: 13 });
     still(m);
     step(m, 10);
-    expect(m.clock.speed).toBe(NORMAL_SPEED);
-    expect(m.clock.hour).toBeCloseTo(7 + 60 / 3600, 3);
-    for (const c of m.commanders) expect(c.vitals.gameHoursPerSecond).toBeCloseTo(NORMAL_SPEED / 3600, 9);
+    expect(m.clock.speed).toBe(MATCH_CLOCK_SPEED);
+    expect(MATCH_CLOCK_SPEED).toBe(1);
+    expect(m.clock.hour).toBeCloseTo(7 + 10 / 3600, 4);
+    for (const c of m.commanders) expect(c.vitals.gameHoursPerSecond).toBeCloseTo(1 / 3600, 9);
     m.player.mustGoNow = true; m.player.carried.snack = 0;
     const back = restore<Match>(snapshot(m));
     expect(back.clock.hour).toBeCloseTo(m.clock.hour, 9);
@@ -201,27 +204,78 @@ describe("GDM's needs (v0.3.100)", () => {
     expect(back.player.carried.snack).toBe(0);
   });
 
-  it('THE BATHROOM PAUSED IN BATTLE: bladder and bowels as the match found them to its end, no 🚽, no visits, food goes on', () => {
+  it('IN BATTLE (x1): her bladder rises only a few percent over a whole match, and there is no 🚽, must-go or visit', () => {
     const m = new Match({ bot: true, seed: 14 });
     expect(m.bathroomPaused).toBe(true);
-    for (const c of m.commanders) { c.vitals.setBladder(450); c.vitals.setRectum(120); }
-    const inside = (c: { vitals: unknown }) => (c.vitals as { gut: { bladderMl: number; rectumMl: number; stomachFoodMl: number } }).gut;
-    const before = m.commanders.map(c => ({ b: inside(c).bladderMl, r: inside(c).rectumMl, food: c.vitals.reading.stomachMl }));
-    let visits = 0, must = 0, eta = 0;
-    // a whole match (and a game clock fast enough that her bladder would have filled several times over)
-    m.clock.speed = 600;
-    for (let i = 0; i < 30 * 60 * 8 && m.phase === 'running'; i++) {
+    for (const c of m.commanders) c.vitals.setBladder(250);
+    const before = m.commanders.map(c => ({ bath: c.vitals.reading.bathroom, food: c.vitals.reading.stomachMl }));
+    let visits = 0, must = 0;
+    for (let i = 0; i < 30 * 60 * 10 && m.phase === 'running'; i++) {
       m.update(1 / 30);
-      for (const c of m.commanders) { if (c.bathroomLeft > 0) visits++; if (c.mustGoNow) must++; if (c.vitals.reading.bathroomEta !== null) eta++; }
+      for (const c of m.commanders) { if (c.bathroomLeft > 0) visits++; if (c.mustGoNow) must++; }
     }
     expect(m.phase).toBe('ended');
     m.commanders.forEach((c, k) => {
-      expect(inside(c).bladderMl).toBe(before[k].b);
-      expect(inside(c).rectumMl).toBe(before[k].r);
-      expect(c.vitals.reading.stomachMl).not.toBe(before[k].food);   // (digestion went on)
+      const rise = c.vitals.reading.bathroom - before[k].bath;
+      expect(rise).toBeGreaterThan(0);
+      expect(rise).toBeLessThan(0.06);
+      expect(c.vitals.reading.stomachMl).not.toBe(before[k].food);   // (digestion goes on)
     });
     expect(visits).toBe(0);
     expect(must).toBe(0);
-    expect(eta).toBe(0);
+  });
+});
+
+/** a store on its own (localStorage's two calls) */
+const memStore = (): KeepStore & { data: Map<string, string> } => { const data = new Map<string, string>(); return { data, getItem: k => data.get(k) ?? null, setItem: (k, v) => { data.set(k, v); } }; };
+
+describe('vitals carried between matches, and the bathroom before one (v0.3.100)', () => {
+  const cast = { 'orange-1': 'sterling-aurora', 'lettuce-1': 'gray-sue' } as Record<string, string>;
+
+  it("each character's vitals are kept as a match ends and given back as the next starts", () => {
+    const store = memStore();
+    const m1 = new Match({ bot: true, seed: 21, cast });
+    m1.player.vitals.setFoodBar(0.2); m1.player.vitals.setBladder(300); m1.player.vitals.setWaterBar(0.4);
+    step(m1, 2);
+    const name = trainingName(m1.player), food = m1.player.vitals.reading.food, bath = m1.player.vitals.reading.bathroom;
+    keepMatchVitals(m1, store);
+    expect(store.data.has(CARRY_KEY)).toBe(true);
+    expect(Object.keys(JSON.parse(store.data.get(CARRY_KEY)!))).toContain(name);
+    const m2 = new Match({ bot: true, seed: 22, cast });
+    expect(m2.player.vitals.reading.food).not.toBeCloseTo(food, 3);   // (a fresh one, before)
+    bringMatchVitals(m2, store);
+    expect(m2.player.vitals.reading.food).toBeCloseTo(food, 6);
+    expect(m2.player.vitals.reading.bathroom).toBeCloseTo(bath, 6);
+    step(m2, 1);   // (and it carries on in the new match)
+    expect(m2.player.vitals.reading.food).toBeLessThanOrEqual(food + 1e-9);
+  });
+
+  it('the gate: over 60 % she must go first; Go empties her and lets the match start', () => {
+    const store = memStore();
+    const m = new Match({ bot: true, seed: 23, cast });
+    const name = trainingName(m.player);
+    m.player.vitals.setBladder(450);
+    expect(m.player.vitals.reading.bathroom).toBeGreaterThan(GATE);
+    saveVitals(name, m.player.vitals, store);
+    const gate = gateFor(name, store)!;
+    expect(gate).not.toBeNull();
+    expect(gate.fill).toBeGreaterThan(GATE);
+    gate.go();
+    expect(gateFor(name, store)).toBeNull();
+    expect(loadVitals(name, store)!.reading.bathroom).toBeLessThan(0.1);
+    // (under it: no gate)
+    m.player.vitals.setBladder(150); saveVitals(name, m.player.vitals, store);
+    expect(gateFor(name, store)).toBeNull();
+  });
+
+  it('bots over 60 % go by themselves before the match; the player is left to the gate', () => {
+    const store = memStore();
+    const m1 = new Match({ bot: true, seed: 24, cast });
+    for (const c of m1.commanders) c.vitals.setBladder(450);
+    keepMatchVitals(m1, store);
+    const m2 = new Match({ bot: true, seed: 25, cast });
+    bringMatchVitals(m2, store);
+    expect(m2.bot!.vitals.reading.bathroom).toBeLessThan(0.1);
+    expect(m2.player.vitals.reading.bathroom).toBeGreaterThan(GATE);
   });
 });

@@ -36,6 +36,7 @@ import { startMatch, starting } from './ui/matchLoading';
 import { visual } from './ui/visualSettings';
 import { sound } from './audio/sound';
 import { BreathSound } from './audio/breathSound';
+import { bringMatchVitals, gateFor, keepMatchVitals } from './ui/vitalsCarry';
 import { PROFILE_DEFAULTS } from './characters/profiles';
 import type { Commander } from './sim/commander';
 const clamp1 = (v: number): number => Math.max(-1, Math.min(1, v));
@@ -199,6 +200,16 @@ export class Game {
     // v0.3.89 who plays: the Sterling you picked (2v2: both, the one picked controlled first) against the Grays
     const pick: CharacterId = isCharacterId(s.character) ? s.character : 'sterling-aurora';
     const cast = castFor(format, pick, 'orange'), testLooks = !!s.testLooks;
+    // v0.3.100 THE BATHROOM BEFORE A MATCH (ui/vitalsCarry.ts; the stand-in for GDM's house): over 60 % on her card's
+    //   bathroom bar she goes first -- "Go" empties her (a visit, at once) and the match starts
+    { const gate = gateFor(firstName(PROFILE_DEFAULTS[pick]));
+      if (gate) {
+        shell().modal(`${gate.name} needs the bathroom first (${Math.round(gate.fill * 100)}%)`, 'No bathroom breaks during a battle: she goes now, then the match starts.', [
+          ['Go', () => { gate.go(); this.startQuickBattle(); }, true],
+          ['Not now', () => { /* (back to the menu) */ }]
+        ]);
+        return;
+      } }
     // v0.3.93 ROLES: 1v1 your start position; 2v2 one Ground Commander and one Tower Operator each side (by default your
     //   teammate and the opponents' second go up the tower; you choose)
     const roles: Record<string, 'ground' | 'tower'> = {};
@@ -287,6 +298,7 @@ export class Game {
     let format = opts.format;
     try { if (new URLSearchParams(location.search).get('format') === '2v2') format = '2v2'; } catch { /* (tests) */ }
     const m = new Match({ ...opts, format, loadouts: { [TEAM.ORANGE]: this.progress.lockLoadout(), [TEAM.LETTUCE]: opponentLoadout(undefined, CONFIG.unitSlots.botMatchesPlayer ? this.progress.state.unitSlots : CONFIG.unitSlots.max) } });   // v0.3.43: the bot brings as many units as you
+    bringMatchVitals(m);   // v0.3.100 their vitals from their last match (bots over 60 % go first: ui/vitalsCarry.ts)
     this.attach(m, false);
   }
 
@@ -389,6 +401,7 @@ export class Game {
   }
 
   private finish(r: MatchResult): void {
+    if (this.match) keepMatchVitals(this.match);   // v0.3.100 their vitals kept for their next match (ui/vitalsCarry.ts)
     this.placement.cancel(); this.equipPanel.close();
     clearSavedMatch();   // v0.3.45: it's over — nothing to resume
     const title = r.winner === 'orange' ? 'Victory' : r.winner === 'lettuce' ? 'Defeat' : 'Draw';

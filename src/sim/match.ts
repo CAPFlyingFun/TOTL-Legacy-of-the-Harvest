@@ -12,7 +12,9 @@ import { rngNext } from './scenarios';
 import type { CollisionMode, Mover } from './movement';
 import { Commander, vitalsBodyOf } from './commander';
 import { HeroineVitals } from '../vitals/heroineVitals';
-import { GameClock, NORMAL_SPEED } from './gameClock';
+import { GameClock } from './gameClock';
+/** v0.3.100 the match's game clock speed: x1, a game second each real second (GDM's normal is 6x: gameClock.ts NORMAL_SPEED) */
+export const MATCH_CLOCK_SPEED = 1;
 import type { Terrain } from './bodyNeeds';
 import type { Weapon } from './weapon';
 import { advanceProjectile, traceShot, walkCells, cellAt, type Impact, type Projectile, type TeamStats } from './combat';
@@ -196,11 +198,12 @@ export class Match {
   instantReload = false;
   /**
    * v0.3.100 GDM's ONE GAME CLOCK (sim/gameClock.ts, GDM core/gameClock.ts as-is): her body's slow clocks (her gut, her
-   * sleepiness) run on it through `gameHoursPerSecond`, set for everyone each step as GDM sets it each frame; at GDM's
-   * normal 6x (a game day in 4 hours), starting at 7:00. TOTL has no sky or day/night: only the vitals read it. The
-   * Developer menu's Sleep 8 hours moves it on (GDM `clock.skip`).
+   * sleepiness) run on it through `gameHoursPerSecond`, set for everyone each step as GDM sets it each frame, starting at
+   * 7:00. IN A MATCH AT x1 (the owner, 2026-12-13: "everything runs at normal x1 speed"): a game second a real second, not
+   * GDM's normal 6x -- her bladder rises a few percent over a battle, her food and water drain slowly. TOTL has no sky or
+   * day/night: only the vitals read it. The Developer menu's Sleep 8 hours moves it on (GDM `clock.skip`).
    */
-  clock = new GameClock(7, NORMAL_SPEED);
+  clock = new GameClock(7, MATCH_CLOCK_SPEED);
   /**
    * v0.3.100 A MAP'S GROUND AND WATER (sim/bodyNeeds.ts Terrain: GDM's island `groundAt`, `waterAt`, `seaLevel`): her vitals
    * feel its slope, the water's depth at her feet and her wet skin. None of TOTL's arenas has any: null, flat and dry.
@@ -208,8 +211,8 @@ export class Match {
   terrain: Terrain | null = null;
   /**
    * v0.3.100 THE BATHROOM PAUSED (the owner: "the bathroom doesn't fit during a competition"; GDM's house for TOTL will be
-   * the only place she goes): on in every battle. Her bladder and bowels stay as the match found them, no 🚽, no must-go,
-   * no visits for anyone (sim/bodyNeeds.ts). Off (the house, later): GDM's bathroom as ported.
+   * the only place she goes): on in every battle. No 🚽, no must-go, no visits for anyone (sim/bodyNeeds.ts); her bladder
+   * still fills, slowly, at the x1 clock. Off (the house, later): GDM's bathroom as ported.
    */
   bathroomPaused = true;
   /**
@@ -921,7 +924,7 @@ export class Match {
     if (!this.towers || !this.towers.length) this.towers = CONFIG.bases.map(b => new Tower(b.team, towerFrame(b), this.defs));
     if (!this.defs.reloadTable && WEAPON_DEFAULTS.reloadTable) this.defs.reloadTable = { ...WEAPON_DEFAULTS.reloadTable };
     this.rand = () => rngNext(this.rngState);
-    if (!this.clock) this.clock = new GameClock(7, NORMAL_SPEED);   // (v0.3.100: a save from before the clock)
+    if (!this.clock) this.clock = new GameClock(7, MATCH_CLOCK_SPEED);   // (v0.3.100: a save from before the clock)
     this.terrain ??= null; this.lastBlockWho ??= -1; this.supplies ??= {}; this.bathroomPaused ??= true;
     this.endListeners = [];
     this.events.length = 0;
