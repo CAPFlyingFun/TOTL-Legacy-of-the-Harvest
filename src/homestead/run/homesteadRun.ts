@@ -49,6 +49,7 @@ import { Mind, Society, MARY_PROFILE, JOHN_PROFILE, interactionsNear, nearestInt
 import { HomeWorld } from '../world/home/homeWorld';
 import { HomeMindBody } from '../world/home/homeMindBody';
 import { BODY_RADIUS, PEOPLE_APART, PLAYER_APART } from '../world/home/homeBlocks';
+import { HomesteadLife } from './homesteadLife';
 import { HomeBody, totlFacing } from './homeBody';
 import { HomeCamera } from './homeCamera';
 import { HomesteadStage } from './stage';
@@ -74,6 +75,8 @@ interface Person {
   readonly mind: Mind;
   readonly mb: HomeMindBody;
   readonly bubble: ThoughtBubble;
+  /** what their hands and body do at what their mind has them doing: props and bites, exercise, the duvet, the shower */
+  readonly life: HomesteadLife;
   /** their own camera, kept for when they are played again (GDM v0.2.134) */
   cam: { yaw: number; pitch: number } | null;
 }
@@ -125,6 +128,8 @@ export class HomesteadRun {
   private stats = { fps: 60, frames: 0, t: 0, draws: 0, tris: 0, frameMs: 0 };
   private showReadout = false;
   private readonly onHidden = (): void => { if (document.hidden && this.open) this.save(); };
+  /** their round shadows' one shape and look (let go on leaving) */
+  private shadow: { geometry: THREE.BufferGeometry; material: THREE.MeshBasicMaterial } | null = null;
 
   constructor(private readonly game: Game) {
     this.key.position.set(-4, 10, 6);
@@ -217,6 +222,7 @@ export class HomesteadRun {
     const profiles = loadProfiles();
     const palette = teamPalette(this.team === 'lettuce' ? TEAM.LETTUCE : TEAM.ORANGE);
     const shadow = { geometry: new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), material: blobMaterial() };
+    this.shadow = shadow;
     this.world = new HomeWorld(lab.layout);
     if (saved?.larder) this.world.load(saved.larder);
     this.society = new Society();
@@ -239,7 +245,8 @@ export class HomesteadRun {
       const mind = new Mind({ ...gdmProfile, name: p.name }, mb, this.world, this.society, { mode: 'autonomous' });
       if (saved?.minds[actor]) mind.load(saved.minds[actor]);
       const bubble = new ThoughtBubble(stage.ui);
-      made.push({ id, name, body, mind, mb, bubble, cam: null });
+      const life = new HomesteadLife(body, mind, mb, lab.layout, world);
+      made.push({ id, name, body, mind, mb, bubble, life, cam: null });
       this.game.vitalsHud.training.attach(name, vitals);
     }
     this.people = made;
@@ -298,7 +305,7 @@ export class HomesteadRun {
 
   /** Lets go of everything made for this visit (the characters' models stay in the arena's library). */
   private disposeAll(): void {
-    for (const p of this.people) { p.bubble.hide(); p.body.dispose(); }
+    for (const p of this.people) { p.bubble.hide(); p.life.dispose(); p.body.dispose(); }
     this.stage?.ui.querySelectorAll('.gd-thought').forEach((e) => e.remove());
     this.people = []; this.playing = null; this.world = null; this.society = null;
     this.food?.close(); this.foodAt = null;
@@ -317,6 +324,7 @@ export class HomesteadRun {
       this.lab.materials.dispose();
     }
     this.farm?.dispose();
+    if (this.shadow) { this.shadow.geometry.dispose(); this.shadow.material.map?.dispose(); this.shadow.material.dispose(); this.shadow = null; }
     this.lab = null; this.farm = null; this.worldScene = null; this.charScene = null;
     this.strategy = null;
   }
@@ -591,6 +599,7 @@ export class HomesteadRun {
     const camera = cam.camera;
     this.copyUnits(camera);
     const viewH = stage.root.clientHeight;
+    for (const p of this.people) p.life.step(dt);
     for (const p of this.people) p.body.draw(dt, this.camU, viewH);
     const eye = me.body.ch.eyeWorld(this.v1) ? this.v1.divideScalar(U) : null;
     const feet = this.v2.set(body.motion.x, body.ground, body.motion.z);

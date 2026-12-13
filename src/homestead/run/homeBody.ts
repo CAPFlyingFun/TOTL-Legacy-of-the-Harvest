@@ -85,6 +85,23 @@ export class HomeBody {
   /** the way their mind holds them square now (homeMindBody.ts `holdYaw`): the seat's way as they sit down */
   holdHint: number | null = null;
 
+  // ---- HOME LIFE (homesteadLife.ts sets these each frame; laid on in `after`) ----
+  /**
+   * A HAND LAID ON WHAT IT HOLDS (homesteadLife.ts): her palm's middle to `contact` (world metres), her palm facing `N`
+   * and her straight fingers along `D` (unit, world), `w` 0..1 how far from her own pose. Her wrist is worked out from
+   * that and her arm reached to it; then her hand turned so.
+   */
+  readonly handGoal: Record<'L' | 'R', { contact: THREE.Vector3; D: THREE.Vector3; N: THREE.Vector3; w: number }> = {
+    L: { contact: new THREE.Vector3(), D: new THREE.Vector3(0, 0, 1), N: new THREE.Vector3(1, 0, 0), w: 0 },
+    R: { contact: new THREE.Vector3(), D: new THREE.Vector3(0, 0, 1), N: new THREE.Vector3(-1, 0, 0), w: 0 },
+  };
+  /** how far each hand's fingers are closed round what it holds, 0..1 */
+  readonly fingerCurl = { L: 0, R: 0 };
+  /** EXERCISE ON THE MAT: the routine, how far through its loop (0..1), and how much of it shows (0..1) */
+  exercise: { kind: string; phase: number; w: number } | null = null;
+  /** squatting down (TOTL's own squat: HumanFrame `squat`) -- the exercise's squats */
+  squat = false;
+
   // ---- sitting
   private sitAsk = 0;            // seconds of sitting still asked for (GDM `sitFor`)
   private sitT = 0;              // 0 .. SIT.seconds: how far down she is
@@ -242,6 +259,7 @@ export class HomeBody {
       ground: this.ground * U,
       vitals: this.vitals.reading,
       unarmed: true,
+      squat: this.squat && !seated,
       // her seated pose (straightening out as she lies back), her hands on the tops of her thighs
       seat: thighsW > 0.001 ? { w: thighsW, top: (this.ground + this.sitTop) * U, stick: this.thighR, console: this.thighL } : null,
       after: (body) => this.after(body, sitW, lieW),
@@ -266,6 +284,13 @@ export class HomeBody {
     for (const h of ['left', 'right'] as const) {
       const g = this.grips[h];
       if (g.w > 0 && g.rail) this.reachArm(body, h === 'left' ? 'L' : 'R', new THREE.Vector3(g.rail.at.x, g.rail.at.y + this.ground, g.rail.at.z).multiplyScalar(U), smooth(g.w));
+    }
+    // 3b) HOME LIFE: the exercise's pose, a hand on its way to a point, the fingers round what it holds
+    if (this.exercise && this.exercise.w > 0 && sitW <= 0 && lieW <= 0) this.layExercise(body, this.exercise);
+    for (const side of ['L', 'R'] as const) {
+      const g = this.handGoal[side];
+      if (g.w > 0.001) this.layHand(body, side, g);
+      if (this.fingerCurl[side] > 0.001) this.curlFingers(body, side, this.fingerCurl[side]);
     }
     // 4) the tops of her thighs, for her seated hands next frame (a hand's width in from her knee, on top)
     const hl = body.bone('upperLeg_L'), kl = body.bone('lowerLeg_L'), hr = body.bone('upperLeg_R'), kr = body.bone('lowerLeg_R');
@@ -348,6 +373,175 @@ export class HomeBody {
     turnBoneToward(upper, E, S, elbow);
     const E2 = lower.getWorldPosition(new THREE.Vector3()), W2 = hand.getWorldPosition(new THREE.Vector3());
     turnBoneToward(lower, W2, E2, goal);
+  }
+
+  private readonly v3 = new THREE.Vector3();
+
+  /**
+   * Her hand laid on a point with a given facing (handGoal): the turn that takes her hand's own straight fingers and
+   * palm (library.ts HandRest d, n) to D and N; her wrist where that puts her palm's middle on `contact`; her arm
+   * reached there (reachArm), then her hand turned, both eased by `w`.
+   */
+  private layHand(body: HumanCharacter, side: 'L' | 'R', g: { contact: THREE.Vector3; D: THREE.Vector3; N: THREE.Vector3; w: number }): void {
+    const rest = body.handRest(side), w = smooth(g.w), hand = body.bone(rest.wrist);
+    if (!hand || !hand.parent) return;
+    const from = new THREE.Matrix4().makeBasis(rest.d, rest.n, new THREE.Vector3().crossVectors(rest.d, rest.n));
+    const D = g.D.clone().normalize(), N = g.N.clone().addScaledVector(D, -g.N.dot(D)).normalize();
+    const to = new THREE.Matrix4().makeBasis(D, N, new THREE.Vector3().crossVectors(D, N));
+    const want = new THREE.Quaternion().setFromRotationMatrix(to.multiply(from.transpose()));
+    // (her wrist: her palm's middle, turned so and at her hand's own scale, taken back from the contact point)
+    const scale = hand.getWorldScale(new THREE.Vector3()).x;
+    const wrist = g.contact.clone().multiplyScalar(U).sub(rest.contact.clone().applyQuaternion(want).multiplyScalar(scale));
+    this.reachArm(body, side, wrist, w);
+    const parent = hand.parent.getWorldQuaternion(new THREE.Quaternion()).invert();
+    hand.quaternion.slerp(parent.multiply(want), w);
+    hand.updateMatrixWorld(true);
+  }
+  private readonly qa = new THREE.Quaternion();
+
+  /** A bone turned about a world axis (its children with it), as TOTL's own pose layers turn them. */
+  private turnWorld(bone: THREE.Object3D | undefined, axis: THREE.Vector3, angle: number): void {
+    if (!bone || !bone.parent || Math.abs(angle) < 1e-5) return;
+    const world = bone.getWorldQuaternion(new THREE.Quaternion());
+    const parent = bone.parent.getWorldQuaternion(new THREE.Quaternion()).invert();
+    this.qa.setFromAxisAngle(axis, angle);
+    bone.quaternion.copy(parent.multiply(this.qa.multiply(world)));
+    bone.updateMatrixWorld(true);
+  }
+
+  /**
+   * EXERCISE ON THE MAT (GDM heroine/fast/exercisePose.ts's routines, as TOTL's bones take them): march (knees up in
+   * turn, arms swinging), arm circles (arms out, circling), squats (TOTL's own squat, down and up: `squat`), side bends,
+   * jumping jacks (arms over the head, legs apart, a hop) and twists. Turned about her own axes: forward, her left, up.
+   */
+  private layExercise(body: HumanCharacter, ex: { kind: string; phase: number; w: number }): void {
+    const yaw = this.facing(), w = smooth(ex.w);
+    const F = new THREE.Vector3(Math.sin(yaw), 0, Math.cos(yaw)), L = new THREE.Vector3(Math.cos(yaw), 0, -Math.sin(yaw)), Y = new THREE.Vector3(0, 1, 0);
+    const s = Math.sin(2 * Math.PI * ex.phase), c = Math.cos(2 * Math.PI * ex.phase), up01 = 0.5 - 0.5 * Math.cos(2 * Math.PI * ex.phase);
+    const late = this.female && this.bellyFront > 0.24;
+    const k = (late ? 0.7 : 1) * w, deg = Math.PI / 180;
+    switch (ex.kind) {
+      case 'march': {
+        // (her knees up in turn, her shins hanging; her arms swinging opposite)
+        const l = Math.max(0, s), r = Math.max(0, -s);
+        this.turnWorld(body.bone('upperLeg_L'), L, -70 * deg * l * k); this.turnWorld(body.bone('lowerLeg_L'), L, 80 * deg * l * k);
+        this.turnWorld(body.bone('upperLeg_R'), L, -70 * deg * r * k); this.turnWorld(body.bone('lowerLeg_R'), L, 80 * deg * r * k);
+        this.turnWorld(body.bone('upperArm_L'), L, 35 * deg * s * k); this.turnWorld(body.bone('upperArm_R'), L, -35 * deg * s * k);
+        this.turnWorld(body.bone('lowerArm_L'), L, -60 * deg * k); this.turnWorld(body.bone('lowerArm_R'), L, -60 * deg * k);
+        break;
+      }
+      case 'armCircles': {
+        // (arms straight out to her sides, circling small)
+        this.turnWorld(body.bone('upperArm_L'), F, (80 + 12 * s) * deg * k); this.turnWorld(body.bone('upperArm_R'), F, -(80 + 12 * s) * deg * k);
+        this.turnWorld(body.bone('upperArm_L'), L, 14 * c * deg * k); this.turnWorld(body.bone('upperArm_R'), L, 14 * c * deg * k);
+        break;
+      }
+      case 'sideBends': {
+        // (one hand on her hip, the other arm over her head, bending to the side and back)
+        for (const b of ['spine', 'spine2', 'chest']) this.turnWorld(body.bone(b), F, 9 * s * deg * k);
+        this.turnWorld(body.bone(s > 0 ? 'upperArm_R' : 'upperArm_L'), F, (s > 0 ? -1 : 1) * 150 * Math.abs(s) * deg * k);
+        break;
+      }
+      case 'jacks': case 'stepJacks': {
+        // (arms from her sides to over her head and back; her legs apart and together; a small hop)
+        const open = up01;
+        this.turnWorld(body.bone('upperArm_L'), F, 160 * open * deg * k); this.turnWorld(body.bone('upperArm_R'), F, -160 * open * deg * k);
+        if (ex.kind === 'jacks' && !late) {
+          this.turnWorld(body.bone('upperLeg_L'), F, 13 * open * deg * k); this.turnWorld(body.bone('upperLeg_R'), F, -13 * open * deg * k);
+          body.root.position.y += 0.05 * Math.abs(Math.sin(4 * Math.PI * ex.phase)) * k * U;
+          body.root.updateMatrixWorld(true);
+        }
+        break;
+      }
+      case 'twists': {
+        // (hands at her chest, elbows out, her upper body turning side to side from the waist)
+        for (const b of ['spine', 'spine2', 'chest']) this.turnWorld(body.bone(b), Y, 12 * s * deg * k);
+        this.turnWorld(body.bone('upperArm_L'), F, 70 * deg * k); this.turnWorld(body.bone('upperArm_R'), F, -70 * deg * k);
+        this.turnWorld(body.bone('lowerArm_L'), Y, -110 * deg * k); this.turnWorld(body.bone('lowerArm_R'), Y, 110 * deg * k);
+        break;
+      }
+      default: break;   // squats: TOTL's own squat, down and up (`squat`, from homesteadLife.ts)
+    }
+  }
+
+  /** Her fingers closed round what the hand holds, `w` of the way (TOTL's measured finger joints: library.ts HandRest). */
+  private curlFingers(body: HumanCharacter, side: 'L' | 'R', w: number): void {
+    const rest = body.handRest(side);
+    for (const f of rest.fingers) {
+      const b = body.bone(f.bone);
+      if (!b) continue;
+      const angle = (f.finger === 'thumb' ? 25 : [55, 70, 45][f.joint]) * (Math.PI / 180) * w;
+      b.quaternion.copy(f.rest).multiply(this.qa.setFromAxisAngle(f.axis, angle));
+      b.updateMatrixWorld(true);
+    }
+  }
+
+  /**
+   * Her lips' front, world metres. Measured on Aurora (2026-12-13): her head bone sits about at her eyes' height in
+   * the middle of her head (1.613 m on a 1.70 m body, her skull's top 1.694), and her lips are about 8.5 cm under it
+   * and 8.5 cm in front of it. (`eyeWorld`, the first-person camera's point, is higher and is not used.)
+   */
+  mouth(out: THREE.Vector3): THREE.Vector3 {
+    const head = this.ch.bone('head');
+    if (!head) return out.set(this.motion.x, this.ground + 1.5, this.motion.z);
+    head.getWorldPosition(out).divideScalar(U);
+    const yaw = this.facing();
+    return out.set(out.x + Math.sin(yaw) * 0.085, out.y - 0.085, out.z + Math.cos(yaw) * 0.085);
+  }
+  /** Her neck, world metres (the duvet is drawn up to it). */
+  neck(out: THREE.Vector3): THREE.Vector3 {
+    const n = this.ch.bone('neck') ?? this.ch.bone('head');
+    if (!n) return out.set(this.motion.x, this.ground + 1.4, this.motion.z);
+    return n.getWorldPosition(out).divideScalar(U);
+  }
+  /** Her feet's lumps for the duvet (GDM COVER_SHOE): along each foot, world [x, y, z, r] of its top, metres. */
+  shoes(): [number, number, number, number][] {
+    const out: [number, number, number, number][] = [];
+    for (const side of ['L', 'R'] as const) {
+      const a = this.ch.bone(`foot_${side}`), t = this.ch.bone(`toes_${side}`);
+      if (!a || !t) continue;
+      const A = a.getWorldPosition(new THREE.Vector3()).divideScalar(U), T = t.getWorldPosition(new THREE.Vector3()).divideScalar(U);
+      for (const share of [-0.35, 0, 0.5, 1, 1.45]) {
+        const p = A.clone().lerp(T, share), r = 0.065;
+        out.push([p.x, p.y + r, p.z, r]);
+      }
+    }
+    return out;
+  }
+  private sampleMesh: THREE.SkinnedMesh | null = null;
+  private sampleIdx: number[] = [];
+  /**
+   * HER SKIN AT POINTS SPREAD OVER HER, world metres (GDM fastHeroine.ts `skinSample`, for the duvet: homeCover.ts):
+   * about 3,000 points of the body model drawn now, posed and shaped as now (its bones and belly). With `out` null, how many.
+   */
+  skinSample(out: Float32Array | null): number {
+    let best: THREE.SkinnedMesh | null = null, most = 0;
+    this.ch.root.traverse((o) => {
+      const m = o as THREE.SkinnedMesh;
+      if (!m.isSkinnedMesh || !m.visible || !o.parent?.visible) return;
+      const n = m.geometry.attributes.position.count;
+      if (n > most) { most = n; best = m; }
+    });
+    if (!best) return 0;
+    const mesh: THREE.SkinnedMesh = best;
+    if (mesh !== this.sampleMesh) {
+      this.sampleMesh = mesh;
+      const n = mesh.geometry.attributes.position.count, step = Math.max(1, Math.ceil(n / 3000));
+      this.sampleIdx = [];
+      for (let i = 0; i < n; i += step) this.sampleIdx.push(i);
+    }
+    if (!out) return this.sampleIdx.length;
+    mesh.updateMatrixWorld(true);
+    mesh.skeleton.update();
+    const v = this.v3;
+    let k = 0;
+    for (const i of this.sampleIdx) {
+      if (k + 3 > out.length) break;
+      mesh.getVertexPosition(i, v);
+      v.applyMatrix4(mesh.matrixWorld).divideScalar(U);
+      out[k++] = v.x; out[k++] = v.y; out[k++] = v.z;
+    }
+    return k / 3;
   }
 
   /** The drawn body's waist height point, world metres (the thought bubble over them, the camera's look). */
