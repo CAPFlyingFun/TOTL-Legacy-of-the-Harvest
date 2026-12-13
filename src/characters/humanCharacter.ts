@@ -384,6 +384,11 @@ export class HumanCharacter {
   lookDownDeg = 0;
   /** her eyes' middle in her head bone's own frame (measured at rest: EYE_AHEAD in front of the base of her skull, EYE_ABOVE over it) */
   private readonly eyeLocal = new THREE.Vector3();
+  /** her head's own forward and up in its bone's frame (she faces +Z, up +Y, at rest) */
+  private readonly headF = new THREE.Vector3(0, 0, 1);
+  private readonly headU = new THREE.Vector3(0, 1, 0);
+  /** her head's turn from her chest as last drawn (third person: eased toward the clip's), or null */
+  private headRel: THREE.Quaternion | null = null;
   /** v0.3.97 her eyes (world, room units) where her head has them now: the first-person camera's place (GDM `eyeView`) */
   eyeWorld(out: THREE.Vector3): THREE.Vector3 | null {
     const h = this.bones.get('head');
@@ -458,7 +463,11 @@ export class HumanCharacter {
     }
     // (her eyes, from her head at rest: she faces +Z, up is +Y, in metres -- the root's scale makes them room units)
     { const h = this.bones.get('head');
-      if (h) { this.root.updateMatrixWorld(true); const at = worldPos(h, new THREE.Vector3()); this.eyeLocal.copy(h.worldToLocal(at.add(new THREE.Vector3(0, EYE_ABOVE, EYE_AHEAD).multiplyScalar(UNITS_PER_METRE)))); } }
+      if (h) {
+        this.root.updateMatrixWorld(true); const at = worldPos(h, new THREE.Vector3()); this.eyeLocal.copy(h.worldToLocal(at.add(new THREE.Vector3(0, EYE_ABOVE, EYE_AHEAD).multiplyScalar(UNITS_PER_METRE))));
+        const inv = worldQuat(h, new THREE.Quaternion()).invert();
+        this.headF.set(0, 0, 1).applyQuaternion(inv); this.headU.set(0, 1, 0).applyQuaternion(inv);
+      } }
     if (asset.far) {
       this.far = SkeletonUtils.clone(asset.far);
       this.far.traverse((o) => {
@@ -904,8 +913,11 @@ export class HumanCharacter {
       this.shown.insideCm = Math.round(inside * 1000) / 10;
     }
 
-    // ---- 7a') v0.3.97 first person: her neck and head bowed (or raised) to where the player looks -- her head leads
+    // ---- 7a') v0.3.97 HER HEAD HELD STEADY (GDM fastHeroine.ts `steadyHead`): first person, her neck bowed and her head
+    //      pointed where the player looks -- her head leads -- with no roll; third person, no bank while she moves, level
+    //      from a jog up, and eased, so a clip change or a step doesn't jolt it
     if (this.view === 'first') this.tipHead(this.lookDownDeg);
+    this.steadyHead(f.dt);
     // ---- 7b) which model is drawn (and the fade between two), and the others' poses
     this.showLevel(lodWant, f.dt);
     this.shown.near = this.level === 0;
@@ -973,7 +985,53 @@ export class HumanCharacter {
    * Turn bones about the world's up, each by its own angle (radians) — added up the chain, as each bone carries the ones
    * above it. v0.3.49: the five bands (spine, spine2 + chest, neck + neck2 + head).
    */
-  /** v0.3.97 her neck and head tipped `downDeg` (+ down) about her own left-right line, within her neck's reach */
+  /**
+   * v0.3.97 HER HEAD HELD STEADY (GDM fastHeroine.ts `steadyHead`, HEAD_NO_ROLL_FROM, HEAD_LEVEL_FROM). Her skull's way and
+   * up set outright, no roll of its own:
+   *   first person  it looks exactly where the player looks (her aim, `lookDownDeg`): the camera is on it;
+   *   third person  it looks where the clip has it look, its up turned upright as she moves (no bank: from
+   *                 HEAD_NO_ROLL[0] to [1] m/s) and its tip taken level from a jog up (HEAD_LEVEL), then eased from
+   *                 what it was against her chest (HEAD_EASE a second), so a clip change or a step doesn't jolt it.
+   */
+  private steadyHead(dt: number): void {
+    const h = this.bones.get('head'), chest = this.bones.get('chest') ?? h?.parent as THREE.Bone | undefined;
+    if (!h || !h.parent || !chest) return;
+    const Q = worldQuat(h, new THREE.Quaternion());
+    const nowF = _v5.copy(this.headF).applyQuaternion(Q), nowU = _v6.copy(this.headU).applyQuaternion(Q);
+    const first = this.view === 'first';
+    const wantF = new THREE.Vector3(), wantU = new THREE.Vector3();
+    const s01 = (a: number, b: number, x: number) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
+    if (first) {
+      const yaw = this.aimShown ?? this.legsShown ?? 0, p = THREE.MathUtils.clamp(this.lookDownDeg, -HEAD_UP_MOST, HEAD_DOWN_MOST) * Math.PI / 180;
+      wantF.set(Math.sin(yaw) * Math.cos(p), -Math.sin(p), -Math.cos(yaw) * Math.cos(p));
+    } else {
+      wantF.copy(nowF);
+      const level = s01(HEAD_LEVEL[0], HEAD_LEVEL[1], this.speed);
+      if (level > 0) { const flat = _v3.set(wantF.x, 0, wantF.z); if (flat.lengthSq() > 1e-6) wantF.lerp(flat.normalize(), level).normalize(); }
+    }
+    // (no roll: its up in the upright plane through its way -- first person always, third person as she moves)
+    const noRoll = first ? 1 : s01(HEAD_NO_ROLL[0], HEAD_NO_ROLL[1], this.speed) * (1 - this.seatW);
+    wantU.copy(nowU).addScaledVector(wantF, -nowU.dot(wantF)).normalize();
+    if (noRoll > 0) {
+      const lv = _v4.set(0, 1, 0).addScaledVector(wantF, -wantF.y);
+      if (lv.lengthSq() > 1e-4) { wantU.lerp(lv.normalize(), noRoll).addScaledVector(wantF, -wantU.dot(wantF)).normalize(); }
+    }
+    // (the turn taking her head's own way and up onto the wanted ones)
+    const nowS = new THREE.Vector3().crossVectors(nowF, nowU).normalize(), nowU2 = new THREE.Vector3().crossVectors(nowS, nowF);
+    const wantS = new THREE.Vector3().crossVectors(wantF, wantU).normalize();
+    const turn = new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(wantF, wantU, wantS).multiply(new THREE.Matrix4().makeBasis(nowF, nowU2, nowS).transpose()));
+    const target = Q.clone().premultiply(turn);
+    // third person: eased against her chest (her body's own turn is never held back)
+    const C = worldQuat(chest, new THREE.Quaternion());
+    const rel = C.clone().invert().multiply(target);
+    if (!first && this.headRel && dt > 0 && dt < 0.25) this.headRel.slerp(rel, 1 - Math.exp(-HEAD_EASE * dt));
+    else this.headRel = rel;
+    const W = C.multiply(this.headRel);
+    h.quaternion.copy(worldQuat(h.parent, new THREE.Quaternion()).invert().multiply(W));
+    h.updateMatrixWorld(true);
+  }
+
+  /** v0.3.97 her neck tipped `downDeg` (+ down) about her own left-right line, within her neck's reach (her head: `steadyHead`) */
   private tipHead(downDeg: number): void {
     const a = THREE.MathUtils.clamp(downDeg, -HEAD_UP_MOST, HEAD_DOWN_MOST) * Math.PI / 180;
     if (Math.abs(a) < 1e-4) return;
@@ -1916,7 +1974,9 @@ const deg = (a: number) => Math.round((wrapAngle(a) * 180) / Math.PI);
  * bow is shared between her neck's two bones and her head.
  */
 const EYE_AHEAD = 0.075, EYE_ABOVE = 0.051, HEAD_DOWN_MOST = 75, HEAD_UP_MOST = 55;
-const HEAD_TIP_SHARES: readonly [string, number][] = [['neck', 0.3], ['neck2', 0.3], ['head', 0.4]];
+const HEAD_TIP_SHARES: readonly [string, number][] = [['neck', 0.3], ['neck2', 0.3]];
+/** GDM's HEAD_NO_ROLL_FROM/AT and HEAD_LEVEL_FROM/AT (m/s), and how quickly her head follows the clip in third person (a second) */
+const HEAD_NO_ROLL = [0.15, 0.6] as const, HEAD_LEVEL = [1.6, 2.4] as const, HEAD_EASE = 14;
 
 /** v0.3.96 THE HIGH-DETAIL MODEL within this many metres of the camera (Joshua: "within 10m"); back to the light one
  *  only past HD_LEAVE (a little give, so she doesn't flick between them); a change faded over HD_FADE seconds. GAME TUNING. */

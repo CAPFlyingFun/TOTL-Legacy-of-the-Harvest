@@ -225,9 +225,12 @@ export class StyleCamera {
         this.yaw = a; this.pitch = pitchDeg;
         // v0.3.97 GDM's first person: AT HER EYES on her skull, which her head carries as it bows to where you look
         //   (humanCharacter.ts `tipHead`, `eyeWorld`): fixed to it, no easing (Joshua: "the eye position is too high")
-        if (s.eye) { pos.copy(s.eye); this.eyeY = pos.y; lookAlong(a, pitchDeg); at.copy(pos).addScaledVector(this.look, 10 * U); break; }
-        const head = s.head ? _h.copy(s.head) : _h.set(feet.x, feet.y + 1.6 * U, feet.z);
-        pos.copy(head).addScaledVector(fwd(a, _a), STYLE.eyeForward * U); pos.y += STYLE.eyeUp * U;
+        //   (its height still eased, v0.3.64: her steps bob her skull; her head's turn is held steady, `steadyHead`)
+        if (s.eye) pos.copy(s.eye);
+        else {
+          const head = s.head ? _h.copy(s.head) : _h.set(feet.x, feet.y + 1.6 * U, feet.z);
+          pos.copy(head).addScaledVector(fwd(a, _a), STYLE.eyeForward * U); pos.y += STYLE.eyeUp * U;
+        }
         // v0.3.64 (Joshua: "a head bob up and down"): the eyes' height follows her head smoothly (her steps and the
         //   recoil bobbed the whole view); across, it stays exactly on her head
         if (this.eyeY === null || Math.abs(pos.y - this.eyeY) > 0.5 * U) this.eyeY = pos.y;
