@@ -796,7 +796,9 @@ export class HumanCharacter {
     const reloadW = f.reload === null ? 0 : Math.sin(Math.PI * Math.min(1, f.reload));
     this.reloadTilt += (reloadW - this.reloadTilt) * (1 - Math.exp(-12 * dt));
     // ---- 7a) near or far (only the near model gets body contact: the far one is a few pixels tall)
-    const near = f.pixelsPerMetre === null ? true : this.lod.choose(f.pixelsPerMetre);
+    // (v0.3.95: seated, always her detailed model: the far one's few points can't bend her hips 90 degrees -- the backs of
+    //  her hips and thighs hung in a ragged flap. One or two seated at a time: Joshua, 2026-12-12, "fix it before pushing")
+    const near = f.pixelsPerMetre === null || this.seatW > 0.001 ? true : this.lod.choose(f.pixelsPerMetre);
 
     // ---- 5-6b) the weapon, the arms on it, and the arms kept off her body
     // (v0.3.92 seated in the tower: the gun stowed, her hands on the joystick and the console)
