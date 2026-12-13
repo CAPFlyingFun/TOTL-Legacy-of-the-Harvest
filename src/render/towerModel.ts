@@ -128,12 +128,6 @@ export function buildTower(o: TowerOpts): THREE.Group {
   const screen = box(g, SCREEN, L.seat.x - cw / 2 + 3, L.seat.x + cw / 2 - 3, H + 0.74 * U + 0.5, H + 0.74 * U + 13, cz - 5.6, cz - 5.0);
   screen.rotation.x = -0.25;
   box(g, glow, L.seat.x - cw / 2 + 2, L.seat.x + cw / 2 - 2, H + 0.74 * U - 0.8, H + 0.74 * U - small, cz + 5 + small, cz + 5.5 + small);   // lit front edge
-  const stick = new THREE.Group(); stick.name = 'joystick';
-  const sb = new THREE.Mesh(CYL, DARK); sb.scale.set(2.2, 1.2, 2.2); sb.position.y = 0.6; stick.add(sb);
-  const ss = new THREE.Mesh(CYL, METAL); ss.scale.set(0.7, 6, 0.7); ss.position.y = 3.6; stick.add(ss);
-  const sk = new THREE.Mesh(CYL, glow); sk.scale.set(1.3, 2.2, 1.3); sk.position.y = 7.4; stick.add(sk);
-  stick.position.set(L.seat.x + 9, H + 0.74 * U, cz + 1.5);
-  g.add(stick);
   // the seat (slid back for a bigger belly: 'seat'.position.z), its post standing on the floor
   const seat = new THREE.Group(); seat.name = 'seat';
   const sh = 0.46 * U;
@@ -141,6 +135,21 @@ export function buildTower(o: TowerOpts): THREE.Group {
   box(seat, SEAT, -8.5, 8.5, sh - 3, sh, -8, 8);                          // cushion (its top at the sitting height)
   box(seat, SEAT, -8.5, 8.5, sh + 1, sh + 22, 8.4, 10.6);                 // back
   box(seat, METAL, -8.8, 8.8, sh - 3.6, sh - 3 - small, -8.3, 8.3);       // the cushion's frame (under it)
+  // v0.3.94 (Joshua: her sitting looked wrong; the console was out of her reach, more so past her belly) A GUNNER'S
+  //   SEAT: armrests either side, the joystick on the right one's front (a side stick), the left one a rest for her hand.
+  //   They slide with the seat, so a bigger belly never puts them out of reach.
+  const arm = 0.2 * U;   // (armrest top over the cushion)
+  for (const sg of [-1, 1]) {
+    box(seat, METAL, sg * 9.2, sg * 9.2 + sg * 3.2, sh + arm - 1.6, sh + arm, -7, 7);             // the rest
+    box(seat, DARK, sg * 9.8, sg * 9.8 + sg * 2, sh - 3.3, sh + arm - 1.6 + small, 4, 6.5);       // its post (into the rest)
+  }
+  const stick = new THREE.Group(); stick.name = 'joystick';
+  const sb = new THREE.Mesh(CYL, DARK); sb.scale.set(1.8, 1.2, 1.8); sb.position.y = 0.6; stick.add(sb);
+  const ss = new THREE.Mesh(CYL, METAL); ss.scale.set(0.7, 5, 0.7); ss.position.y = 3.2; stick.add(ss);
+  const sk = new THREE.Mesh(CYL, glow); sk.scale.set(1.2, 2.2, 1.2); sk.position.y = 6.6; stick.add(sk);
+  stick.position.set(10.8, sh + arm + small, -4.5);
+  seat.add(stick);
+  const restL = new THREE.Object3D(); restL.name = 'restL'; restL.position.set(-10.8, sh + arm + 1.2, -3.5); seat.add(restL);
   seat.position.set(L.seat.x, H + small, L.seat.z);
   seat.userData.z = L.seat.z; seat.userData.height = sh;
   g.add(seat);

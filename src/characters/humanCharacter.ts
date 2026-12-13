@@ -1467,16 +1467,24 @@ export class HumanCharacter {
     const hp = worldPos(hips, new THREE.Vector3()), hipJoint = (HL.y + HR.y) / 2;
     const drop = (hipJoint - (seat.top + SIT.hipOverSeat * u)) * w;
     hp.y -= drop;
+    // (v0.3.94: and back into the seat, her bottom to its back: she sat on its front edge)
+    hp.addScaledVector(fwd, -SIT.hipsBack * u * w);
     hips.position.copy(hips.parent.worldToLocal(hp));
     hips.updateMatrixWorld(true);
     // her feet: in front of her hips by a thigh's length, a stance apart, flat on the floor (their ankles' height kept)
     const mid = worldPos(hl, new THREE.Vector3()).add(worldPos(hr, new THREE.Vector3())).multiplyScalar(0.5);
     const ankleH = ankleY - floorY;
+    // (v0.3.94 GDM's pregnant sit: her knees part with her belly, so it sits between her thighs, not on them; her feet
+    //  a little apart under them)
+    const b = this.look.pregnant ? Math.min(2, this.look.belly / 100) : 0;
+    const spread = (SIT.kneeSpread[0] + (SIT.kneeSpread[1] - SIT.kneeSpread[0]) * b / 2) * Math.PI / 180;
     for (const [side, foot, sg] of [['L', fl, 1], ['R', fr, -1]] as const) {
       const now = worldPos(foot, new THREE.Vector3());
-      const want = mid.clone().addScaledVector(fwd, SIT.feetAhead * u).addScaledVector(left, sg * SIT.feetApart / 2 * u);
+      const apart = (SIT.feetApart + SIT.feetApartBelly * b / 2) / 2 * u;
+      const want = mid.clone().addScaledVector(fwd, SIT.feetAhead * u).addScaledVector(left, sg * apart);
       want.y = floorY + ankleH;
-      this.reachLeg(side, now.lerp(want, w), 0, foot, fwd);
+      const knee = fwd.clone().multiplyScalar(Math.cos(spread)).addScaledVector(left, sg * Math.sin(spread));
+      this.reachLeg(side, now.lerp(want, w), 0, foot, knee);
     }
   }
   /** v0.3.92 seated: her right hand on the joystick's knob, her left on the console's edge, palms down, elbows out and down */
@@ -1488,7 +1496,8 @@ export class HumanCharacter {
       const point = (side === 'R' ? seat.stick : seat.console).clone();
       const palmDown = new THREE.Vector3(0, -1, 0), along = fwd.clone().addScaledVector(left, -sg * 0.25).normalize();
       const turn = new THREE.Quaternion().setFromRotationMatrix(frameOf(along, palmDown, new THREE.Matrix4()).multiply(frameOf(rest.d, rest.n, new THREE.Matrix4()).transpose()));
-      const pole = left.clone().multiplyScalar(sg).addScaledVector(UP, -0.7).addScaledVector(fwd, -0.3).normalize();
+      // (v0.3.94: her forearms along the armrests: elbows down, back and a little out)
+      const pole = left.clone().multiplyScalar(sg * 0.5).addScaledVector(UP, -0.8).addScaledVector(fwd, -0.9).normalize();
       this.reachHand(side, point, turn, pole);
     }
   }
@@ -1678,7 +1687,12 @@ const TOUCH_THUMB_LIFT = (18 * Math.PI) / 180;
 /** how far in from her palm's skin a hand's contact point is (library.ts lays it 2.5 cm out from her palm's bones) */
 const PALM_SKIN = 0.013;
 /** v0.3.92 GAME TUNING (m): sitting: her hip joints this far over the seat's top, her feet this far in front of her hips and this far apart */
-const SIT = { hipOverSeat: 0.1, feetAhead: 0.42, feetApart: 0.26 };
+const SIT = {
+  hipOverSeat: 0.1, feetAhead: 0.42, feetApart: 0.26,
+  /** v0.3.94: her hips this far back from the seat's middle (toward its back), her knees parted this much at no belly and
+   *  at 200 % (degrees each), her feet this much further apart at 200 % (m) */
+  hipsBack: 0.08, kneeSpread: [6, 18] as const, feetApartBelly: 0.12,
+};
 /** v0.3.90 a hand on her belly: her skin's points this near the spot (rest metres), and a finger's / her wrist's half-thickness (metres) */
 const TOUCH_NEAR = 0.2;
 const FINGER_HALF = 0.007;

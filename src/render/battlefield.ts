@@ -11,7 +11,6 @@
    ===================================================================== */
 import * as THREE from 'three';
 import { poseTower, towerFeet, seatBackOf } from './towerModel';
-import { TOWER_LOCAL, roomFloor } from '../sim/tower';
 import { CONFIG, TEAM, type TeamId } from '../sim/config';
 import { traceShot, type Projectile } from '../sim/combat';
 import type { Match, Entity } from '../sim/match';
@@ -205,9 +204,10 @@ export class Battlefield {
     const seat = v.obj.getObjectByName('seat'), stick = v.obj.getObjectByName('joystick');
     if (!seat || !stick) return null;
     const top = seat.getWorldPosition(new THREE.Vector3()).y + seat.userData.height;
-    const knob = stick.localToWorld(new THREE.Vector3(0, 8, 0));
-    const L = TOWER_LOCAL, H = roomFloor();
-    const con = v.obj.localToWorld(new THREE.Vector3(L.console.x - 11, H + 0.74 * (62 / 1.7) + 1.2, L.console.z + 2));
+    // (v0.3.94 her right hand on the side stick's knob, her left on the left armrest)
+    const knob = stick.localToWorld(new THREE.Vector3(0, 6.6, 0));
+    const rest = v.obj.getObjectByName('restL');
+    const con = rest ? rest.getWorldPosition(new THREE.Vector3()) : knob.clone();
     return { w: cm.sit, top, stick: knob, console: con, back: seatBackOf(this.humans.lookOf(cm)), facing: this.match.towerOf(cm.team).seatFacing };
   }
   /** v0.3.92 move each tower's lift, doors, launcher and seat (its operator's seat slid back for her belly) */
