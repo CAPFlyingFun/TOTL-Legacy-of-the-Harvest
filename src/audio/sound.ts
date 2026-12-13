@@ -86,7 +86,19 @@ export class SoundGate {
   }
 }
 
-class GameSound {
+/**
+ * v0.3.100 what GDM's breathing (audio/breathSound.ts, as GDM has it) needs of the game's sound -- GDM's `Sound` class:
+ * its context, the volume it plays into (TOTL: the Sound effects bus, so the Settings slider and the iPhone silent-switch
+ * playback above cover it too), whether it is running, and a file decoded. All of it the one context made on the first tap.
+ */
+export interface BreathHost {
+  readonly context: AudioContext | null;
+  readonly master: GainNode | null;
+  readonly running: boolean;
+  loadBuffer(url: string): Promise<AudioBuffer | null>;
+}
+
+class GameSound implements BreathHost {
   private ctx: AudioContext | null = null;
   private sfxBus: GainNode | null = null;
   private musicBus: GainNode | null = null;
@@ -100,6 +112,28 @@ class GameSound {
   readonly played: { id: SoundId; level: number; t: number }[] = [];
   /** Set by the game each frame: a real match on screen (sounds of the match play only then) */
   inMatch = false;
+
+  /** v0.3.100 (BreathHost, GDM sound.ts) the context, null until the first tap */
+  get context(): AudioContext | null { return this.ctx; }
+  /** v0.3.100 (BreathHost) her breathing plays into the Sound effects bus */
+  get master(): GainNode | null { return this.sfxBus; }
+  /** v0.3.100 (BreathHost) is sound running now (woken by a tap, not in the background) */
+  get running(): boolean { return this.ctx?.state === 'running'; }
+  /** v0.3.100 (BreathHost, GDM sound.ts `start`): is there sound at all yet (the first tap made it) */
+  start(): boolean { return !!this.ctx; }
+  /** v0.3.100 (BreathHost, GDM sound.ts `loadBuffer`): a sound file decoded, null if it could not be */
+  async loadBuffer(url: string): Promise<AudioBuffer | null> {
+    if (!this.ctx) return null;
+    try {
+      const response = await fetch(url);
+      if (!response.ok) throw new Error(`${response.status} ${response.statusText}`);
+      const bytes = await response.arrayBuffer();
+      return await new Promise<AudioBuffer>((ok, no) => this.ctx!.decodeAudioData(bytes, ok, no));
+    } catch (error) {
+      console.warn(`[sound] ${url} could not be loaded`, error);
+      return null;
+    }
+  }
 
   /** Settings' sliders (0-100). */
   setVolumes(sfx: number, music: number): void {

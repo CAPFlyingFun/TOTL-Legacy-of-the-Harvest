@@ -17,6 +17,10 @@ import { takeBodyShapes, type TotlBodyShapes, type TotlInstance, type TotlLiveMe
 import type { LiveShape } from './liveBody';
 
 /** How many kicks at once (the builder's KICKS; kept here so the light code needs none of the builder's). */
+/** v0.3.100 where a full stomach shows (rest metres): GDM's from her pubic bone's top to her breastbone's foot (skinBreath.ts
+ *  MALE_BREATH_MARKS pubisTop 0.850, xiphoid 1.194: TOTL's live skin has no measured marks of its own) */
+export const FULL_BAND = { from: 0.85, to: 1.194 } as const;
+
 export const LIVE_KICKS = 3;
 
 interface KeyShape { points: Uint32Array; moves: Float32Array; turns: Float32Array }
@@ -36,7 +40,8 @@ export class LiveSkin {
   /** the kicks now (her rest frame, metres): where and how far out (w), and which way and how wide (w) */
   readonly kickAt = { value: Array.from({ length: LIVE_KICKS }, () => new THREE.Vector4()) };
   readonly kickDir = { value: Array.from({ length: LIVE_KICKS }, () => new THREE.Vector4(0, 0, 1, 0.03)) };
-  /** v0.3.58 her breathing (kickSim.ts): x how far in the breath (0..1), y her chest's rise, z her belly's (metres) */
+  /** v0.3.58 her breathing (kickSim.ts): x how far in the breath (0..1), y her chest's rise, z her belly's (metres);
+   *  v0.3.100 w her belly's front out for her stomach's contents (metres where most: GDM skinBreath.ts `breathFull`) */
   readonly breath = { value: new THREE.Vector4(0, 0, 0, 0) };
   /** her belly keys from mary.glb (belly_N, pregnant_N), kept sparse on the processor for before the live body opens */
   private keys = new Map<string, KeyShape>();
@@ -197,6 +202,18 @@ export class LiveSkin {
     float front = smoothstep(-0.04, 0.06, restPoint.z);
     vec3 outward = normalize(vec3(restPoint.x * 0.6, 0.0, max(0.02, restPoint.z + 0.02)));
     restMove += outward * (uLiveBreath.x * front * (chest * uLiveBreath.y + belly * uLiveBreath.z));
+  }
+  // v0.3.100 HER STOMACH'S CONTENTS (GDM skinBreath.ts uBreathFull, the builder's BREATH_SHAPE full*: fullPeak 0.26,
+  //   fullUnder 0.7, fullOver 0.6): her belly's front stands out by w metres where it stands out most, low between her
+  //   pubic bone and her breastbone (rest heights ${FULL_BAND.from} .. ${FULL_BAND.to}), the top fixed
+  if (uLiveBreath.w != 0.0) {
+    float fs = (restPoint.y - ${FULL_BAND.from.toFixed(3)}) / ${(FULL_BAND.to - FULL_BAND.from).toFixed(3)};
+    if (fs > 0.0 && fs < 1.0) {
+      float fg = fs < 0.26 ? pow(smoothstep(0.0, 0.26, fs), 0.7) : pow(1.0 - smoothstep(0.26, 1.0, fs), 0.6);
+      float frontF = smoothstep(-0.02, 0.08, restPoint.z);
+      vec3 outF = normalize(vec3(restPoint.x * 0.5, 0.0, max(0.02, restPoint.z + 0.02)));
+      restMove += outF * (uLiveBreath.w * fg * frontF);
+    }
   }
   transformed += uLiveMesh * restMove;
 }`);

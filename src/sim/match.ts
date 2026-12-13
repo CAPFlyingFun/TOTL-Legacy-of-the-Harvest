@@ -12,6 +12,8 @@ import { rngNext } from './scenarios';
 import type { CollisionMode, Mover } from './movement';
 import { Commander, vitalsBodyOf } from './commander';
 import { HeroineVitals } from '../vitals/heroineVitals';
+import { GameClock, NORMAL_SPEED } from './gameClock';
+import type { Terrain } from './bodyNeeds';
 import type { Weapon } from './weapon';
 import { advanceProjectile, traceShot, walkCells, cellAt, type Impact, type Projectile, type TeamStats } from './combat';
 import { segmentHitsShape, reach } from './hitShapes';
@@ -192,6 +194,26 @@ export class Match {
 
   /** Dev: no reload wait. */
   instantReload = false;
+  /**
+   * v0.3.100 GDM's ONE GAME CLOCK (sim/gameClock.ts, GDM core/gameClock.ts as-is): her body's slow clocks (her gut, her
+   * sleepiness) run on it through `gameHoursPerSecond`, set for everyone each step as GDM sets it each frame; at GDM's
+   * normal 6x (a game day in 4 hours), starting at 7:00. TOTL has no sky or day/night: only the vitals read it. The
+   * Developer menu's Sleep 8 hours moves it on (GDM `clock.skip`).
+   */
+  clock = new GameClock(7, NORMAL_SPEED);
+  /**
+   * v0.3.100 A MAP'S GROUND AND WATER (sim/bodyNeeds.ts Terrain: GDM's island `groundAt`, `waterAt`, `seaLevel`): her vitals
+   * feel its slope, the water's depth at her feet and her wet skin. None of TOTL's arenas has any: null, flat and dry.
+   */
+  terrain: Terrain | null = null;
+  /**
+   * v0.3.100 WHAT EACH RELOAD TABLE HOLDS TO EAT AND DRINK (the owner: the tables are TOTL's food and water, GDM's fridge
+   * and pantry): by table id, each of GDM's items (vitals/food/food.ts FOOD_ITEMS) and how many are left, filled as GDM's
+   * fridge and pantry start (START_STOCK) the first time it is opened (sim/bodyNeeds.ts `suppliesOf`).
+   */
+  supplies: Record<number, Record<string, number>> = {};
+  /** v0.3.100 who the last body-block stopped on (a commander's index, -1 a pillar or none): an enemy shot's hit on her */
+  private lastBlockWho = -1;
   /** Color Collision mode (dev menu). Same rules for player and bot. */
   collisionMode: CollisionMode = CONFIG.collision.defaultMode;
   /** Every mobile shooter. [0] = the player's commander; the bot joins later. */
@@ -648,13 +670,13 @@ export class Match {
       if (e.x < minX || e.x > maxX || e.y < minY || e.y > maxY) return;
       for (const [x, y, r] of bodyCircles(e.x, e.y, e.facing ?? 0, o.body)) {
         const t = segmentHitsCircle(ax, ay, bx, by, x, y, r);
-        if (t !== null && (best === null || t < best)) best = t;
+        if (t !== null && (best === null || t < best)) { best = t; this.lastBlockWho = k; }
       }
     });
     for (const s of this.solids ?? []) {
       if (s.r < minX || s.l > maxX || s.b < minY || s.t > maxY) continue;
       const t = segmentHitsBox(ax, ay, bx, by, s);
-      if (t !== null && (best === null || t < best)) best = t;
+      if (t !== null && (best === null || t < best)) { best = t; this.lastBlockWho = -1; }
     }
     return best;
   }
@@ -726,6 +748,7 @@ export class Match {
       const head = p.lob ? null : this.headHit(p, step);
       // v0.3.91 a straight shot stops on a person's body or an HQ pillar (people take nothing: not targets)
       let bt: number | null = null, bd: number | null = null;
+      this.lastBlockWho = -1;
       if (step > 0 && !p.lob) { bt = this.bodyBlock(p.x, p.y, p.x + p.dx * step, p.y + p.dy * step, p.by ?? -1); bd = bt === null ? null : bt * step; }
       else if (step > 0 && p.high) {
         // (v0.3.92 from the tower: coming down along its line to the aim point, only its last part is low enough (below a
@@ -734,6 +757,9 @@ export class Match {
         if (from < step) { const t = this.bodyBlock(p.x + p.dx * from, p.y + p.dy * from, p.x + p.dx * step, p.y + p.dy * step, p.by ?? -1); if (t !== null) bd = from + t * (step - from); }
       }
       if (bd !== null && (!head || bd < head.d)) {
+        // (v0.3.100 an enemy's shot stopped on her body: a hit, her vitals' THREAT: sim/bodyNeeds.ts)
+        const who = this.commanders[this.lastBlockWho];
+        if (who && who.team !== p.team) who.hitAt = this.elapsed;
         let hit = advanceProjectile(p, bd, this.grid, this.locked, this.stats[p.team], hitEquip);
         if (p.alive && !hit) {
           const c = cellAt(p.x, p.y);
@@ -889,6 +915,8 @@ export class Match {
     if (!this.towers || !this.towers.length) this.towers = CONFIG.bases.map(b => new Tower(b.team, towerFrame(b), this.defs));
     if (!this.defs.reloadTable && WEAPON_DEFAULTS.reloadTable) this.defs.reloadTable = { ...WEAPON_DEFAULTS.reloadTable };
     this.rand = () => rngNext(this.rngState);
+    if (!this.clock) this.clock = new GameClock(7, NORMAL_SPEED);   // (v0.3.100: a save from before the clock)
+    this.terrain ??= null; this.lastBlockWho ??= -1; this.supplies ??= {};
     this.endListeners = [];
     this.events.length = 0;
     this.acc = 0;
@@ -933,7 +961,10 @@ export class Match {
     for (let k = 0; k < n; k++) cs[(first + k) % n].step(this, dt);
     this.separatePeople();   // v0.3.91
     // v0.3.99 GDM'S VITALS: everyone's, from what they just did (how far they really went, whether they fired)
-    for (let k = 0; k < n; k++) { let fired = false; for (let i = shots0; i < this.projectiles.length; i++) if (this.projectiles[i].by === k) { fired = true; break; } cs[k].stepVitals(dt, fired); }
+    // (v0.3.100 GDM: THE GAME CLOCK moves on, and everyone's slow clocks with it; then their needs and vitals: bodyNeeds.ts)
+    this.clock.advance(dt);
+    for (const c of cs) c.vitals.gameHoursPerSecond = this.clock.hoursPerRealSecond;
+    for (let k = 0; k < n; k++) { let fired = false; for (let i = shots0; i < this.projectiles.length; i++) if (this.projectiles[i].by === k) { fired = true; break; } cs[k].stepVitals(dt, fired, this); }
     for (const t of this.towers) t.step(dt);   // v0.3.92 an empty lift fetching someone
     for (const t of [TEAM.ORANGE, TEAM.LETTUCE] as TeamId[])
       if ((this.autoDeploy[t] || this.autoRetire[t]) && (t === TEAM.ORANGE || this.bot)) this.equipAI[t].tick(this, dt, this.autoDeploy[t], this.autoRetire[t]);

@@ -26,6 +26,7 @@ import { TurnSmoother } from '../characters/turnSmoother';
 import { Pace, PACE_TUNING } from '../input/pace';
 import { HeroineVitals, lungsOfSave, type HeroineBody } from '../vitals/heroineVitals';
 import { PROFILE_DEFAULTS, type CharacterId } from '../characters/profiles';
+import { CARRIED_START, atTable, freshNeeds, stepBodyNeeds, windedWeightOf, type CarriedItem, type Eating, type NeedsState } from './bodyNeeds';
 import type { ControlMode, Entity, Match } from './match';
 
 type Pt = { x: number; y: number };
@@ -109,6 +110,26 @@ export class Commander {
    * the last step's reading). Made for her character by Match (`vitalsBodyOf`).
    */
   vitals: HeroineVitals = new HeroineVitals(vitalsBodyOf(''));
+  /**
+   * v0.3.100 GDM's NEEDS (sim/bodyNeeds.ts): what she is eating or drinking still to go in (GDM kit `eating`); seconds left
+   * squatting for the bathroom and whether it is her bowels too (`bathroomLeft`, `bathroomBowels`); she can hold it no
+   * longer (`mustGoNow`: she goes as soon as nothing is running); how far she is bent over winded (`windedWeight`, 0..1);
+   * what she carries (a snack, a bottle, a canteen); when an enemy shot last stopped on her body (`hitAt`, match seconds)
+   * and the threat she felt last step; the water at her feet and how long since she was in it; the AI's needs routine and
+   * what it sends her to her reload table for (`tableNeed`).
+   */
+  eating: Eating = { food: 0, water: 0, seconds: 0 };
+  bathroomLeft = 0;
+  bathroomBowels = false;
+  mustGoNow = false;
+  windedWeight = 0;
+  carried: Record<CarriedItem, number> = { ...CARRIED_START };
+  hitAt = -Infinity;
+  threat = 0;
+  waterDepthNow = 0;
+  wetFor = Infinity;
+  needs: NeedsState = freshNeeds();
+  tableNeed: 'water' | 'food' | null = null;
   private fireQueued: Pt | null = null;
   /**
    * v0.3.29: what the AI shoots at when it drives this commander (Semi / Auto).
@@ -206,6 +227,10 @@ export class Commander {
     // (v0.3.99 Semi's auto-aim and the vitals' inputs: a save from before them)
     this.pickYaw ??= null; this.firstView ??= false; this.frontAimed ??= false; this.moveHeading ??= null;
     this.sideStepping ??= false; this.groundSpeed ??= 0;
+    // (v0.3.100 GDM's needs: a save from before them)
+    this.eating ??= { food: 0, water: 0, seconds: 0 }; this.bathroomLeft ??= 0; this.bathroomBowels ??= false; this.mustGoNow ??= false;
+    this.windedWeight ??= 0; this.carried ??= { ...CARRIED_START }; this.hitAt ??= -Infinity; if (this.hitAt === null) this.hitAt = -Infinity; this.threat ??= 0;
+    this.waterDepthNow ??= 0; this.wetFor ??= Infinity; if (this.wetFor === null) this.wetFor = Infinity; this.needs ??= freshNeeds(); this.tableNeed ??= null;
     const mt = this as unknown as { turn?: SimBodyTurn }; if (!mt.turn) { mt.turn = new SimBodyTurn(); mt.turn.reset(this.entity.facing || 0); }
     if (!Number.isFinite(this.routeBest)) this.routeBest = Infinity;
     this.routeAge ??= 0; this.routeFor ??= 0; this.routeStall ??= 0;
@@ -222,6 +247,8 @@ export class Commander {
     if (this.tw.at !== 'seated' && (!this.weapon.canFire() || this.table.phase === 'using')) return false;
     // (v0.3.99 WINDED, GDM main.ts `stanceNoAim`: no firing at all, a tap neither -- GDM's tap still fired one burst)
     if (this.tw.at !== 'seated' && this.pace.holdLeft > 0) return false;
+    // (v0.3.100 squatting for the bathroom, GDM main.ts `stanceNoAim`: she does not aim or fire)
+    if (this.bathroomLeft > 0) return false;
     let x = dirX ?? 0, y = dirY ?? 0;
     if (dirX === undefined || Math.hypot(x, y) < 1e-6) {
       const f = this.entity.facing || 0;
@@ -302,7 +329,9 @@ export class Commander {
    */
   private towerStep(m: Match, dt: number): boolean {
     const tw = this.tw, c = this.entity;
-    tw.want = this.role === 'tower' ? 'tower' : 'ground';   // (v0.3.93: where they head follows their role)
+    // (v0.3.93: where they head follows their role; v0.3.100 GDM `mustGoNow` "whatever she is doing, she lets go": she
+    //  comes down for the bathroom, and goes back up after)
+    tw.want = this.role === 'tower' && !this.mustGoNow && this.bathroomLeft <= 0 ? 'tower' : 'ground';
     if (tw.at === 'ground') { c.z = 0; this.sit = 0; return false; }
     const T = m.towerOf(c.team), me = m.commanders.indexOf(this);
     this.vel.x = 0; this.vel.y = 0; this.autoTarget = null; this.table.phase = 'none'; this.table.at = null;
@@ -460,15 +489,17 @@ export class Commander {
     // the player's marker: the nearest table while the gun is low (a fifth or less)
     tb.hint = w.ammo <= mag * 0.2 ? nearestTable(tables, c.x, c.y) : null;
     // at a table's spot with the gun under half: the routine starts (a fuller gun walks on by)
-    if (w.ammo < mag * TABLES.startBelow) {
+    // (v0.3.100 or a bot come for water or food: GDM NeedsRoutine's station, the owner's reload table)
+    if (w.ammo < mag * TABLES.startBelow || (this.tableNeed && this.control === 'auto')) {
       for (const t of tables) if (Math.hypot(t.spot.x - c.x, t.spot.y - c.y) <= TABLES.useRadius && !this.tableBusy(m, t)) {
         tb.phase = 'using'; tb.at = t; tb.t = 0; tb.hint = null;
+        atTable(this);   // (v0.3.100 the table's food and water: what she carries refilled; a bot's water or food)
         return this.useTable(m, 0);
       }
     }
     // Auto goes to one: empty (the nearest), or one close by with the gun under half
     if (this.control === 'auto') {
-      if (tb.phase === 'going' && standing(tb.at) && w.ammo < mag) return false;   // (keeps its table)
+      if (tb.phase === 'going' && standing(tb.at) && (w.ammo < mag || this.tableNeed)) return false;   // (keeps its table)
       // (v0.3.87 2v2: a table a teammate is going to or using is left to them while another is free)
       const taken = new Set(m.commanders.filter(o => o !== this && o.entity.team === c.team && o.table.phase !== 'none' && o.table.at).map(o => o.table.at));
       let free = tables.filter(t => !taken.has(t));
@@ -477,7 +508,7 @@ export class Commander {
       if (lane) { const own = free.filter(t => { const col = (t.spot.x - CONFIG.grid.originX) / CONFIG.grid.tile; return col >= lane[0] && col <= lane[1]; }); if (own.length) free = own; }
       const near = nearestTable(free.length ? free : tables, c.x, c.y);
       const close = !!near && Math.hypot(near.spot.x - c.x, near.spot.y - c.y) <= TABLES.aiDetourTiles * CONFIG.grid.tile;
-      if (near && (w.ammo <= 0 || (close && w.ammo < mag * TABLES.startBelow))) { tb.phase = 'going'; tb.at = near; return false; }
+      if (near && (w.ammo <= 0 || (close && w.ammo < mag * TABLES.startBelow) || this.tableNeed)) { tb.phase = 'going'; tb.at = near; return false; }
     }
     tb.phase = 'none'; tb.at = null;
     return false;
@@ -551,12 +582,26 @@ export class Commander {
    * her real ground speed (GDM playerMotion: the pace's speed, never more than she really travelled), whether she fired,
    * and seated at the tower's console (GDM: `seated`). Level ground, no threat, no water: TOTL has none of those yet.
    */
-  stepVitals(dt: number, fired: boolean): void {
+  stepVitals(dt: number, fired: boolean, m?: Match): void {
     if (dt <= 0) return;
     const e = this.entity, travelled = Math.hypot(e.x - (e.px ?? e.x), e.y - (e.py ?? e.y)) / U / dt;
     this.groundSpeed = Math.min(this.pace.speed, travelled);
     // (v0.3.99 GDM main.ts: `motion.speed * (sideStepping ? SIDE_EFFORT : 1)`: a metre sideways is more work)
-    this.vitals.step(dt, { speed: this.groundSpeed * (this.sideStepping ? SIDE_EFFORT : 1), firing: fired, seated: this.tw.at === 'seated' });
+    const speed = this.groundSpeed * (this.sideStepping ? SIDE_EFFORT : 1);
+    // v0.3.100 GDM main.ts 5b in full (sim/bodyNeeds.ts): threat, eating, the bathroom, wet and ground, then her vitals
+    if (m) stepBodyNeeds(m, this, dt, fired, speed, m.player === this);
+    else this.vitals.step(dt, { speed, firing: fired, seated: this.tw.at === 'seated' });
+    // v0.3.100 WINDED, BENT OVER (GDM main.ts `windedWeight`): from her pace's winded hold, every mode
+    this.windedWeight = windedWeightOf(this.pace);
+  }
+
+  /** v0.3.100 SQUATTING FOR THE BATHROOM (GDM main.ts: `pace.speedMost = 0; stanceNoAim = true`): she stays where she is,
+   *  no aim, no fire, her pace still stepping (as busy) */
+  private squatStep(dt: number): void {
+    this.busyStep(dt);
+    this.vel.x = 0; this.vel.y = 0; this.moving = false;
+    this.fireQueued = null; this.aimWait = 0; this.autoTarget = null;
+    this.mover.x = this.entity.x; this.mover.y = this.entity.y;
   }
 
   /** v0.3.99 BUSY (the tower, a reload table): GDM main.ts `pace.step(dt, 0, limits)` while busy -- no push, but her pace
@@ -572,6 +617,8 @@ export class Commander {
     // ---- 0) v0.3.92 the HQ tower: riding its lift or seated at its launcher (nothing else this step)
     // (v0.3.99 BUSY, GDM main.ts `pace.step(dt, 0, limits)`: her pace still steps, so a winded hold runs down)
     if (this.towerStep(m, dt)) { this.busyStep(dt); return; }
+    // ---- 0a) v0.3.100 squatting for the bathroom (GDM): nothing else this step
+    if (this.bathroomLeft > 0) { this.squatStep(dt); return; }
     // ---- 0b) v0.3.75 the reload table (on the way to the tower: only one already under way)
     if (this.tw.want === 'tower' && this.table.phase === 'going') { this.table.phase = 'none'; this.table.at = null; }
     if ((this.tw.want !== 'tower' || this.table.phase === 'using') && this.useTable(m, dt)) { this.busyStep(dt); return; }

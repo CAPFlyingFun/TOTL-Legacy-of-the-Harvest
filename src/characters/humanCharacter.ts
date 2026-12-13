@@ -88,6 +88,13 @@ export interface HumanFrame {
    * fixed breathing, as before (previews).
    */
   readonly vitals?: BreathVitals;
+  /**
+   * v0.3.100 WINDED (GDM `heroine.setWinded(weight)`, groundPose.ts WINDED): how far she is bent over, 0..1 (the sim's
+   * `windedWeight`, eased in over WINDED_IN and out over the rise): her hips down, her body bent forward, her knees bent.
+   */
+  readonly winded?: number;
+  /** v0.3.100 SQUATTING ON PURPOSE (GDM `heroine.squatFor`: the bathroom, where there is no toilet): down into the squat */
+  readonly squat?: boolean;
 }
 
 /** The character's look and body, each its own setting (Joshua, 2026-12-09: pregnancy is NOT the belly slider). */
@@ -891,6 +898,9 @@ export class HumanCharacter {
     // ---- 4c') v0.3.92 SITTING (the tower's seat): her hips down onto the seat, thighs along it, shins down to her feet
     this.seatW = f.seat ? f.seat.w : 0;
     if (f.seat && f.seat.w > 0.001) this.sitPose(f.seat);
+    // ---- 4c'') v0.3.100 BENT OVER WINDED, or SQUATTING for the bathroom (GDM fastHeroine.ts + lowerBody.ts `bendOver`,
+    //      `aimAt` its squat): her hips down, her body bent forward from them, her knees bent over her feet
+    else this.lowerPose(dt, f.winded ?? 0, !!f.squat);
 
     // ---- 4d) v0.3.58 her baby's kicks (the game's own when her live body isn't giving them), her breathing, her hand
     //      to a kick and her look down at it
@@ -931,7 +941,7 @@ export class HumanCharacter {
     // ---- 7a) near or far (only the near model gets body contact: the far one is a few pixels tall)
     // (v0.3.95: seated, always her detailed model: the far one's few points can't bend her hips 90 degrees -- the backs of
     //  her hips and thighs hung in a ragged flap. One or two seated at a time: Joshua, 2026-12-12, "fix it before pushing")
-    const nearSet = f.pixelsPerMetre === null || this.seatW > 0.001 ? true : this.lod.choose(f.pixelsPerMetre);
+    const nearSet = f.pixelsPerMetre === null || this.seatW > 0.001 || this.squatW > 0.001 ? true : this.lod.choose(f.pixelsPerMetre);   // (v0.3.100: squatting too)
     // v0.3.96 THREE MODELS (Joshua, 2026-12-12: "only have a character within 10m switch to the higher quality, but fade
     // between so it doesn't look obvious"): within HD_WITHIN of the camera her high-detail model (GDM's near set), past it
     // the light one, far off the far one; each change faded over HD_FADE. Without a high-detail file, near and far.
@@ -1714,6 +1724,88 @@ export class HumanCharacter {
    *  about the world's up by `turnBy` from the pose's. */
   /** v0.3.92 how far she is sat down (0 standing .. 1 seated) */
   private seatW = 0;
+  /** v0.3.100 how far she is down into her squat (0 standing .. 1), eased over LOWER_POSE.secondsDeep (GDM lowerBody.ts) */
+  private squatW = 0;
+  /** v0.3.100 (for tests and the readout) how far her hips are down and her body bent now: metres, degrees */
+  readonly lowered = { dropM: 0, hingeDeg: 0, winded: 0, squat: 0 };
+  /**
+   * v0.3.100 GDM'S WINDED BEND AND BATHROOM SQUAT on TOTL's rig (GDM fastHeroine.ts: `windedS = smooth(windedW)`, then
+   * lowerBody.ts `bendOver(WINDED.drop * legMetres, WINDED.lean)`, or `aimAt` a point SQUAT_POINT above the floor ahead of
+   * her, its squat). Her hips are lowered and moved back, bent forward by the hinge (LOWER_POSE.hingeAtHips of it at her
+   * hips, the rest shared up her back), and her legs reach back to where her feet stood (reachLeg), knees forward (the
+   * squat's swung out by its spread). Her head is TOTL's own (as the owner asked); her hands stay on her gun (TOTL's gun
+   * is held in both hands: carried low, GDM's hands on her knees have no gun of this kind to hold).
+   */
+  private lowerPose(dt: number, windedW: number, squat: boolean): void {
+    const L = LOWER_POSE;
+    this.squatW = squat ? Math.min(1, this.squatW + dt / L.secondsDeep) : Math.max(0, this.squatW - dt / L.secondsDeep);
+    const sq = this.squatW * this.squatW * (3 - 2 * this.squatW), wd = Math.max(0, Math.min(1, windedW));
+    const ws = wd * wd * (3 - 2 * wd);
+    this.lowered.winded = ws; this.lowered.squat = sq;
+    if (sq <= 0.001 && ws <= 0.001) { this.lowered.dropM = 0; this.lowered.hingeDeg = 0; return; }
+    const hips = this.bones.get('hips'), fl = this.bones.get('foot_L'), fr = this.bones.get('foot_R');
+    const hl = this.bones.get('upperLeg_L'), hr = this.bones.get('upperLeg_R'), kl = this.bones.get('lowerLeg_L');
+    if (!hips || !fl || !fr || !hl || !hr || !kl || !hips.parent) return;
+    const u = UNITS_PER_METRE, DEG = Math.PI / 180;
+    const HL = worldPos(hl, new THREE.Vector3()), HR = worldPos(hr, new THREE.Vector3());
+    const left = this.leftG.copy(HL).sub(HR).setY(0).normalize();
+    const fwd = this.fwdG.crossVectors(left, UP).normalize();
+    // (her own legs, metres: thigh and shin; her hip joints over her ankles)
+    const KL = worldPos(kl, new THREE.Vector3()), AL = worldPos(fl, new THREE.Vector3()), AR = worldPos(fr, new THREE.Vector3());
+    const thigh = HL.distanceTo(KL) / u, shin = KL.distanceTo(AL) / u;
+    const hipAbove = ((HL.y + HR.y) / 2 - (AL.y + AR.y) / 2) / u;
+    const footL = worldQuat(fl, new THREE.Quaternion()), footR = worldQuat(fr, new THREE.Quaternion());
+    // THE POSE: the deeper of the two wins (she is never both)
+    let drop: number, back: number, hinge: number, spread = 0, w: number;
+    if (sq >= ws) {
+      // (GDM lowerBody.ts 'squat': the builder's squat, her hips this high over her ankles, sat back LOWER.squatBack)
+      const hipsAt = shin * Math.cos((L.squatFlex - L.squatKnee) * DEG) + thigh * Math.cos(L.squatFlex * DEG);
+      drop = Math.max(0, hipAbove - hipsAt); back = L.squatBack;
+      // (the least bend that brings her shoulder within reach of SQUAT_POINT, tried every 2 degrees up to what her belly allows)
+      const sh = this.bones.get('upperArm_L'), hd = this.bones.get('hand_L'), nk = this.bones.get('neck');
+      const arm = sh && hd ? worldPos(sh, new THREE.Vector3()).distanceTo(worldPos(hd, new THREE.Vector3())) / u : 0.55;
+      const trunk = nk ? worldPos(nk, new THREE.Vector3()).distanceTo(worldPos(hips, new THREE.Vector3())) / u : 0.5;
+      const full = Math.min(1, (this.look.pregnant ? this.look.belly : 0) / 150);
+      const most = (L.hingeDownMost[0] + (L.hingeDownMost[1] - L.hingeDownMost[0]) * full) * DEG;
+      const ankleUp = (AL.y + AR.y) / 2 / u - this.root.position.y / u;
+      const upFromHips = L.squatPoint.up - (ankleUp + hipsAt), aheadFromHips = L.squatPoint.ahead + back, reach = arm * L.armReach;
+      let best = 0, bestGap = Infinity;
+      for (let h = 0; h <= most + 1e-6; h += 2 * DEG) {
+        const gap = Math.hypot(aheadFromHips - trunk * Math.sin(h), upFromHips - trunk * Math.cos(h)) - reach;
+        if (gap <= 0) { best = h; break; }
+        if (gap < bestGap) { best = h; bestGap = gap; }
+      }
+      hinge = best;
+      spread = (L.squatSpread + L.squatSpreadPerBump * (this.look.pregnant ? this.look.belly : 0) / 100) * DEG;
+      w = sq;
+    } else {
+      // (GDM groundPose.ts WINDED: hips down `drop` of her leg, bent forward `lean` degrees)
+      drop = WINDED_POSE.drop * (thigh + shin); back = 0; hinge = WINDED_POSE.lean * DEG; w = ws;
+    }
+    this.lowered.dropM = drop * w; this.lowered.hingeDeg = hinge * w / DEG;
+    // her hips down and back
+    const hp = worldPos(hips, new THREE.Vector3());
+    hp.y -= drop * w * u;
+    hp.addScaledVector(fwd, -back * w * u);
+    hips.position.copy(hips.parent.worldToLocal(hp));
+    hips.updateMatrixWorld(true);
+    // bent forward: about her left, the way that brings her head forward (as TABLE_LEAN); most of it at her hips
+    const axis = new THREE.Vector3().crossVectors(UP, fwd).normalize();
+    const parts: [THREE.Bone | undefined, number][] = [[hips, L.hingeAtHips], [this.bones.get('spine'), (1 - L.hingeAtHips) / 3], [this.bones.get('spine2'), (1 - L.hingeAtHips) / 3], [this.bones.get('chest'), (1 - L.hingeAtHips) / 3]];
+    for (const [b, share] of parts) {
+      if (!b) continue;
+      const q = new THREE.Quaternion().setFromAxisAngle(axis, hinge * w * share);
+      worldQuat(b, _q2); setWorldQuat(b, _q2.premultiply(q));
+      b.updateMatrixWorld(true);
+    }
+    // her feet stay where they stood, her knees bent forward over them (the squat's swung out)
+    for (const [side, foot, at, turn, sg] of [['L', fl, AL, footL, 1], ['R', fr, AR, footR, -1]] as const) {
+      const knee = fwd.clone().multiplyScalar(Math.cos(spread)).addScaledVector(left, sg * Math.sin(spread));
+      this.reachLeg(side, at, 0, foot, knee);
+      setWorldQuat(foot, turn.clone());
+      foot.updateMatrixWorld(true);
+    }
+  }
   /**
    * v0.3.92 SITTING: her hips lowered (blended by `w`) to just over the seat's top, her feet put on the floor in front
    * of her, a stance apart, her knees bent forward over them (reachLeg). The seat itself is slid back for her belly
@@ -2001,6 +2093,16 @@ const BELLY_HOLD: HandHold = { n: [0, 1, 0], d: [0, 0, 1], curl: { index: [3, 0,
 /** v0.3.76 (Joshua) side-on at a reload table with a larger belly: the turn at a big belly, the belly it starts and is
  *  full at (0-200), from how big a belly her left hand lets go, and from how far onto the stand the gun is */
 const TABLE_SIDE = { turnDeg: 45, fromBelly: 80, fullBelly: 160, oneHandFrom: 0.5, letGoAbove: 0.6 };
+/**
+ * v0.3.100 GDM's lowerBody.ts LOWER (the numbers its squat and bend use, as GDM has them): the squat's thigh forward and
+ * knee bend (the builder's own squat), its knees' spread (and more for each 100 % of belly), sat back `squatBack` metres;
+ * the most she leans forward squatting (no belly .. a full one), the share of a bend at her hips, her arm's reach; going
+ * down or up `secondsDeep`; and GDM fastHeroine.ts SQUAT_POINT, the point above the floor ahead of her she squats to.
+ */
+const LOWER_POSE = Object.freeze({ squatFlex: 118, squatKnee: 112, squatSpread: 62, squatSpreadPerBump: 6, squatBack: 0.06, hingeDownMost: [65, 42] as const, hingeAtHips: 0.65, armReach: 0.88, secondsDeep: 0.9, squatPoint: { up: 0.32, ahead: 0.22 } });
+/** v0.3.100 GDM groundPose.ts WINDED: bent forward `lean` degrees, her hips down `drop` of her leg's length */
+export const WINDED_POSE = Object.freeze({ lean: 40, leanMost: 50, drop: 0.36 });
+
 /** v0.3.76 her lean at a reload table: degrees at each spine bone (about 9 in all: the gun stands tall, at her chest) */
 const TABLE_LEAN: [string, number][] = [['spine', 4], ['spine2', 3], ['chest', 2]];
 /** v0.3.74 how far the clip slides down out of its slot before it turns into her hand (weapon metres) */

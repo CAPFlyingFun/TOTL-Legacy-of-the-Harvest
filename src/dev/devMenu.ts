@@ -91,18 +91,21 @@ export class DevMenu {
             <div class="setting-row"><span>Vitals style</span><div class="seg" id="dev-vit-style"><button data-v="list">List</button><button data-v="gauges">Gauges</button></div></div>
             <div class="setting-row"><span>Units</span><div class="seg" id="dev-vit-units"><button data-v="imperial">Imperial</button><button data-v="metric">Metric</button><button data-v="both">Both</button></div></div>
             <div class="dev-stats" id="dev-vit-live" data-match-only></div>
-            <h3 data-match-only>Food &amp; drink (test)</h3>
-            <div class="dev-grid" data-match-only>
-              <button data-vit="hungry">Make hungry</button><button data-vit="thirsty">Make thirsty</button>
-              <button data-vit="needToGo">Need to go</button><button data-vit="needToGo2">Need to go #2</button>
-              <button data-vit="mustGo">Must go now</button><button data-vit="tired">Make tired</button>
-              <button data-vit="sleep8">Sleep 8 hours</button>
+            <h3 data-match-only>Food &amp; drink (GDM Settings → FOOD &amp; DRINK, v0.3.100)</h3>
+            <div class="dev-grid three" data-match-only id="dev-vit-food">
+              <button data-vit="snack">Snack bar 150 mL</button><button data-vit="smallMeal">Small meal 400 mL</button><button data-vit="fullMeal">Full meal 700 mL</button>
+              <button data-vit="sip">Sip 100 mL</button><button data-vit="bottle">Bottle 500 mL</button><button data-vit="canteen">Canteen 1 L</button>
+              <button data-vit="hungry">Make hungry</button><button data-vit="thirsty">Make thirsty</button><button data-vit="bathroom">Bathroom</button>
+              <button data-vit="needToGo">Need to go</button><button data-vit="needToGo2">Need to go #2</button><button data-vit="mustGo">Must go now</button>
+              <button data-vit="tired">Make tired</button><button data-vit="sleep8">Sleep 8 hours</button><button data-vit="restock">Restock tables</button>
             </div>
+            <div class="dev-stats" id="dev-vit-carried" data-match-only></div>
+            <div class="setting-row"><span>Breathing volume</span><input type="range" min="0" max="100" step="5" id="dev-vit-breath"><b id="dev-vit-breath-out"></b></div>
             <h3>Training (earned by doing)</h3>
             <div class="dev-stats" id="dev-vit-training"></div>
             <div class="setting-row"><span>Training speed</span><div class="seg" id="dev-vit-trainspeed"><button data-v="1">1× (as in the game)</button><button data-v="10">10× (test)</button><button data-v="100">100× (test)</button></div></div>
             <button class="full" id="dev-vit-reset">Reset training</button>
-            <p class="muted">GDM's Settings → HUD and TEST TOOLS. Basics: health, water, food and stamina; another (energy nearly gone, the bathroom near full...) takes a place while it is urgent. All: her heart, breathing and speed and all eleven stats. Make hungry / thirsty: her bar to 25%. Need to go: bladder 350 mL (#2: rectum 200 mL); Must go now: 520 mL. Make tired: her energy to 10%. Sleep 8 hours: everyone sleeps 8 game hours at once. Training (fitness, Endurance, Recovery, Strength) is each character's, kept on this device.</p>
+            <p class="muted">GDM's Settings → HUD and TEST TOOLS. Basics: health, water, food and stamina; another (energy nearly gone, the bathroom near full...) takes a place while it is urgent. All: her heart, breathing and speed and all eleven stats. Make hungry / thirsty: her bar to 25%. Need to go: bladder 350 mL (#2: rectum 200 mL); Must go now: 520 mL. Make tired: her energy to 10%. Sleep 8 hours: everyone sleeps 8 game hours at once, and the game clock jumps 8 hours. v0.3.100: she eats or drinks over a few seconds and her food or water bar and her belly rise with it. The Snack bar, Bottle and Canteen are what she CARRIES, one of each, refilled at her reload table (GDM's are unlimited test buttons). Bathroom: she squats where she stands (5 s, 12 s with her bowels) and is emptied. From 85% full the 🚽 counts down; at 0:00 she goes wherever she is. Restock tables: every reload table's food and drink (GDM's fridge and pantry) filled back up. Breathing volume: GDM Settings → SOUND (her breathing, heard; under Sound effects). Training (fitness, Endurance, Recovery, Strength) is each character's, kept on this device.</p>
           </div>
           <div class="panel">
             <h2>Rapid Gun · handheld starting weapon (saved on this device)</h2>
@@ -284,6 +287,7 @@ export class DevMenu {
     this.$('#dev-vit-style').onclick = e => { const v = (e.target as HTMLElement).dataset.v; if (v === 'list' || v === 'gauges') { vh.setChoices({ style: v }); this.refresh(); } };
     this.$('#dev-vit-units').onclick = e => { const v = (e.target as HTMLElement).dataset.v; if (v === 'imperial' || v === 'metric' || v === 'both') { vh.setChoices({ units: v }); this.refresh(); } };
     this.$$('[data-vit]').forEach(b => b.onclick = () => { if (g.match) { vh.test(g.match, b.dataset.vit as VitalsTest); this.refresh(); } });
+    { const r = this.$('#dev-vit-breath') as HTMLInputElement; r.oninput = () => { vh.setBreathVolume(Number(r.value)); this.$('#dev-vit-breath-out').textContent = `${r.value}%`; }; }
     this.$('#dev-vit-trainspeed').onclick = e => { const v = (e.target as HTMLElement).dataset.v; if (v) { vh.training.speed = Number(v); this.refresh(); } };
     // (two taps, as GDM's: hours of training are never lost to a slip of the finger)
     { const b = this.$('#dev-vit-reset'); let armed = 0;
@@ -594,6 +598,7 @@ export class DevMenu {
     { const vh = g.vitalsHud;
       this.seg(this.$('#dev-vit-shown'), vh.choices.shown); this.seg(this.$('#dev-vit-style'), vh.choices.style); this.seg(this.$('#dev-vit-units'), vh.choices.units);
       this.seg(this.$('#dev-vit-trainspeed'), String(vh.training.speed));
+      { const r = this.$('#dev-vit-breath') as HTMLInputElement; if (document.activeElement !== r) r.value = String(vh.breathVolume); this.$('#dev-vit-breath-out').textContent = `${vh.breathVolume}%`; }
       const t = vh.shownTraining;
       this.$('#dev-vit-training').innerHTML = t ? stat('Whose', t.who) + stat('Fitness', Math.round(t.values.fitness)) + stat('Endurance', `${Math.round(t.values.endurance)}%`) + stat('Recovery', `${Math.round(t.values.recovery)}%`) + stat('Strength', `${Math.round(t.values.strength)}%`) : stat('Training', 'shown once a match is on');
       if (live && m) {
@@ -601,7 +606,12 @@ export class DevMenu {
         this.$('#dev-vit-live').innerHTML = stat('Pace', `${pl.pace.name || 'standing'} · ${pl.pace.speed.toFixed(2)} m/s`) + stat('Heart / breathing', `${r.heartRate.toFixed(0)} bpm · ${r.breathsPerMinute.toFixed(0)} br/min`) +
           stat('Stamina / pool', `${pc(r.stamina)} / ${pc(r.staminaPool)}`) + stat('Effort / capacity', `${pc(r.effort)} / ${r.capacity.toFixed(2)}`) +
           stat('Energy (sleepiness · fatigue)', `${pc(r.energy)} (${pc(r.sleepiness)} · ${pc(r.fatigue)})`) + stat('Stomach / bladder', `${r.stomachMl.toFixed(0)} mL · ${pc(r.bathroom)}`) +
-          stat('Weeks pregnant', pl.vitals.weeksPregnant.toFixed(1)) + stat('Winded', pl.pace.holdLeft > 0 ? `${pl.pace.windedFor.toFixed(1)} s` : pl.pace.winded ? `getting paces back (${pl.pace.regained})` : 'no');
+          stat('Weeks pregnant', pl.vitals.weeksPregnant.toFixed(1)) + stat('Winded', pl.pace.holdLeft > 0 ? `${pl.pace.windedFor.toFixed(1)} s (bent ${pc(pl.windedWeight)})` : pl.pace.winded ? `getting paces back (${pl.pace.regained})` : 'no') +
+          stat('Fear / threat', `${pc(r.fear)} / ${pc(pl.threat)}`) + stat('Eating', pl.eating.seconds > 0 ? `${pl.eating.food.toFixed(0)} mL food · ${pl.eating.water.toFixed(0)} mL water · ${pl.eating.seconds.toFixed(1)} s` : 'no') +
+          stat('Bathroom', pl.bathroomLeft > 0 ? `squatting ${pl.bathroomLeft.toFixed(1)} s` : pl.mustGoNow ? 'must go now' : r.bathroomEta !== null ? `goes in ${r.bathroomEta.toFixed(0)} s` : 'no') +
+          stat('Game clock', m.clock.text);
+        this.$('#dev-vit-carried').innerHTML = stat('Carried', `🍫 ${pl.carried.snack} · 🧴 ${pl.carried.bottle} · 🥤 ${pl.carried.canteen}`);
+        this.$$('#dev-vit-food [data-vit="snack"], #dev-vit-food [data-vit="bottle"], #dev-vit-food [data-vit="canteen"]').forEach(b => { (b as HTMLButtonElement).disabled = (pl.carried[b.dataset.vit as 'snack'] ?? 0) <= 0; });
       }
     }
 

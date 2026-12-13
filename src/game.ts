@@ -35,6 +35,9 @@ import { groupsFor, missingOf } from './pwa/deviceFiles';
 import { startMatch, starting } from './ui/matchLoading';
 import { visual } from './ui/visualSettings';
 import { sound } from './audio/sound';
+import { BreathSound } from './audio/breathSound';
+import { PROFILE_DEFAULTS } from './characters/profiles';
+import type { Commander } from './sim/commander';
 const clamp1 = (v: number): number => Math.max(-1, Math.min(1, v));
 
 const VIEW_KEY = 'tovl-view';
@@ -405,6 +408,29 @@ export class Game {
     shell().emit('engine-match-end', r);
   }
 
+  /**
+   * v0.3.100 THEIR BREATHING, HEARD (GDM main.ts `playBreaths`, audio/breathSound.ts as GDM has it, his ElevenLabs files in
+   * public/assets/audio/breathing): one breath at a time with each one's own chest, from their own vitals, quieter the
+   * farther the camera is (0 m: her own first person), at the Breathing volume (GDM Settings -> SOUND; the Developer
+   * menu). Who has a voice: GDM's BREATH_VOICES has Blaze's 'female' only (no male files yet) -- in TOTL every woman.
+   * Through TOTL's sound (sound.ts), so it plays with the iPhone on silent as all of TOTL's sounds do. Silent while no
+   * match is being played (GDM: from the first frame of play).
+   */
+  private readonly breaths = new Map<Commander, BreathSound>();
+  private playBreaths(m: Match, playing: boolean): void {
+    if (!playing || !sound.start()) return;
+    for (const c of m.commanders) {
+      let b = this.breaths.get(c);
+      const voice = PROFILE_DEFAULTS[c.characterId as keyof typeof PROFILE_DEFAULTS]?.base === 'male' ? undefined : 'female';
+      if (!b && voice) { b = new BreathSound(sound, voice, __APP_VERSION__); this.breaths.set(c, b); }
+      if (!b) continue;
+      const metres = this.field.humans.cameraM.get(c);
+      b.update(c.vitals.reading, metres ?? 1000, this.vitalsHud.breathVolume / 100);
+    }
+    // (someone gone -- a new match -- silenced at once)
+    for (const [c, b] of this.breaths) if (!m.commanders.includes(c)) { b.dispose(); this.breaths.delete(c); }
+  }
+
   /* ---------------- frame loop ---------------- */
   private loop(now: number): void {
     const dt = Math.min(0.25, (now - this.last) / 1000 || 0);
@@ -426,6 +452,7 @@ export class Game {
       this.updateMoveStatus(m);
       // v0.3.99 GDM's vitals card: the played one's reading (her vitals are stepped with the match), and their training
       this.vitalsHud.frame(dt, m, (this.field.humans.characterOf(m.player)?.kickSim?.kicking ?? 0) > 0);
+      this.playBreaths(m, live && !this.holdStart && m.phase === 'running' && !m.paused);   // v0.3.100 GDM's breathing, heard
       const s = shell().getSettings();
       this.field.setColorblind(!!s.colorblind);
       this.field.setQuality((s.quality as Quality) || 'High');
@@ -569,7 +596,8 @@ export class Game {
       const e = pl.entity, dt = Math.max(1e-4, this.frameDt), ran = Math.hypot(e.x - this.lockRun.x, e.y - this.lockRun.y) / dt / U;
       this.lockRun.for += dt;
       this.lockRun.stuck = this.lockRun.for > LOCK.startSeconds && ran < LOCK.stuckSpeed ? this.lockRun.stuck + dt : 0;
-      if (!walk || pl.pace.holdLeft > 0 || pl.table.phase === 'using' || pl.tw.at !== 'ground' || pl.tw.want === 'tower' || this.lockRun.stuck > LOCK.stuckSeconds) this.moveStick.autoRun = false;
+      // (v0.3.100 GDM main.ts ~2906: and going to the toilet or MUST GO: `mustGoNow || bathroomLeft > 0`)
+      if (!walk || pl.pace.holdLeft > 0 || pl.table.phase === 'using' || pl.tw.at !== 'ground' || pl.tw.want === 'tower' || pl.mustGoNow || pl.bathroomLeft > 0 || this.lockRun.stuck > LOCK.stuckSeconds) this.moveStick.autoRun = false;
     } else { this.lockRun.for = 0; this.lockRun.stuck = 0; }
     this.lockRun.x = pl.entity.x; this.lockRun.y = pl.entity.y;
     m.moveX = walk ? mv.x : 0;

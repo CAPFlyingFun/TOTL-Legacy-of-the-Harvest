@@ -137,6 +137,12 @@ export class HumanUnits {
   }
   /** v0.3.53: first person on this commander (or nobody): her bands synced and her head hidden from her own camera. */
   firstPerson: Commander | null = null;
+  /**
+   * v0.3.100 how far the camera is from each one drawn, metres (an overhead camera's: the distance that would draw her this
+   * size), as of the last frame; 0 her own first person (GDM `playBreaths`: "her own camera in first person: no distance
+   * at all"). Her breathing's loudness goes by it. Undefined: not drawn.
+   */
+  readonly cameraM = new Map<Commander, number>();
 
   /** v0.3.33: the look for a commander. v0.3.88: by its roster id (orange-1 yours, lettuce-1 the opponent's, orange-2 /
    *  lettuce-2 their teammates), so switching who you control never swaps anyone's look */
@@ -392,13 +398,16 @@ export class HumanUnits {
         // v0.3.75 at a reload table
         table: cm.table.phase === 'using' && cm.table.at ? { x: cm.table.at.x, y: cm.table.at.y, facing: cm.table.at.facing, t: cm.table.t } : null,
         pixelsPerMetre: this.presenting ? null : pixelsPerMetre(p.x, p.y, camera, viewW, viewH),
-        cameraMetres: this.presenting ? null : cameraMetres(p.x, p.y, camera, viewW, viewH),
+        cameraMetres: (() => { const cmM = this.presenting ? null : cameraMetres(p.x, p.y, camera, viewW, viewH); this.cameraM.set(cm, first ? 0 : cmM ?? 3); return cmM; })(),
         seat,
         ground: liftOf ? liftOf(cm) : 0,
         // (v0.3.99 SEMI-AUTO, GDM's aimed gate -- the sim's, its BodyTurn's `aimed`: not aimed, her arms down; WINDED, any
         //  mode, her arms down (GDM main.ts `stanceNoAim` / `noAim`); not at a reload table or in the tower)
         aimed: this.presenting || cm.table.phase === 'using' || cm.tw.at !== 'ground' ? undefined
-          : cm.pace.holdLeft > 0 ? false : cm.control === 'semi' ? cm.frontAimed : undefined,
+          : cm.pace.holdLeft > 0 || cm.bathroomLeft > 0 ? false : cm.control === 'semi' ? cm.frontAimed : undefined,   // (v0.3.100: squatting, no aim)
+        // (v0.3.100 GDM `heroine.setWinded(windedWeight)`: bent over, hands toward her knees; `squatFor`: the bathroom)
+        winded: cm.windedWeight,
+        squat: cm.bathroomLeft > 0,
         // (v0.3.99 GDM `heroine.setVitals(reading)`: her breathing from her vitals)
         vitals: cm.vitals.reading,
       });

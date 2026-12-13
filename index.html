@@ -1030,6 +1030,33 @@
    .vitals-slot, .arena-wrap:has(.tower-btn.two) .vitals-slot { left: calc(var(--side) + 14px); top: 46px }
   }
   .arena-wrap.hud-editing .vitals-slot { visibility: hidden }
+  /* v0.3.100 THE CARD AT 40 % (the owner: "way too big... shown at 40% of its current size", as the MOVE stick's
+       STICK_SHOWN 0.4): a CSS scale on its slot from its top left corner, GDM's panel code untouched; its buttons are in
+       the slot, so they are shrunk with it */
+  /*   PORTRAIT: at 40 % for now (the owner may split it up later: one number, --vitals-portrait); LANDSCAPE: GDM's own
+       size, unscaled -- GDM draws the same panel (its styles are vitalsPanel.ts's, as TOTL's) with no scale at all
+       (GDM hud.css .gd-top-slot: no transform, the page at initial-scale 1) -- right of the energy bar and the cards,
+       just under the timer (GDM's top left corner is TOTL's mode label and energy bar), clear of the score, the
+       timer, your ammo and the Tower button */
+  .arena-wrap { --vitals-portrait: 0.4 }
+  .vitals-slot { transform: scale(var(--vitals-portrait)); transform-origin: 0 0 }
+  @media (orientation:landscape) and (min-width:650px) {
+   .vitals-slot, .arena-wrap:has(.tower-btn.two) .vitals-slot { transform: none; left: calc(var(--side) + 14px); top: 76px }
+  }
+  /*   its buttons under it (GDM hud.css .gd-button, .gd-bathroom, .gd-prompt; GDM's colours): the 🚽 from her urge,
+       OPEN SUPPLIES at her reload table */
+  .vitals-buttons { display: flex; gap: 10px; margin-top: 10px; align-items: center; pointer-events: none }
+  .vitals-buttons [hidden] { display: none !important }
+  .vitals-buttons .gd-button { pointer-events: auto; display: flex; align-items: center; justify-content: center; border: 2px solid rgba(94, 232, 200, 0.55);
+   border-radius: 50%; background: rgba(16, 26, 46, 0.72); color: #eaf2ff; font: inherit; font-weight: 700; letter-spacing: 0.04em; touch-action: none;
+   -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px) }
+  .vitals-buttons .gd-bathroom { width: 44px; height: 44px; font-size: 22px; border-color: rgba(255, 194, 74, 0.85) }
+  .vitals-buttons .gd-bathroom.is-strong { border-color: rgba(255, 90, 90, 0.95); animation: gd-bathroom-pulse 1s ease-in-out infinite }
+  @keyframes gd-bathroom-pulse { 50% { box-shadow: 0 0 14px rgba(255, 90, 90, 0.9) } }
+  .vitals-buttons .gd-prompt { min-width: 140px; height: 42px; padding: 0 18px; border-radius: 21px; border-color: rgba(255, 95, 162, 0.9); color: #ffd6e7;
+   font-size: 14px; letter-spacing: 0.06em; white-space: nowrap }
+  /* GDM's food panel (vitals/food/foodPanel.css) is laid out for a phone on its side: upright, the whole width */
+  @media (orientation:portrait) { .arena-wrap .gd-food { width: calc(100% - 24px) } .arena-wrap .gd-food-grid { grid-template-columns: repeat(2, minmax(0, 1fr)) } }
 
   .map-tools {
    position: absolute;
@@ -2333,6 +2360,8 @@
    gap: 6px;
    margin-bottom: 8px
   }
+
+  .dev-grid.three { grid-template-columns: repeat(3, minmax(0, 1fr)) }
 
   .dev-grid button {
    font-size: 12px;

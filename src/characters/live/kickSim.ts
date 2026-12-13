@@ -12,6 +12,7 @@
 //     rise a few millimetres and back, slower standing, quicker moving (liveSkin.ts kickMaterial).
 // Every number marked GAME TUNING.
 // ------------------------------------------------------------
+import { stomachGiveMl } from '@ccbs/actor/abdominalOrgans';
 import * as THREE from 'three';
 import { LIVE_KICKS, type LiveSkin } from './liveSkin';
 import { BREATH } from './breath';
@@ -42,12 +43,23 @@ export interface BreathVitals {
   readonly breathLitres: number;
   /** breaths a minute */
   readonly breathsPerMinute: number;
+  /** v0.3.100 what is in her stomach, millilitres (food and water together: GDM skinBreath.ts `BreathNow.stomachMl`) */
+  readonly stomachMl?: number;
+  /** v0.3.100 how far her belly draws in with her stomach nearly empty, millilitres of room (GDM `bellyShrinkMl`) */
+  readonly bellyShrinkMl?: number;
 }
 /**
  * v0.3.99 GDM fastHeroine.ts REST_BREATH: a quiet breath at rest, half a litre -- the breath TOTL's chest and belly rise
  * (KICK_SIM.chest, .belly) stand for; a deeper one rises as much more (GDM skinBreath.ts: her move is the air in her).
  */
 export const REST_BREATH_LITRES = 0.5;
+/**
+ * v0.3.100 GDM skinBreath.ts `swept.full`: the volume (cubic metres) her belly's full-stomach move sweeps for each metre
+ * it stands out, which GDM measures off its own skin; TOTL's live skin is not swept, so ESTIMATED: the band's height
+ * (FULL_BAND, 0.34 m) by about half a front's 0.35 m width, weighted by its rise and fall (about 0.5): 0.06 m^2.
+ * A stomach 300 mL past its room puts her belly out 5 mm.
+ */
+export const FULL_SWEPT_M2 = 0.06;
 
 interface Kick { slot: number; t: number; out: number; at: THREE.Vector4; dir: THREE.Vector4; vertex: number }
 const between = (a: number, b: number) => a + Math.random() * (b - a);
@@ -76,7 +88,10 @@ export class KickSim {
       //   her vitals' own (`breath`, at their `breathsPerMinute`), and how far her chest and belly rise is the air in her
       //   (`breathLitres x breath`): TOTL's rise is a quiet 0.5 L breath's, so it scales by breathLitres / 0.5
       const deep = vitals.breathLitres / REST_BREATH_LITRES;
-      s.breath.value.set(Math.max(0, Math.min(1, vitals.breath)), KICK_SIM.chest * BREATH.scale * deep, KICK_SIM.belly * BREATH.scale * deep, 0);
+      // v0.3.100 and her stomach's contents beyond its room (GDM skinBreath.ts `set`: `stomachGiveMl(stomachMl) -
+      //   bellyShrinkMl`, over the volume a metre of her belly's move sweeps: FULL_SWEPT_M2) -- her belly fuller after a meal
+      const roomMl = stomachGiveMl(vitals.stomachMl ?? 0) - (vitals.bellyShrinkMl ?? 0);
+      s.breath.value.set(Math.max(0, Math.min(1, vitals.breath)), KICK_SIM.chest * BREATH.scale * deep, KICK_SIM.belly * BREATH.scale * deep, (roomMl * 1e-6) / FULL_SWEPT_M2);
     } else {
       this.breath = (this.breath + dt / (moving ? KICK_SIM.breathMoving : KICK_SIM.breathStill)) % 1;
       s.breath.value.set(0.5 - 0.5 * Math.cos(this.breath * Math.PI * 2), KICK_SIM.chest * BREATH.scale, KICK_SIM.belly * BREATH.scale, 0);

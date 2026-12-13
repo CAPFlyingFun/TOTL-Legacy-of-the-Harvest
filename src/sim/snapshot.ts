@@ -35,12 +35,13 @@ import { SpatialHash } from './spatial';
 import { Weapon } from './weapon';
 import { Tower } from './tower';
 import { TurnSmoother } from '../characters/turnSmoother';
+import { GameClock } from './gameClock';
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Ctor = { prototype: any; name: string };
 const CLASSES: Record<string, Ctor> = {
   Match, AIController, Commander, EquipmentAI, EquipmentSystem, TileGrid, Perlin,
-  PatternState, Coach, ShotShare, SpatialHash, Weapon, TurnSmoother, Tower, Pace, HeroineVitals, SimBodyTurn
+  PatternState, Coach, ShotShare, SpatialHash, Weapon, TurnSmoother, Tower, Pace, HeroineVitals, SimBodyTurn, GameClock
 };
 const NAME_OF = new Map<object, string>(Object.entries(CLASSES).map(([n, c]) => [c.prototype, n]));
 
