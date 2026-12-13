@@ -760,6 +760,7 @@ export class HumanCharacter {
     // ---- 4c') v0.3.92 SITTING (the tower's seat): her hips down onto the seat, thighs along it, shins down to her feet
     this.seatW = f.seat ? f.seat.w : 0;
     if (f.seat && f.seat.w > 0.001) this.sitPose(f.seat);
+    else if (this.rootSat) this.unsitRoot();
 
     // ---- 4d) v0.3.58 her baby's kicks (the game's own when her live body isn't giving them), her breathing, her hand
     //      to a kick and her look down at it
@@ -1453,10 +1454,18 @@ export class HumanCharacter {
    * of her, a stance apart, her knees bent forward over them (reachLeg). The seat itself is slid back for her belly
    * (render/towerModel.ts seatBackOf), so her thighs and belly clear the console.
    */
+  /** v0.3.95 the root bone moved with her seated hips (sitPose), put back when she stands */
+  private rootSat = false;
+  private unsitRoot(): void {
+    const hips = this.bones.get('hips'), rb = hips?.parent as THREE.Bone | undefined, rest = rb && this.asset.restPosition.get(rb.name);
+    if (rb && rest) { rb.position.copy(rest); rb.updateMatrixWorld(true); }
+    this.rootSat = false;
+  }
   private sitPose(seat: { w: number; top: number }): void {
     const hips = this.bones.get('hips'), fl = this.bones.get('foot_L'), fr = this.bones.get('foot_R');
     const hl = this.bones.get('upperLeg_L'), hr = this.bones.get('upperLeg_R');
     if (!hips || !fl || !fr || !hl || !hr || !hips.parent) return;
+    if (this.rootSat) this.unsitRoot();   // (from last frame: the clip doesn't move the root bone back)
     const u = UNITS_PER_METRE, w = seat.w;
     const HL = worldPos(hl, new THREE.Vector3()), HR = worldPos(hr, new THREE.Vector3());
     const left = this.leftG.copy(HL).sub(HR).setY(0).normalize();
@@ -1469,6 +1478,15 @@ export class HumanCharacter {
     hp.y -= drop;
     // (v0.3.94: and back into the seat, her bottom to its back: she sat on its front edge)
     hp.addScaledVector(fwd, -SIT.hipsBack * u * w);
+    // (v0.3.95: her belly's skin is carried a third by the skeleton's root bone, which stayed on the floor while her hips
+    //  came down: her belly's underside was held up and flattened. The root bone now comes down and back with her hips.)
+    const rb = hips.parent as THREE.Bone, rest = this.asset.restPosition.get(rb.name);
+    if ((rb as THREE.Bone).isBone && rb.parent && rest) {
+      rb.position.copy(rest); rb.updateMatrixWorld(true);
+      const was = worldPos(hips, new THREE.Vector3()), at = worldPos(rb, new THREE.Vector3()).add(hp).sub(was);
+      rb.position.copy(rb.parent.worldToLocal(at)); rb.updateMatrixWorld(true);
+      this.rootSat = true;
+    }
     hips.position.copy(hips.parent.worldToLocal(hp));
     hips.updateMatrixWorld(true);
     // her feet: in front of her hips by a thigh's length, a stance apart, flat on the floor (their ankles' height kept)

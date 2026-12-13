@@ -124,6 +124,8 @@ export class HumanLibrary {
     if (live && !liveMeta) throw new Error(`${id}.json has no "live" numbers`);
     const near = await loader.parseAsync(nearBuf, dir);
     const far = farBuf ? await loader.parseAsync(farBuf, dir) : null;
+    carryBellyWithHips(near.scene);
+    if (far) carryBellyWithHips(far.scene);
     const mask = await pictureOf(maskBuf);
 
     const clips: Record<string, THREE.AnimationClip> = {};
@@ -185,6 +187,64 @@ export class HumanLibrary {
 
     return { id, live: liveMeta, near: near.scene, far: far ? far.scene : null, clips, clipBellies, bellies, pregnantBellies: [...pregKeys].sort((a, b) => a - b), ownAccent, hands, restLocal, restPosition, bytes, materials, boots };
   }
+}
+
+/**
+ * v0.3.95 HER BELLY IS CARRIED BY HER HIPS, NOT HER THIGHS (Joshua, 2026-12-12: seated in the tower her belly looked
+ * creased and flattened). The file gives the skin low on her belly a share of her thighs, and sitting draws the thighs
+ * up 80-90 degrees: her belly's underside went up with them and folded flat. Where her belly keys move her skin (the
+ * most any `belly_`/`pregnant_` key moves it: none under `foot[0]`, all from `foot[1]`, metres) her thighs' share is
+ * handed to her hips. The same fix as Galaxy Defenders' MALE_BELLY_CARRY. Done once, at load: the geometry is shared.
+ * GAME TUNING.
+ */
+export const BELLY_CARRY = Object.freeze({ foot: [0.004, 0.02] as const, heightM: 1.7, thighs: ['upperLeg_L', 'upperLeg_R'] as const, to: 'hips' });
+export function carryBellyWithHips(root: THREE.Object3D): number {
+  let moved = 0;
+  root.traverse((o) => {
+    const mesh = o as THREE.SkinnedMesh;
+    if (!mesh.isSkinnedMesh || !mesh.morphTargetDictionary) return;
+    const g = mesh.geometry, moves = g.morphAttributes.position ?? [], dict = mesh.morphTargetDictionary;
+    const keys = Object.entries(dict).filter(([n]) => n.startsWith('belly_') || n.startsWith('pregnant_')).map(([, i]) => moves[i]).filter(Boolean);
+    if (!keys.length || !g.attributes.skinIndex) return;
+    const bones = mesh.skeleton.bones, hips = bones.findIndex((b) => b.name === BELLY_CARRY.to);
+    const thighs = new Set(BELLY_CARRY.thighs.map((n) => bones.findIndex((b) => b.name === n)).filter((i) => i >= 0));
+    if (hips < 0 || !thighs.size) return;
+    g.computeBoundingBox();
+    const perM = (g.boundingBox!.max.y - g.boundingBox!.min.y) / BELLY_CARRY.heightM;   // the file's units in a metre
+    const [lo, hi] = BELLY_CARRY.foot.map((m) => m * perM);
+    const si = g.attributes.skinIndex as THREE.BufferAttribute, sw = g.attributes.skinWeight as THREE.BufferAttribute;
+    const rel = g.morphTargetsRelative;
+    const P = g.attributes.position;
+    for (let v = 0; v < si.count; v++) {
+      let most = 0;
+      for (const k of keys) {
+        let dx = k.getX(v), dy = k.getY(v), dz = k.getZ(v);
+        if (!rel) { dx -= P.getX(v); dy -= P.getY(v); dz -= P.getZ(v); }
+        most = Math.max(most, Math.hypot(dx, dy, dz));
+      }
+      if (most <= lo) continue;
+      const t = Math.min(1, (most - lo) / (hi - lo)), share = t * t * (3 - 2 * t);
+      let give = 0, hipSlot = -1, free = -1;
+      for (let c = 0; c < 4; c++) {
+        const b = si.getComponent(v, c), w = sw.getComponent(v, c);
+        if (thighs.has(b) && w > 0) { give += w * share; sw.setComponent(v, c, w * (1 - share)); if (free < 0 && share >= 0.999) free = c; }
+        else if (b === hips && w > 0) hipSlot = c;
+        else if (w === 0 && free < 0) free = c;
+      }
+      if (give <= 0) continue;
+      if (hipSlot < 0) {
+        if (free < 0) {   // no room: put the hips in the slot with the least weight, its share to the hips too
+          let least = 0; for (let c = 1; c < 4; c++) if (sw.getComponent(v, c) < sw.getComponent(v, least)) least = c;
+          give += sw.getComponent(v, least); free = least;
+        }
+        si.setComponent(v, free, hips); sw.setComponent(v, free, 0); hipSlot = free;
+      }
+      sw.setComponent(v, hipSlot, sw.getComponent(v, hipSlot) + give);
+      moved++;
+    }
+    si.needsUpdate = true; sw.needsUpdate = true;
+  });
+  return moved;
 }
 
 /** A PNG's bytes as a texture (the palette mask: plain numbers, laid as the colour picture is, not turned). */
