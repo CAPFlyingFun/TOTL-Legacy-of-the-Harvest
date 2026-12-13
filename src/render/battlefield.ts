@@ -217,7 +217,7 @@ export class Battlefield {
     for (const v of this.towerViews) {
       const T = m.towerOf(v.team as 1 | 2);
       const op = T.launcher.operator >= 0 ? m.commanders[T.launcher.operator] : m.commanders.find(c => c.team === v.team && c.tw.at !== 'ground');
-      poseTower(v.obj, T.lift.y, T.lift.doors, T.launcher.yaw, T.frame.m, op ? seatBackOf(this.humans.lookOf(op)) : 0);
+      poseTower(v.obj, T.lift.y, T.lift.doors, T.launcher.yaw, T.frame.m, op ? seatBackOf(this.humans.lookOf(op)) : 0, T.launcher.dist);
     }
   }
   /** v0.3.92 each HQ's tower (its lift, doors, launcher and seat are moved each frame) */
@@ -404,7 +404,12 @@ export class Battlefield {
     if (!m) return null;
     const sx = p.x - p.dx * p.traveled, sy = p.y - p.dy * p.traveled;
     // v0.3.92 from the tower's rooftop launcher: from its muzzle, up high, down along its line to where it lands
-    if (p.high) return { ox: sx, oy: sy, oh: p.high, sx, sy, end: p.maxRange };
+    if (p.high) {
+      // (v0.3.94: drawn from the barrel's real tip, the launcher tipped toward its aim)
+      const v = this.towerViews.find(t => t.team === p.team), mz = v?.obj.getObjectByName('launcherMuzzle');
+      if (mz) { const w = mz.getWorldPosition(new THREE.Vector3()); return { ox: w.x, oy: w.z, oh: w.y, sx, sy, end: p.maxRange }; }
+      return { ox: sx, oy: sy, oh: p.high, sx, sy, end: p.maxRange };
+    }
     let mz: THREE.Vector3 | null = null;
     if (p.src) mz = this.equipmentView.muzzleOf(p.src, MUZZLE);
     else if (p.by !== undefined && p.by >= 0 && m.commanders[p.by]) mz = this.humans.muzzleOf(m.commanders[p.by], MUZZLE);

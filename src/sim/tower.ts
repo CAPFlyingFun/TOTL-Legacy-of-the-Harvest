@@ -35,6 +35,8 @@ import type { WeaponStats } from './config';
 export const TOWER = {
   /** the command room's floor above the ground, and its ceiling height (m) */
   roomFloorM: 5.0, ceilingM: 2.7,
+  /** v0.3.94 (Joshua): the rooftop launcher stands this much higher, on a mast (m) */
+  launcherMastM: 1.0,
   /** the ride, the doors, stepping in / out, walking to the seat, sitting down / standing up (s) */
   rideSec: 3.0, doorSec: 0.8, boardSec: 1.0, toSeatSec: 1.6, sitSec: 1.0, exitSec: 1.0,
   /** the rooftop launcher: its weapon (config.ts), how fast the joystick turns it (°/s) and moves its aim (tiles/s) */
@@ -62,7 +64,9 @@ export const TOWER_LOCAL = {
   launcher: { x: 0, z: 0, reach: 26 },
 };
 export const roomFloor = () => TOWER.roomFloorM * U;
-export const launcherHeight = () => (TOWER.roomFloorM + TOWER.ceilingM) * U + 12;
+export const launcherHeight = () => (TOWER.roomFloorM + TOWER.ceilingM + TOWER.launcherMastM) * U + 19;   // (its barrel's height)
+/** v0.3.94 how far down the launcher's barrel tips to reach a spot `dist` away (radians, below level) */
+export const launcherTilt = (dist: number) => Math.atan2(launcherHeight(), Math.max(1, dist));
 
 /** a base's centre and its mirror (1 Orange, −1 Lettuce: turned round) */
 export function towerFrame(b: { team: TeamId; col: number; row: number; w: number; h: number }): { x: number; y: number; m: 1 | -1 } {

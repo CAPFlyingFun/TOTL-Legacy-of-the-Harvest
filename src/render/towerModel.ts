@@ -20,7 +20,7 @@
    ===================================================================== */
 import * as THREE from 'three';
 import { TEAM, type TeamId } from '../sim/config';
-import { TOWER, TOWER_LOCAL, roomFloor, type Tower } from '../sim/tower';
+import { TOWER, TOWER_LOCAL, roomFloor, launcherTilt, type Tower } from '../sim/tower';
 import { bellyFront } from '../sim/bodies';
 import type { Commander } from '../sim/commander';
 import { ZF } from './construct';
@@ -163,14 +163,21 @@ export function buildTower(o: TowerOpts): THREE.Group {
   roof.userData.mats = mats;
   g.add(roof);
   // the launcher: a ring on the roof, the turning head with its barrel (its muzzle TOWER_LOCAL.launcher.reach out)
-  const ringY = top + 8 + ZF.gap(ZF.LARGE) * 2;
+  // (v0.3.94 Joshua: raised about 1 m on a mast; its barrel tilts down to where it fires)
+  const roofTop = top + 8 + ZF.gap(ZF.LARGE) * 2, mast = TOWER.launcherMastM * U;
+  const mastM = new THREE.Mesh(CYL, METAL); mastM.scale.set(8, mast + 3, 8); mastM.position.set(L.launcher.x, roofTop + mast / 2 - 0.5, L.launcher.z); g.add(mastM);   // (its ends inside the roof and the ring)
+  const ringY = roofTop + mast;
+  const band = new THREE.Mesh(CYL, glow); band.scale.set(8.6, 3, 8.6); band.position.set(L.launcher.x, roofTop + mast * 0.5, L.launcher.z); g.add(band);   // (a lit band round the mast: wider, no shared faces)
   const ring = new THREE.Mesh(CYL, DARK); ring.scale.set(15, 4, 15); ring.position.set(L.launcher.x, ringY + 2, L.launcher.z); g.add(ring);
   const yaw = new THREE.Group(); yaw.name = 'launcherYaw'; yaw.position.set(L.launcher.x, ringY + 4, L.launcher.z);
   box(yaw, METAL, -9, 9, 0.5, 11, -9, 9);
   box(yaw, glow, -9.4, 9.4, 4, 6, -9.4, 9.4);   // its lit band (wider: no shared faces)
+  const pitch = new THREE.Group(); pitch.name = 'launcherPitch'; pitch.position.set(0, 7, 0); yaw.add(pitch);
   const barrel = new THREE.Mesh(CYL, DARK); barrel.scale.set(2.6, L.launcher.reach - 4, 2.6); barrel.rotation.x = Math.PI / 2;
-  barrel.position.set(0, 7, -(L.launcher.reach - 4) / 2 - 4); yaw.add(barrel);
-  const tip = new THREE.Mesh(CYL, glow); tip.scale.set(3.2, 2, 3.2); tip.rotation.x = Math.PI / 2; tip.position.set(0, 7, -L.launcher.reach + 0.4);   // (past the barrel's end: no shared face) yaw.add(tip);
+  barrel.position.set(0, 0, -(L.launcher.reach - 4) / 2 - 4); pitch.add(barrel);
+  const tip = new THREE.Mesh(CYL, glow); tip.scale.set(3.2, 2, 3.2); tip.rotation.x = Math.PI / 2; tip.position.set(0, 0, -L.launcher.reach + 0.4);   // (past the barrel's end: no shared face)
+  pitch.add(tip);
+  const muzzle = new THREE.Object3D(); muzzle.name = 'launcherMuzzle'; muzzle.position.set(0, 0, -L.launcher.reach - 0.8); pitch.add(muzzle);   // (where its shots leave)
   g.add(yaw);
   if (o.merge !== false) { mergeStatic(g); mergeStatic(cab); }
   return g;
@@ -200,7 +207,7 @@ function mergeStatic(parent: THREE.Object3D): void {
 }
 
 /** Move a tower's lift, doors, launcher and seat (each frame). `yaw` the launcher's TOTL angle; `mirror` the tower's. */
-export function poseTower(t: THREE.Object3D, liftY: number, doors: number, yaw: number, mirror: number, seatBack: number): void {
+export function poseTower(t: THREE.Object3D, liftY: number, doors: number, yaw: number, mirror: number, seatBack: number, dist = 400): void {
   const cab = t.getObjectByName('cab');
   if (cab) {
     const H = roomFloor(), k = H > 0 ? liftY / H : 0;
@@ -209,6 +216,8 @@ export function poseTower(t: THREE.Object3D, liftY: number, doors: number, yaw: 
   }
   const y = t.getObjectByName('launcherYaw');
   if (y) y.rotation.y = -yaw + (mirror < 0 ? -Math.PI : 0);
+  const p = t.getObjectByName('launcherPitch');
+  if (p) p.rotation.x = -launcherTilt(dist);   // (v0.3.94: tipped down at where it aims)
   const s = t.getObjectByName('seat');
   if (s) s.position.z = s.userData.z + seatBack;
 }
