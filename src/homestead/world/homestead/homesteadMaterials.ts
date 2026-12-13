@@ -90,7 +90,10 @@ export async function makeHomesteadMaterials(base: string, renderer: THREE.WebGL
   // (the metals' environment: one small prefiltered room, made once)
   const pmrem = new THREE.PMREMGenerator(renderer);
   const room = new RoomEnvironment();
-  const environment = pmrem.fromScene(room, 0.04).texture;
+  // (its render target kept, to let go of whole: disposing only its texture left the graphics texture behind, one each
+  //  visit to the Homestead, TOTL 2026-12-13)
+  const environmentTarget = pmrem.fromScene(room, 0.04);
+  const environment = environmentTarget.texture;
   room.dispose();
   pmrem.dispose();
 
@@ -174,7 +177,7 @@ export async function makeHomesteadMaterials(base: string, renderer: THREE.WebGL
       for (const m of all) m.dispose();
       for (const t of textures) t.dispose();
       ((made.get('display') as THREE.MeshBasicMaterial).map)?.dispose();
-      environment.dispose();
+      environmentTarget.dispose();
     },
   };
 }

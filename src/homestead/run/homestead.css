@@ -71,3 +71,7 @@
 /* the food panel (TOTL's vitals/food/foodPanel.ts) and the thought bubbles above the picture */
 .hs-ui .gd-food, .hs-ui .gd-thought { pointer-events: none; }
 .hs-ui .gd-food * { pointer-events: auto; }
+/* the Appearance swatches (eyes, skin, hair, brows): a round colour each, its name on hover and for screen readers */
+.hs-panel .hs-choices button.hs-swatch { width: 30px; min-width: 30px; height: 30px; min-height: 30px; padding: 0; border-radius: 50%;
+  border: 2px solid rgba(255, 255, 255, .25); }
+.hs-panel .hs-choices button.hs-swatch.is-on { border-color: #ffc24a; box-shadow: 0 0 0 2px #ffc24a; }
