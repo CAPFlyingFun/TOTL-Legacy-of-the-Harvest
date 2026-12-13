@@ -81,7 +81,11 @@ visit), and the Test Battle after visits. Draws / triangles: living room 101 / 4
 - No live CCBS body in the Homestead (the GLB's belly and pregnancy targets only; no kicks or breathing there).
 - The minds' personalities are GDM's Mary and John profiles (`mind/profile.ts`), renamed.
 - The double bed is used from its east side only, so Nathan sleeps in the spare bed.
-- The Homestead's buttons are not in TOTL's Edit HUD yet.
+- v0.3.103: the Homestead's controls are in TOTL's Edit HUD (Settings → ✥ Edit HUD), with their own layout per
+  orientation (`ui/hudLayout.ts` `HOMESTEAD_CONTROLS`, saved under `totl-hud-homestead`; Export / Import version 3
+  carries the arena's and the Homestead's). There is no camera stick (the view turns by a drag on the picture) and no
+  thoughts button (a tap on someone, T, or Settings → Thoughts). Today's portrait look with the card on All puts the 🚽
+  past the right edge, under the ⚙ (kept as the default; Edit HUD can move it).
 - The farm team is a Homestead setting (saved with the slot), not in `CareerSave`.
 - Props are blockouts made in code (`world/home/homeProps.ts`); the wrist is not turned per prop as GDM's is.
 

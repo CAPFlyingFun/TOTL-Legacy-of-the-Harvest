@@ -13,19 +13,24 @@
        a picker selects any of them by name, and small ones get a handle
        at least 44 px across
      • Save / Cancel / Reset
+     • v0.3.103 TWO SCENES: opened from the arena (as before) it edits the
+       arena's layout; opened from the Homestead (its Settings → Edit HUD)
+       the Homestead's. Each keeps its own; Export / Import carries both.
    Edits the layout for the CURRENT orientation (portrait or landscape);
    the other orientation keeps its own saved layout.
    While editing, every customizable control is shown (even ones the
    current control mode hides), and the real controls don't react.
    ===================================================================== */
 import {
-  HUD_CONTROLS, HUD_LIMITS, ORIENTATIONS, VITALS_STAT_KEYS, anchorFrac, applySet, boxOf, buildShare, defOf, defaultShare, effectiveSet, elementOf,
-  hudBox, isNatural, limitsOf, loadLayouts, orientation, parseShare, readCurrentLayout, sanitize, saveLayouts, saveShare, saveVitalsOptions, shareText,
-  type HudOrientation, type HudSet, type HudVitalsOptions, type VitalsStatKey
+  HUD_LIMITS, ORIENTATIONS, VITALS_STAT_KEYS, anchorFrac, applySet, boxOf, buildShare, commitDrafts, controlsOf, defOf, defaultSet, effectivePair,
+  effectiveSet, elementOf, isNatural, limitsOf, orientation, pairOf, parseShare, readCurrentLayout, sanitize, saveShare, shareText,
+  type HudControlDef, type HudOrientation, type HudScene, type HudSet, type HudVitalsOptions, type VitalsStatKey
 } from './hudLayout';
 import { VITALS_STAT_INFO } from './vitalsHide';
 
 export interface HudEditorHost {
+  /** v0.3.103 which scene's HUD it edits (default the arena) */
+  scene?: HudScene;
   /** Make sure every customizable control exists in the page (e.g. ammo counter). */
   ensureControls(): void;
   /** Called when the editor closes. */
@@ -43,7 +48,10 @@ export class HudEditor {
   private orient: HudOrientation = 'portrait';
   /** Per orientation: 'edited' = save the draft, 'reset' = go back to defaults. */
   private changed: Partial<Record<HudOrientation, 'edited' | 'reset'>> = {};
-  private selected = HUD_CONTROLS[0].id;
+  /** v0.3.103 the scene it edits, and its controls */
+  readonly scene: HudScene;
+  private readonly defs: HudControlDef[];
+  private selected: string;
   private root: HTMLDivElement | null = null;
   private handles = new Map<string, HTMLDivElement>();
   private drag: { id: string; pointer: number; dx: number; dy: number } | null = null;
@@ -51,21 +59,26 @@ export class HudEditor {
   /** the handles follow their controls (the vitals card changes size as it is redrawn) */
   private follow = 0;
 
-  constructor(private host: HudEditorHost) {}
-
-  /** Apply the saved layout for the current orientation (call on start + rotate). */
-  static applySaved(): void {
-    applySet(effectiveSet(orientation()));
+  constructor(private host: HudEditorHost) {
+    this.scene = host.scene ?? 'arena';
+    this.defs = controlsOf(this.scene);
+    this.selected = this.defs[0].id;
   }
+
+  /** Apply the saved layout (of a scene, default the arena) for the current orientation (call on start + rotate). */
+  static applySaved(scene: HudScene = 'arena'): void {
+    applySet(effectiveSet(orientation(), scene), scene);
+  }
+  private def(id: string): HudControlDef { return defOf(id, this.scene)!; }
+  private apply(set: HudSet): void { applySet(set, this.scene); }
 
   start(): void {
     if (this.open) return;
     this.open = true;
     this.host.ensureControls();
-    const wrap = document.getElementById('arena-wrap')!;
-    wrap.classList.add('hud-editing');
+    if (this.scene === 'arena') document.getElementById('arena-wrap')?.classList.add('hud-editing');
     this.orient = orientation();
-    this.drafts = { portrait: effectiveSet('portrait'), landscape: effectiveSet('landscape') };
+    this.drafts = effectivePair(this.scene);
     this.changed = {};
     this.build();
     this.useOrientation();
@@ -75,11 +88,11 @@ export class HudEditor {
 
   /** Current orientation's draft. */
   private draft(): HudSet {
-    return (this.drafts[this.orient] ??= effectiveSet(this.orient));
+    return (this.drafts[this.orient] ??= effectiveSet(this.orient, this.scene));
   }
 
   private useOrientation(): void {
-    applySet(this.draft());
+    this.apply(this.draft());
     this.render();
   }
 
@@ -87,13 +100,13 @@ export class HudEditor {
     if (!this.open) return;
     const o = orientation();
     if (o !== this.orient) { this.orient = o; this.useOrientation(); return; }
-    applySet(this.draft());
+    this.apply(this.draft());
     this.render();
   }
 
   private build(): void {
     const root = document.createElement('div');
-    root.className = 'hud-editor';
+    root.className = 'hud-editor' + (this.scene === 'homestead' ? ' hud-editor-homestead' : '');
     const seg = (data: string, opts: [string, string][]) =>
       `<div class="seg hud-seg" ${data}>${opts.map(([v, t]) => `<button type="button" data-v="${v}">${t}</button>`).join('')}</div>`;
     const stats = VITALS_STAT_KEYS.map(k =>
@@ -101,7 +114,7 @@ export class HudEditor {
     root.innerHTML = `
       <div class="hud-editor-bar" role="dialog" aria-label="Edit HUD">
         <div class="hud-editor-title"><b>Edit HUD</b> <span data-orient></span><small data-sel></small></div>
-        <label class="hud-pick"><span>Control</span><select data-pick aria-label="Select a control">${HUD_CONTROLS.map(d =>
+        <label class="hud-pick"><span>Control</span><select data-pick aria-label="Select a control">${this.defs.map(d =>
           `<option value="${d.id}">${d.label}</option>`).join('')}</select></label>
         <label class="hud-editor-row"><span>Size</span><input type="range" step="5" data-size><output data-size-out></output></label>
         <label class="hud-editor-row"><span>Opacity</span><input type="range" min="${HUD_LIMITS.opacityMin * 100}" max="${HUD_LIMITS.opacityMax * 100}" step="5" data-op><output data-op-out></output></label>
@@ -115,7 +128,7 @@ export class HudEditor {
         </div>
         <div class="hud-editor-actions"><button type="button" data-reset>Reset defaults</button><button type="button" data-cancel>Cancel</button><button type="button" class="primary cyan" data-save>Save</button></div>
         <div class="hud-editor-actions two"><button type="button" data-export>⇪ Export</button><button type="button" data-import>⇩ Import</button></div>
-        <p class="hud-editor-tip">Drag a control to move it. Tap one to select it. Saved separately for portrait and landscape.</p>
+        <p class="hud-editor-tip">Drag a control to move it. Tap one to select it. Saved separately for portrait and landscape, and for the ${this.scene === 'homestead' ? 'Homestead (the arena keeps its own)' : 'arena (the Homestead keeps its own)'}.</p>
       </div>
       <div class="hud-share" data-share hidden role="dialog" aria-modal="true" aria-label="Share HUD layout">
         <div class="hud-share-box">
@@ -128,7 +141,7 @@ export class HudEditor {
       </div>`;
     const layer = document.createElement('div');
     layer.className = 'hud-handles';
-    for (const def of HUD_CONTROLS) {
+    for (const def of this.defs) {
       const h = document.createElement('div');
       h.className = 'hud-handle';
       h.dataset.id = def.id;
@@ -156,7 +169,7 @@ export class HudEditor {
     q<HTMLButtonElement>('[data-save]').onclick = () => this.finish(true);
     q<HTMLButtonElement>('[data-cancel]').onclick = () => this.finish(false);
     q<HTMLButtonElement>('[data-reset]').onclick = () => {
-      this.drafts[this.orient] = defaultShare()[this.orient];   // back to the built-in layout (hudDefaults.json) for this orientation
+      this.drafts[this.orient] = defaultSet(this.orient, this.scene);   // back to the built-in layout (hudDefaults.json) for this orientation
       this.useOrientation();
       this.changed[this.orient] = 'reset';
     };
@@ -193,10 +206,10 @@ export class HudEditor {
     let it = d[this.selected];
     if (!it) return;
     // (v0.3.101 a control the page lays out, still at its natural spot: start from exactly where it is on this screen)
-    if (isNatural(this.orient, this.selected, it)) { const cur = readCurrentLayout()[this.selected]; if (cur) it = { ...it, x: cur.x, y: cur.y }; }
-    d[this.selected] = sanitize({ ...it, ...p }, this.selected);
+    if (isNatural(this.orient, this.selected, it, this.scene)) { const cur = readCurrentLayout(this.scene)[this.selected]; if (cur) it = { ...it, x: cur.x, y: cur.y }; }
+    d[this.selected] = sanitize({ ...it, ...p }, this.selected, this.scene);
     this.changed[this.orient] = 'edited';
-    applySet(this.draft());
+    this.apply(this.draft());
     this.render();
   }
 
@@ -204,20 +217,20 @@ export class HudEditor {
     const set = this.draft();
     set.vitals = { ...set.vitals, ...p };
     this.changed[this.orient] = 'edited';
-    applySet(set);
+    this.apply(set);
     this.render();
   }
 
   /** where the pointer is from the control's anchor (its centre, or its top-left corner) */
   private anchorOf(id: string, el: HTMLElement): { x: number; y: number } {
-    const r = el.getBoundingClientRect(), { ax, ay } = anchorFrac(defOf(id));
+    const r = el.getBoundingClientRect(), { ax, ay } = anchorFrac(this.def(id));
     return { x: r.left + ax * r.width, y: r.top + ay * r.height };
   }
 
   private down(e: PointerEvent, id: string): void {
     e.preventDefault();
     this.selected = id;
-    const def = defOf(id)!;
+    const def = this.def(id);
     const el = elementOf(def);
     const h = this.handles.get(id)!;
     h.setPointerCapture(e.pointerId);
@@ -229,7 +242,7 @@ export class HudEditor {
   private move(e: PointerEvent): void {
     const d = this.drag;
     if (!d || d.pointer !== e.pointerId) return;
-    const box = boxOf(defOf(d.id)!);
+    const box = boxOf(this.def(d.id));
     if (!box || !box.width) return;
     const x = (e.clientX - d.dx - box.left) / box.width, y = (e.clientY - d.dy - box.top) / box.height;
     this.patch({ x, y });
@@ -238,7 +251,7 @@ export class HudEditor {
   private up(e: PointerEvent): void {
     if (!this.drag || this.drag.pointer !== e.pointerId) return;
     // store the clamped position actually shown
-    const cur = readCurrentLayout()[this.drag.id], d = this.draft().controls;
+    const cur = readCurrentLayout(this.scene)[this.drag.id], d = this.draft().controls;
     if (cur && d[this.drag.id]) d[this.drag.id] = { ...d[this.drag.id], x: cur.x, y: cur.y };
     this.drag = null;
     this.render();
@@ -248,7 +261,7 @@ export class HudEditor {
   private placeHandles(): void {
     if (!this.root) return;
     const layer = this.root.querySelector('.hud-handles') as HTMLElement, lr = layer.getBoundingClientRect();
-    for (const def of HUD_CONTROLS) {
+    for (const def of this.defs) {
       const h = this.handles.get(def.id)!, el = elementOf(def);
       const r = el?.getBoundingClientRect();
       if (!el || !r || !r.width) { h.hidden = true; continue; }
@@ -269,14 +282,14 @@ export class HudEditor {
   /** Move handles over the controls and refresh the panel. */
   private render(): void {
     if (!this.root) return;
-    if (!hudBox()) return;
+    const def = this.def(this.selected);
+    if (!boxOf(def)) return;
     const q = (s: string) => this.root!.querySelector(s) as HTMLElement;
     const set = this.draft(), it = set.controls[this.selected];
-    const def = defOf(this.selected)!;
     // v0.3.101 the picker: the selected control, and which ones aren't on screen right now
     const pick = q('[data-pick]') as HTMLSelectElement;
     for (const opt of Array.from(pick.options)) {
-      const d = defOf(opt.value)!, el = elementOf(d), shown = !!el && el.getBoundingClientRect().width > 0;
+      const d = this.def(opt.value), el = elementOf(d), shown = !!el && el.getBoundingClientRect().width > 0;
       opt.textContent = d.label + (shown ? '' : ' (not on screen now)');
     }
     pick.value = this.selected;
@@ -296,9 +309,9 @@ export class HudEditor {
         b.classList.toggle('dim', v.shown === 'basics' && ALL_ONLY.includes(k));
       }
     }
-    q('[data-orient]').textContent = this.orient === 'portrait' ? '· Portrait' : '· Landscape';
+    q('[data-orient]').textContent = (this.scene === 'homestead' ? '· Homestead ' : '') + (this.orient === 'portrait' ? '· Portrait' : '· Landscape');
     q('[data-sel]').textContent = def.label;
-    const size = q('[data-size]') as HTMLInputElement, lim = limitsOf(def.id);
+    const size = q('[data-size]') as HTMLInputElement, lim = limitsOf(def.id, this.scene);
     size.min = String(Math.round(lim.scaleMin * 100)); size.max = String(Math.round(lim.scaleMax * 100));
     if (it) {
       size.value = String(Math.round(it.scale * 100));
@@ -336,11 +349,13 @@ export class HudEditor {
 
   /* ---------------- v0.3.100 Export / Import ---------------- */
 
-  /** Both orientations as they are in the editor now (drafts, saved or default). */
+  /** Every layout as it is now: this scene's in the editor (drafts, saved or default), the other scene's as saved. */
   private currentShare() {
-    const sets = {} as Record<HudOrientation, HudSet>;
-    for (const o of ORIENTATIONS) sets[o] = this.drafts[o] ?? effectiveSet(o);
-    return buildShare(sets, __APP_VERSION__);
+    const mine = {} as Record<HudOrientation, HudSet>;
+    for (const o of ORIENTATIONS) mine[o] = this.drafts[o] ?? effectiveSet(o, this.scene);
+    const arena = this.scene === 'arena' ? mine : effectivePair('arena');
+    const home = this.scene === 'homestead' ? mine : effectivePair('homestead');
+    return buildShare(arena, __APP_VERSION__, home);
   }
 
   private showShare(mode: 'export' | 'import'): void {
@@ -353,12 +368,12 @@ export class HudEditor {
     q('[data-share-msg]').className = 'hud-share-msg';
     if (mode === 'export') {
       q('[data-share-title]').textContent = 'Export HUD layout';
-      q('[data-share-sub]').textContent = 'Portrait and landscape: every control, its size and opacity, and the vitals card.';
+      q('[data-share-sub]').textContent = 'The arena and the Homestead, portrait and landscape: every control, its size and opacity, and the vitals card.';
       ta.readOnly = true;
       ta.value = shareText(this.currentShare());
     } else {
       q('[data-share-title]').textContent = 'Import HUD layout';
-      q('[data-share-sub]').textContent = 'Paste an exported layout. It replaces both orientations and is saved.';
+      q('[data-share-sub]').textContent = 'Paste an exported layout. It replaces the arena\'s and the Homestead\'s, both orientations, and is saved (an older one without the Homestead: the Homestead goes back to its defaults).';
       ta.readOnly = false;
       ta.value = '';
       ta.placeholder = '{ "format": "totl-hud", … }';
@@ -413,23 +428,17 @@ export class HudEditor {
     const r = parseShare(ta.value.trim());
     if (!r.ok) { this.shareMsg(r.error, 'error'); return; }
     saveShare(r.share);
-    this.drafts = { portrait: r.share.portrait, landscape: r.share.landscape };
+    const pair = pairOf(r.share, this.scene);
+    this.drafts = { portrait: pair.portrait, landscape: pair.landscape };
     this.changed = {};   // (saved already: Cancel keeps it, Save saves the same)
     this.useOrientation();
-    this.shareMsg('Imported and saved for portrait and landscape.', 'ok');
+    this.shareMsg('Imported and saved: the arena and the Homestead, portrait and landscape.', 'ok');
     setTimeout(() => this.closeShare(), 900);
   }
 
   private finish(save: boolean): void {
-    if (save) {
-      const saved = loadLayouts();
-      const out = { ...saved };
-      for (const o of ORIENTATIONS) {
-        if (this.changed[o] === 'reset') { delete out[o]; saveVitalsOptions(o, null); }
-        else if (this.changed[o] === 'edited' && this.drafts[o]) { out[o] = this.drafts[o]!.controls; saveVitalsOptions(o, this.drafts[o]!.vitals); }
-      }
-      saveLayouts(out);
-    }
+    // (v0.3.103 saved to the scene it was opened in; the other scene untouched)
+    if (save) commitDrafts(this.scene, this.drafts, this.changed);
     removeEventListener('resize', this.onResize);
     clearInterval(this.follow);
     this.root?.remove();
@@ -437,8 +446,8 @@ export class HudEditor {
     this.handles.clear();
     this.drag = null;
     this.open = false;
-    document.getElementById('arena-wrap')?.classList.remove('hud-editing');
-    HudEditor.applySaved();
+    if (this.scene === 'arena') document.getElementById('arena-wrap')?.classList.remove('hud-editing');
+    HudEditor.applySaved(this.scene);
     this.host.onClose(save);
   }
 }

@@ -63,7 +63,7 @@ describe('v0.3.101 every HUD element, in Export / Import', () => {
       s.landscape.controls[d.id] = { x: 0.95 - i * 0.045, y: 0.1 + i * 0.04, scale: l.scaleMax, opacity: 1 - i * 0.02 };
     });
     const text = shareText(buildShare({ portrait: s.portrait, landscape: s.landscape }, '0.3.101'));
-    expect(JSON.parse(text).version).toBe(2);
+    expect(JSON.parse(text).version).toBe(3);   // (v0.3.103: version 3, with the Homestead's layouts)
     const back = parseShare(text);
     expect(back.ok).toBe(true);
     if (!back.ok) return;
@@ -73,20 +73,20 @@ describe('v0.3.101 every HUD element, in Export / Import', () => {
     }
   });
 
-  it('format version 2; a version-1 export still imports, the new controls filled from the defaults', () => {
-    expect(HUD_SHARE_VERSION).toBe(2);
+  it('a version-1 export still imports, the new controls filled from the defaults (v0.3.103: read as version 3)', () => {
+    expect(HUD_SHARE_VERSION).toBe(3);
     const r = parseShare(JSON.stringify(OWNER_V1));
     expect(r.ok).toBe(true);
     if (!r.ok) return;
-    expect(r.share.version).toBe(2);
+    expect(r.share.version).toBe(3);
     const d = defaultShare();
     for (const o of ['portrait', 'landscape'] as const) {
       for (const id of OWNER_IDS) expect(r.share[o].controls[id]).toEqual(OWNER_V1[o].controls[id]);
       for (const id of NEW_IDS) expect(r.share[o].controls[id], `${o} ${id}`).toEqual(d[o].controls[id]);
       expect(r.share[o].vitals).toEqual(OWNER_V1[o].vitals);
     }
-    // ...and a version-3 one (a newer game) is refused
-    expect(parseShare(JSON.stringify({ ...OWNER_V1, version: 3 })).ok).toBe(false);
+    // ...and a version-4 one (a newer game) is refused
+    expect(parseShare(JSON.stringify({ ...OWNER_V1, version: 4 })).ok).toBe(false);
   });
 });
 

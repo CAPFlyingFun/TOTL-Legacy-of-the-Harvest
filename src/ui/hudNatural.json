@@ -33,5 +33,32 @@
     "deck": { "x": 0.1147, "y": 0.4028, "scale": 1, "opacity": 1 },
     "buttons": { "x": 0.9297, "y": 0.2986, "scale": 1, "opacity": 1 },
     "status": { "x": 0.5, "y": 0.936, "scale": 1, "opacity": 1 }
+  },
+  "homestead": {
+    "about": "v0.3.103 the Homestead's controls where its CSS (homestead/run/homestead.css) lays them out, as fractions of its screen inside the safe areas (the vitals card its top-left corner, the prompt its top-right): measured at 430x932 and 932x430 with today's card (List, All). Re-measure if that CSS changes.",
+    "portrait": {
+      "move": { "x": 0.1594, "y": 0.9279, "scale": 1, "opacity": 1 },
+      "prompt": { "x": 0.971, "y": 0.9083, "scale": 1, "opacity": 1 },
+      "swap": { "x": 0.9469, "y": 0.191, "scale": 1, "opacity": 1 },
+      "strategy": { "x": 0.9469, "y": 0.0797, "scale": 1, "opacity": 1 },
+      "view": { "x": 0.9469, "y": 0.1354, "scale": 1, "opacity": 1 },
+      "settings": { "x": 0.9469, "y": 0.024, "scale": 1, "opacity": 1 },
+      "leave": { "x": 0.0531, "y": 0.024, "scale": 1, "opacity": 1 },
+      "vitals": { "x": 0.1208, "y": 0, "scale": 1, "opacity": 1 },
+      "bath": { "x": 1, "y": 0.024, "scale": 1, "opacity": 1 },
+      "notice": { "x": 0.5, "y": 0.1924, "scale": 1, "opacity": 1 }
+    },
+    "landscape": {
+      "move": { "x": 0.0721, "y": 0.8406, "scale": 1, "opacity": 1 },
+      "prompt": { "x": 0.9869, "y": 0.7971, "scale": 1, "opacity": 1 },
+      "swap": { "x": 0.976, "y": 0.4227, "scale": 1, "opacity": 1 },
+      "strategy": { "x": 0.976, "y": 0.1763, "scale": 1, "opacity": 1 },
+      "view": { "x": 0.976, "y": 0.2995, "scale": 1, "opacity": 1 },
+      "settings": { "x": 0.976, "y": 0.0531, "scale": 1, "opacity": 1 },
+      "leave": { "x": 0.024, "y": 0.0531, "scale": 1, "opacity": 1 },
+      "vitals": { "x": 0.0546, "y": 0, "scale": 1, "opacity": 1 },
+      "bath": { "x": 0.4607, "y": 0.0531, "scale": 1, "opacity": 1 },
+      "notice": { "x": 0.5, "y": 0.2075, "scale": 1, "opacity": 1 }
+    }
   }
 }

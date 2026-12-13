@@ -14,7 +14,8 @@
      THEIR MINDS    GDM's mind (mind/): the one not played lives by it (autonomous: eats, drinks, the bathroom, sleeps,
                     pastimes, talks); the one played does what the prompt asks through it (mind.ts `doNow`).
      THE VIEW       first or third person (homeCamera.ts), the strategy view over the farm (camera/strategyCamera.ts).
-     THE SCREEN     stage.ts: TOTL's MOVE stick, TOTL's vitals card, the prompt, the food panel, thought bubbles.
+     THE SCREEN     stage.ts: TOTL's MOVE stick, TOTL's vitals card, the prompt, the food panel, thought bubbles;
+                    v0.3.103 laid out by the Homestead's own Edit HUD layout (Settings → Edit HUD).
      KEPT           per career slot (homesteadSave.ts); their vitals by name, as TOTL's matches keep them.
 
    THE PICTURE IN TWO SCALES: the world is built in metres (GDM's), the characters live in TOTL's room units
@@ -33,6 +34,9 @@ import { VitalsPanel } from '../../vitals/vitalsPanel';
 import { FoodPanel } from '../../vitals/food/foodPanel';
 import { needsFromReading } from '../../vitals/food/mindBridge';
 import { MoveStick } from '../../ui/moveStick';
+import { HudEditor } from '../../ui/hudEditor';
+import { onVitalsOptions, type HudVitalsOptions, type VitalsStatKey } from '../../ui/hudLayout';
+import { tagHidden } from '../../ui/vitalsHide';
 import { GameClock, NORMAL_SPEED } from '../../sim/gameClock';
 import { loadVitals, saveVitals } from '../../ui/vitalsCarry';
 import { vitalsBodyOf } from '../../sim/commander';
@@ -134,6 +138,14 @@ export class HomesteadRun {
   /** the appearance kit's choices (loaded once), and whose look Settings shows */
   private looks: AppearanceChoices | null = null;
   private lookWho: CharacterId = 'sterling-aurora';
+  /** v0.3.103 Edit HUD for the Homestead's own layout, and the vitals card's hidden stats from it */
+  private hudEditor: HudEditor | null = null;
+  private vitalsHidden = new Set<VitalsStatKey>();
+  private hudTimer = 0;
+  private readonly onResize = (): void => {
+    clearTimeout(this.hudTimer);
+    this.hudTimer = window.setTimeout(() => { if (this.open && !this.hudEditor?.open) HudEditor.applySaved('homestead'); }, 120);
+  };
 
   constructor(private readonly game: Game) {
     this.key.position.set(-4, 10, 6);
@@ -177,6 +189,7 @@ export class HomesteadRun {
     this.open = false;
     cancelAnimationFrame(this.raf);
     removeEventListener('visibilitychange', this.onHidden);
+    removeEventListener('resize', this.onResize);
     this.disposeAll();
     this.stage?.close();
     if (shell().currentScreen() === 'career-home') shell().navigate('career');
@@ -288,10 +301,13 @@ export class HomesteadRun {
     this.strategy.groundAt = farm.heightAt;
     if (!this.stick) this.stick = new MoveStick(stage.moveHolder);
     if (!this.vitalsPanel) {
-      this.vitalsPanel = new VitalsPanel();
-      stage.vitalsSlot.appendChild(this.vitalsPanel.element);
-      const c = this.game.vitalsHud.choices;
-      this.vitalsPanel.setStyle(c.style); this.vitalsPanel.setShown(c.shown); this.vitalsPanel.setUnits(c.units);
+      const panel = (this.vitalsPanel = new VitalsPanel());
+      stage.vitalsSlot.appendChild(panel.element);
+      // v0.3.103 the card's style, Basics / All, units and hidden stats: the Homestead's HUD layout's (Edit HUD), as the
+      // arena's card takes the arena's; its rows marked again whenever it writes (ui/vitalsHide.ts)
+      onVitalsOptions((v) => this.vitalsOptions(v), 'homestead');
+      if (typeof MutationObserver !== 'undefined')
+        new MutationObserver(() => tagHidden(panel.element, this.vitalsHidden)).observe(panel.element, { subtree: true, childList: true, characterData: true });
     }
     if (!this.food) {
       this.food = new FoodPanel(stage.ui, (item) => {
@@ -305,6 +321,9 @@ export class HomesteadRun {
     this.showReadout = /[?&]hs_readout=1/.test(location.search);
     this.open = true;
     addEventListener('visibilitychange', this.onHidden);
+    // v0.3.103 the controls where the Homestead's HUD layout puts them (at its defaults: where its CSS does), again on a turn
+    HudEditor.applySaved('homestead');
+    addEventListener('resize', this.onResize);
     stage.showNotice(`${this.career?.name ?? 'The Homestead'} · now playing ${this.playing.name}`, 2.4);
     this.last = performance.now();
     this.raf = requestAnimationFrame((t) => this.frame(t));
@@ -423,6 +442,7 @@ export class HomesteadRun {
   }
 
   private onKey(k: string): void {
+    if (this.hudEditor?.open) return;
     if (k === 'escape') { if (!this.stage?.panel.hidden) this.toggleSettings(); else this.leave(); }
     else if (k === 'e' || k === 'enter') this.use();
     else if (k === 'v' || k === 'c') this.toggleView();
@@ -437,6 +457,26 @@ export class HomesteadRun {
   /** first person was left for third while they lie down (back to first once they are up) */
   private thirdForLying = false;
 
+  // ---- v0.3.103 the Homestead's HUD ------------------------------------------------------------------------------------
+
+  /** The vitals card's options from the Homestead's layout (applied, or the editor's draft). */
+  private vitalsOptions(v: HudVitalsOptions): void {
+    const p = this.vitalsPanel; if (!p) return;
+    p.setStyle(v.style); p.setShown(v.shown); p.setUnits(v.units);
+    this.vitalsHidden = new Set(v.hidden);
+    tagHidden(p.element, this.vitalsHidden);
+  }
+  /** Settings → Edit HUD: TOTL's HUD editor on the Homestead's own layout (the arena's untouched). */
+  private openHudEditor(): void {
+    const stage = this.stage; if (!stage || !this.open) return;
+    this.hudEditor ??= new HudEditor({
+      scene: 'homestead',
+      ensureControls: () => stage.setHudEditing(true),
+      onClose: (saved) => { stage.setHudEditing(false); if (saved) stage.showNotice('Homestead HUD saved', 1.6); },
+    });
+    if (!this.hudEditor.open) this.hudEditor.start();
+  }
+
   // ---- the Homestead's settings --------------------------------------------------------------------------------------
 
   private toggleSettings(): void {
@@ -449,6 +489,10 @@ export class HomesteadRun {
     const panel = this.stage!.panel;
     panel.replaceChildren();
     const h = document.createElement('h3'); h.textContent = `⚙ ${this.career?.name ?? 'Homestead'}`; panel.appendChild(h);
+    const hud = document.createElement('div'); hud.className = 'hs-row';
+    hud.innerHTML = '<span>HUD</span><div class="hs-choices"><button type="button" data-hs-hud>✥ Edit HUD</button></div><small>Move, size and fade the Homestead\'s controls and set its vitals card. Its own layout, portrait and landscape (the arena keeps its own).</small>';
+    hud.querySelector('button')!.addEventListener('click', () => this.openHudEditor());
+    panel.appendChild(hud);
     const row = (title: string, note: string, options: readonly [string, string][], now: string, pick: (v: string) => void) => {
       const r = document.createElement('div'); r.className = 'hs-row';
       const t = document.createElement('span'); t.textContent = title; r.appendChild(t);

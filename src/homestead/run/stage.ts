@@ -13,6 +13,8 @@
    A drag on the picture turns the view, two fingers pinch the zoom, a quick tap on someone shows or hides their
    thoughts (GDM v0.2.207). On a computer: WASD, the mouse dragged, the wheel, E use, T thoughts, V view, M map, Q
    switch, Esc back.
+   v0.3.103 every control here is an Edit HUD control (ui/hudLayout.ts HOMESTEAD_CONTROLS, by these class names):
+   Settings → Edit HUD moves, sizes and fades them, the Homestead's own layout (portrait and landscape).
    ===================================================================== */
 import './homestead.css';
 
@@ -73,7 +75,7 @@ export class HomesteadStage {
   /** keys held (WASD) */
   readonly keys = new Set<string>();
   private readonly onKeyDown = (e: KeyboardEvent): void => {
-    if (!this.root.isConnected || this.root.hidden) return;
+    if (!this.root.isConnected || this.root.hidden || this.hudEditing) return;
     const t = e.target as HTMLElement | null;
     if (t && t.closest('input, textarea, select')) return;
     const k = e.key.toLowerCase();
@@ -98,16 +100,16 @@ export class HomesteadStage {
     tap(this.bathButton, () => this.events.bathroom());
     // TOP RIGHT: the rail
     const rail = el('div', 'hs-rail', this.ui);
-    const settings = el('button', 'hs-button', rail, '⚙');
+    const settings = el('button', 'hs-button hs-settings', rail, '⚙');
     settings.type = 'button'; settings.setAttribute('aria-label', 'Homestead settings');
     tap(settings, () => this.events.settings());
-    this.strategyButton = el('button', 'hs-button', rail, '🗺️');
+    this.strategyButton = el('button', 'hs-button hs-strategy', rail, '🗺️');
     this.strategyButton.type = 'button'; this.strategyButton.setAttribute('aria-label', 'Strategy view');
     tap(this.strategyButton, () => this.events.strategy());
-    this.viewButton = el('button', 'hs-button hs-word', rail, '1st');
+    this.viewButton = el('button', 'hs-button hs-word hs-view', rail, '1st');
     this.viewButton.type = 'button'; this.viewButton.setAttribute('aria-label', 'First or third person');
     tap(this.viewButton, () => this.events.view());
-    this.swapButton = el('button', 'hs-button', rail, '🔄');
+    this.swapButton = el('button', 'hs-button hs-swap', rail, '🔄');
     this.swapButton.type = 'button'; this.swapButton.setAttribute('aria-label', 'Switch character');
     tap(this.swapButton, () => this.events.swap());
     // BOTTOM LEFT: the MOVE stick (built by the run: TOTL's MoveStick in this holder)
@@ -162,6 +164,12 @@ export class HomesteadStage {
     removeEventListener('blur', this.onBlur);
     this.keys.clear(); this.pointers.clear(); this.tapFrom = null;
     this.panel.hidden = true;
+  }
+  /** v0.3.103 Edit HUD open over it: every control shown (the 🚽 and the prompt too), the keys and the picture let go. */
+  get hudEditing(): boolean { return this.root.classList.contains('hs-hud-editing'); }
+  setHudEditing(on: boolean): void {
+    this.root.classList.toggle('hs-hud-editing', on);
+    if (on) { this.panel.hidden = true; this.keys.clear(); this.pointers.clear(); this.tapFrom = null; }
   }
   setLoading(text: string | null): void {
     this.loading.hidden = text === null;

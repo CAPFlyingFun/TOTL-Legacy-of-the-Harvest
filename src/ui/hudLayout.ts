@@ -34,9 +34,19 @@
      Island / home indicator, either landscape direction), and every
      control is clamped fully inside its box.
 
+   • v0.3.103 TWO SCENES, each with its own portrait and landscape
+     layouts: 'arena' (the battle HUD, HUD_CONTROLS, saved as before under
+     'tovl-hud-layout') and 'homestead' (the Homestead's overlay,
+     HOMESTEAD_CONTROLS, saved under 'totl-hud-homestead'). Every
+     Homestead control is a 'shift' one, so at its default spot it is not
+     moved at all (today's look). Export / Import version 3 holds all four
+     layouts: the arena's at the top level (as in versions 1 and 2) and the
+     Homestead's under "homestead"; a version 1 or 2 file still imports,
+     the Homestead's layouts then taken from the defaults.
+
    To make another control customizable later, add one line to
-   HUD_CONTROLS, its entry to hudDefaults.json and (a 'shift' one) to
-   hudNatural.json.
+   HUD_CONTROLS (or HOMESTEAD_CONTROLS), its entry to hudDefaults.json and
+   (a 'shift' one) to hudNatural.json.
    ===================================================================== */
 import defaultsJson from './hudDefaults.json';
 import naturalJson from './hudNatural.json';
@@ -56,9 +66,15 @@ export interface HudControlDef {
   scaleMax?: number;
   /** v0.3.101 how it is placed: by the --hud-x/--hud-y CSS ('css', default) or moved from where the page lays it out ('shift') */
   mode?: 'css' | 'shift';
-  /** v0.3.101 the box x/y are fractions of: the arena (default) or the whole battle screen */
-  frame?: 'arena' | 'screen';
+  /** v0.3.101 the box x/y are fractions of: the arena (default) or the whole battle screen; (v0.3.103) the Homestead's screen */
+  frame?: 'arena' | 'screen' | 'homestead';
+  /** v0.3.103 which scene's HUD it belongs to (default the arena) */
+  scene?: HudScene;
 }
+
+/** v0.3.103 the HUDs the editor edits, each with its own layouts: the battle's and the Homestead's. */
+export type HudScene = 'arena' | 'homestead';
+export const SCENES: readonly HudScene[] = ['arena', 'homestead'];
 
 /** Every control the player can move. Parents before children (the view tools before CAM and dev). */
 export const HUD_CONTROLS: HudControlDef[] = [
@@ -88,7 +104,30 @@ export const HUD_CONTROLS: HudControlDef[] = [
   // (the old #ammo-hud counter is hidden since v0.3.15; the ammo counter on screen is #arena-label)
 ];
 
-export const defOf = (id: string): HudControlDef | undefined => HUD_CONTROLS.find(d => d.id === id);
+/**
+ * v0.3.103 EVERY control on the Homestead's screen (homestead/run/stage.ts), all placed from where its CSS lays them
+ * out ('shift'), in the Homestead screen's safe area. (There is no camera stick: the view turns with a drag anywhere on
+ * the picture. The thoughts have no button: a tap on someone, T, or Settings.)
+ */
+const hs = (d: Omit<HudControlDef, 'scene' | 'mode' | 'frame'>): HudControlDef => ({ ...d, scene: 'homestead', mode: 'shift', frame: 'homestead' });
+export const HOMESTEAD_CONTROLS: HudControlDef[] = [
+  hs({ id: 'move', short: 'Move', label: 'MOVE stick', selector: '.hs-move', scaleMin: 0.5, scaleMax: 1.6 }),
+  // (its top-right corner: it is laid out from the right, and grows to the left with its word)
+  hs({ id: 'prompt', short: 'Prompt', label: 'Interaction prompt (and its ⇄ more)', selector: '.hs-prompt', anchor: 'topright', scaleMin: 0.5, scaleMax: 2 }),
+  hs({ id: 'swap', short: 'Swap', label: '🔄 Switch character', selector: '.hs-swap', scaleMin: 0.6, scaleMax: 2.5 }),
+  hs({ id: 'strategy', short: 'Map', label: '🗺️ Strategy view', selector: '.hs-strategy', scaleMin: 0.6, scaleMax: 2.5 }),
+  hs({ id: 'view', short: '1st/3rd', label: 'Camera: first / third person', selector: '.hs-view', scaleMin: 0.6, scaleMax: 2.5 }),
+  hs({ id: 'settings', short: 'Settings', label: '⚙ Homestead settings', selector: '.hs-settings', scaleMin: 0.6, scaleMax: 2.5 }),
+  hs({ id: 'leave', short: 'Leave', label: '⟵ Leave (back to the Career menu)', selector: '.hs-back', scaleMin: 0.6, scaleMax: 2.5 }),
+  // (the card grows down and right with what it shows, as the arena's)
+  hs({ id: 'vitals', short: 'Vitals', label: 'Vitals card', selector: '.hs-vitals', anchor: 'topleft', scaleMin: 0.25 }),
+  hs({ id: 'bath', short: 'Bathroom', label: '🚽 Bathroom button', selector: '.hs-bath', scaleMin: 0.6, scaleMax: 2.5 }),
+  hs({ id: 'notice', short: 'Notice', label: 'Notice line (now playing…, restocked…)', selector: '.hs-notice', scaleMin: 0.5, scaleMax: 2 })
+];
+
+/** v0.3.103 a scene's controls. */
+export const controlsOf = (scene: HudScene = 'arena'): HudControlDef[] => scene === 'homestead' ? HOMESTEAD_CONTROLS : HUD_CONTROLS;
+export const defOf = (id: string, scene: HudScene = 'arena'): HudControlDef | undefined => controlsOf(scene).find(d => d.id === id);
 /** Where a control's anchor sits in its box, as fractions of its width and height (centre, top-left or top-right). */
 export function anchorFrac(def: HudControlDef | undefined): { ax: number; ay: number } {
   const a = def?.anchor ?? 'center';
@@ -103,8 +142,8 @@ export const ORIENTATIONS: readonly HudOrientation[] = ['portrait', 'landscape']
 export const HUD_LIMITS = { scaleMin: 0.6, scaleMax: 1.5, opacityMin: 0.2, opacityMax: 1 };
 
 /** One control's size range. */
-export function limitsOf(id?: string): { scaleMin: number; scaleMax: number } {
-  const def = id ? defOf(id) : undefined;
+export function limitsOf(id?: string, scene: HudScene = 'arena'): { scaleMin: number; scaleMax: number } {
+  const def = id ? defOf(id, scene) : undefined;
   return { scaleMin: def?.scaleMin ?? HUD_LIMITS.scaleMin, scaleMax: def?.scaleMax ?? HUD_LIMITS.scaleMax };
 }
 
@@ -126,20 +165,27 @@ export interface HudVitalsOptions {
 /** Everything one orientation keeps: where each control is, and the vitals card's options. */
 export interface HudSet { controls: HudLayout; vitals: HudVitalsOptions }
 
+/** Both orientations of one scene. */
+export interface HudScenePair { portrait: HudSet; landscape: HudSet }
+
 /** The Export / Import / hudDefaults.json format. */
 export const HUD_SHARE_FORMAT = 'totl-hud';
-/** v0.3.101 version 2: every HUD element (version 1 had the joystick, FIRE, the card and OPEN SUPPLIES; still read) */
-export const HUD_SHARE_VERSION = 2;
-export interface HudShare {
+/**
+ * v0.3.103 version 3: the Homestead's layouts too, under "homestead" (version 2, v0.3.101: every battle HUD element;
+ * version 1: the joystick, FIRE, the card and OPEN SUPPLIES; both still read)
+ */
+export const HUD_SHARE_VERSION = 3;
+export interface HudShare extends HudScenePair {
   format: typeof HUD_SHARE_FORMAT;
   version: number;
   /** the app version that made it (information only) */
   app?: string;
-  portrait: HudSet;
-  landscape: HudSet;
+  /** v0.3.103 the Homestead's two layouts (`portrait` and `landscape` are the arena's, where versions 1 and 2 keep them) */
+  homestead: HudScenePair;
 }
 
-const KEY = 'tovl-hud-layout';
+/** Where each scene's layouts are kept on this device (the arena's key is the one it always had). */
+const KEYS: Record<HudScene, string> = { arena: 'tovl-hud-layout', homestead: 'totl-hud-homestead' };
 /** (before v0.3.100 the card's three choices were kept here, for both orientations: still read as a fallback) */
 const LEGACY_VITALS_KEY = 'tovl-vitals';
 
@@ -150,9 +196,9 @@ export function orientation(): HudOrientation {
 const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
 const finite = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
 
-export function sanitize(it: HudItem, id?: string): HudItem {
+export function sanitize(it: HudItem, id?: string, scene: HudScene = 'arena'): HudItem {
   const c = (v: number, a: number, b: number) => Math.min(b, Math.max(a, v));
-  const lim = limitsOf(id);
+  const lim = limitsOf(id, scene);
   return {
     x: c(it.x, 0, 1), y: c(it.y, 0, 1),
     scale: c(it.scale, lim.scaleMin, lim.scaleMax),
@@ -161,11 +207,11 @@ export function sanitize(it: HudItem, id?: string): HudItem {
 }
 
 /** A control's entry if it is four finite numbers (clamped), else null. */
-function itemOf(raw: unknown, id: string): HudItem | null {
+function itemOf(raw: unknown, id: string, scene: HudScene = 'arena'): HudItem | null {
   if (!isObj(raw)) return null;
   const { x, y, scale, opacity } = raw;
   if (!finite(x) || !finite(y) || !finite(scale) || !finite(opacity)) return null;
-  return sanitize({ x, y, scale, opacity }, id);
+  return sanitize({ x, y, scale, opacity }, id, scene);
 }
 
 /** The vitals options, every field checked; anything missing or wrong comes from `base`. */
@@ -186,40 +232,55 @@ const MIDDLE: HudItem = { x: 0.5, y: 0.5, scale: 1, opacity: 1 };
 
 /* ---------------- v0.3.101 where the page itself puts the 'shift' controls ---------------- */
 
-/** A 'shift' control's natural spot (hudNatural.json), or null (a 'css' control, or none listed). */
-export function naturalItem(o: HudOrientation, id: string): HudItem | null {
-  const raw = (naturalJson as unknown as Record<string, Record<string, unknown>>)[o]?.[id];
-  return defOf(id)?.mode === 'shift' ? itemOf(raw, id) : null;
+/** A 'shift' control's natural spot (hudNatural.json; v0.3.103 the Homestead's under "homestead"), or null (a 'css' control, or none listed). */
+export function naturalItem(o: HudOrientation, id: string, scene: HudScene = 'arena'): HudItem | null {
+  const n = naturalJson as unknown as Record<string, Record<string, unknown>>;
+  const table = (scene === 'homestead' ? (n.homestead as Record<string, unknown> | undefined)?.[o] : n[o]) as Record<string, unknown> | undefined;
+  return defOf(id, scene)?.mode === 'shift' ? itemOf(table?.[id], id, scene) : null;
 }
 /** True when a 'shift' control sits at its natural spot, full size and opacity: then it is not moved at all. */
-export function isNatural(o: HudOrientation, id: string, it: HudItem | undefined): boolean {
-  const n = naturalItem(o, id);
+export function isNatural(o: HudOrientation, id: string, it: HudItem | undefined, scene: HudScene = 'arena'): boolean {
+  const n = naturalItem(o, id, scene);
   if (!n || !it) return false;
   const near = (a: number, b: number) => Math.abs(a - b) < 2e-4;
   return near(n.x, it.x) && near(n.y, it.y) && near(it.scale, 1) && near(it.opacity, 1);
 }
 
+/** One scene's two layouts from `src` (its "portrait" and "landscape"), each control checked; missing ones from `base`. */
+function sanitizePair(src: Record<string, unknown>, scene: HudScene, base: HudScenePair | null): HudScenePair {
+  const out = {} as HudScenePair;
+  for (const o of ORIENTATIONS) {
+    const set = isObj(src[o]) ? src[o] as Record<string, unknown> : {};
+    const b = base?.[o];
+    const ctl = isObj(set.controls) ? set.controls : {};
+    const controls: HudLayout = {};
+    for (const def of controlsOf(scene))
+      controls[def.id] = itemOf(ctl[def.id], def.id, scene) ?? (b?.controls[def.id] ? { ...b.controls[def.id] } : naturalItem(o, def.id, scene) ?? { ...MIDDLE });
+    out[o] = { controls, vitals: sanitizeVitals(set.vitals, b?.vitals ?? GDM_VITALS) };
+  }
+  return out;
+}
+
 /**
  * An Export / Import / defaults JSON, checked: anything that is not a TOTL HUD layout is REJECTED (throws, with a
  * message to show); inside one, numbers out of range are CLAMPED, unknown controls dropped, and anything missing or
- * malformed taken from `base` (the bundled defaults).
+ * malformed taken from `base` (the bundled defaults). v0.3.103 the arena's layouts are its top-level "portrait" and
+ * "landscape" (every version), the Homestead's its "homestead" (version 3; an older file: the defaults').
  */
 export function sanitizeShare(raw: unknown, base: HudShare | null = null): HudShare {
   if (!isObj(raw)) throw new Error('That is not a HUD layout (expected a JSON object).');
   if (raw.format !== undefined && raw.format !== HUD_SHARE_FORMAT) throw new Error(`That is not a TOTL HUD layout ("format" should be "${HUD_SHARE_FORMAT}").`);
   if (raw.version !== undefined && (!finite(raw.version) || raw.version > HUD_SHARE_VERSION))
     throw new Error(`This layout is version ${String(raw.version)}; this game reads version ${HUD_SHARE_VERSION}. Update the game first.`);
-  if (!isObj(raw.portrait) && !isObj(raw.landscape)) throw new Error('No "portrait" or "landscape" layout in it.');
+  const home = isObj(raw.homestead) ? raw.homestead : null;
+  if (!isObj(raw.portrait) && !isObj(raw.landscape) && !(home && (isObj(home.portrait) || isObj(home.landscape))))
+    throw new Error('No "portrait", "landscape" or "homestead" layout in it.');
+  const arena = sanitizePair(raw, 'arena', base);
   const out = { format: HUD_SHARE_FORMAT, version: HUD_SHARE_VERSION } as HudShare;
   if (typeof raw.app === 'string') out.app = raw.app.slice(0, 40);
-  for (const o of ORIENTATIONS) {
-    const src = isObj(raw[o]) ? raw[o] as Record<string, unknown> : {};
-    const b = base?.[o];
-    const ctl = isObj(src.controls) ? src.controls : {};
-    const controls: HudLayout = {};
-    for (const def of HUD_CONTROLS) controls[def.id] = itemOf(ctl[def.id], def.id) ?? (b ? { ...b.controls[def.id] } : naturalItem(o, def.id) ?? { ...MIDDLE });
-    out[o] = { controls, vitals: sanitizeVitals(src.vitals, b?.vitals ?? GDM_VITALS) };
-  }
+  out.portrait = arena.portrait;
+  out.landscape = arena.landscape;
+  out.homestead = sanitizePair(home ?? {}, 'homestead', base?.homestead ?? null);
   return out;
 }
 
@@ -236,6 +297,14 @@ export function defaultShare(): HudShare {
   defaultsCache ??= sanitizeShare(defaultsJson);
   return structuredClone(defaultsCache);
 }
+/** v0.3.103 one scene's two layouts in a share (the arena's at its top level). */
+export function pairOf(share: HudShare, scene: HudScene): HudScenePair {
+  return scene === 'homestead' ? share.homestead : { portrait: share.portrait, landscape: share.landscape };
+}
+/** v0.3.103 a scene's built-in layout for an orientation (a fresh copy). */
+export function defaultSet(o: HudOrientation, scene: HudScene = 'arena'): HudSet {
+  return pairOf(defaultShare(), scene)[o];
+}
 
 /* ---------------- what this device keeps ---------------- */
 
@@ -245,13 +314,14 @@ interface Stored {
   vitals?: Partial<Record<HudOrientation, HudVitalsOptions>>;
 }
 
-function readStore(): Stored {
+function readStore(scene: HudScene = 'arena'): Stored {
   try {
-    const raw = JSON.parse(localStorage.getItem(KEY) || '{}');
+    const raw = JSON.parse(localStorage.getItem(KEYS[scene]) || '{}');
     return isObj(raw) ? raw as Stored : {};
   } catch { return {}; }
 }
-function writeStore(s: Stored): void {
+function writeStore(s: Stored, scene: HudScene = 'arena'): void {
+  const KEY = KEYS[scene];
   try {
     const clean: Stored = {};
     for (const o of ORIENTATIONS) if (s[o] && Object.keys(s[o]!).length) clean[o] = s[o];
@@ -261,38 +331,38 @@ function writeStore(s: Stored): void {
   } catch { /* storage unavailable: layout lasts this session only */ }
 }
 
-/** The saved control positions (only those this device saved). */
-export function loadLayouts(): Partial<Record<HudOrientation, HudLayout>> {
-  const raw = readStore();
+/** The saved control positions (only those this device saved), of a scene (default the arena). */
+export function loadLayouts(scene: HudScene = 'arena'): Partial<Record<HudOrientation, HudLayout>> {
+  const raw = readStore(scene);
   const out: Partial<Record<HudOrientation, HudLayout>> = {};
   for (const o of ORIENTATIONS) {
     if (!isObj(raw[o])) continue;
     const lay: HudLayout = {};
-    for (const def of HUD_CONTROLS) { const it = itemOf((raw[o] as Record<string, unknown>)[def.id], def.id); if (it) lay[def.id] = it; }
+    for (const def of controlsOf(scene)) { const it = itemOf((raw[o] as Record<string, unknown>)[def.id], def.id, scene); if (it) lay[def.id] = it; }
     if (Object.keys(lay).length) out[o] = lay;
   }
   return out;
 }
 
 /** Save control positions (an orientation left out or empty = back to the defaults). The vitals options are kept. */
-export function saveLayouts(l: Partial<Record<HudOrientation, HudLayout>>): void {
-  const s = readStore();
+export function saveLayouts(l: Partial<Record<HudOrientation, HudLayout>>, scene: HudScene = 'arena'): void {
+  const s = readStore(scene);
   for (const o of ORIENTATIONS) s[o] = l[o];
-  writeStore(s);
+  writeStore(s, scene);
 }
 
 /** The vitals options saved for an orientation (null: none saved). */
-export function loadVitalsOptions(o: HudOrientation): HudVitalsOptions | null {
-  const v = readStore().vitals?.[o];
-  return v ? sanitizeVitals(v, defaultShare()[o].vitals) : null;
+export function loadVitalsOptions(o: HudOrientation, scene: HudScene = 'arena'): HudVitalsOptions | null {
+  const v = readStore(scene).vitals?.[o];
+  return v ? sanitizeVitals(v, defaultSet(o, scene).vitals) : null;
 }
 /** Save (or with null, forget) an orientation's vitals options. */
-export function saveVitalsOptions(o: HudOrientation, v: HudVitalsOptions | null): void {
-  const s = readStore();
+export function saveVitalsOptions(o: HudOrientation, v: HudVitalsOptions | null, scene: HudScene = 'arena'): void {
+  const s = readStore(scene);
   const all = { ...(s.vitals ?? {}) };
-  if (v) all[o] = sanitizeVitals(v, defaultShare()[o].vitals); else delete all[o];
+  if (v) all[o] = sanitizeVitals(v, defaultSet(o, scene).vitals); else delete all[o];
   s.vitals = all;
-  writeStore(s);
+  writeStore(s, scene);
 }
 
 /**
@@ -312,24 +382,32 @@ function migrateLegacyVitals(): void {
   } catch { /* nothing kept, or no storage */ }
 }
 
-/** What an orientation shows: the defaults, with what this device saved laid over them. */
-export function effectiveSet(o: HudOrientation): HudSet {
-  migrateLegacyVitals();
-  const d = defaultShare()[o];
-  const saved = loadLayouts()[o];
+/** What an orientation shows (of a scene, default the arena): the defaults, with what this device saved laid over them. */
+export function effectiveSet(o: HudOrientation, scene: HudScene = 'arena'): HudSet {
+  if (scene === 'arena') migrateLegacyVitals();
+  const d = defaultSet(o, scene);
+  const saved = loadLayouts(scene)[o];
   const controls = { ...d.controls };
   // v0.3.101 a layout saved before every element was a control keeps the new ones where the page puts them (the
   // defaults move some of them to fit the owner's card, which that layout may not have)
-  if (saved) for (const def of HUD_CONTROLS) if (!(def.id in saved)) { const n = naturalItem(o, def.id); if (n) controls[def.id] = n; }
+  if (saved) for (const def of controlsOf(scene)) if (!(def.id in saved)) { const n = naturalItem(o, def.id, scene); if (n) controls[def.id] = n; }
   return {
     controls: { ...controls, ...(saved ?? {}) },
-    vitals: loadVitalsOptions(o) ?? d.vitals
+    vitals: loadVitalsOptions(o, scene) ?? d.vitals
   };
 }
+/** v0.3.103 both orientations of a scene, as this device shows them. */
+export function effectivePair(scene: HudScene = 'arena'): HudScenePair {
+  return { portrait: effectiveSet('portrait', scene), landscape: effectiveSet('landscape', scene) };
+}
 
-/** Both orientations as an Export (the editor passes its unsaved drafts). */
-export function buildShare(sets: Record<HudOrientation, HudSet>, app?: string): HudShare {
-  const share: HudShare = { format: HUD_SHARE_FORMAT, version: HUD_SHARE_VERSION, portrait: structuredClone(sets.portrait), landscape: structuredClone(sets.landscape) };
+/**
+ * Every layout as an Export (the editor passes its unsaved drafts): the arena's two and (v0.3.103) the Homestead's
+ * two (left out: as this device shows them).
+ */
+export function buildShare(sets: Record<HudOrientation, HudSet>, app?: string, homestead?: HudScenePair): HudShare {
+  const home = homestead ?? effectivePair('homestead');
+  const share: HudShare = { format: HUD_SHARE_FORMAT, version: HUD_SHARE_VERSION, portrait: structuredClone(sets.portrait), landscape: structuredClone(sets.landscape), homestead: structuredClone(home) };
   if (app) share.app = app;
   return sanitizeShare(share, defaultShare());
 }
@@ -338,18 +416,46 @@ export function shareText(share: HudShare): string {
   return JSON.stringify(share, (_k, v) => typeof v === 'number' ? Math.round(v * 10000) / 10000 : v, 2);
 }
 
-/** Save an imported layout as this device's, for both orientations. */
+/** Save an imported layout as this device's: both orientations, (v0.3.103) of both scenes. */
 export function saveShare(share: HudShare): void {
-  const s = readStore();
-  s.portrait = share.portrait.controls; s.landscape = share.landscape.controls;
-  s.vitals = { portrait: share.portrait.vitals, landscape: share.landscape.vitals };
-  writeStore(s);
+  for (const scene of SCENES) {
+    const pair = pairOf(share, scene), s = readStore(scene);
+    s.portrait = pair.portrait.controls; s.landscape = pair.landscape.controls;
+    s.vitals = { portrait: pair.portrait.vitals, landscape: pair.landscape.vitals };
+    writeStore(s, scene);
+  }
+}
+
+/**
+ * v0.3.103 THE EDITOR'S SAVE, for the scene it edits: each orientation it changed saved ('edited') or forgotten
+ * ('reset': back to the built-in layout); the other scene is never touched.
+ */
+export function commitDrafts(scene: HudScene, drafts: Partial<Record<HudOrientation, HudSet>>,
+  changed: Partial<Record<HudOrientation, 'edited' | 'reset'>>): void {
+  const out = { ...loadLayouts(scene) };
+  for (const o of ORIENTATIONS) {
+    if (changed[o] === 'reset') { delete out[o]; saveVitalsOptions(o, null, scene); }
+    else if (changed[o] === 'edited' && drafts[o]) { out[o] = drafts[o]!.controls; saveVitalsOptions(o, drafts[o]!.vitals, scene); }
+  }
+  saveLayouts(out, scene);
 }
 
 /* ---------------- on the page ---------------- */
 
-/** The box controls are placed in: the arena's inner area (already inside the safe areas), or (v0.3.101) the battle screen. */
-export function hudBox(frame: 'arena' | 'screen' = 'arena'): { left: number; top: number; width: number; height: number } | null {
+/**
+ * The box controls are placed in: the arena's inner area (already inside the safe areas), or (v0.3.101) the battle
+ * screen, or (v0.3.103) the Homestead's screen inside its safe areas (its .hs-ui layer, less its padding).
+ */
+export function hudBox(frame: 'arena' | 'screen' | 'homestead' = 'arena'): { left: number; top: number; width: number; height: number } | null {
+  if (frame === 'homestead') {
+    const ui = document.querySelector('.hs-stage .hs-ui') as HTMLElement | null;
+    if (!ui) return null;
+    const r = ui.getBoundingClientRect();
+    if (!r.width || !r.height) return null;
+    const cs = getComputedStyle(ui), px = (v: string | undefined) => parseFloat(v ?? '') || 0;
+    const l = px(cs.paddingLeft), t = px(cs.paddingTop), rt = px(cs.paddingRight), b = px(cs.paddingBottom);
+    return { left: r.left + l, top: r.top + t, width: r.width - l - rt, height: r.height - t - b };
+  }
   if (frame === 'screen') {
     const b = document.getElementById('battle');
     if (b) { const r = b.getBoundingClientRect(); if (r.width && r.height) return { left: r.left, top: r.top, width: r.width, height: r.height }; }
@@ -363,28 +469,31 @@ export const boxOf = (def: HudControlDef) => hudBox(def.frame ?? 'arena');
 
 /** A control's element on the page (null if it isn't there right now, e.g. the Tower button between matches). */
 export function elementOf(def: HudControlDef): HTMLElement | null {
-  const root = document.getElementById('battle') ?? document;
+  const root = (def.scene === 'homestead' ? document.querySelector('.hs-stage') : document.getElementById('battle')) ?? document;
   return root.querySelector(def.selector) as HTMLElement | null;
 }
 
-/** v0.3.100 whoever shows the vitals card (ui/vitalsHud.ts) is told its options when a layout is applied. */
-let vitalsListener: ((v: HudVitalsOptions) => void) | null = null;
-export function onVitalsOptions(fn: (v: HudVitalsOptions) => void): void { vitalsListener = fn; }
-
-/** Apply a whole orientation: the controls' places and the vitals card's options. */
-export function applySet(set: HudSet): void {
-  applyLayout(set.controls);
-  vitalsListener?.(set.vitals);
+/** v0.3.100 whoever shows the vitals card (ui/vitalsHud.ts; v0.3.103 the Homestead's own) is told its options when a layout is applied. */
+const vitalsListeners: Partial<Record<HudScene, (v: HudVitalsOptions) => void>> = {};
+export function onVitalsOptions(fn: ((v: HudVitalsOptions) => void) | null, scene: HudScene = 'arena'): void {
+  if (fn) vitalsListeners[scene] = fn; else delete vitalsListeners[scene];
 }
 
-/** the layout on screen now (re-applied when a 'shift' control changes size or appears) */
-let lastLayout: HudLayout | null = null;
-/** what each moved 'shift' control was given (its size and opacity, for readCurrentLayout) */
-const shifted = new Map<string, HudItem>();
+/** Apply a whole orientation (of a scene, default the arena): the controls' places and the vitals card's options. */
+export function applySet(set: HudSet, scene: HudScene = 'arena'): void {
+  applyLayout(set.controls, scene);
+  vitalsListeners[scene]?.(set.vitals);
+}
+
+/** per scene: the layout on screen now (re-applied when a 'shift' control changes size or appears) */
+const lastLayout: Partial<Record<HudScene, HudLayout>> = {};
+/** per scene: what each moved 'shift' control was given (its size and opacity, for readCurrentLayout) */
+const shifted: Record<HudScene, Map<string, HudItem>> = { arena: new Map(), homestead: new Map() };
 
 /** Apply the layout on screen again (a control just appeared, e.g. the Tower button at the start of a match). */
-export function reapplyLayout(): void {
-  if (lastLayout) applyLayout(lastLayout);
+export function reapplyLayout(scene: HudScene = 'arena'): void {
+  const l = lastLayout[scene];
+  if (l) applyLayout(l, scene);
 }
 
 /* v0.3.101 a moved 'shift' control is placed from where the page lays it out; if that changes (its text gets wider,
@@ -397,7 +506,7 @@ function watch(el: HTMLElement): void {
   ro ??= new ResizeObserver(() => {
     if (roQueued) return;
     roQueued = true;
-    requestAnimationFrame(() => { roQueued = false; if (lastLayout) placeShifted(lastLayout); });
+    requestAnimationFrame(() => { roQueued = false; for (const sc of SCENES) { const l = lastLayout[sc]; if (l) placeShifted(l, sc); } });
   });
   for (const e of [el, el.parentElement]) if (e && !watched.has(e)) { watched.add(e); ro.observe(e); }
 }
@@ -411,9 +520,9 @@ function unshift(el: HTMLElement): void {
 }
 
 /** Move the 'shift' controls (their natural spot, measured with only their size applied, then a translate to the target). */
-function placeShifted(layout: HudLayout): void {
-  const o = orientation(), m = 4;
-  for (const def of HUD_CONTROLS) {
+function placeShifted(layout: HudLayout, scene: HudScene = 'arena'): void {
+  const o = orientation(), m = 4, moved = shifted[scene];
+  for (const def of controlsOf(scene)) {
     if (def.mode !== 'shift') continue;
     const el = elementOf(def);
     if (!el) continue;
@@ -421,11 +530,11 @@ function placeShifted(layout: HudLayout): void {
     // (at its natural spot it is left alone; unless a control around it was moved: CAM and dev stay where their
     // layout says when the view tools row moves)
     const inMoved = !!el.parentElement?.closest('.hud-moved');
-    if (!it || (isNatural(o, def.id, it) && !inMoved)) { unshift(el); shifted.delete(def.id); continue; }
+    if (!it || (isNatural(o, def.id, it, scene) && !inMoved)) { unshift(el); moved.delete(def.id); continue; }
     const box = boxOf(def);
     if (!box) continue;
     watch(el);
-    shifted.set(def.id, it);
+    moved.set(def.id, it);
     // (static elements get position: relative so their z-index lifts them over the arena when moved onto it)
     el.classList.remove('hud-rel');
     el.classList.add('hud-moved');
@@ -449,12 +558,20 @@ function placeShifted(layout: HudLayout): void {
  * Apply a layout to the page (null = the CSS's own placement, used only to measure it). Positions are clamped so
  * each control stays fully inside its box.
  */
-export function applyLayout(layout: HudLayout | null | undefined): void {
+export function applyLayout(layout: HudLayout | null | undefined, scene: HudScene = 'arena'): void {
+  const custom = !!layout && Object.keys(layout).length > 0;
+  // v0.3.103 the Homestead's controls are all moved from where its CSS lays them out
+  if (scene === 'homestead') {
+    if (custom) { lastLayout.homestead = layout!; placeShifted(layout!, scene); return; }
+    delete lastLayout.homestead;
+    for (const def of HOMESTEAD_CONTROLS) { const el = elementOf(def); if (el) unshift(el); }
+    shifted.homestead.clear();
+    return;
+  }
   const wrap = document.getElementById('arena-wrap');
   const controls = document.getElementById('controls');
   if (!wrap) return;
-  const custom = !!layout && Object.keys(layout).length > 0;
-  lastLayout = custom ? layout! : null;
+  if (custom) lastLayout.arena = layout!; else delete lastLayout.arena;
   const box = hudBox()!;
   let inControls = false;
   for (const def of HUD_CONTROLS) {
@@ -485,24 +602,24 @@ export function applyLayout(layout: HudLayout | null | undefined): void {
   if (custom) placeShifted(layout!);
   else {
     for (const def of HUD_CONTROLS) if (def.mode === 'shift') { const el = elementOf(def); if (el) unshift(el); }
-    shifted.clear();
+    shifted.arena.clear();
   }
 }
 
 /** Where each control is right now, as a proportional layout (used to measure the CSS's own placement). */
-export function readCurrentLayout(): HudLayout {
+export function readCurrentLayout(scene: HudScene = 'arena'): HudLayout {
   const out: HudLayout = {};
-  for (const def of HUD_CONTROLS) {
+  for (const def of controlsOf(scene)) {
     const el = elementOf(def), box = boxOf(def);
     if (!el || !box || !box.width || !box.height) continue;
     const r = el.getBoundingClientRect();
     if (!r.width) continue;
     let scale: number, op: number;
-    if (def.mode === 'shift') { const s = shifted.get(def.id); scale = s?.scale ?? 1; op = s?.opacity ?? 1; }
+    if (def.mode === 'shift') { const s = shifted[scene].get(def.id); scale = s?.scale ?? 1; op = s?.opacity ?? 1; }
     else { scale = Number(el.style.getPropertyValue('--hud-scale')) || 1; op = Number(el.style.opacity) || 1; }
     const { ax, ay } = anchorFrac(def);
     const x = r.left + ax * r.width - box.left, y = r.top + ay * r.height - box.top;
-    out[def.id] = sanitize({ x: x / box.width, y: y / box.height, scale, opacity: op }, def.id);
+    out[def.id] = sanitize({ x: x / box.width, y: y / box.height, scale, opacity: op }, def.id, scene);
   }
   return out;
 }

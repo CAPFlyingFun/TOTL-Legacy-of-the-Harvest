@@ -75,3 +75,11 @@
 .hs-panel .hs-choices button.hs-swatch { width: 30px; min-width: 30px; height: 30px; min-height: 30px; padding: 0; border-radius: 50%;
   border: 2px solid rgba(255, 255, 255, .25); }
 .hs-panel .hs-choices button.hs-swatch.is-on { border-color: #ffc24a; box-shadow: 0 0 0 2px #ffc24a; }
+
+/* v0.3.103 Edit HUD over the Homestead (ui/hudEditor.ts): every control shown so it can be placed, even the 🚽 and the
+   prompt when they have nothing to say; the notice shown as when it is on. A moved control (ui/hudLayout.ts .hud-moved)
+   is placed with the CSS `translate` / `scale`, from where these rules lay it out. */
+.hs-stage.hs-hud-editing .hs-bath[hidden], .hs-stage.hs-hud-editing .hs-prompt[hidden] { display: flex; }
+.hs-stage.hs-hud-editing .hs-prompt > span:first-child:empty::before { content: 'PROMPT'; }
+.hs-stage.hs-hud-editing .hs-notice { opacity: 1; transform: translate(-50%, 0); transition: none; }
+.hs-stage.hs-hud-editing .hs-notice:empty::before { content: 'Notice'; }
