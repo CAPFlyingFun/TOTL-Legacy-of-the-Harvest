@@ -228,6 +228,8 @@ export class HumanCharacter {
   // what was shown last frame
   private last: { x: number; y: number } | null = null;
   private velocity = new THREE.Vector2();
+  /** v0.3.98 how fast she really moved (room units a second, eased): what her steps follow */
+  private moved = new THREE.Vector2();
   private speed = 0;
   private aimShown: number | null = null;
   private legsShown: number | null = null;
@@ -677,6 +679,12 @@ export class HumanCharacter {
     this.shown.clip = name;
     if (action === this.playing) return;
     action.reset().play();
+    // v0.3.98 from one moving clip to another, the new one picks up at the same point of her stride (the same foot down):
+    //   started from its beginning, her feet jumped to another step mid-stride
+    if (this.playing && pace !== 'idle' && !this.playing.getClip().name.startsWith('idle')) {
+      const d0 = this.playing.getClip().duration, ph = ((this.playing.time / d0) % 1 + 1) % 1;
+      action.time = ph * action.getClip().duration;
+    }
     if (this.playing && fade > 0) action.crossFadeFrom(this.playing, fade, true);
     else if (this.playing) this.playing.stop();
     this.playing = action;
@@ -718,11 +726,14 @@ export class HumanCharacter {
     //   she steps to a halt, turning she steps round; her speed (so her clip, played at the speed its feet go back
     //   under her) is how fast her drawn body moves. The game's own position (hits, collisions, speed) is unchanged.
     const u = UNITS_PER_METRE;
-    if (!this.last || !this.drawn) { this.drawn = { x: f.x, y: f.y }; this.velocity.set(0, 0); }
+    if (!this.last || !this.drawn) { this.drawn = { x: f.x, y: f.y }; this.velocity.set(0, 0); this.moved.set(0, 0); }
     else {
       const sx = (f.x - this.last.x) / dt, sy = (f.y - this.last.y) / dt;   // the game's own velocity this frame
       let ex = f.x - this.drawn.x, ey = f.y - this.drawn.y;
-      if (Math.hypot(ex, ey) > FEET_DRIVE.teleport * u) { this.drawn = { x: f.x, y: f.y }; ex = ey = 0; }
+      // v0.3.98 moving, she keeps as far behind the game as she needs to stop in (v²/2·brake): the game stops at once,
+      //   she slows to a halt right where it stopped, not past it
+      { const gs = Math.hypot(sx, sy); if (gs > 1e-6) { const back = (gs * gs) / (2 * FEET_DRIVE.brake * u); ex -= (sx / gs) * back; ey -= (sy / gs) * back; } }
+      if (Math.hypot(f.x - this.drawn.x, f.y - this.drawn.y) > FEET_DRIVE.teleport * u) { this.drawn = { x: f.x, y: f.y }; ex = ey = 0; this.velocity.set(0, 0); this.moved.set(0, 0); }
       // the velocity her steps head for: the game's, plus catching up what she is behind (nothing to catch up standing
       // within a hair of it: no creeping)
       const still = Math.hypot(sx, sy) < STAND_BELOW * u && Math.hypot(ex, ey) < FEET_DRIVE.settle * u;
@@ -730,20 +741,37 @@ export class HumanCharacter {
       let cx = FEET_DRIVE.catchUp * ex, cy = FEET_DRIVE.catchUp * ey;
       const c = Math.hypot(cx, cy), cMost = (FEET_DRIVE.catchMost * Math.hypot(sx, sy) + FEET_DRIVE.catchBase * u);
       if (c > cMost) { cx *= cMost / c; cy *= cMost / c; }
-      const tx = still ? 0 : sx + cx, ty = still ? 0 : sy + cy;
-      // ... reached as fast as legs can change speed (not at once)
+      let tx = still ? 0 : sx + cx, ty = still ? 0 : sy + cy;
+      // v0.3.98 SHE STOPS WITHOUT GOING PAST (Joshua 2026-12-12: "reversed sometimes stopping quickly"): toward where the
+      //   game has her she goes no faster than she can still stop in (FEET_DRIVE.brake), so she never walks past it and
+      //   back; and once she is level with it or past it (it stopped short), she just stops -- no steps backwards
+      const e = Math.hypot(ex, ey), sp = Math.hypot(sx, sy);
+      if (sp < STAND_BELOW * u) {
+        const most = Math.sqrt(2 * FEET_DRIVE.brake * u * FEET_DRIVE.brakeShare * e), t = Math.hypot(tx, ty);
+        if (t > most) { tx *= most / t; ty *= most / t; }
+        if (this.velocity.x * ex + this.velocity.y * ey < 0) { tx = 0; ty = 0; }
+      }
+      // ... reached as fast as legs can change speed (not at once): slower speeding up than slowing down
       let ax = tx - this.velocity.x, ay = ty - this.velocity.y;
-      const a = Math.hypot(ax, ay), most = FEET_DRIVE.accel * u * dt;
+      const speeding = tx * tx + ty * ty > this.velocity.x * this.velocity.x + this.velocity.y * this.velocity.y;
+      const a = Math.hypot(ax, ay), most = (speeding ? FEET_DRIVE.accel : FEET_DRIVE.brake) * u * dt;
       if (a > most) { ax *= most / a; ay *= most / a; }
       this.velocity.x += ax; this.velocity.y += ay;
+      const was = { x: this.drawn.x, y: this.drawn.y };
       this.drawn.x += this.velocity.x * dt; this.drawn.y += this.velocity.y * dt;
       // never further behind than a short stride
       const lx = f.x - this.drawn.x, ly = f.y - this.drawn.y, lag = Math.hypot(lx, ly), lagMost = FEET_DRIVE.lagMost * u;
       if (lag > lagMost) { this.drawn.x = f.x - (lx / lag) * lagMost; this.drawn.y = f.y - (ly / lag) * lagMost; }
+      // v0.3.98 HER FEET GO AT THE SPEED SHE REALLY MOVES (Joshua: "it accelerates faster than the animation"): held at
+      //   most `lagMost` behind, she can be carried faster than her steps; her steps (the clip's rate) follow how far she
+      //   really went this frame, eased a little
+      const realX = (this.drawn.x - was.x) / dt, realY = (this.drawn.y - was.y) / dt;
+      this.moved.x += (realX - this.moved.x) * (1 - Math.exp(-FEET_DRIVE.stepEase * dt));
+      this.moved.y += (realY - this.moved.y) * (1 - Math.exp(-FEET_DRIVE.stepEase * dt));
     }
     this.last = { x: f.x, y: f.y };
-    this.speed = this.velocity.length() / UNITS_PER_METRE;
-    const move = this.speed > 0.25 ? Math.atan2(this.velocity.x, -this.velocity.y) : null;
+    this.speed = this.moved.length() / UNITS_PER_METRE;
+    const move = this.speed > 0.25 ? Math.atan2(this.moved.x, -this.moved.y) : null;
 
     // ---- 2) HEAD-LED TURNING (v0.3.49, GDM's bodyTurn.ts): her head turns to the aim first, then her shoulders, torso
     //      and feet follow, each a moment behind; standing still, all of her comes round within 1.3 s.
@@ -1964,7 +1992,9 @@ const FOOT_LOCK_MOST = 0.25;   // (v0.3.60: a foot that's down stays down: was 7
  * catches up what she is behind (a second; at most 15 % over her speed + 0.35 m/s), the most she is ever behind, within how far of the game's spot she just
  * stands, and a jump that is a teleport (drawn straight there).
  */
-const FEET_DRIVE = { accel: 22, catchUp: 4, catchMost: 0.15, catchBase: 0.35, lagMost: 0.35, settle: 0.03, teleport: 2 } as const;
+/** (v0.3.98: speeding up at `accel`, slowing at `brake` m/s², a human's; up to `lagMost` behind; toward a stopped spot no faster
+ *  than she can stop in `brakeShare` of the way; her steps' speed eased over `stepEase` a second. Were accel 22, lagMost 0.35.) */
+const FEET_DRIVE = { accel: 7, brake: 12, brakeShare: 0.8, stepEase: 20, catchUp: 4, catchMost: 0.15, catchBase: 0.35, lagMost: 1.8, settle: 0.03, teleport: 3 } as const;
 const clampA = (a: number, most: number) => Math.max(-most, Math.min(most, a));
 const deg = (a: number) => Math.round((wrapAngle(a) * 180) / Math.PI);
 
