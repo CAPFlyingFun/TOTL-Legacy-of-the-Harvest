@@ -54,7 +54,7 @@ import { StrategyCamera } from '../camera/strategyCamera';
 import { ThoughtBubble } from '../ui/thoughtBubble';
 import { Mind, Society, MARY_PROFILE, JOHN_PROFILE, interactionsNear, nearestInteraction, offersOf, distanceToThing, type Interaction } from '../mind';
 import type { ActivityId, SmartObject } from '../mind/types';
-import { CharacterCards, PORTRAIT_CSS } from '../ui/characterCards';
+import { CharacterCards, PORTRAIT_CSS, type MeterKey } from '../ui/characterCards';
 import { HomeWorld } from '../world/home/homeWorld';
 import { HomeMindBody } from '../world/home/homeMindBody';
 import { BODY_RADIUS, PEOPLE_APART, PLAYER_APART } from '../world/home/homeBlocks';
@@ -150,6 +150,11 @@ export class HomesteadRun {
   /** (the first frames: everyone's picture taken behind the loading screen, their heads shown even in first person) */
   private portraitWarm = 0;
   private readonly portraitCam = new THREE.PerspectiveCamera(26, 1, 1, 400);
+  /** v0.3.109 a meter's tip shown (whose, which, until when: real seconds), and each one's levels over the last minute
+   *  of real time (game seconds, level) for how fast it is going */
+  private meterTip: { name: string; key: MeterKey; until: number } | null = null;
+  private readonly levels = new Map<string, { t: number; v: Record<MeterKey, number> }[]>();
+  private levelsAt = 0;
   private readonly flips = new Map<string, boolean>();
   private seeThrough: 'auto' | 'roof' | 'cutaway' = 'auto';
   private stats = { fps: 60, frames: 0, t: 0, draws: 0, tris: 0, frameMs: 0 };
@@ -303,10 +308,16 @@ export class HomesteadRun {
     this.people = made;
     // v0.3.109 their character cards (a tap selects; the chip switches Manual / Auto)
     this.selected.clear();
+    this.levels.clear(); this.meterTip = null;
     this.cards = new CharacterCards(stage.cardsHost, made.map((m) => m.name), {
       select: (n) => { if (this.selected.has(n)) this.selected.delete(n); else this.selected.add(n); this.stage?.hideTaskMenu(); this.cardsIn = 0; },
       mode: (n) => this.modeTap(n),
       info: (n) => { const p = made.find((m) => m.name === n); if (p) this.flip([p], false); },
+      meter: (n, k) => {
+        if (this.meterTip) this.cards?.tip(this.meterTip.name, null);
+        this.meterTip = { name: n, key: k, until: performance.now() + 3000 };
+        this.cardsIn = 0;
+      },
     });
     // (each is solid to the other, standing; her belly too: GDM v0.2.181/182)
     for (const me of made) {
@@ -531,6 +542,22 @@ export class HomesteadRun {
   private cardsFrame(dt: number): void {
     const cards = this.cards;
     if (!cards) return;
+    // (each one's levels every 2 real seconds, the last minute kept: how fast each is going)
+    // (on the real clock: a slow frame's dt is capped)
+    const nowMs = performance.now();
+    if (nowMs - this.levelsAt >= 2000) {
+      this.levelsAt = nowMs;
+      for (const p of this.people) {
+        const n = needsFromReading(p.body.vitals.reading), list = this.levels.get(p.name) ?? [];
+        list.push({ t: this.clock.totalSeconds, v: { food: n.food, water: n.water, bath: n.bathroom, energy: n.energy } });
+        if (list.length > 30) list.shift();
+        this.levels.set(p.name, list);
+      }
+    }
+    // (a meter's tip: 3 seconds, its words kept up to date while it shows)
+    if (this.meterTip) {
+      if (nowMs >= this.meterTip.until) { cards.tip(this.meterTip.name, null); this.meterTip = null; }
+    }
     this.cardsIn -= dt;
     if (this.cardsIn > 0) return;
     this.cardsIn = 0.25;
@@ -542,7 +569,29 @@ export class HomesteadRun {
         doing: doing.charAt(0).toUpperCase() + doing.slice(1), auto: !played, selected: this.selected.has(p.name), info: this.thoughtsShown(p),
         food: n.food, water: n.water, bathroom: n.bathroom, energy: n.energy,
       });
+      if (this.meterTip?.name === p.name) cards.tip(p.name, this.meterTip.key, this.meterText(p, this.meterTip.key));
     }
+  }
+
+  /**
+   * v0.3.109 A METER'S TIP (Joshua: "26% - ETA (2h:27m)"): its level, and in game time how long until it runs out (food,
+   * water, energy) or fills (the bathroom), at the pace of the last minute; filling (being eaten, drunk, slept) or
+   * holding steady instead when it is not going that way.
+   */
+  private meterText(p: Person, key: MeterKey): string {
+    const r = needsFromReading(p.body.vitals.reading);
+    const now = { food: r.food, water: r.water, bath: r.bathroom, energy: r.energy }[key];
+    const pc = `${Math.round(Math.max(0, Math.min(1, now)) * 100)}%`;
+    const list = this.levels.get(p.name) ?? [];
+    const first = list[0], last = list[list.length - 1];
+    const span = first && last ? last.t - first.t : 0;
+    if (span < 10) return `${pc} - ETA (…)`;
+    const rate = (last.v[key] - first.v[key]) / span;           // (per game second)
+    const toward = key === 'bath' ? rate : -rate;                 // (toward running out, or the bathroom toward full)
+    if (toward <= 1e-7) return `${pc} - ${key === 'bath' ? (rate < -1e-7 ? 'emptying' : 'steady') : (rate > 1e-7 ? 'filling' : 'steady')}`;
+    const secs = (key === 'bath' ? 1 - now : now) / toward;
+    const m = Math.round(secs / 60), h = Math.floor(m / 60);
+    return `${pc} - ETA (${h}h:${String(m % 60).padStart(2, '0')}m)`;
   }
 
   /**

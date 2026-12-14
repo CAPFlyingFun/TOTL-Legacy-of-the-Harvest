@@ -19,6 +19,8 @@ export interface CardEvents {
   mode(name: string): void;
   /** its ℹ️ tapped: their thoughts shown or hidden (what the thought bubble tells, on ask) */
   info(name: string): void;
+  /** v0.3.109 a meter tapped: its level and how long until it runs out (or fills), for 3 seconds */
+  meter(name: string, key: MeterKey): void;
 }
 
 /** What a card shows (written only when it changed: a page element written for nothing still costs a layout). */
@@ -45,6 +47,8 @@ interface Card {
   /** each meter (its tint) and its front shape (cut to the level) */
   meters: HTMLElement[];
   fills: HTMLElement[];
+  /** v0.3.109 the meter's tip (its % and ETA), under the card */
+  tip: HTMLDivElement;
   last: string;
 }
 
@@ -55,7 +59,7 @@ interface Card {
  * the top left with a shine), cut to its level (food, water and the bathroom fill from the bottom, the battery from the
  * left), and its marks on top (the plate's rim, the toilet's flush, the battery's bolt). Shaded SVG, sharp at any size.
  */
-type MeterKey = 'food' | 'water' | 'bath' | 'energy';
+export type MeterKey = 'food' | 'water' | 'bath' | 'energy';
 /** each shape, its fill left as FILL (the empty or the full shading); its marks drawn over whatever the level */
 const SHAPES: Record<MeterKey, { shape: string; over: string }> = {
   food: {
@@ -167,14 +171,18 @@ export class CharacterCards {
         m.append(back, fill, over);
         barRow.appendChild(m);
         meters.push(m); fills.push(fill);
+        m.addEventListener('pointerdown', (e) => { e.stopPropagation(); e.preventDefault(); events.meter(name, k); });
       }
-      el.append(canvas, head, doing, barRow);
+      const tip = document.createElement('div');
+      tip.className = 'hs-card-tip';
+      tip.hidden = true;
+      el.append(canvas, head, doing, barRow, tip);
       info.addEventListener('pointerdown', (e) => { e.stopPropagation(); e.preventDefault(); events.info(name); });
       // (the chip switches Manual / Auto; anywhere else on the card selects it)
       chip.addEventListener('pointerdown', (e) => { e.stopPropagation(); e.preventDefault(); events.mode(name); });
       el.addEventListener('pointerdown', (e) => { e.stopPropagation(); e.preventDefault(); events.select(name); });
       host.appendChild(el);
-      this.cards.set(name, { el, canvas, ctx: canvas.getContext('2d'), chip, info, doing, meters, fills, last: '' });
+      this.cards.set(name, { el, canvas, ctx: canvas.getContext('2d'), chip, info, doing, meters, fills, tip, last: '' });
     }
   }
 
@@ -186,6 +194,20 @@ export class CharacterCards {
 
   /** Where a card is on screen (for the task menu under it), or null. */
   rectOf(name: string): DOMRect | null { return this.cards.get(name)?.el.getBoundingClientRect() ?? null; }
+
+  /**
+   * v0.3.109 A METER'S TIP under the card (Joshua: "tap like food it can show the % and ETA to empty like
+   * '26% - ETA (2h:27m)'"), pointing at the meter; null hides it.
+   */
+  tip(name: string, key: MeterKey | null, text = ''): void {
+    const c = this.cards.get(name);
+    if (!c) return;
+    if (!key) { c.tip.hidden = true; return; }
+    const m = c.meters[(['food', 'water', 'bath', 'energy'] as const).indexOf(key)];
+    if (c.tip.textContent !== text) c.tip.textContent = text;
+    c.tip.hidden = false;
+    c.tip.style.setProperty('--at', `${m.offsetLeft + m.offsetWidth / 2}px`);
+  }
 
   /** A card's words, chip, edge and meters. */
   update(name: string, s: CardState): void {

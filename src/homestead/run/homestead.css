@@ -147,3 +147,39 @@
 .hs-task-title { font: 800 11px/1.2 system-ui, sans-serif; color: #ffd98a; padding: 0 3px 2px; }
 .hs-task-item { padding: 9px 12px; border-radius: 9px; border: 1px solid #2f4b5f; background: #1b2a3c; color: #eaf2ff;
   font: 800 13px/1.1 system-ui, sans-serif; letter-spacing: .03em; text-align: left; touch-action: none; }
+
+/* v0.3.109 THE CARDS' SCI-FI LOOK (Joshua: "missing that sci-fi look like we have for the loading screen"): the
+   match loading screen's panel -- dark glass, a cyan neon edge and glow, Exo 2 italic -- with HUD corner brackets,
+   faint scan lines, a cyan-ringed picture and the meters' tiles edged in cyan. (Written after the cards' own rules:
+   these win.) */
+.hs-card { border-radius: 10px; border: 1px solid rgba(95, 240, 255, .45);
+  background: linear-gradient(160deg, rgba(10, 32, 52, .82), rgba(4, 14, 26, .84) 60%),
+    repeating-linear-gradient(0deg, rgba(140, 233, 255, .045) 0 1px, transparent 1px 3px);
+  box-shadow: 0 0 14px rgba(40, 180, 255, .28), inset 0 0 12px rgba(40, 180, 255, .12); }
+.hs-card::before, .hs-card::after { content: ''; position: absolute; width: 10px; height: 10px; pointer-events: none;
+  border-color: #8ce9ff; border-style: solid; opacity: .9; }
+.hs-card::before { left: -1px; top: -1px; border-width: 2px 0 0 2px; border-top-left-radius: 10px; }
+.hs-card::after { right: -1px; bottom: -1px; border-width: 0 2px 2px 0; border-bottom-right-radius: 10px; }
+.hs-card.is-selected { border-color: rgba(255, 194, 74, .9); box-shadow: 0 0 16px rgba(255, 170, 40, .55), inset 0 0 12px rgba(255, 170, 40, .14); }
+.hs-card.is-selected::before, .hs-card.is-selected::after { border-color: #ffd166; }
+.hs-card-face { border-radius: 8px; box-shadow: 0 0 0 1px rgba(95, 240, 255, .55), 0 0 8px rgba(40, 180, 255, .35);
+  background: radial-gradient(circle at 50% 35%, #1f5d86, #0a1a2c); }
+.hs-card-head b { font: italic 800 13px/1.05 'Exo 2', system-ui, sans-serif; letter-spacing: .02em; color: #f4f8ff;
+  text-shadow: 0 0 6px rgba(80, 220, 255, .45); }
+.hs-card-mode { font: italic 800 10px/1.1 'Exo 2', system-ui, sans-serif; letter-spacing: .04em; border-radius: 6px; }
+.hs-card-mode.is-auto { border-color: rgba(95, 240, 255, .8); background: rgba(6, 40, 56, .9); color: #8ce9ff;
+  box-shadow: 0 0 6px rgba(40, 180, 255, .35); }
+.hs-card-doing { font: italic 700 10px/1.2 'Exo 2', system-ui, sans-serif; letter-spacing: .02em; color: #8ce9ff; }
+.hs-card-info { border-color: rgba(95, 240, 255, .6); background: rgba(4, 20, 34, .9); }
+.hs-meter { border-radius: 7px; border: 1px solid rgba(95, 240, 255, .38);
+  background: linear-gradient(180deg, #16344c 0%, #0b1c2e 55%, #060f1a 100%);
+  box-shadow: inset 0 1px 0 rgba(140, 233, 255, .3), inset 0 -2px 3px rgba(0, 0, 0, .5), 0 2px 3px rgba(0, 0, 0, .55), 0 0 6px rgba(40, 180, 255, .18); }
+/* (a meter's tip under the card, pointing up at it: "26% - ETA (2h:27m)", 3 seconds) */
+.hs-card-tip { position: absolute; top: calc(100% + 7px); left: var(--at, 50%); transform: translateX(-50%); z-index: 3;
+  padding: 5px 10px; border-radius: 8px; white-space: nowrap; pointer-events: none;
+  background: rgba(4, 14, 26, .9); border: 1px solid rgba(95, 240, 255, .55); box-shadow: 0 0 12px rgba(40, 180, 255, .35);
+  font: italic 800 12px/1.1 'Exo 2', system-ui, sans-serif; letter-spacing: .03em; color: #f4f8ff; text-shadow: 0 0 6px rgba(80, 220, 255, .5); }
+.hs-card-tip[hidden] { display: none; }
+.hs-card-tip::before { content: ''; position: absolute; left: 50%; top: -5px; width: 8px; height: 8px; margin-left: -4px;
+  background: rgba(4, 14, 26, .95); border-left: 1px solid rgba(95, 240, 255, .55); border-top: 1px solid rgba(95, 240, 255, .55);
+  transform: rotate(45deg); }
