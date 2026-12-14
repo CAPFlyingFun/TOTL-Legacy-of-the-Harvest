@@ -25,6 +25,7 @@ import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
 import { HUMAN_PALETTES, type HumanPalette } from './humanMath';
 import { characterUrl } from '../pwa/deviceFiles';
+import { addSkinDepth } from './skinDepth';
 
 export type HumanId = 'mary' | 'john';
 export const HUMAN_IDS: readonly HumanId[] = ['mary', 'john'];
@@ -120,12 +121,14 @@ export class HumanLibrary {
     // exactly as GDM"): `<id>-hd.glb` is GDM's own near set -- her face, hands, arms, bust and belly at 100 %, her
     // shoulders at 60 %, the rest at 30 % -- made by GDM's TOTL export. When it is there it is the model every system
     // works on (near) and the light `<id>.glb` is the middle one (mid), shown past 10 m (humanCharacter.ts HD_WITHIN).
-    const [hdBuf, hdMetaBuf, farBuf, maskBuf] = await Promise.all([
+    const [hdBuf, hdMetaBuf, farBuf, maskBuf, skinBuf] = await Promise.all([
       // (v0.3.57: each address carries the file's fingerprint: kept on the device until it changes, pwa/deviceFiles.ts)
       counted(characterUrl(dir, `${id}-hd${live ? '-live' : ''}.glb`)).catch(() => null),
       live ? counted(characterUrl(dir, `${id}-hd.json`)).catch(() => null) : Promise.resolve(null),
       counted(characterUrl(dir, `${id}-far.glb`)).catch(() => null),
       counted(characterUrl(dir, `${id}-palette-mask.png`)),
+      // (v0.3.112 her skin depth, GDM's: skinDepth.ts; none for an older export)
+      counted(characterUrl(dir, `${id}-skin.png`)).catch(() => null),
     ]);
     const hd = !!hdBuf && (!live || !!hdMetaBuf);
     // (the middle model: with a high-detail one, the light one, never the live one -- its belly from its keys, as the far
@@ -143,6 +146,18 @@ export class HumanLibrary {
     for (const scene of [near.scene, plain?.scene, far?.scene]) if (scene) { rootIntoHips(scene); carryBellyWithHips(scene); }
     if (hd) { blurHipWeights(near.scene); addHipHalves(near.scene); }
     const mask = await pictureOf(maskBuf);
+    // v0.3.112 HER SKIN'S DEPTH (GDM's hybrid: skinDepth.ts), on her body in every palette; the pore tile shared by all
+    const skin = skinBuf ? await pictureOf(skinBuf, THREE.RGFormat) : null;
+    // (no pore tile, no skin depth: never a character left out for want of it)
+    const tile = skin ? await poreTile(dir, counted).catch(() => { poreTileOnce = null; return null; }) : null;
+    let bodyUnitsPerMetre = 1;
+    near.scene.traverse((o) => {
+      const mesh = o as THREE.Mesh;
+      if (!mesh.isMesh || (mesh.material as THREE.Material).name !== 'body') return;
+      mesh.geometry.computeBoundingBox();
+      const b = mesh.geometry.boundingBox!;
+      bodyUnitsPerMetre = (b.max.y - b.min.y) / BELLY_CARRY.heightM;
+    });
 
     const clips: Record<string, THREE.AnimationClip> = {};
     for (const c of near.animations) clips[c.name] = c;
@@ -180,6 +195,7 @@ export class HumanLibrary {
       for (const [name, base] of baseMaterials) {
         const m = (base as THREE.MeshStandardMaterial).clone();
         if (name === 'body') withPaletteSwap(m, mask, ownAccent, accent);
+        if (name === 'body' && skin && tile) addSkinDepth(m, skin, tile, bodyUnitsPerMetre);
         if (name === 'accent' || name === 'emblem-mark') m.color.set(accent);
         if (name === 'accent-sole') m.color.set(shadeOf(accent, SOLE_SHADE));
         set.set(name, m);
@@ -426,13 +442,25 @@ export function addHipHalves(root: THREE.Object3D): void {
 }
 
 /** A PNG's bytes as a texture (the palette mask: plain numbers, laid as the colour picture is, not turned). */
-async function pictureOf(buf: ArrayBuffer): Promise<THREE.Texture> {
+/** v0.3.112 GDM's pore and crease tile (the builder's skin-detail-1024.png), loaded once for every character. */
+let poreTileOnce: Promise<THREE.Texture> | null = null;
+function poreTile(dir: string, counted: (url: string) => Promise<ArrayBuffer>): Promise<THREE.Texture> {
+  return (poreTileOnce ??= (async () => {
+    const t = await pictureOf(await counted(characterUrl(dir, 'skin-detail.png')));
+    t.wrapS = t.wrapT = THREE.RepeatWrapping;
+    t.anisotropy = 4;
+    return t;
+  })());
+}
+
+async function pictureOf(buf: ArrayBuffer, format: THREE.PixelFormat = THREE.RedFormat): Promise<THREE.Texture> {
   const bitmap = await createImageBitmap(new Blob([buf], { type: 'image/png' }), { imageOrientation: 'none', colorSpaceConversion: 'none' } as ImageBitmapOptions);
   const t = new THREE.Texture(bitmap as unknown as HTMLImageElement);
   t.flipY = false;
   t.colorSpace = THREE.NoColorSpace;
-  // (one channel on the graphics chip: the shader reads only .r; a quarter of the memory of a colour picture)
-  t.format = THREE.RedFormat;
+  // (one channel on the graphics chip: the shader reads only .r; a quarter of the memory of a colour picture. The skin
+  //  depth picture: two, red and green)
+  t.format = format;
   t.needsUpdate = true;
   return t;
 }

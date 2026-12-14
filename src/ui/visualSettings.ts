@@ -65,6 +65,8 @@ export interface VisualSettings {
    * (x 70/58, as before), the far cameras less (x 45/58) -- `cameraFov`. Replaces v0.3.55's close-camera offset.
    */
   fovFirst: number;
+  /** v0.3.112 GDM's skin depth (pores and creases) on bare skin (characters/skinDepth.ts) */
+  skinDepth: boolean;
   fovThird: number;
   /** v0.3.58 HUD with the close cameras: compact (the status line and the Art / − / + / Fit / 2D buttons hidden) or full */
   hudClose: HudCloseMode;
@@ -82,7 +84,7 @@ export const VISUAL_DEFAULTS: Readonly<VisualSettings> = Object.freeze({
   damage: true, energy: true, tiles: false, opponent: true, flashes: true,
   textSize: 1, linger: 1, fade: 0.3, hpBars: 'always',
   rings: true, hpPct: 'auto', adaptive: true, oppIndicators: true, indicatorSize: 1, roofs: 'hidden',
-  camSmooth: 1, fovFirst: 60, fovThird: 58, hudClose: 'compact', hudCine: 'watch',
+  camSmooth: 1, skinDepth: true, fovFirst: 60, fovThird: 58, hudClose: 'compact', hudCine: 'watch',
   preBg: 'random', pre3d: true, preCine: true, preLeast: 4
 });
 
@@ -108,7 +110,7 @@ function load(): VisualSettings {
       indicatorSize: clamp(s.indicatorSize, 0.8, 1.4, d.indicatorSize),
       roofs: (['hidden', 'under', 'off'] as const).includes(s.roofs as RoofMode) ? s.roofs as RoofMode : d.roofs,
       camSmooth: clamp(s.camSmooth, 0.3, 3, d.camSmooth),
-      fovFirst: clamp(s.fovFirst, 40, 120, d.fovFirst),
+      fovFirst: clamp(s.fovFirst, 40, 120, d.fovFirst), skinDepth: b(s.skinDepth, d.skinDepth),
       // (the old offset kept: 58 + it)
       fovThird: clamp(s.fovThird ?? (Number.isFinite(Number((s as { camFov?: number }).camFov)) ? 58 + Number((s as { camFov?: number }).camFov) : undefined), 40, 120, d.fovThird),
       hudClose: s.hudClose === 'full' ? 'full' : 'compact', hudCine: s.hudCine === 'full' ? 'full' : 'watch',
