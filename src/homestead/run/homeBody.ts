@@ -50,6 +50,9 @@ const smooth = (t: number): number => { const x = Math.max(0, Math.min(1, t)); r
  *   where TOTL's seat keeps her body (her hips `hipsBack` 0.08 m behind it: humanCharacter.ts SIT).
  */
 export const SIT = { seconds: 2.6, rootBack: SEAT_BACK - 0.08 } as const;
+/** v0.3.112 a seated hand this far from her hip joint to her knee (0.62 was mid-thigh: her hands now rest two-thirds of the way
+ *  to her knees, her fingers relaxed over the thigh, as people sit) */
+const SEAT_ON_THIGH = 0.66;
 /** The tops of the seats she sits on, metres (homesteadScene.ts CHAIR_TOP, CUSHION_TOP; homeBlocks.ts SEAT_TOP, MATTRESS_TOP). */
 const SEAT_TOPS: Readonly<Record<string, number>> = {
   toilet: SEAT_TOP, diningChair: 0.465, deskChair: 0.465, chair: 0.465, sofa: 0.48, armchair: 0.48, bed: MATTRESS_TOP,
@@ -313,9 +316,9 @@ export class HomeBody {
     const hl = body.bone('upperLeg_L'), kl = body.bone('lowerLeg_L'), hr = body.bone('upperLeg_R'), kr = body.bone('lowerLeg_R');
     if (hl && kl && hr && kr) {
       const a = hl.getWorldPosition(new THREE.Vector3()), b = kl.getWorldPosition(new THREE.Vector3());
-      this.thighL.copy(a).lerp(b, 0.62); this.thighL.y += 0.075 * U;
+      this.thighL.copy(a).lerp(b, SEAT_ON_THIGH); this.thighL.y += 0.075 * U;
       a.copy(hr.getWorldPosition(a)); b.copy(kr.getWorldPosition(b));
-      this.thighR.copy(a).lerp(b, 0.62); this.thighR.y += 0.075 * U;
+      this.thighR.copy(a).lerp(b, SEAT_ON_THIGH); this.thighR.y += 0.075 * U;
       // (TOTL's seat moves her hands before this moves her back: told where they will be before she is moved)
       if (sitW > 0 && lieW <= 0) {
         const back = SIT.rootBack * sitW * U, bx = Math.sin(this.sitYaw) * back, bz = Math.cos(this.sitYaw) * back;

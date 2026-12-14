@@ -2172,7 +2172,8 @@ export class HumanCharacter {
       // v0.3.112 SKIN TO SKIN (Joshua: "hands for the male model are passing through the skin... do the same skin to skin
       //   measurements"): the point given is a guess at her thigh's top (the bone's line, a fixed 7.5 cm up: tuned on
       //   Aurora; John's thighs are thicker); her palm is laid on the thigh's skin itself as posed, SEAT_HAND.gap off it
-      // (her fingers laid out along her thigh, as a hand resting on a leg: the clip's loose curl pointed them down into it)
+      // (her fingers in the clip's own relaxed curl, flatten 0: straightening them tore the webbing between them; the hand
+      //   is lifted instead (fingersIn) so the curled fingertips rest on the thigh)
       this.flattenFingers(side, SEAT_HAND.flatten);
       const skin = this.thighSkin(point);
       if (skin) {
@@ -2660,7 +2661,7 @@ const TOUCH_THUMB_LIFT = (18 * Math.PI) / 180;
 const PALM_SKIN = 0.013;
 /** v0.3.112 GAME TUNING (m): a seated palm this far off her thigh's skin; a fingertip at least this far (its joint's
  *  middle: about half a fingertip's thickness) */
-const SEAT_HAND = { gap: 0.005, fingerGap: 0.008, flatten: 0.9, curlDeg: 6 } as const;
+const SEAT_HAND = { gap: 0.005, fingerGap: 0.008, flatten: 0, curlDeg: 14 } as const;   // (flatten 0..1: toward laid flat; 0 keeps the clip's curl)
 /** v0.3.92 GAME TUNING (m): sitting: her hip joints this far over the seat's top, her feet this far in front of her hips and this far apart */
 const SIT = {
   hipOverSeat: 0.1, feetAhead: 0.42, feetApart: 0.26,

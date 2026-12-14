@@ -1,6 +1,6 @@
 {
  "id": "mary",
- "madeAt": "2026-12-13T02:29:56.645Z",
+ "madeAt": "2026-12-14T20:14:35.643Z",
  "from": {
   "game": "Galaxy Defenders: Motherlands",
   "version": "0.2.204",
@@ -26,7 +26,7 @@
   "navel": 100
  },
  "textures": {
-  "size": 1024,
+  "size": 2048,
   "colour": "mary-colour.jpg (inside the GLB)",
   "normal": "inside the GLB",
   "roughnessMetal": "inside the GLB (green roughness, blue metal)",
@@ -1619,11 +1619,11 @@
   "letters": "#e4e8ee",
   "triangles": 530
  },
- "seconds": 112.1,
+ "seconds": 144.6,
  "files": {
-  "mary.glb": 2978756,
-  "mary-palette-mask.png": 114976,
-  "mary-live.glb": 5775316
+  "mary.glb": 3918236,
+  "mary-palette-mask.png": 272383,
+  "mary-live.glb": 6714796
  },
- "unpackedGlbBytes": 39144028
+ "unpackedGlbBytes": 40083396
 }
