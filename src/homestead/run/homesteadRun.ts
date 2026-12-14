@@ -84,6 +84,8 @@ const NECK = { side: 90 * Math.PI / 180, upDeg: 55, downDeg: 75 } as const;
  * head tips up or down to it over ACTION_PITCH_SECONDS.
  */
 const ASKED_LOOK_NEAR = 1.8, ASKED_VIEW_SECONDS = 0.35;
+/** metres: nearer than this to the middle of what they work at, the head does not look at it (it is under their feet) */
+const LOOK_AT_LEAST = 0.5;
 const FIRST_PERSON_WALK_PITCH = -0.14, FIRST_PERSON_BUSY_PITCH_MOST = 1.4, ACTION_PITCH_SECONDS = 0.3;
 /** GDM main.ts: where on each kind of thing they look, metres over the floor (the fridge's handle, the sink's basin...) */
 const THING_LOOK_HEIGHT: Record<string, number> = {
@@ -534,6 +536,10 @@ export class HomesteadRun {
     }
     if (mb.lookYaw !== null) return { yaw: mb.lookYaw, hold: mb.holdYaw, atOn: !!thing && !SEATS.has(thing.type) };
     if (!thing || SEATS.has(thing.type) || toThing === null) return { yaw: mb.holdYaw ?? p.body.facing(), hold: mb.holdYaw, atOn: false };
+    // STANDING ON IT (an exercise mat: the spot is where they stand to work): the way to its middle is a few centimetres'
+    // worth of nothing, and pointed their head to one side for the whole 15 to 30 minutes of the work (v0.3.116, Joshua:
+    // "why is her head stuck to the side?"). Ahead, then, like a seat.
+    if (place && Math.hypot(place.x - m.x, place.z - m.z) < LOOK_AT_LEAST) return { yaw: mb.holdYaw ?? p.body.facing(), hold: mb.holdYaw, atOn: false };
     return { yaw: toThing, hold: mb.holdYaw, atOn: true };
   }
 

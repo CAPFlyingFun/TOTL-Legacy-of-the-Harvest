@@ -120,12 +120,17 @@ export class StrategyCamera {
     this.focus.y += (input.moveX * rz + input.moveY * fz) * pan;
     // PINCHED: the height, as a share of itself (each pinch the same feel near and far)
     this.height = THREE.MathUtils.clamp(this.height * Math.exp(input.pinch * this.cfg.zoomStep), this.cfg.lowest, this.cfg.highest);
+    // (TILTING ORBITS: the camera keeps its distance from the spot it looks at and swings round it -- its height is
+    //  distance x sin(tilt), how far back it stands distance x cos(tilt). Kept at a fixed height, a lower tilt flew it
+    //  away along the ground: 9 m up at 45 degrees stood 9 m back, at 10 degrees 51 m back -- "zooming backwards".)
+    const orbit = this.height / Math.sin(this.tilt);
     // THE CAMERA STICK: turns round, tilts
     this.heading -= input.lookX * Math.abs(input.lookX) * this.cfg.turnSpeed * dt;
     this.tilt = THREE.MathUtils.clamp(this.tilt - input.lookY * Math.abs(input.lookY) * this.cfg.tiltSpeed * dt, this.cfg.tiltLeast, this.cfg.tiltMost);
     // v0.3.113 TURNED AND TILTED BY TOUCH (one finger, or two twisted)
     if (input.turn) this.heading += input.turn;
     if (input.tiltBy) this.tilt = THREE.MathUtils.clamp(this.tilt + input.tiltBy, this.cfg.tiltLeast, this.cfg.tiltMost);
+    this.height = THREE.MathUtils.clamp(orbit * Math.sin(this.tilt), this.cfg.lowest, this.cfg.highest);
     // (kept over the map)
     const far = Math.hypot(this.focus.x, this.focus.y);
     if (far > this.cfg.reach) this.focus.multiplyScalar(this.cfg.reach / far);
