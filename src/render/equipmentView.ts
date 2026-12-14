@@ -14,6 +14,7 @@ import { visual } from '../ui/visualSettings';
 import { headOutline, baseOutline } from '../sim/hitShapes';
 import { cardFacing } from '../sim/reloadTables';
 import { buildReloadTable, tableSize } from './reloadTableModel';
+import { release } from './release';
 
 const T = () => CONFIG.grid.tile;
 
@@ -165,6 +166,7 @@ export class EquipmentView {
       for (const x of [box.min.x, box.max.x]) for (const z of [box.min.z, box.max.z]) r = Math.max(r, Math.hypot(x, z));
       b = { r, top: box.max.y };
       BOUNDS.set(key, b);
+      release(g);   // (v0.3.104 only measured: its own materials let go)
     }
     return b;
   }
@@ -277,7 +279,7 @@ export class EquipmentView {
     }
     if (!this.selUid || !alive.has(this.selUid)) this.sel.visible = false;
     this.drawOutlines(list);
-    for (const [uid, s] of this.shown) if (!alive.has(uid)) { this.group.remove(s.obj); s.flashMat.dispose(); this.shown.delete(uid); }
+    for (const [uid, s] of this.shown) if (!alive.has(uid)) { this.group.remove(s.obj); s.flashMat.dispose(); release(s.obj); this.shown.delete(uid); }
     // shutdown effects
     for (let i = this.fx.length - 1; i >= 0; i--) {
       const f = this.fx[i]; f.t += dt;
@@ -286,7 +288,7 @@ export class EquipmentView {
       f.obj.scale.setScalar(Math.max(0.01, 1 - 0.7 * k));
       f.ring.scale.setScalar(f.ring.scale.x * (1 + dt * 2.2));
       f.mat.opacity = 0.9 * (1 - k);
-      if (k >= 1) { this.group.remove(f.obj, f.ring); f.mat.dispose(); this.fx.splice(i, 1); }
+      if (k >= 1) { this.group.remove(f.obj, f.ring); f.mat.dispose(); release(f.obj); this.fx.splice(i, 1); }
     }
   }
 
@@ -318,9 +320,9 @@ export class EquipmentView {
   }
 
   clear(): void {
-    for (const s of this.shown.values()) { this.group.remove(s.obj); s.flashMat.dispose(); }
+    for (const s of this.shown.values()) { this.group.remove(s.obj); s.flashMat.dispose(); release(s.obj); }
     this.shown.clear();
-    for (const f of this.fx) { this.group.remove(f.obj, f.ring); f.mat.dispose(); }
+    for (const f of this.fx) { this.group.remove(f.obj, f.ring); f.mat.dispose(); release(f.obj); }
     this.fx.length = 0;
     this.selUid = 0; this.sel.visible = false;
     this.setGhost(null);

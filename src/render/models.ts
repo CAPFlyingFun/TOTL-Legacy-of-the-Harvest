@@ -14,7 +14,8 @@
    ===================================================================== */
 import * as THREE from 'three';
 import { ZF } from './construct';
-import { buildTower } from './towerModel';
+import { buildTower, isTowerShared } from './towerModel';
+import { own, ownAllBut } from './release';
 import { TOWER_LOCAL } from '../sim/tower';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { CONFIG, TEAM, type TeamId } from '../sim/config';
@@ -158,12 +159,12 @@ export class ModelLibrary {
     if (kind === 'buzz-saw') {
       const m = new THREE.Mesh(new THREE.CylinderGeometry(20, 20, 10, 16), mat);
       m.position.y = 6;
-      return m;
+      return own(m, m.geometry, mat);
     }
     const h = MODEL_SIZE[kind].height!;
     const m = new THREE.Mesh(new THREE.CapsuleGeometry(h * 0.22, h * 0.5, 4, 10), mat);
     m.position.y = h / 2;
-    return m;
+    return own(m, m.geometry, mat);   // (v0.3.104 let go with its match)
   }
 
   /** Procedural 6 x 6 base: plinth + approved base art on top + corner pylons. */
@@ -247,6 +248,9 @@ export class ModelLibrary {
     const tower = buildTower({ team, roofTop: BASE_ROOF_Y + BASE_ROOF_T, badge: badgeMat, merge });
     tower.rotation.y = mir > 0 ? 0 : Math.PI;
     g.add(tower);
+    // v0.3.104 everything this HQ made for itself is its own, let go with it (render/release.ts): its canopy's and
+    //   tower's geometries and materials; the tower's shared parts and the base art's texture are kept
+    ownAllBut(g, isTowerShared);
     return g;
   }
 }

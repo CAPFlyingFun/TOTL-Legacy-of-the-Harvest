@@ -420,6 +420,22 @@ export class Game {
       reward: { coins, outcome, prize, note, wallet: this.progress.state.coins } });
     showBattleDetails(this.match!, r);   // v0.3.31: expandable detailed statistics
     shell().emit('engine-match-end', r);
+    // v0.3.104 ITS 3D LET GO as it ends (the results screen draws none of it): its characters (the live body handed back
+    //   to run in the background, the library's files kept), its HQs, tables and bars -- after this frame, which still
+    //   draws it once
+    requestAnimationFrame(() => this.releaseEnded(m));
+  }
+
+  /**
+   * v0.3.104 A FINISHED MATCH'S DRAWN WORLD GIVEN BACK (measured: +34 geometries on the graphics chip every Test Battle,
+   * the ended match's four characters kept until the next one began): the battlefield emptied (render/release.ts),
+   * its breathing sounds stopped. The match itself stays for its results.
+   */
+  private releaseEnded(m: Match): void {
+    if (this.match !== m || m.phase !== 'ended' || shell().currentScreen() === 'battle') return;
+    this.field.setMatch(null);
+    for (const b of this.breaths.values()) b.dispose();
+    this.breaths.clear();
   }
 
   /**
@@ -539,6 +555,8 @@ export class Game {
   abandon(keep = true): void {
     if (keep) this.saveNow();
     this.placement.cancel(); this.equipPanel.close(); this.match = null; this.field.setMatch(null); this.progress.inCompetition = false;
+    for (const b of this.breaths.values()) b.dispose();   // (v0.3.104 its breathing let go with it)
+    this.breaths.clear();
   }
   zoomIn(): void { this.field.rig.zoomCenter(CONFIG.camera.buttonStep); }
   zoomOut(): void { this.field.rig.zoomCenter(1 / CONFIG.camera.buttonStep); }

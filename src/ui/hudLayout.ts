@@ -284,11 +284,35 @@ export function sanitizeShare(raw: unknown, base: HudShare | null = null): HudSh
   return out;
 }
 
-/** The parsed form of pasted text: the layout, or why it was refused. */
-export function parseShare(text: string): { ok: true; share: HudShare } | { ok: false; error: string } {
+/** v0.3.104 which scenes' orientations a file carries (an older file: the arena's only). */
+export type HudIncluded = Record<HudScene, HudOrientation[]>;
+export const ALL_INCLUDED: Readonly<HudIncluded> = Object.freeze({ arena: [...ORIENTATIONS], homestead: [...ORIENTATIONS] });
+/** v0.3.104 the layouts a raw file names (any object under a scene's "portrait" / "landscape"). */
+export function includedOf(raw: unknown): HudIncluded {
+  const r = isObj(raw) ? raw : {}, home = isObj(r.homestead) ? r.homestead : {};
+  return { arena: ORIENTATIONS.filter((o) => isObj(r[o])), homestead: ORIENTATIONS.filter((o) => isObj(home[o])) };
+}
+
+/**
+ * v0.3.104 every layout AS THIS DEVICE SHOWS IT NOW (what it saved, laid over the built-in defaults): what an import
+ * fills from (the owner, 2026-12-13: "importing an older HUD export should preserve any layouts that aren't included in
+ * that file rather than resetting them").
+ */
+export function currentShare(): HudShare {
+  const arena = effectivePair('arena');
+  return { format: HUD_SHARE_FORMAT, version: HUD_SHARE_VERSION, portrait: arena.portrait, landscape: arena.landscape, homestead: effectivePair('homestead') };
+}
+
+/**
+ * The parsed form of pasted text: the layout, or why it was refused. v0.3.104: what the file leaves out comes from what
+ * this device shows now (`currentShare`: its saved layouts, falling back to the defaults), not the defaults alone -- a
+ * control missing from an orientation the file has, and the whole of each orientation or scene it does not have (a
+ * version-1 or -2 file has the arena's only). `included` says which it had: `saveShare` saves only those.
+ */
+export function parseShare(text: string): { ok: true; share: HudShare; included: HudIncluded } | { ok: false; error: string } {
   let raw: unknown;
   try { raw = JSON.parse(text); } catch { return { ok: false, error: 'That is not valid JSON. Paste the whole text from Export, from { to }.' }; }
-  try { return { ok: true, share: sanitizeShare(raw, defaultShare()) }; } catch (e) { return { ok: false, error: (e as Error).message }; }
+  try { return { ok: true, share: sanitizeShare(raw, currentShare()), included: includedOf(raw) }; } catch (e) { return { ok: false, error: (e as Error).message }; }
 }
 
 let defaultsCache: HudShare | null = null;
@@ -416,12 +440,18 @@ export function shareText(share: HudShare): string {
   return JSON.stringify(share, (_k, v) => typeof v === 'number' ? Math.round(v * 10000) / 10000 : v, 2);
 }
 
-/** Save an imported layout as this device's: both orientations, (v0.3.103) of both scenes. */
-export function saveShare(share: HudShare): void {
+/**
+ * Save an imported layout as this device's: (v0.3.104) the orientations of each scene the file had (`included`, from
+ * `parseShare`; left out: all four). Every other layout is kept exactly as this device has it, saved or default.
+ */
+export function saveShare(share: HudShare, included: Readonly<HudIncluded> = ALL_INCLUDED): void {
   for (const scene of SCENES) {
-    const pair = pairOf(share, scene), s = readStore(scene);
-    s.portrait = pair.portrait.controls; s.landscape = pair.landscape.controls;
-    s.vitals = { portrait: pair.portrait.vitals, landscape: pair.landscape.vitals };
+    const pair = pairOf(share, scene), want = included[scene];
+    if (!want.length) continue;
+    const s = readStore(scene);
+    const vitals = { ...(s.vitals ?? {}) };
+    for (const o of want) { s[o] = pair[o].controls; vitals[o] = pair[o].vitals; }
+    s.vitals = vitals;
     writeStore(s, scene);
   }
 }

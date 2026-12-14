@@ -32,6 +32,7 @@ import { PreBattleStage, type PreDesign } from './preBattle';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { OverlaySprites } from './overlaySprites';
 import { ReloadTablesView } from './reloadTablesView';
+import { own, release } from './release';
 import { sound } from '../audio/sound';
 import { hearMatch, distanceLevel } from '../audio/matchSounds';
 import { routineStep } from '../sim/reloadTables';
@@ -305,6 +306,10 @@ export class Battlefield {
   setMatch(match: Match | null): void {
     this.match = match;
     this.territory.setGrid(match ? match.grid : null);
+    // v0.3.104 the last match's own 3D given back to the graphics chip (render/release.ts): its HQs, the competitors'
+    //   HP bars (the dev showcase's models are the library's, kept)
+    for (const o of this.matchLayer.children) if (o !== this.showcase) release(o);
+    for (const o of this.others) release(o.bar);
     this.matchLayer.clear();
     this.commander = null;
     this.others = [];
@@ -362,6 +367,7 @@ export class Battlefield {
     fill.position.set(-20, 0, 0.1);
     back.renderOrder = 20; fill.renderOrder = 21;
     g.add(back, fill);
+    own(g, back.geometry, back.material as THREE.Material, fillGeo, fill.material as THREE.Material);   // (v0.3.104 let go with its match)
     return { group: g, fill };
   }
 

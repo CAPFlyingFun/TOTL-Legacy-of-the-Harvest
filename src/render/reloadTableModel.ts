@@ -21,6 +21,7 @@ import * as THREE from 'three';
 import { decal as zDecal, ZF } from './construct';
 import { CONFIG, TEAM, type TeamId } from '../sim/config';
 import { UNITS_PER_METRE } from '../characters/humanMath';
+import { own } from './release';
 import { routineStep } from '../sim/reloadTables';
 
 const U = UNITS_PER_METRE;
@@ -90,7 +91,10 @@ export function buildReloadTable(team: TeamId, w: number, d: number, ghost?: THR
     const x = (side === 'drain' ? -1 : 1) * L.holderSide * U, hz = L.holderIn * U, hw = L.holderW * U, hh = L.holderH * U, hd = L.holderD * U;
     box(BODY, hw, hh, hd, x, top + hh / 2, hz);
     box(side === 'drain' ? DRAIN_WELL : m.well, hw * 0.55, 0.3, hd * 0.5, x, top + hh + 0.12, hz, `${side}Well`);
-    const glow = new THREE.Mesh(RING, pick(zDecal(new THREE.MeshBasicMaterial({ color: side === 'drain' ? 0xb8c4cc : teamColor(team), transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending }), 2)));
+    // (v0.3.104 each table's glow has its own material, let go with the table: render/release.ts; a ghost wears the ghost's)
+    const glowMat = ghost ? null : zDecal(new THREE.MeshBasicMaterial({ color: side === 'drain' ? 0xb8c4cc : teamColor(team), transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending }), 2);
+    const glow = new THREE.Mesh(RING, ghost ?? glowMat!);
+    own(g, glowMat);
     // (v0.3.91 construct.ts: clear of the well's top, and a decal)
     glow.scale.setScalar(hw * 0.75); glow.position.set(x, top + hh + 0.27 + ZF.gap(ZF.SMALL), hz); glow.name = `${side}Glow`; g.add(glow);
     // the tank behind it: glass, and the paint inside (its height = how full)

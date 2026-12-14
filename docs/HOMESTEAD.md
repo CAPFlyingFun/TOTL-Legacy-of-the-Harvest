@@ -139,6 +139,14 @@ visit), and the Test Battle after visits. Draws / triangles: living room 101 / 4
 - **Checked**: tall Nathan (+10 cm) sitting at a dining chair and lying on a bed; first-person camera exactly at his eyes
   (arena and Homestead); the same look in the arena, the Homestead and on all three models (screenshots of v0.3.103).
 
+- **v0.3.104**: Jerry's own default hair (as made): the crew cut in black, shipped with John's files as Nathan's side part
+  is. FIRST PERSON as GDM places it (fastHeroine.ts: the middle of the eyeballs, on the skull, the builder's head joint's
+  parent -- TOTL's `neck2`, not `head`, which is GDM's crown), read off each body's own irises after its build
+  (`humanCharacter.ts measureEyes`, the face masks' iris patches `EYE_UV`): Mary 11.7 cm under the top of her head (GDM
+  11.8), John 11.1, at every height and width; v0.3.103 had it 3 cm under the crown. First person hides what the skull
+  carries too. A match's own 3D (its HQs, tables' glows, bars, its characters) is let go as it ends
+  (`render/release.ts`, `game.ts releaseEnded`). An HUD import keeps every layout the file does not carry.
+
 **Left**: the braid's face-lock easing and GDM's strand shader (hairStrands.ts) are not ported (the builder's own look is
 worn). After any re-export of the models, the face and skin masks must be made again (they are tied to the texture
 layout), and the hair pairing re-checked (`hairShown.spreadMm` about 0 as made).

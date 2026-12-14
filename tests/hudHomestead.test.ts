@@ -96,7 +96,7 @@ describe('v0.3.103 Export / Import version 3: all four layouts', () => {
     return { format: 'totl-hud', version: 2, app: '0.3.101', portrait: d.portrait, landscape: d.landscape };
   };
 
-  it('a version-2 export still imports: its arena as it was, the Homestead from the defaults', () => {
+  it('a version-2 export still imports: its arena as it was, the Homestead from the defaults (nothing saved here)', () => {
     const file = v2();
     const r = parseShare(JSON.stringify(file));
     expect(r.ok).toBe(true);
@@ -105,12 +105,70 @@ describe('v0.3.103 Export / Import version 3: all four layouts', () => {
     expect(r.share.portrait).toEqual(file.portrait);
     expect(r.share.landscape).toEqual(file.landscape);
     expect(r.share.homestead).toEqual(defaultShare().homestead);
-    // saved over a Homestead layout of this device: the Homestead goes back to its defaults (an import replaces everything)
-    saveLayouts({ portrait: { swap: { x: 0.5, y: 0.5, scale: 1, opacity: 1 } } }, 'homestead');
-    saveShare(r.share);
+    expect(r.included).toEqual({ arena: ['portrait', 'landscape'], homestead: [] });
+  });
+
+  it('v0.3.104 a version-2 export keeps this device\'s saved Homestead layouts (an import no longer resets what it does not carry)', () => {
+    const mine = { x: 0.5, y: 0.5, scale: 1, opacity: 1 };
+    saveLayouts({ portrait: { swap: mine } }, 'homestead');
+    saveVitalsOptions('landscape', { style: 'gauges', shown: 'all', units: 'metric', hidden: ['heart'] }, 'homestead');
+    const before = effectivePair('homestead'), storedBefore = store.get(HOME_KEY);
+    const file = v2();
+    const r = parseShare(JSON.stringify(file));
+    expect(r.ok).toBe(true);
+    if (!r.ok) return;
+    expect(r.share.homestead).toEqual(before);
+    saveShare(r.share, r.included);
     expect(effectiveSet('portrait').controls.fire).toEqual({ x: 0.7, y: 0.6, scale: 1.3, opacity: 0.8 });
     expect(effectiveSet('landscape').vitals).toEqual(file.landscape.vitals);
-    expect(effectivePair('homestead')).toEqual(defaultShare().homestead);
+    expect(effectivePair('homestead')).toEqual(before);
+    expect(effectiveSet('portrait', 'homestead').controls.swap).toEqual(mine);
+    expect(store.get(HOME_KEY)).toBe(storedBefore);   // (not even rewritten)
+  });
+
+  it('v0.3.104 a file with one orientation keeps the other as saved, and fills its missing controls from what is saved', () => {
+    // saved here: an arena portrait and landscape, the Homestead's landscape
+    const p = effectiveSet('portrait'), l = effectiveSet('landscape');
+    p.controls.joystick = { x: 0.3, y: 0.7, scale: 1.2, opacity: 0.9 }; p.controls.fire = { x: 0.8, y: 0.8, scale: 1.1, opacity: 1 };
+    l.controls.joystick = { x: 0.15, y: 0.75, scale: 1, opacity: 0.6 };
+    saveLayouts({ portrait: p.controls, landscape: l.controls });
+    const home = customHome();
+    saveLayouts({ landscape: home.landscape.controls }, 'homestead');
+    saveVitalsOptions('landscape', home.landscape.vitals, 'homestead');
+    // a version-1 file with only the arena's portrait, and only its joystick in it
+    const r = parseShare(JSON.stringify({ format: 'totl-hud', version: 1, portrait: { controls: { joystick: { x: 0.2, y: 0.9, scale: 1.3, opacity: 1 } } } }));
+    expect(r.ok).toBe(true);
+    if (!r.ok) return;
+    expect(r.included).toEqual({ arena: ['portrait'], homestead: [] });
+    // its portrait: the file's joystick, the rest as saved here (fire), then the defaults (everything else)
+    expect(r.share.portrait.controls.joystick).toEqual({ x: 0.2, y: 0.9, scale: 1.3, opacity: 1 });
+    expect(r.share.portrait.controls.fire).toEqual({ x: 0.8, y: 0.8, scale: 1.1, opacity: 1 });
+    expect(r.share.portrait.controls.tower).toEqual(defaultSet('portrait').controls.tower);
+    saveShare(r.share, r.included);
+    expect(effectiveSet('portrait').controls.joystick).toEqual({ x: 0.2, y: 0.9, scale: 1.3, opacity: 1 });
+    expect(effectiveSet('portrait').controls.fire).toEqual({ x: 0.8, y: 0.8, scale: 1.1, opacity: 1 });
+    expect(effectiveSet('landscape')).toEqual(l);
+    expect(effectiveSet('landscape', 'homestead')).toEqual(home.landscape);
+    expect(loadLayouts('homestead').portrait).toBeUndefined();   // (still following the defaults)
+  });
+
+  it('v0.3.104 a version-3 file with only the Homestead\'s portrait keeps the arena and the Homestead\'s landscape as saved', () => {
+    const arena = effectiveSet('landscape');
+    arena.controls.joystick = { x: 0.33, y: 0.66, scale: 1, opacity: 0.5 };
+    saveLayouts({ landscape: arena.controls });
+    const home = customHome();
+    saveLayouts({ landscape: home.landscape.controls }, 'homestead');
+    const r = parseShare(JSON.stringify({ format: 'totl-hud', version: 3, homestead: { portrait: { controls: { swap: { x: 0.4, y: 0.4, scale: 1, opacity: 1 } } } } }));
+    expect(r.ok).toBe(true);
+    if (!r.ok) return;
+    expect(r.included).toEqual({ arena: [], homestead: ['portrait'] });
+    saveShare(r.share, r.included);
+    expect(effectiveSet('landscape')).toEqual(arena);
+    expect(loadLayouts().portrait).toBeUndefined();
+    expect(effectiveSet('landscape', 'homestead').controls).toEqual(home.landscape.controls);
+    const hp = effectiveSet('portrait', 'homestead');
+    expect(hp.controls.swap).toEqual({ x: 0.4, y: 0.4, scale: 1, opacity: 1 });
+    expect(hp.controls.move).toEqual(defaultSet('portrait', 'homestead').controls.move);
   });
 
   it('a version-1 export too (the Homestead from the defaults)', () => {

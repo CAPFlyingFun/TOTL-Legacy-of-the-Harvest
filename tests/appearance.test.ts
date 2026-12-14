@@ -44,7 +44,9 @@ describe('the appearance record (appearance.extra, GDM form)', () => {
   it('⭐, 🎲 and ↺: Nathan with hair by default, Aurora her own wavy low ponytail', () => {
     expect(madeLook('sterling-nathan').hair).toEqual({ style: 'side-part', colour: 'dark-brown' });
     expect(madeLook('sterling-aurora').hair.style).toBe('own');
-    expect(madeLook('gray-jerry')).toEqual(APPEARANCE_OWN);
+    // (v0.3.104 Jerry has his own default too: a black crew cut, v0104.test.ts; Sue is as made)
+    expect(madeLook('gray-jerry')).toEqual({ ...APPEARANCE_OWN, hair: { style: 'crew', colour: 'black' }, brows: 'hair' });
+    expect(madeLook('gray-sue')).toEqual(APPEARANCE_OWN);
     expect(starLook('sterling-aurora').hair.style).toBe('own');
     expect(starLook('sterling-nathan').hair.style).toBe('side-part');
     let seed = 1; const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);

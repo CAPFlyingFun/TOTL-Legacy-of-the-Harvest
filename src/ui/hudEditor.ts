@@ -427,12 +427,14 @@ export class HudEditor {
     if (!ta) return;
     const r = parseShare(ta.value.trim());
     if (!r.ok) { this.shareMsg(r.error, 'error'); return; }
-    saveShare(r.share);
+    saveShare(r.share, r.included);
+    // (v0.3.104 what the file did not have is kept as saved; this scene's draft of an orientation the file left out stays)
     const pair = pairOf(r.share, this.scene);
-    this.drafts = { portrait: pair.portrait, landscape: pair.landscape };
-    this.changed = {};   // (saved already: Cancel keeps it, Save saves the same)
+    for (const o of r.included[this.scene]) { this.drafts[o] = pair[o]; delete this.changed[o]; }
     this.useOrientation();
-    this.shareMsg('Imported and saved: the arena and the Homestead, portrait and landscape.', 'ok');
+    const said = (scene: 'arena' | 'homestead', name: string) => r.included[scene].length ? `${name} (${r.included[scene].join(' and ')})` : '';
+    const parts = [said('arena', 'the arena'), said('homestead', 'the Homestead')].filter(Boolean);
+    this.shareMsg(`Imported and saved: ${parts.join(', ')}. Everything else kept as it was.`, 'ok');
     setTimeout(() => this.closeShare(), 900);
   }
 

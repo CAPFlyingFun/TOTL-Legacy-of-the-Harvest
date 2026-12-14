@@ -44,6 +44,11 @@ const teamGlow = (team: TeamId) => {
   return m;
 };
 
+/** v0.3.104 what every tower shares (kept when a match's tower is let go: render/release.ts) */
+export function isTowerShared(x: object): boolean {
+  return x === BOX || x === CYL || x === METAL || x === DARK || x === FLOOR || x === SEAT || x === GLASS || x === SCREEN || [...glowOf.values()].includes(x as THREE.MeshBasicMaterial);
+}
+
 /** a box from (x0, y0, z0) to (x1, y1, z1) */
 function box(g: THREE.Object3D, mat: THREE.Material, x0: number, x1: number, y0: number, y1: number, z0: number, z1: number, name = ''): THREE.Mesh {
   const b = new THREE.Mesh(BOX, mat);

@@ -7,6 +7,7 @@
    the team's colour (orange / lettuce green), spinning and bobbing, and a
    trail of glowing arrows on the floor leading there.
    ===================================================================== */
+import { release } from './release';
 import * as THREE from 'three';
 import { OBJLoader } from 'three/examples/jsm/loaders/OBJLoader.js';
 import { TEAM, type TeamId } from '../sim/config';
@@ -55,7 +56,7 @@ export class ReloadTablesView {
 
   /** Build the fixed tables of this match (once per match). */
   setMatch(m: Match | null): void {
-    for (const g of this.fixed.values()) this.group.remove(g);
+    for (const g of this.fixed.values()) { this.group.remove(g); release(g); }   // (v0.3.104 its glows' materials)
     this.fixed.clear();
     if (!m) return;
     for (const t of m.tables) {

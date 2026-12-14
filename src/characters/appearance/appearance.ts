@@ -141,12 +141,20 @@ export const STERLING_DEFAULTS: Readonly<Record<'aurora' | 'nathan', Appearance>
 
 /** Nathan's hair by default (TOTL_DEFAULTS' side part, dark brown), the rest as made. */
 const NATHAN_MADE: Appearance = Object.freeze({ ...APPEARANCE_OWN, hair: Object.freeze({ style: 'side-part', colour: 'dark-brown' }), brows: BROWS_FROM_HAIR });
+/**
+ * v0.3.104 JERRY'S HAIR BY DEFAULT (the owner, 2026-12-13: "Give Jerry a different default hairstyle from Nathan,
+ * perhaps a dark crew cut"): the builder's crew cut (GDM JOHN_HAIR_STYLES 'crew', the shortest of his six bar the
+ * buzz), in the kit's black (#1c1b1d), so the two men never read alike across a field; brows follow it, as Nathan's do.
+ * Its files ship with John's, as Nathan's side part does (vite.config.ts): Jerry plays in every 2v2 and in a 1v1 with
+ * Nathan.
+ */
+const JERRY_MADE: Appearance = Object.freeze({ ...APPEARANCE_OWN, hair: Object.freeze({ style: 'crew', colour: 'black' }), brows: BROWS_FROM_HAIR });
 
-/** A character AS MADE (no record kept): every part its own, Nathan with his side part. */
+/** A character AS MADE (no record kept): every part its own, Nathan with his side part, Jerry with his crew cut. */
 export function madeLook(id: CharacterId | string | undefined): Appearance {
-  return id === 'sterling-nathan' ? NATHAN_MADE : APPEARANCE_OWN;
+  return id === 'sterling-nathan' ? NATHAN_MADE : id === 'gray-jerry' ? JERRY_MADE : APPEARANCE_OWN;
 }
-/** ⭐ for a character: the Sterlings' TOTL defaults; the Grays have none (as made). */
+/** ⭐ for a character: the Sterlings' TOTL defaults; the Grays have none (as made: Jerry's crew cut). */
 export function starLook(id: CharacterId | string | undefined): Appearance {
   return id === 'sterling-nathan' ? STERLING_DEFAULTS.nathan : id === 'sterling-aurora' ? STERLING_DEFAULTS.aurora : madeLook(id);
 }

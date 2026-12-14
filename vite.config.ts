@@ -72,8 +72,9 @@ function deviceFilesList(): Plugin {
         files.push({ path: `assets/characters/${name}`, rev, bytes: CHARACTER_FILES.size[name], group: groupOf(name) });
       for (const [name, rev] of Object.entries(CCBS_FILES.rev))
         // (v0.3.103 the hairstyles' files: no match waits for them, each fetched and kept when first worn -- but Nathan's own
-        //  side part, worn by default, comes with John's files)
-        files.push({ path: `ccbs/${name}`, rev, bytes: CCBS_FILES.size[name], group: name.startsWith('models/hair/male/side-part') ? 'john' : name.startsWith('models/hair/') ? 'hair' : 'live' });
+        //  side part, worn by default, comes with John's files; v0.3.104: so does Jerry's crew cut, worn by default in every
+        //  2v2 and every 1v1 Nathan plays)
+        files.push({ path: `ccbs/${name}`, rev, bytes: CCBS_FILES.size[name], group: /^models\/hair\/male\/(side-part|crew)(-light)?\.glb$/.test(name) ? 'john' : name.startsWith('models/hair/') ? 'hair' : 'live' });
       for (const [name, out] of Object.entries(bundle)) {
         if (!LIVE_CODE.test(name)) continue;
         const body = out.type === 'chunk' ? out.code : out.source;

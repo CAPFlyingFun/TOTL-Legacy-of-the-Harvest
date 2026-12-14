@@ -435,8 +435,17 @@ export class HumanCharacter {
    * HEAD_DOWN_MOST down and HEAD_UP_MOST up -- and the camera sits at her eyes on her skull (`eyeWorld`).
    */
   lookDownDeg = 0;
-  /** her eyes' middle in her head bone's own frame (measured at rest: EYE_AHEAD in front of the base of her skull, EYE_ABOVE over it) */
+  /**
+   * v0.3.104 her eyes' middle in her SKULL's own frame (GDM fastHeroine.ts `skullFrame`: the bone that carries her skull,
+   * face and hair, the builder's head joint's parent: TOTL's `neck2`), measured on THIS body after its build
+   * (`measureEyes`). Was (v0.3.97) EYE_AHEAD / EYE_ABOVE from TOTL's `head` bone, which is GDM's crown joint, not the
+   * base of the skull: the camera stood 8.5 cm over her eyes, 3 cm under the top of her head.
+   */
   private readonly eyeLocal = new THREE.Vector3();
+  /** the bone her eyes ride on (the skull; `head` on a body with no `neck2`) */
+  private eyeBone: THREE.Bone | null = null;
+  /** v0.3.104 how her eyes were measured (tests, readouts): from her irises, or GDM's numbers from her skull's base */
+  eyeMeasured: { readonly from: 'irises' | 'skull'; readonly belowCrownCm: number; readonly crownM: number; readonly eyeM: number } | null = null;
   /** her head's own forward and up in its bone's frame (she faces +Z, up +Y, at rest) */
   private readonly headF = new THREE.Vector3(0, 0, 1);
   private readonly headU = new THREE.Vector3(0, 1, 0);
@@ -444,10 +453,66 @@ export class HumanCharacter {
   private headRel: THREE.Quaternion | null = null;
   /** v0.3.97 her eyes (world, room units) where her head has them now: the first-person camera's place (GDM `eyeView`) */
   eyeWorld(out: THREE.Vector3): THREE.Vector3 | null {
-    const h = this.bones.get('head');
+    const h = this.eyeBone;
     if (!h) return null;
     this.root.updateMatrixWorld(true);
     return h.localToWorld(out.copy(this.eyeLocal));
+  }
+  /**
+   * v0.3.104 GDM'S FIRST-PERSON EYE, ON EACH BODY AS BUILT (the owner, 2026-12-13: "Match GDM's first-person eye
+   * positioning, accounting for each character's actual height and build"). GDM (fastHeroine.ts, Joshua 2026-11-19:
+   * "measure at the eye balls... measure from the actual head and then place the camera accordingly") puts the camera at
+   * the MIDDLE OF HER EYEBALLS, fixed to her skull: her corneas read off her skin, the middle 1.2 cm behind them, which
+   * on Mary is EYE_AHEAD 7.5 cm in front of and EYE_ABOVE 5.1 cm over the base of her skull (11.8 cm under the top of her
+   * head, GDM v0.2.205). Here it is read off THIS character's own skin, after its build (height, width, shape) is laid:
+   * the irises are the face mask's iris patches (EYE_UV: the kit's `<body>-face.json`, where eye colours are drawn), their
+   * middle between the two, their front less EYE_BACK. Mary as made lands within 2 mm of GDM's numbers; John's eyes sit
+   * higher on his skull than hers (GDM's numbers would put his camera 2.7 cm under them). A body whose irises are not
+   * found takes GDM's numbers from its skull's base.
+   */
+  private measureEyes(): void {
+    const skull = this.bones.get('neck2') ?? this.bones.get('head');
+    if (!skull) return;
+    this.eyeBone = skull;
+    this.root.updateMatrixWorld(true);
+    const U = UNITS_PER_METRE, at = new THREE.Vector3();
+    const body = this.nearMeshes.find(m => (m as THREE.SkinnedMesh).isSkinnedMesh && ((m.userData.materialName as string | undefined) ?? (m.material as THREE.Material).name) === 'body') as THREE.SkinnedMesh | undefined;
+    const rects = EYE_UV[this.asset.id], uv = body?.geometry.getAttribute('uv'), pos = body?.geometry.getAttribute('position');
+    let from: 'irises' | 'skull' = 'skull', crown = -Infinity;
+    if (body && uv && pos && rects) {
+      const v = new THREE.Vector3(), mid = [new THREE.Vector3(), new THREE.Vector3()], n = [0, 0];
+      let front = -Infinity;
+      for (let i = 0; i < pos.count; i++) {
+        const u = uv.getX(i), w = uv.getY(i);
+        const k = rects.findIndex(([x, y, rw, rh]) => u >= x && u <= x + rw && w >= y && w <= y + rh);
+        if (k < 0) continue;
+        body.getVertexPosition(i, v); body.localToWorld(v);
+        mid[k].add(v); n[k]++; front = Math.max(front, v.z);
+      }
+      if (n[0] && n[1]) {
+        at.copy(mid[0].divideScalar(n[0])).add(mid[1].divideScalar(n[1])).multiplyScalar(0.5);
+        at.z = front - EYE_BACK * U;
+        from = 'irises';
+      }
+    }
+    if (from === 'skull') worldPos(skull, at).add(new THREE.Vector3(0, EYE_ABOVE, EYE_AHEAD).multiplyScalar(U));
+    this.eyeLocal.copy(skull.worldToLocal(at.clone()));
+    // (the top of her head, for the readout: the highest point of her skin her skull carries, at rest -- her hip
+    //  half-turns are not placed until she is first drawn, so only the head's own points are read)
+    const si = body?.geometry.getAttribute('skinIndex'), sw = body?.geometry.getAttribute('skinWeight');
+    if (body && pos && si && sw) {
+      const heads = new Set(['neck2', 'head'].map((n) => body.skeleton.bones.findIndex((b) => b.name === n)));
+      const v = new THREE.Vector3();
+      for (let i = 0; i < pos.count; i++) {
+        let w = 0;
+        for (let k = 0; k < 4; k++) if (heads.has(si.getComponent(i, k))) w += sw.getComponent(i, k);
+        if (w < 0.5) continue;
+        body.getVertexPosition(i, v); body.localToWorld(v);
+        if (v.y > crown) crown = v.y;
+      }
+    }
+    const ground = this.root.getWorldPosition(new THREE.Vector3()).y;
+    this.eyeMeasured = { from, crownM: (crown - ground) / U, eyeM: (at.y - ground) / U, belowCrownCm: Math.round(((crown - at.y) / U) * 1000) / 10 };
   }
   /** v0.3.53: the way her feet face (game angle), for the side and cinematic cameras */
   get facing(): number { return this.legsShown ?? 0; }
@@ -515,6 +580,8 @@ export class HumanCharacter {
     this.root.add(this.near);
     driveHipHalves(this.near);
     this.nearBoots = this.mergeBoots(this.near, this.nearMeshes, 'near');
+    // v0.3.104 her eyes, measured on her built body at rest, before her live skin takes her points
+    this.measureEyes();
     // v0.3.56: the live version (Mary pregnant): every target off her body before she is first drawn (liveSkin.ts)
     if (asset.live) {
       this.liveSkin = new LiveSkin(this.near, asset.live);
@@ -527,10 +594,10 @@ export class HumanCharacter {
       const q = asset.restLocal.get(name), p = this.laid.near ? b.position.clone() : asset.restPosition.get(name);
       if (q && p) this.rests.push([b, q, p]);
     }
-    // (her eyes, from her head at rest: she faces +Z, up is +Y, in metres -- the root's scale makes them room units)
+    // (her head's own forward and up, from her head at rest: she faces +Z, up is +Y)
     { const h = this.bones.get('head');
       if (h) {
-        this.root.updateMatrixWorld(true); const at = worldPos(h, new THREE.Vector3()); this.eyeLocal.copy(h.worldToLocal(at.add(new THREE.Vector3(0, EYE_ABOVE, EYE_AHEAD).multiplyScalar(UNITS_PER_METRE))));
+        this.root.updateMatrixWorld(true);
         const inv = worldQuat(h, new THREE.Quaternion()).invert();
         this.headF.set(0, 0, 1).applyQuaternion(inv); this.headU.set(0, 1, 0).applyQuaternion(inv);
       } }
@@ -1809,7 +1876,9 @@ export class HumanCharacter {
       if (had && mesh.material === had.own) continue;
       if (had) had.own.dispose();   // (her look changed the shared material under it: patch the new one)
       const shared = mesh.material as THREE.Material, bones: number[] = [];
-      head.traverse(o => { const k = sk.skeleton.bones.indexOf(o as THREE.Bone); if (k >= 0 && bones.length < HEAD_BONES) bones.push(k); });
+      // (v0.3.104 from her SKULL (`neck2`, GDM's skull: the camera sits at her eyes on it now): what it and her crown
+      //  carry, so the face her own eyes sit inside never shows; was from her crown bone (`head`) only)
+      (this.eyeBone ?? head).traverse(o => { const k = sk.skeleton.bones.indexOf(o as THREE.Bone); if (k >= 0 && bones.length < HEAD_BONES) bones.push(k); });
       if (!bones.length) continue;
       // (her hair stays ON, Joshua 2026-12-10: only what sits on her skull goes with it; her ponytail still shows)
       const own = hideHeadMaterial(shared, bones);
@@ -2410,6 +2479,17 @@ const deg = (a: number) => Math.round((wrapAngle(a) * 180) / Math.PI);
  * bow is shared between her neck's two bones and her head.
  */
 const EYE_AHEAD = 0.075, EYE_ABOVE = 0.051, HEAD_DOWN_MOST = 75, HEAD_UP_MOST = 55;
+/** v0.3.104 GDM: the middle of her eyeballs is 1.2 cm behind the front of her corneas (metres) */
+const EYE_BACK = 0.012;
+/**
+ * v0.3.104 WHERE EACH BODY'S IRISES ARE ON ITS PICTURE (u, v, width, height): the two iris patches of the appearance
+ * kit's face mask (public/assets/characters/appearance/<body>-face.json `patches`; the other two are the brows). Tied to
+ * the models' texture layout: after a re-export, with the masks, these are made again.
+ */
+export const EYE_UV: Readonly<Record<string, readonly (readonly [number, number, number, number])[]>> = {
+  mary: [[0.86865234375, 0.212890625, 0.0126953125, 0.0126953125], [0.071044921875, 0.478271484375, 0.014892578125, 0.01220703125]],
+  john: [[0.26708984375, 0.062744140625, 0.011962890625, 0.013916015625], [0.25048828125, 0.223388671875, 0.01171875, 0.013671875]],
+};
 const HEAD_TIP_SHARES: readonly [string, number][] = [['neck', 0.3], ['neck2', 0.3]];
 /** GDM's HEAD_NO_ROLL_FROM/AT and HEAD_LEVEL_FROM/AT (m/s), and how quickly her head follows the clip in third person (a second) */
 const HEAD_NO_ROLL = [0.15, 0.6] as const, HEAD_LEVEL = [1.6, 2.4] as const, HEAD_EASE = 14;
