@@ -81,6 +81,8 @@ export class HomeBody {
   firstPerson = false;
   /** first person: how far down they look, degrees */
   lookDown = 0;
+  /** v0.3.114 where the player turned their head (yaw: compass, radians; down: degrees), their body left be; null: none */
+  headLook: { yaw: number; down: number } | null = null;
   /** the ground under them (the farm's hills), metres */
   ground = 0;
   /** asleep (their mind's sleep): the body breathes as asleep */
@@ -197,6 +199,10 @@ export class HomeBody {
   }
   /** the way their body faces now, GDM yaw (as drawn) */
   facing(): number { return gdmYaw(this.ch.facing); }
+  /** v0.3.114 the way their body faces for their neck's reach: seated or lying, the seat's way; else their feet's */
+  bodyYaw(): number { return this.sitShare() > 0 || this.lieShare() > 0 ? this.sitYaw : this.facing(); }
+  /** v0.3.114 the way they face when seated (the seat's), else null */
+  seatYaw(): number | null { return this.sitShare() > 0 || this.lieShare() > 0 ? this.sitYaw : null; }
 
   /** The MindBody hooks for this body (homeMindBody.ts `HomeBodyHooks`). */
   hooks(id: string, kneePillow: () => 'mixed' | 'always' | 'never'): HomeBodyHooks {
@@ -270,6 +276,7 @@ export class HomeBody {
     this.ch.view = this.firstPerson ? 'first' : 'third';
     this.ch.hideHead = this.firstPerson;
     this.ch.lookDownDeg = this.lookDown;
+    this.ch.headLook = this.headLook ? { yaw: totlFacing(this.headLook.yaw), downDeg: this.headLook.down } : null;
     const thighsW = sitW * (1 - lieW);
     const f: HumanFrame = {
       dt, x: px, y: pz, aim: totlFacing(aimYaw), shot: false, reload: null,

@@ -185,11 +185,13 @@ export class HomeCamera {
    * Places the camera: first person at `eye` (their eyes, world metres); third person behind `feet` (where they stand)
    * at the view's yaw and pitch, eased.
    */
-  place(dt: number, eye: THREE.Vector3 | null, feet: THREE.Vector3): void {
+  place(dt: number, eye: THREE.Vector3 | null, feet: THREE.Vector3, headLook: THREE.Vector3 | null = null): void {
     const cam = this.camera;
     const cy = Math.cos(this.pitch);
-    // (the way it looks: yaw round, pitch down)
-    const look = new THREE.Vector3(Math.sin(this.yaw) * cy, -Math.sin(this.pitch), Math.cos(this.yaw) * cy);
+    // (the way it looks: yaw round, pitch down; v0.3.114 first person, the way their head faces as drawn -- GDM: the
+    //  camera is her head, so it turns, tips and bobs with it)
+    const look = this.mode === 'first' && eye && headLook ? headLook.clone()
+      : new THREE.Vector3(Math.sin(this.yaw) * cy, -Math.sin(this.pitch), Math.cos(this.yaw) * cy);
     if (this.mode === 'first' && eye) {
       cam.near = HOME_CAMERA.firstNear;
       cam.fov = cameraFov('first', cam.aspect);   // (v0.3.112 Settings → Cameras → Field of view: 1st person)

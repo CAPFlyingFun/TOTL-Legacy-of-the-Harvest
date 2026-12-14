@@ -445,6 +445,14 @@ export class HumanCharacter {
    */
   lookDownDeg = 0;
   /**
+   * v0.3.114 HER HEAD TURNED BY THE PLAYER, NOT HER BODY (GDM: first person the camera is her head, and dragging turns
+   * her head within her neck's reach; Joshua, 2026-12-14: "the head moves the camera and the user controls the head ...
+   * it also worked in 3rd person"): where her head looks (`yaw` her compass way as `aim` takes it, `downDeg` + down),
+   * her body left as it is. The caller keeps it within her neck's reach of her body. null: her head as her aim and clip
+   * have it.
+   */
+  headLook: { yaw: number; downDeg: number } | null = null;
+  /**
    * v0.3.104 her eyes' middle in her SKULL's own frame (GDM fastHeroine.ts `skullFrame`: the bone that carries her skull,
    * face and hair, the builder's head joint's parent: TOTL's `neck2`), measured on THIS body after its build
    * (`measureEyes`). Was (v0.3.97) EYE_AHEAD / EYE_ABOVE from TOTL's `head` bone, which is GDM's crown joint, not the
@@ -531,6 +539,12 @@ export class HumanCharacter {
   handRest(side: 'L' | 'R'): HandRest { return this.asset.hands[side]; }
   /** v0.3.53: the way her gun points as drawn (the smoothed aim), for the cameras that look where she aims */
   get aimYaw(): number | null { return this.aimShown; }
+  /** v0.3.114 the way her head faces now, as drawn (world, a unit vector): first person, the camera looks this way. */
+  headForward(out: THREE.Vector3): THREE.Vector3 | null {
+    const h = this.bones.get('head');
+    if (!h) return null;
+    return out.copy(this.headF).applyQuaternion(worldQuat(h, new THREE.Quaternion())).normalize();
+  }
   /** v0.3.53: her head bone in the world (room units), for the shoulder and first-person cameras */
   headWorld(out: THREE.Vector3): THREE.Vector3 | null {
     const h = this.bones.get('head');
@@ -1244,7 +1258,7 @@ export class HumanCharacter {
     // ---- 7a') v0.3.97 HER HEAD HELD STEADY (GDM fastHeroine.ts `steadyHead`): first person, her neck bowed and her head
     //      pointed where the player looks -- her head leads -- with no roll; third person, no bank while she moves, level
     //      from a jog up, and eased, so a clip change or a step doesn't jolt it
-    if (this.view === 'first') this.tipHead(this.lookDownDeg);
+    if (this.view === 'first') this.tipHead(this.headLook?.downDeg ?? this.lookDownDeg);
     this.steadyHead(f.dt);
     // (TOTL Homestead: its own poses laid on last, so her middle and far models copy them too)
     f.after?.(this);
@@ -1384,8 +1398,9 @@ export class HumanCharacter {
     const first = this.view === 'first';
     const wantF = new THREE.Vector3(), wantU = new THREE.Vector3();
     const s01 = (a: number, b: number, x: number) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
-    if (first) {
-      const yaw = this.aimShown ?? this.legsShown ?? 0, p = THREE.MathUtils.clamp(this.lookDownDeg, -HEAD_UP_MOST, HEAD_DOWN_MOST) * Math.PI / 180;
+    const look = this.headLook;
+    if (first || look) {
+      const yaw = look?.yaw ?? this.aimShown ?? this.legsShown ?? 0, p = THREE.MathUtils.clamp(look?.downDeg ?? this.lookDownDeg, -HEAD_UP_MOST, HEAD_DOWN_MOST) * Math.PI / 180;
       wantF.set(Math.sin(yaw) * Math.cos(p), -Math.sin(p), -Math.cos(yaw) * Math.cos(p));
     } else {
       wantF.copy(nowF);
@@ -1393,7 +1408,7 @@ export class HumanCharacter {
       if (level > 0) { const flat = _v3.set(wantF.x, 0, wantF.z); if (flat.lengthSq() > 1e-6) wantF.lerp(flat.normalize(), level).normalize(); }
     }
     // (no roll: its up in the upright plane through its way -- first person always, third person as she moves)
-    const noRoll = first ? 1 : s01(HEAD_NO_ROLL[0], HEAD_NO_ROLL[1], this.speed) * (1 - this.seatW);
+    const noRoll = first || look ? 1 : s01(HEAD_NO_ROLL[0], HEAD_NO_ROLL[1], this.speed) * (1 - this.seatW);
     wantU.copy(nowU).addScaledVector(wantF, -nowU.dot(wantF)).normalize();
     if (noRoll > 0) {
       const lv = _v4.set(0, 1, 0).addScaledVector(wantF, -wantF.y);
@@ -1418,8 +1433,9 @@ export class HumanCharacter {
   private tipHead(downDeg: number): void {
     const a = THREE.MathUtils.clamp(downDeg, -HEAD_UP_MOST, HEAD_DOWN_MOST) * Math.PI / 180;
     if (Math.abs(a) < 1e-4) return;
-    // (the way she looks, level: her aim as drawn; the axis is her right, so a + turn tips her face down)
-    const yaw = this.aimShown ?? this.legsShown ?? 0;
+    // (the way she looks, level: her aim as drawn -- or where the player turned her head; the axis is her right, so a +
+    //  turn tips her face down)
+    const yaw = this.headLook?.yaw ?? this.aimShown ?? this.legsShown ?? 0;
     const look = _v5.set(Math.sin(yaw), 0, -Math.cos(yaw));
     const axis = _v6.crossVectors(UP, look).normalize();
     const parents: [THREE.Bone, THREE.Quaternion, number][] = [];

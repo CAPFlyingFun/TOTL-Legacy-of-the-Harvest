@@ -72,6 +72,13 @@ const U = UNITS_PER_METRE;
 const SEE_THROUGH_LAYER = 2;
 /** GAME TUNING: saved this often while it runs, seconds (and on leaving, and when the app is hidden). */
 const SAVE_EVERY = 20;
+/**
+ * v0.3.114 GAME TUNING (GDM bodyTurn.ts TURN.reach and fastHeroine.ts's neck; the arena's HEAD_UP_MOST, HEAD_DOWN_MOST):
+ * how far a head turns from the body, each side (radians), and tips up and down (degrees).
+ */
+const NECK = { side: 90 * Math.PI / 180, upDeg: 55, downDeg: 75 } as const;
+/** v0.3.114 the third person cameras whose drag turns the head (the ones looking along with them, not at them) */
+const THIRD_HEAD_STYLES = new Set<string>(['follow', 'shoulder', 'orbit']);
 /** v0.3.113 GAME TUNING: the Free camera's one-finger drag, radians a pixel (across a phone, about 150 degrees round) */
 const FREE_TOUCH = { turnPerPixel: 0.006, tiltPerPixel: 0.005 } as const;
 /** GAME TUNING (GDM main.ts LOCK_*): the MOVE stick's lock lets go when she makes no headway for this long. */
@@ -484,6 +491,13 @@ export class HomesteadRun {
     cam.setStyle(style, this.headYaw());
     this.viewLabel();
   }
+  /** v0.3.114 first person's view kept within their neck's reach of their body (`NECK`): the drag stops there */
+  private keepInNeck(cam: HomeCamera, base: number): void {
+    const off = Math.atan2(Math.sin(cam.yaw - base), Math.cos(cam.yaw - base));
+    if (Math.abs(off) > NECK.side) cam.yaw = base + Math.sign(off) * NECK.side;
+    cam.pitch = THREE.MathUtils.clamp(cam.pitch, -NECK.upDeg * Math.PI / 180, NECK.downDeg * Math.PI / 180);
+  }
+
   /**
    * v0.3.111 THE WAY THE PLAYED ONE'S HEAD FACES, as drawn (GDM compass yaw): from the crown of their head to their eyes,
    * along the ground (seated, lying, turned to look -- whatever their body does); else the way their body faces.
@@ -1044,6 +1058,7 @@ export class HomesteadRun {
 
   private readonly v1 = new THREE.Vector3();
   private readonly v2 = new THREE.Vector3();
+  private readonly v3 = new THREE.Vector3();
 
   private step(dt: number): void {
     const stage = this.stage!, cam = this.cam!, lab = this.lab!, farm = this.farm!, me = this.playing!, strategy = this.strategy!;
@@ -1119,11 +1134,26 @@ export class HomesteadRun {
       // (v0.3.111 Joshua: "the heading of the camera especially in 1st person isn't linking to the head": it eased to
       //  the way they last WALKED -- sat down, turned round onto the seat, it looked back over the seat; now locked
       //  to the way their head faces as drawn, closely)
-      if (cam.mode === 'first' && !this.viewFreed && !aerial) {
-        const k = 1 - Math.exp(-dt / 0.12), want = this.headYaw() ?? body.look ?? body.yaw;
-        cam.yaw += Math.atan2(Math.sin(want - cam.yaw), Math.cos(want - cam.yaw)) * k;
-        cam.pitch += ((body.sitShare() > 0 ? 0.2 : 0.3) - cam.pitch) * k;
-      }
+      // v0.3.114 FIRST PERSON THE CAMERA IS THEIR HEAD (GDM; Joshua: "the head moves the camera and the user controls
+      //   the head"): the view is where their head looks. Until it is dragged their head looks where what they do has it
+      //   look (the view easing there); dragged, their head turns to the drag, within their neck's reach of their body
+      //   (NECK: 90 degrees each side, 55 up, 75 down), their body left as it is -- seated, they look round from the seat
+      if (cam.mode === 'first' && !aerial) {
+        if (!this.viewFreed) {
+          const k = 1 - Math.exp(-dt / 0.12), want = body.seatYaw() ?? body.look ?? body.yaw;
+          cam.yaw += Math.atan2(Math.sin(want - cam.yaw), Math.cos(want - cam.yaw)) * k;
+          cam.pitch += ((body.sitShare() > 0 ? 0.2 : 0.3) - cam.pitch) * k;
+        }
+        this.keepInNeck(cam, body.bodyYaw());
+        body.headLook = { yaw: cam.yaw, down: cam.pitch * 180 / Math.PI };
+      } else if (cam.mode === 'third' && !aerial && this.viewFreed && THIRD_HEAD_STYLES.has(cam.style)) {
+        // v0.3.114 THIRD PERSON TOO ("it also worked in 3rd person"): dragged, their head turns to look where the camera
+        //   looks, within their neck's reach (eased, as GDM's third person head); let go again with the next thing to do
+        const d = cam.camera.getWorldDirection(this.v3);
+        const look = { yaw: Math.atan2(d.x, d.z), down: Math.asin(THREE.MathUtils.clamp(-d.y, -1, 1)) * 180 / Math.PI };
+        const base = body.bodyYaw(), off = Math.atan2(Math.sin(look.yaw - base), Math.cos(look.yaw - base));
+        body.headLook = { yaw: base + THREE.MathUtils.clamp(off, -NECK.side, NECK.side), down: THREE.MathUtils.clamp(look.down, -NECK.upDeg, NECK.downDeg) };
+      } else body.headLook = null;
       if (body.lieShare() > 0 && cam.mode === 'first') { cam.mode = 'third'; this.thirdForLying = true; }
     } else {
       this.viewFreed = false;
@@ -1141,6 +1171,8 @@ export class HomesteadRun {
       //   face where the camera looks -- first person, Follow, Shoulder, Orbit, Top, Tactical, Drone -- and the stick
       //   walks them forward, sideways or back from it; Side L / R and Cinematic look AT them: they face their way
       const facesView = cam.mode === 'first' || !(cam.style === 'sideLeft' || cam.style === 'sideRight' || cam.style === 'cinematic');
+      body.headLook = null;   // (by hand: their whole body turns with the view, their head leading, as in the arena)
+      if (cam.mode === 'first') cam.pitch = THREE.MathUtils.clamp(cam.pitch, -NECK.upDeg * Math.PI / 180, NECK.downDeg * Math.PI / 180);
       if (facesView && !aerial) body.yaw = cam.yaw;
       else if (body.motion.heading !== null && body.motion.speed > 0.05) body.yaw = body.motion.heading;
       body.look = null;
@@ -1155,6 +1187,7 @@ export class HomesteadRun {
 
     // THE OTHER(S): their mind decides; their body walks, sits, lies
     for (const o of others) {
+      o.body.headLook = null;
       o.mb.frame(dt);
       o.mind.tick(dt, this.timeNow(), needsFromReading(o.body.vitals.reading));
       this.walkByMind(o, dt);
@@ -1191,7 +1224,11 @@ export class HomesteadRun {
       const head = me.body.ch.headWorld(new THREE.Vector3()), eyeU = me.body.ch.eyeWorld(new THREE.Vector3());
       cam.placeStyled(dt, { feet: feet.clone(), facing: body.facing(), head, eye: eyeU },
         others.map((o) => ({ feet: new THREE.Vector3(o.body.motion.x, o.body.ground, o.body.motion.z), facing: o.body.facing(), head: o.body.ch.headWorld(new THREE.Vector3()) })));
-    } else cam.place(dt, eye, feet);
+    } else {
+      // (v0.3.114 first person: the way their head faces, as drawn this frame)
+      const headLook = cam.mode === 'first' ? me.body.ch.headForward(this.v3) : null;
+      cam.place(dt, eye, feet, headLook);
+    }
     this.copyUnits(camera);
     // THE HOMESTEAD SEEN THROUGH (GDM v0.2.207): third person, what is between the camera and them faint, the roof faded
     const seen = cam.mode === 'third' && !aerial && this.seeThrough !== 'roof';
