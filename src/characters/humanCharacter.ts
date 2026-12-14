@@ -1101,17 +1101,26 @@ export class HumanCharacter {
     // ---- 4a) v0.3.66 IDLE MOTION, PART BY PART (PocketForge's partMotion.ts, Joshua's settings): standing, her head
     //      nods and turns, her torso sways and twists, her hips shift, each slowly at its own pace; arms and legs still
     //      (her hands stay on the gun, her feet planted). Eases out as she walks.
-    this.partW += ((pace.name === 'idle' ? 1 : 0) - this.partW) * (1 - Math.exp(-3 * dt));
+    // (v0.3.111 Joshua: "the head moves like a chicken forward and backwards": seated, her hips' and torso's sway swung
+    //  her head 4-5 cm back and forth -- a seated body is still; and in first person it swung the camera at her eyes:
+    //  the idle motion eases out for both)
+    const seatedNow = !!f.seat && f.seat.w > 0.001;
+    const idleWant = pace.name === 'idle' ? (1 - (f.seat?.w ?? 0)) * (this.view === 'first' ? 0 : 1) : 0;
+    this.partW += (idleWant - this.partW) * (1 - Math.exp(-3 * dt));
     this.partT += dt;
     this.partIdle();
 
     // ---- 4b) v0.3.51 PLANTED FEET (footPlant.ts, GDM's footGround rules): standing, each foot stays where it was put
     //      down and she turns over them, stepping round a foot at a time; walking / running, the clip's feet
     if (!this.relaxed) this.readyFeet = null;
-    if (this.relaxed && pace.name === 'idle') this.readyStance(dt);   // v0.3.59 the pre-battle screen
+    // (v0.3.111 Joshua: "his hand and legs while sitting random jumping/jittering": seated, her feet were still being
+    //  planted and stepped round as if standing -- each step jumped her knees and feet 2-3 cm, and her hands on her
+    //  thighs with them; seated, the seat's pose alone places her legs)
+    if (seatedNow) { /* the seat's pose (below) */ }
+    else if (this.relaxed && pace.name === 'idle') this.readyStance(dt);   // v0.3.59 the pre-battle screen
     else this.plantFeet(dt, pace.name === 'idle');
     // ---- 4c) v0.3.52 MOVING: the foot that carries her is held to the spot it landed on (GDM's footGround, moving part)
-    this.lockStride(dt, pace.name !== 'idle');
+    if (!seatedNow) this.lockStride(dt, pace.name !== 'idle');
     // ---- 4c') v0.3.92 SITTING (the tower's seat): her hips down onto the seat, thighs along it, shins down to her feet
     this.seatW = f.seat ? f.seat.w : 0;
     if (f.seat && f.seat.w > 0.001) this.sitPose(f.seat);

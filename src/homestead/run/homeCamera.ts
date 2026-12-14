@@ -101,10 +101,16 @@ export class HomeCamera {
     const st = this.placing;
     return st === 'tactical' ? TACTICAL.pitch : STYLE_PITCH[st];
   }
-  /** Choose a style (the CAM button): it starts looking the way the view looks now; each style keeps its own tilt and zoom. */
-  setStyle(style: CamStyle): void {
+  /**
+   * Choose a style (the CAM button); each style keeps its own tilt and zoom. v0.3.111 (Joshua: "each camera is different
+   * and shouldn't be using last camera when switching"): given `facing` (the way their head faces, GDM compass yaw), each
+   * starts from them -- first person looking where their head looks, the others from behind them -- not from the way the
+   * camera before looked.
+   */
+  setStyle(style: CamStyle, facing?: number): void {
     if (this.style !== 'first') this.kept[this.style] = { pitch: this.sPitch, zoom: this.sZoom };
-    const lookGame = Math.PI - this.yaw;   // (GDM compass yaw -> the arena's game angle)
+    const lookGame = Math.PI - (facing ?? this.yaw);   // (GDM compass yaw -> the arena's game angle)
+    if (style === 'first' && facing !== undefined) { this.yaw = facing; this.pitch = 0.12; }
     this.style = style;
     this.mode = style === 'first' ? 'first' : 'third';
     this.styleCam.reset(); this.styled = false;
@@ -115,9 +121,9 @@ export class HomeCamera {
     this.sZoom = THREE.MathUtils.clamp(k?.zoom ?? (style === 'tactical' ? TACTICAL.zoom : STYLE_ZOOM[style]), 0, 1);
   }
   /** The next style (CAM tapped), or the one before. */
-  cycle(dir = 1): CamStyle {
+  cycle(dir = 1, facing?: number): CamStyle {
     const i = CAM_STYLES.indexOf(this.style);
-    this.setStyle(CAM_STYLES[(i + dir + CAM_STYLES.length) % CAM_STYLES.length]);
+    this.setStyle(CAM_STYLES[(i + dir + CAM_STYLES.length) % CAM_STYLES.length], facing);
     return this.style;
   }
   /** For saving: the style and each style's tilt and zoom. */

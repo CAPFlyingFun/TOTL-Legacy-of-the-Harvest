@@ -452,7 +452,8 @@ export class HomesteadRun {
   private toggleView(): void {
     const cam = this.cam; if (!cam || this.strategy?.on) return;
     this.thirdForLying = false;
-    cam.cycle(1);
+    this.viewFreed = false;
+    cam.cycle(1, this.headYaw());
     this.viewLabel();
     this.stage!.showNotice(`${CAM_NAMES[cam.style]} camera`, 1.2);
   }
@@ -460,9 +461,25 @@ export class HomesteadRun {
   private pickView(style: CamStyle): void {
     const cam = this.cam; if (!cam || this.strategy?.on) return;
     this.thirdForLying = false;
-    cam.setStyle(style);
+    this.viewFreed = false;
+    cam.setStyle(style, this.headYaw());
     this.viewLabel();
   }
+  /**
+   * v0.3.111 THE WAY THE PLAYED ONE'S HEAD FACES, as drawn (GDM compass yaw): from the crown of their head to their eyes,
+   * along the ground (seated, lying, turned to look -- whatever their body does); else the way their body faces.
+   */
+  private headYaw(): number | undefined {
+    const b = this.playing?.body;
+    if (!b) return undefined;
+    const head = b.ch.headWorld(new THREE.Vector3()), eye = b.ch.eyeWorld(new THREE.Vector3());
+    if (head && eye) {
+      const x = eye.x - head.x, z = eye.z - head.z;
+      if (Math.hypot(x, z) > 0.5) return Math.atan2(x, z);
+    }
+    return b.facing();
+  }
+
   /** v0.3.104 the CAM button: "CAM" and the style on, as the arena's */
   private viewLabel(): void {
     const cam = this.cam, b = this.stage?.viewButton;
@@ -471,6 +488,8 @@ export class HomesteadRun {
   }
 
   private strategyFromFirst = false;
+  /** v0.3.111 the action the first-person view last followed (a new one takes the view back) */
+  private viewAct = '';
   private toggleStrategy(): void {
     const s = this.strategy, cam = this.cam, me = this.playing;
     if (!s || !cam || !me) return;
@@ -983,8 +1002,14 @@ export class HomesteadRun {
       // player drags it, which frees it until the action is done; lying down, third person (GDM: "lying is not for
       // first person yet"), back to first once they are up
       if (input.dragX || input.dragY) this.viewFreed = true;
+      // (v0.3.111 a new action -- on Auto one follows another -- and the view is theirs again)
+      const act = me.mind.activity ?? '';
+      if (act !== this.viewAct) { this.viewAct = act; this.viewFreed = false; }
+      // (v0.3.111 Joshua: "the heading of the camera especially in 1st person isn't linking to the head": it eased to
+      //  the way they last WALKED -- sat down, turned round onto the seat, it looked back over the seat; now locked
+      //  to the way their head faces as drawn, closely)
       if (cam.mode === 'first' && !this.viewFreed && !strategy.on) {
-        const k = 1 - Math.exp(-dt / 0.35), want = body.look ?? body.yaw;
+        const k = 1 - Math.exp(-dt / 0.12), want = this.headYaw() ?? body.look ?? body.yaw;
         cam.yaw += Math.atan2(Math.sin(want - cam.yaw), Math.cos(want - cam.yaw)) * k;
         cam.pitch += ((body.sitShare() > 0 ? 0.2 : 0.3) - cam.pitch) * k;
       }
