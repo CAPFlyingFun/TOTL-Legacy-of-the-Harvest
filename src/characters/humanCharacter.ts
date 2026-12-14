@@ -692,7 +692,7 @@ export class HumanCharacter {
           const P = { L: [] as THREE.Vector3[], R: [] as THREE.Vector3[] };
           for (let i = 0; i < N; i++) {
             for (const [b, q, p] of this.rests) { b.quaternion.copy(q); b.position.copy(p); }
-            action.time = (i / N) * clip.duration; this.mixer.update(0);
+            action.time = (i / N) * clip.duration; this.mixer.update(0); this.mixerWrote();
             this.root.updateMatrixWorld(true);
             P.L.push(worldPos(fl, new THREE.Vector3()).divideScalar(inv)); P.R.push(worldPos(fr, new THREE.Vector3()).divideScalar(inv));
           }
@@ -922,6 +922,22 @@ export class HumanCharacter {
     return list[p] ?? p;
   }
 
+  /**
+   * v0.3.111 EVERY ANIMATED BONE WRITTEN, EACH FRAME (Joshua: "the head moves like a chicken forward and backwards"):
+   * three's mixer writes a bone only when its value CHANGED since the frame before (PropertyMixer.apply). Each frame her
+   * bones are first set back to their rest pose (`rests`, so the layers laid on last frame don't pile up), so on a frame
+   * where a clip holds a bone still the mixer left it at REST: John's walk holds his neck still for stretches of its
+   * stride, and his head snapped 1 cm (his neck 2.9 degrees) between the clip and rest every few frames. Now the mixer's
+   * result is laid on every bone it drives, changed or not.
+   */
+  private mixerWrote(): void {
+    const m = this.mixer as unknown as { _accuIndex: number; _nActiveBindings: number; _bindings: { valueSize: number; buffer: ArrayLike<number>; binding: { setValue(b: ArrayLike<number>, o: number): void } }[] };
+    for (let i = 0; i < m._nActiveBindings; i++) {
+      const pm = m._bindings[i];
+      pm.binding.setValue(pm.buffer, m._accuIndex * pm.valueSize + pm.valueSize);
+    }
+  }
+
   /** Play a movement clip for her belly (faded in if it is not the one playing). */
   private play(pace: PaceName, fade: number, timeScale: number): void {
     const cb = nearestClipBelly(this.asset.clipBellies, this.look.belly);
@@ -1076,6 +1092,7 @@ export class HumanCharacter {
     this.shown.pace = pace.name; this.shown.timeScale = this.playing?.timeScale ?? ts;
     for (const [b, q, p] of this.rests) { b.quaternion.copy(q); b.position.copy(p); }
     this.mixer.update(dt);
+    this.mixerWrote();
     // v0.3.107 HIS OWN WALK (Joshua: "he is walking like the female model"): the builder walks everyone the same way;
     //   on a man's body each moving clip is shaped as a man walks (MALE_GAIT)
     if (this.asset.id === 'john') this.maleGait(dt, pace.name !== 'idle');
