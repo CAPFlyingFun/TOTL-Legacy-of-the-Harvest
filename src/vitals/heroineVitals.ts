@@ -218,8 +218,10 @@ export const VITALS_TUNING = {
    * its worst empty (1.2 L short, the builder's 2%).
    */
   waterBar: { fullOverMl: 500, emptyUnderMl: 1200, thirstyUnder: 1 / 3 },
-  /** She starts a mission having eaten and drunk: this much food and water (mL) is in her at the start. */
-  startMeal: [450, 400] as readonly [foodMl: number, waterMl: number],
+  /** She starts a mission having eaten and drunk: this much food and water (mL) is in her at the start.
+   *  (TOTL v0.3.105, Joshua: "both should start around 50% full… 1.1 L is almost max full": GDM's [450, 400] on top of
+   *  the resting gut's 150 + 100 mL made 1.1 L; now her food bar starts at half, 450 mL of food, 550 mL in her stomach) */
+  startMeal: [300, 0] as readonly [foodMl: number, waterMl: number],
   /**
    * WHAT ELSE RAISES HER HEART AND BREATHING (Joshua, 2026-11-17: "what other real life stuff affects the heart rate and
    * breathing?"). Three, each 0..1, each adding to her heart rate (beats a minute) and her breathing (breaths a minute)
