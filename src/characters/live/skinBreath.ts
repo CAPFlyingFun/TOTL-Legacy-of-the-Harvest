@@ -193,8 +193,11 @@ export class SkinBreath {
     const B = this.uniforms.breath.value, s = this.swept;
     if (s.chest > 0 && s.belly > 0) {
       const air = (litres * breath) / 1000, share = chestShare(STANDING_DOWN, false);
-      B.x = (share * air * BREATH.scale) / s.chest;
-      B.y = ((1 - share) * air * BREATH.scale) / s.belly;
+      // (v0.3.107, Joshua: "His chest breathing is way too much": v0.3.63's 1.8x was tuned on her; a man breathes at
+      //  GDM's own size, 1x -- the Developer setting is hers)
+      const scale = this.male ? 1 : BREATH.scale;
+      B.x = (share * air * scale) / s.chest;
+      B.y = ((1 - share) * air * scale) / s.belly;
     } else { B.x = 0; B.y = 0; }
     const roomMl = stomachGiveMl(vitals?.stomachMl ?? 0) - (vitals?.bellyShrinkMl ?? 0);
     this.uniforms.breathFull.value = vitals && s.full > 0 ? (roomMl * 1e-6) / s.full : 0;
