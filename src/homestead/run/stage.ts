@@ -106,6 +106,9 @@ export class HomesteadStage {
     back.type = 'button'; back.title = 'Back to the Career menu (saved)'; back.setAttribute('aria-label', 'Back to the Career menu');
     tap(back, () => this.events.back());
     this.vitalsSlot = el('div', 'hs-vitals', this.topLeft);
+    // v0.3.109 the character cards, over the vitals card's spot (one or the other shows: `setAutoLook`)
+    this.cardsHost = el('div', 'hs-cards', this.topLeft);
+    this.cardsHost.hidden = true;
     this.bathButton = el('button', 'hs-button hs-bath', this.topLeft, '🚽');
     this.bathButton.type = 'button'; this.bathButton.hidden = true; this.bathButton.setAttribute('aria-label', 'Go to the bathroom');
     tap(this.bathButton, () => this.events.bathroom());
@@ -157,7 +160,6 @@ export class HomesteadStage {
       if (e.target === this.promptMore) this.events.more(); else this.events.use();
     });
     // v0.3.109 the character cards (homestead/ui/characterCards.ts fills it) and the task menu
-    this.cardsHost = el('div', 'hs-cards', this.ui);
     this.taskMenu = el('div', 'hs-task-menu', this.ui);
     this.taskMenu.hidden = true;
     this.notice = el('div', 'hs-notice', this.ui);
@@ -318,6 +320,12 @@ export class HomesteadStage {
     this.menuAway ??= (e: PointerEvent) => { if (!this.taskMenu.contains(e.target as Node)) this.hideTaskMenu(); };
     removeEventListener('pointerdown', this.menuAway, true);
     setTimeout(() => { if (!this.taskMenu.hidden && this.menuAway) addEventListener('pointerdown', this.menuAway, true); }, 0);
+  }
+  /** v0.3.109 on Auto the character cards where the vitals card is; played by hand, the vitals card. */
+  setAutoLook(auto: boolean): void {
+    this.cardsHost.hidden = !auto;
+    this.vitalsSlot.classList.toggle('is-away', auto);
+    if (!auto) this.hideTaskMenu();
   }
   hideTaskMenu(): void {
     this.taskMenu.hidden = true;

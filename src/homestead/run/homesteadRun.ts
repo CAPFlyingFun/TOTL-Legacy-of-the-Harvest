@@ -324,10 +324,12 @@ export class HomesteadRun {
     this.offProfiles?.();
     this.offProfiles = onProfilesSaved(() => this.followLooks());
     this.playing = made.find((m) => m.body.actor === (saved?.played ?? 'mary')) ?? made[0];
-    // (v0.3.109 Joshua: "For mobile and in Portrait, auto is better": opened in portrait, both start on Auto)
-    this.auto = saved?.auto === true || innerHeight > innerWidth;
+    // (v0.3.109 Joshua: "since it will be automatic on start": both start on Auto, either orientation; the AUTO
+    //  button, a card's or a bubble's chip, or the stick takes one back)
+    this.auto = true;
     this.playing.mind.setMode(this.auto ? 'autonomous' : 'manual');
     stage.autoButton.classList.toggle('is-on', this.auto);
+    stage.setAutoLook(this.auto);
 
     // THE CLOCK, THE VIEW, THE CONTROLS
     this.clock = new GameClock(8, NORMAL_SPEED);
@@ -502,6 +504,9 @@ export class HomesteadRun {
     if (!on) me.mb.release();
     if (this.stick) this.stick.autoRun = false;
     this.stage?.autoButton.classList.toggle('is-on', on);
+    // (v0.3.109 on Auto the cards where the vitals card is; by hand the vitals card, nothing selected)
+    this.stage?.setAutoLook(on);
+    if (!on) this.selected.clear();
     this.stage?.showNotice(on ? '🤖 Auto: both live on their own' : `🎮 Manual: you play ${me.name}${why}`, 1.8);
   }
   /** v0.3.108 their bubble's chip: 🤖 Auto -> you play them (the other is on their own); 🎮 Manual -> Auto */

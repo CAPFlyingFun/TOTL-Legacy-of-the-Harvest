@@ -94,11 +94,14 @@
   color: #e8f1f8; font: 800 13px/1 system-ui, sans-serif; }
 .hs-cam-item.is-on { border-color: #ffd166; color: #ffd166; }
 
-/* v0.3.109 THE CHARACTER CARDS (homestead/ui/characterCards.ts): top centre, side by side (a little right of the middle,
-   clear of the vitals card); in portrait just under the vitals card. Only the cards take touches. */
-.hs-cards { position: absolute; left: calc(50% + 24px); top: max(8px, env(safe-area-inset-top)); transform: translateX(-50%);
-  display: flex; gap: 6px; pointer-events: none; z-index: 2; }
-@media (orientation: portrait) { .hs-cards { left: 50%; top: calc(max(8px, env(safe-area-inset-top)) + 110px); } }
+/* v0.3.109 THE CHARACTER CARDS (homestead/ui/characterCards.ts), where the vitals card is (Joshua: "placing the cards
+   where the large stats are so it doesn't cover the game itself"): on Auto the cards, played by hand the vitals card
+   (stage.ts `setAutoLook`). Only the cards take touches. */
+.hs-cards { position: absolute; left: 50px; top: 0; display: flex; gap: 6px; pointer-events: none; }
+.hs-cards[hidden] { display: none; }
+.hs-vitals.is-away { visibility: hidden; }
+.hs-stage.hs-hud-editing .hs-cards[hidden] { display: flex; }
+.hs-stage.hs-hud-editing .hs-vitals.is-away { visibility: visible; }
 .hs-card { pointer-events: auto; touch-action: none; box-sizing: border-box; width: 128px; padding: 5px; display: grid;
   grid-template-columns: 44px 1fr; grid-template-rows: auto auto auto; column-gap: 6px; row-gap: 3px;
   border: 2px solid rgba(94, 232, 200, 0.55); border-radius: 12px; background: rgba(16, 26, 46, 0.84); color: #eaf2ff;
