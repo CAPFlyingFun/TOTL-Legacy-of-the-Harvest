@@ -4,8 +4,8 @@
 // card) so you select one or both and can assign it tasks").
 //
 // One card per person: a live head-and-shoulders picture (drawn by the run, homesteadRun.ts `drawPortrait`, about
-// once a second), their name, the 🎮 Manual / 🤖 Auto chip, what they are doing, and four small bars (food, water,
-// bathroom, energy), and an ℹ️ that shows or hides their thought bubble (v0.3.109: what it tells, on ask). A tap on the card selects it (a gold edge); a tap on the other selects both; a tap on a selected
+// once a second), their name, the 🎮 Manual / 🤖 Auto chip, what they are doing, and four meters shaped as what they
+// measure (food, water, bathroom, energy: each fills and empties), and an ℹ️ that shows or hides their thought bubble (v0.3.109: what it tells, on ask). A tap on the card selects it (a gold edge); a tap on the other selects both; a tap on a selected
 // card lets it go. With a card selected, a tap on the floor walks them there and a tap on a thing offers what can be
 // done with it (homesteadRun.ts `assignTap`).
 //
@@ -42,22 +42,23 @@ interface Card {
   chip: HTMLButtonElement;
   info: HTMLButtonElement;
   doing: HTMLDivElement;
-  bars: HTMLElement[];
-  icons: HTMLElement[];
+  /** each meter (its tint) and its front shape (cut to the level) */
+  meters: HTMLElement[];
+  fills: HTMLElement[];
   last: string;
 }
 
 /**
- * v0.3.109 THE BARS' OWN ICONS, drawn in one colour (`currentColor`) so each can be tinted by its level (Joshua: "custom
- * icons that you can tint easily"): a fork and knife, a drop, a toilet, a battery.
+ * v0.3.109 THE METERS (Joshua: "combine the stat bars to the object's shape ... food will show a solid fill and as it
+ * depletes, you will see it lower"): each a solid shape in one colour (`currentColor`), drawn twice -- faint behind, and
+ * tinted in front, cut to its level (food, water and the bathroom fill from the bottom, the battery from the left). A
+ * plate between a fork and a knife, a drop, a toilet from the side, a battery with a bolt through it.
  */
 const ICONS: Record<'food' | 'water' | 'bath' | 'energy', string> = {
-  food: '<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M6 2v7.2c0 1.2.8 2.2 2 2.6V22h2.2V11.8c1.2-.4 2-1.4 2-2.6V2h-1.6v6.4h-1V2H8.2v6.4h-1V2zM17.8 2c-2 1.3-3.2 4-3.2 7.4V14h2v8h2.2V2z"/></svg>',
-  water: '<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M12 2.2C8.8 6.6 5.2 10.6 5.2 14.6a6.8 6.8 0 0 0 13.6 0c0-4-3.6-8-6.8-12.4z"/></svg>',
-  // (a toilet from the side: its tank at the back, the seat and bowl reaching forward, the foot under it)
-  bath: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2.5" y="2" width="6" height="9.5" rx="1.2" fill="currentColor"/><rect x="8" y="9" width="13.5" height="2" rx="1" fill="currentColor"/><path fill="currentColor" d="M2.5 12.5h19c0 3.2-2.3 5.6-5.4 6l.4 3.5H8.5l.5-3.6C5.3 17.8 2.5 15.4 2.5 12.5z"/></svg>',
-  // (a battery with a lightning bolt in it: power, not another bar)
-  energy: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="6" width="17" height="12" rx="2.4" fill="none" stroke="currentColor" stroke-width="2"/><rect x="19.8" y="9.6" width="2.6" height="4.8" rx="1" fill="currentColor"/><path fill="currentColor" d="M12.4 7.6 6.6 13h3.6l-1.6 3.6 5.9-5.6h-3.6z"/></svg>',
+  food: '<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M1.5 2v6c0 1 .6 1.8 1.5 2.1V22h2V10.1c.9-.3 1.5-1.1 1.5-2.1V2H5.3v5H4.6V2H3.4v5h-.7V2z"/><circle cx="13.5" cy="12" r="6.5" fill="currentColor"/><path fill="currentColor" d="M22.5 2c-1.6.9-2.4 3-2.4 5.6V14h1.4v8h1z"/></svg>',
+  water: '<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M12 1.5C8.6 6.2 4.8 10.4 4.8 14.7a7.2 7.2 0 0 0 14.4 0c0-4.3-3.8-8.5-7.2-13.2z"/></svg>',
+  bath: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2.5" y="1.5" width="6.5" height="10" rx="1.2" fill="currentColor"/><rect x="8" y="9" width="13.5" height="2.2" rx="1" fill="currentColor"/><path fill="currentColor" d="M2.5 12.5h19c0 3.2-2.3 5.6-5.4 6l.4 4H8.5l.5-4.1C5.3 17.8 2.5 15.4 2.5 12.5z"/></svg>',
+  energy: '<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" fill-rule="evenodd" d="M4 5.5h14a2.5 2.5 0 0 1 2.5 2.5v8a2.5 2.5 0 0 1-2.5 2.5H4A2.5 2.5 0 0 1 1.5 16V8A2.5 2.5 0 0 1 4 5.5zM12.6 7.4 6.6 13h3.7l-1.7 3.8 6.1-5.8h-3.7z"/><rect x="21" y="9.3" width="2.3" height="5.4" rx="1" fill="currentColor"/></svg>',
 };
 
 /**
@@ -106,31 +107,29 @@ export class CharacterCards {
       const doing = document.createElement('div');
       doing.className = 'hs-card-doing';
       const barRow = document.createElement('div');
-      barRow.className = 'hs-card-bars';
-      // (each bar with its icon, as the vitals card shows it: Joshua, "I see the stat bars but no icons")
-      const icons: HTMLElement[] = [];
-      const bars = (['food', 'water', 'bath', 'energy'] as const).map((k) => {
-        const cell = document.createElement('span');
-        cell.className = 'hs-bar-cell';
-        const em = document.createElement('em');
-        em.className = 'hs-ico';
-        em.innerHTML = ICONS[k];   // (our own fixed drawings, never data)
-        icons.push(em);
-        const i = document.createElement('i');
-        i.className = `hs-bar hs-bar-${k}`;
-        const b = document.createElement('b');
-        i.appendChild(b);
-        cell.append(em, i);
-        barRow.appendChild(cell);
-        return b;
-      });
+      barRow.className = 'hs-card-meters';
+      const meters: HTMLElement[] = [], fills: HTMLElement[] = [];
+      for (const k of ['food', 'water', 'bath', 'energy'] as const) {
+        const m = document.createElement('span');
+        m.className = `hs-meter hs-meter-${k}`;
+        m.title = { food: 'Food', water: 'Water', bath: 'Bathroom', energy: 'Energy' }[k];
+        const back = document.createElement('span');
+        back.className = 'hs-meter-back';
+        back.innerHTML = ICONS[k];   // (our own fixed drawings, never data)
+        const fill = document.createElement('span');
+        fill.className = 'hs-meter-fill';
+        fill.innerHTML = ICONS[k];
+        m.append(back, fill);
+        barRow.appendChild(m);
+        meters.push(m); fills.push(fill);
+      }
       el.append(canvas, head, doing, barRow);
       info.addEventListener('pointerdown', (e) => { e.stopPropagation(); e.preventDefault(); events.info(name); });
       // (the chip switches Manual / Auto; anywhere else on the card selects it)
       chip.addEventListener('pointerdown', (e) => { e.stopPropagation(); e.preventDefault(); events.mode(name); });
       el.addEventListener('pointerdown', (e) => { e.stopPropagation(); e.preventDefault(); events.select(name); });
       host.appendChild(el);
-      this.cards.set(name, { el, canvas, ctx: canvas.getContext('2d'), chip, info, doing, bars, icons, last: '' });
+      this.cards.set(name, { el, canvas, ctx: canvas.getContext('2d'), chip, info, doing, meters, fills, last: '' });
     }
   }
 
@@ -143,7 +142,7 @@ export class CharacterCards {
   /** Where a card is on screen (for the task menu under it), or null. */
   rectOf(name: string): DOMRect | null { return this.cards.get(name)?.el.getBoundingClientRect() ?? null; }
 
-  /** A card's words, chip, edge and bars. */
+  /** A card's words, chip, edge and meters. */
   update(name: string, s: CardState): void {
     const c = this.cards.get(name);
     if (!c) return;
@@ -157,8 +156,9 @@ export class CharacterCards {
     c.chip.classList.toggle('is-auto', s.auto);
     c.doing.textContent = s.doing;
     [s.food, s.water, s.bathroom, s.energy].forEach((v, i) => {
-      c.bars[i].style.width = `${pc(v)}%`;
-      c.icons[i].style.color = tintOf(v, i === 2);
+      const left = 100 - pc(v);
+      c.fills[i].style.clipPath = i === 3 ? `inset(0 ${left}% 0 0)` : `inset(${left}% 0 0 0)`;
+      c.meters[i].style.color = tintOf(v, i === 2);
     });
   }
 }
