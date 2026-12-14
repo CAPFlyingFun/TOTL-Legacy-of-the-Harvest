@@ -106,6 +106,10 @@ export interface HumanFrame {
    * TOTL HOMESTEAD (GDM agent, 2026-12-13): at home she carries no weapon -- it is not drawn, and her hands are left to
    * the clip (and to `after`). Unset: armed, as in a match.
    */
+  /** v0.3.107 (TOTL Homestead, Joshua: "he turns too wide and in GDM, can rotate a lot faster"): no smooth-turn layer
+   *  (turnSmoother.ts, v0.3.50's 3 s for a full turn): the aim is followed at once and GDM's own head-led turning
+   *  (bodyTurn.ts: body round at TURN.moveTurn, the head first) does the turning, as GDM's home. Unset: as before. */
+  readonly turnAtOnce?: boolean;
   readonly unarmed?: boolean;
   /**
    * TOTL HOMESTEAD (GDM agent, 2026-12-13): laid on LAST, after every pose of hers (her head held steady included) and
@@ -276,6 +280,8 @@ export class HumanCharacter {
   private speed = 0;
   private aimShown: number | null = null;
   private legsShown: number | null = null;
+  /** v0.3.107 how much her legs follow body North while moving (Homestead `turnAtOnce`), eased */
+  private moveLegs = 0;
   /** v0.3.49: the five turning bands (head leads), and how far she stands still (0 moving .. 1 standing) */
   private readonly bands = new BodyTurn();
   /** v0.3.50: the shown aim's smooth turn */
@@ -1026,7 +1032,7 @@ export class HumanCharacter {
     //   quick smooth filter (AIM_FILTER a second, ~0.1 s), so first person stays quick without jumping, and her head
     //   doesn't start a new turn at every jump. The game's own aim and shots are unchanged.
     this.aimIn = this.aimIn === null ? f.aim : wrapAngle(this.aimIn + wrapAngle(f.aim - this.aimIn) * (1 - Math.exp(-AIM_FILTER * dt)));
-    if (this.view === 'first') { this.aimShown = this.aimIn; this.smooth.reset(this.aimIn); }
+    if (this.view === 'first' || f.turnAtOnce) { this.aimShown = this.aimIn; this.smooth.reset(this.aimIn); }
     else this.aimShown = this.smooth.step(dt, this.aimIn);
     this.shown.aimLagDeg = Math.round(Math.abs(wrapAngle(f.aim - this.aimShown)) * 180 / Math.PI);
     const want = bodyYaw(this.aimShown, move);
@@ -1035,7 +1041,12 @@ export class HumanCharacter {
     this.standW += ((move === null ? 1 : 0) - this.standW) * (1 - Math.exp(-6 * dt));
     // (TOTL Homestead: unarmed, no shooter's blade -- she stands square to where she faces)
     const blade = f.unarmed ? 0 : BLADE;
-    this.legsShown = wrapAngle(this.bands.feet + blade * BLADE_FEET * this.standW);
+    // v0.3.107 (TOTL Homestead, `turnAtOnce`): MOVING, her legs go the way she goes at body North's own quick turn
+    //   (GDM TURN.moveTurn), not a band's lag behind it -- her feet carry her (footCarry), so lagging legs swung her wide
+    //   of every corner; turning on the spot her feet still come last, as GDM's bands have them
+    this.moveLegs += ((f.turnAtOnce && move !== null ? 1 : 0) - this.moveLegs) * (1 - Math.exp(-8 * dt));
+    const feetBand = this.moveLegs > 0.001 ? wrapAngle(this.bands.feet + wrapAngle(this.bands.base - this.bands.feet) * this.moveLegs) : this.bands.feet;
+    this.legsShown = wrapAngle(feetBand + blade * BLADE_FEET * this.standW);
     const chestYaw = this.bands.shoulders + blade;
     const spineInc = clampA(wrapAngle(this.bands.belly - this.legsShown), 0.8);
     const chestInc = clampA(wrapAngle(chestYaw - (this.legsShown + spineInc)), 0.8);

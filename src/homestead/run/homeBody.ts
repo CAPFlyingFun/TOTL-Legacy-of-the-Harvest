@@ -275,6 +275,7 @@ export class HomeBody {
       ground: this.ground * U,
       vitals: this.vitals.reading,
       unarmed: true,
+      turnAtOnce: true,
       squat: this.squat && !seated,
       // her seated pose (straightening out as she lies back), her hands on the tops of her thighs
       seat: thighsW > 0.001 ? { w: thighsW, top: (this.ground + this.sitTop) * U, stick: this.thighR, console: this.thighL } : null,

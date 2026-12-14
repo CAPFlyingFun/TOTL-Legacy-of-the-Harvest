@@ -710,7 +710,11 @@ export class HomesteadRun {
         if (this.lockRun.stuck > LOCK.stuckSeconds || body.pace.holdLeft > 0) stick.autoRun = false;
       } else { this.lockRun.for = 0; this.lockRun.stuck = 0; }
       // which way they face: first person, where they look; third person, the way they go
-      if (cam.mode === 'first' && !strategy.on) body.yaw = cam.yaw;
+      // v0.3.107 AS IN THE ARENA (game.ts aimDir, Manual; Joshua: "the shoulder cam isn't locked to his shoulder"): they
+      //   face where the camera looks -- first person, Follow, Shoulder, Orbit, Top, Tactical, Drone -- and the stick
+      //   walks them forward, sideways or back from it; Side L / R and Cinematic look AT them: they face their way
+      const facesView = cam.mode === 'first' || !(cam.style === 'sideLeft' || cam.style === 'sideRight' || cam.style === 'cinematic');
+      if (facesView && !strategy.on) body.yaw = cam.yaw;
       else if (body.motion.heading !== null && body.motion.speed > 0.05) body.yaw = body.motion.heading;
       body.look = null;
       body.motion.nudge();
