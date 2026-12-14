@@ -54,8 +54,10 @@ interface Card {
 const ICONS: Record<'food' | 'water' | 'bath' | 'energy', string> = {
   food: '<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M6 2v7.2c0 1.2.8 2.2 2 2.6V22h2.2V11.8c1.2-.4 2-1.4 2-2.6V2h-1.6v6.4h-1V2H8.2v6.4h-1V2zM17.8 2c-2 1.3-3.2 4-3.2 7.4V14h2v8h2.2V2z"/></svg>',
   water: '<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M12 2.2C8.8 6.6 5.2 10.6 5.2 14.6a6.8 6.8 0 0 0 13.6 0c0-4-3.6-8-6.8-12.4z"/></svg>',
-  bath: '<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M5 2h8.5v6.5H5zM3 10h17c0 3.7-2.8 6.6-6.5 7.1V20H16v2H7v-2h2.5v-2.9C5.8 16.6 3 13.7 3 10z"/></svg>',
-  energy: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2.5" y="6.5" width="16" height="11" rx="2.2" fill="none" stroke="currentColor" stroke-width="2.2"/><rect x="19.6" y="9.8" width="2.6" height="4.4" rx="1" fill="currentColor"/><rect x="5.3" y="9.3" width="10.4" height="5.4" rx="1" fill="currentColor"/></svg>',
+  // (a toilet from the side: its tank at the back, the seat and bowl reaching forward, the foot under it)
+  bath: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2.5" y="2" width="6" height="9.5" rx="1.2" fill="currentColor"/><rect x="8" y="9" width="13.5" height="2" rx="1" fill="currentColor"/><path fill="currentColor" d="M2.5 12.5h19c0 3.2-2.3 5.6-5.4 6l.4 3.5H8.5l.5-3.6C5.3 17.8 2.5 15.4 2.5 12.5z"/></svg>',
+  // (a battery with a lightning bolt in it: power, not another bar)
+  energy: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="6" width="17" height="12" rx="2.4" fill="none" stroke="currentColor" stroke-width="2"/><rect x="19.8" y="9.6" width="2.6" height="4.8" rx="1" fill="currentColor"/><path fill="currentColor" d="M12.4 7.6 6.6 13h3.6l-1.6 3.6 5.9-5.6h-3.6z"/></svg>',
 };
 
 /**
