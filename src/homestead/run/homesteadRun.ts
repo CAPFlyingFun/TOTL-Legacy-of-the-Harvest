@@ -134,6 +134,9 @@ export class HomesteadRun {
   private readonly lockRun = { for: 0, stuck: 0 };
   private saveTimer = 0;
   private thoughts: 'on' | 'compact' | 'off' = 'on';
+  /** v0.3.108 AUTO (Joshua: "turns both characters into AI so you can watch them on their own"): the one played lives by
+   *  their mind too (the camera still follows them); the MOVE stick, the AUTO button or their bubble's chip takes them back */
+  private auto = false;
   private readonly flips = new Map<string, boolean>();
   private seeThrough: 'auto' | 'roof' | 'cutaway' = 'auto';
   private stats = { fps: 60, frames: 0, t: 0, draws: 0, tris: 0, frameMs: 0 };
@@ -175,6 +178,7 @@ export class HomesteadRun {
       view: () => this.toggleView(),
       viewList: () => this.stage?.showCamList(CAM_STYLES.map((st) => ({ id: st, name: CAM_NAMES[st] })), this.cam?.style ?? 'first', (st) => this.pickView(st as CamStyle)),
       swap: () => this.swap(),
+      auto: () => this.setAuto(!this.auto),
       use: () => this.use(),
       more: () => { if (this.choices.length > 1) this.choiceAt = (this.choiceAt + 1) % this.choices.length; },
       bathroom: () => this.goToToilet(),
@@ -278,7 +282,7 @@ export class HomesteadRun {
       const mb = new HomeMindBody(body.hooks(actor, () => 'mixed'), lab.layout, lab.nav, lab.chairs);
       const mind = new Mind({ ...gdmProfile, name: p.name }, mb, this.world, this.society, { mode: 'autonomous' });
       if (saved?.minds[actor]) mind.load(saved.minds[actor]);
-      const bubble = new ThoughtBubble(stage.ui);
+      const bubble = new ThoughtBubble(stage.ui, () => this.modeTap(name));
       const life = new HomesteadLife(body, mind, mb, lab.layout, world);
       made.push({ id, name, body, mind, mb, bubble, life, cam: null });
       this.game.vitalsHud.training.attach(name, vitals);
@@ -303,7 +307,9 @@ export class HomesteadRun {
     this.offProfiles?.();
     this.offProfiles = onProfilesSaved(() => this.followLooks());
     this.playing = made.find((m) => m.body.actor === (saved?.played ?? 'mary')) ?? made[0];
-    this.playing.mind.setMode('manual');
+    this.auto = saved?.auto === true;
+    this.playing.mind.setMode(this.auto ? 'autonomous' : 'manual');
+    stage.autoButton.classList.toggle('is-on', this.auto);
 
     // THE CLOCK, THE VIEW, THE CONTROLS
     this.clock = new GameClock(8, NORMAL_SPEED);
@@ -393,7 +399,7 @@ export class HomesteadRun {
   save(): void {
     if (!this.career || !this.cam || !this.world) return;
     const s: HomesteadSave = {
-      version: 1, team: this.team, played: (this.playing?.body.actor ?? 'mary'),
+      version: 1, team: this.team, played: (this.playing?.body.actor ?? 'mary'), auto: this.auto,
       clock: this.clock.save(),
       people: Object.fromEntries(this.people.map((p) => [p.body.actor, { x: p.body.motion.x, z: p.body.motion.z, yaw: p.body.yaw }])),
       minds: Object.fromEntries(this.people.map((p) => [p.body.actor, p.mind.save()])),
@@ -447,23 +453,51 @@ export class HomesteadRun {
 
   /** 🔄: the other one is played; the one left lives by their mind (GDM `swapCharacter`). */
   private swap(): void {
+    const to = this.people.find((p) => p !== this.playing);
+    if (to) this.swapTo(to);
+  }
+  private swapTo(to: Person): void {
     const from = this.playing, cam = this.cam;
-    if (!from || !cam) return;
-    const to = this.people.find((p) => p !== from);
-    if (!to) return;
+    if (!from || !cam || to === from) return;
     from.cam = { yaw: cam.yaw, pitch: cam.pitch };
     from.mind.setMode('autonomous');
-    to.mind.setMode('manual');
-    to.mb.release();
+    // (v0.3.108 on AUTO both stay on their own: the camera just follows the other one)
+    to.mind.setMode(this.auto ? 'autonomous' : 'manual');
+    if (!this.auto) to.mb.release();
     this.playing = to;
     this.food?.close(); this.foodAt = null;
     if (to.cam) { cam.yaw = to.cam.yaw; cam.pitch = to.cam.pitch; } else { cam.yaw = to.body.facing(); cam.pitch = 0.12; }
     this.stage!.showNotice(`Now playing ${to.name}`, 1.6);
   }
 
+  /**
+   * v0.3.108 AUTO on: the one played lives by their mind too, so both are on their own (Joshua: "you can play the whole
+   * game yourself, or let it automatically do everything"); off: you play them again (what their mind was doing is let
+   * go, as when the player takes over: mind.ts setMode).
+   */
+  private setAuto(on: boolean, why = ''): void {
+    const me = this.playing;
+    if (!me || on === this.auto) return;
+    this.auto = on;
+    me.mind.setMode(on ? 'autonomous' : 'manual');
+    if (!on) me.mb.release();
+    if (this.stick) this.stick.autoRun = false;
+    this.stage?.autoButton.classList.toggle('is-on', on);
+    this.stage?.showNotice(on ? '🤖 Auto: both live on their own' : `🎮 Manual: you play ${me.name}${why}`, 1.8);
+  }
+  /** v0.3.108 their bubble's chip: 🤖 Auto -> you play them (the other is on their own); 🎮 Manual -> Auto */
+  private modeTap(name: string): void {
+    const p = this.people.find((q) => q.name === name);
+    if (!p) return;
+    if (p === this.playing) { this.setAuto(!this.auto); return; }
+    if (!this.auto) { this.swap(); return; }
+    this.swapTo(p);
+    this.setAuto(false);
+  }
+
   /** The prompt: what they asked for, or STOP / GET UP while they do it; at the fridge or pantry, its panel. */
   private use(): void {
-    const me = this.playing; if (!me) return;
+    const me = this.playing; if (!me || this.auto) return;
     if (this.food?.isOpen) { this.food.close(); this.foodAt = null; return; }
     if (me.mind.asked) { this.stopAsked(); return; }
     const choice = this.choices[this.choiceAt];
@@ -483,6 +517,7 @@ export class HomesteadRun {
   /** 🚽: the nearest toilet, as the prompt would (GDM's 🚽 at home). */
   private goToToilet(): void {
     const me = this.playing, w = this.world; if (!me || !w) return;
+    if (this.auto) this.setAuto(false);   // (v0.3.108 asking them takes them back)
     const t = nearestInteraction(w, me.mind.id, { x: me.body.motion.x, z: me.body.motion.z }, 'toilet', 'USE TOILET', 'toilet');
     if (!t) { this.stage?.showNotice('No toilet free', 1.4); return; }
     if (me.mind.asked) this.stopAsked();
@@ -680,12 +715,14 @@ export class HomesteadRun {
     const mb = me.mb, body = me.body;
     // (the stick lets go of what they asked for; they get up first, held still until they are up)
     if (pushLen > 0.25 && me.mind.asked) this.stopAsked();
+    // (v0.3.108 on AUTO the stick takes them back)
+    if (pushLen > 0.25 && this.auto) this.setAuto(false);
     const down = body.sitShare() > 0 || body.lieShare() > 0;
     mb.frame(dt);
     me.mind.tick(dt, this.timeNow(), needsFromReading(body.vitals.reading));
     body.pace.ceiling = stick.paceCap;
     body.pace.carrying = body.female ? Math.min(1, (body.ch.currentLook.belly ?? 0) / 150) : 0;
-    if (me.mind.asked || mb.walkTo || down) {
+    if (this.auto || me.mind.asked || mb.walkTo || down) {
       // (doing what they asked: their mind walks them, as it walks the one not played)
       this.walkByMind(me, dt);
       // FIRST PERSON, THE VIEW EASES TO WHERE THEIR BODY LOOKS (GDM main.ts ASKED_VIEW_SECONDS, v0.2.181) until the
@@ -722,7 +759,7 @@ export class HomesteadRun {
     stick.setPace(body.pace.name, body.pace.ring);
     body.firstPerson = cam.mode === 'first' && !strategy.on;
     // (first person, walking by the stick: their head and body look where the camera looks)
-    const byStick = !(me.mind.asked || mb.walkTo || down);
+    const byStick = !(this.auto || me.mind.asked || mb.walkTo || down);
     if (body.firstPerson && byStick) body.look = cam.yaw;
     body.lookDown = body.firstPerson && !down ? cam.pitch * 180 / Math.PI : 0;
 
@@ -873,7 +910,7 @@ export class HomesteadRun {
 
   // ---- the thoughts over them (GDM v0.2.207: shown over everyone not played; a tap or T shows or hides) ---------------
 
-  private thoughtsShown(p: Person): boolean { return this.flips.get(p.name) ?? (this.thoughts !== 'off' && p !== this.playing); }
+  private thoughtsShown(p: Person): boolean { return this.flips.get(p.name) ?? (this.thoughts !== 'off' && (p !== this.playing || this.auto)); }
   private thoughtsFrame(dt: number, input: ReturnType<HomesteadStage['takeInput']>): void {
     const camera = this.cam!.camera;
     // a tap on someone: theirs shown or hidden
@@ -889,6 +926,7 @@ export class HomesteadRun {
     for (const p of this.people) {
       if (!this.thoughtsShown(p) || this.strategy?.on) { p.bubble.hide(); continue; }
       p.bubble.setCompact(this.thoughts === 'compact');
+      p.bubble.setMode(p !== this.playing || this.auto);
       const at = p.body.headPoint(new THREE.Vector3());
       at.y += 0.3;
       p.bubble.update(dt, camera, at, () => this.thoughtWords(p));
@@ -942,7 +980,8 @@ export class HomesteadRun {
 
   private promptFrame(): void {
     const stage = this.stage!, me = this.playing!, w = this.world!;
-    if (this.strategy?.on) { stage.setPrompt(null); return; }
+    // (v0.3.108 on AUTO their mind does what is there to do: no prompt; the stick or AUTO takes them back first)
+    if (this.strategy?.on || this.auto) { if (this.auto) { this.food?.close(); this.foodAt = null; } stage.setPrompt(null); return; }
     // (the food panel: closed if they walk away, kept up to date)
     if (this.food?.isOpen) {
       const at = this.foodAt;

@@ -115,6 +115,7 @@ export const HOMESTEAD_CONTROLS: HudControlDef[] = [
   // (its top-right corner: it is laid out from the right, and grows to the left with its word)
   hs({ id: 'prompt', short: 'Prompt', label: 'Interaction prompt (and its ⇄ more)', selector: '.hs-prompt', anchor: 'topright', scaleMin: 0.5, scaleMax: 2 }),
   hs({ id: 'swap', short: 'Swap', label: '🔄 Switch character', selector: '.hs-swap', scaleMin: 0.6, scaleMax: 2.5 }),
+  hs({ id: 'auto', short: 'Auto', label: '🤖 AUTO (both live on their own)', selector: '.hs-auto', scaleMin: 0.6, scaleMax: 2.5 }),
   hs({ id: 'strategy', short: 'Map', label: '🗺️ Strategy view', selector: '.hs-strategy', scaleMin: 0.6, scaleMax: 2.5 }),
   hs({ id: 'view', short: '1st/3rd', label: 'Camera: first / third person', selector: '.hs-view', scaleMin: 0.6, scaleMax: 2.5 }),
   hs({ id: 'settings', short: 'Settings', label: '⚙ Homestead settings', selector: '.hs-settings', scaleMin: 0.6, scaleMax: 2.5 }),

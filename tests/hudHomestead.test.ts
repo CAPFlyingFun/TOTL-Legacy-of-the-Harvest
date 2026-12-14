@@ -18,13 +18,13 @@ const store = new Map<string, string>();
 } as Storage;
 
 const ARENA_KEY = 'tovl-hud-layout', HOME_KEY = 'totl-hud-homestead';
-const HOME_IDS = ['move', 'prompt', 'swap', 'strategy', 'view', 'settings', 'leave', 'vitals', 'bath', 'notice'];
+const HOME_IDS = ['move', 'prompt', 'swap', 'auto', 'strategy', 'view', 'settings', 'leave', 'vitals', 'bath', 'notice'];
 
 /** Today's Homestead (v0.3.102 homestead.css), measured at 430x932 and 932x430: each control's spot in its safe area. */
 const TODAY = {
-  portrait: { move: [0.1594, 0.9279], prompt: [0.971, 0.9083], swap: [0.9469, 0.191], strategy: [0.9469, 0.0797], view: [0.9469, 0.1354],
+  portrait: { move: [0.1594, 0.9279], prompt: [0.971, 0.9083], swap: [0.9469, 0.191], auto: [0.9469, 0.2467], strategy: [0.9469, 0.0797], view: [0.9469, 0.1354],
     settings: [0.9469, 0.024], leave: [0.0531, 0.024], vitals: [0.1208, 0], bath: [1, 0.024], notice: [0.5, 0.1924] },
-  landscape: { move: [0.0721, 0.8406], prompt: [0.9869, 0.7971], swap: [0.976, 0.4227], strategy: [0.976, 0.1763], view: [0.976, 0.2995],
+  landscape: { move: [0.0721, 0.8406], prompt: [0.9869, 0.7971], swap: [0.976, 0.4227], auto: [0.976, 0.5459], strategy: [0.976, 0.1763], view: [0.976, 0.2995],
     settings: [0.976, 0.0531], leave: [0.024, 0.0531], vitals: [0.0546, 0], bath: [0.4607, 0.0531], notice: [0.5, 0.2075] }
 } as const;
 

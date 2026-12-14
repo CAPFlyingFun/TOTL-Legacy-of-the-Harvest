@@ -45,13 +45,33 @@ export class ThoughtBubble {
   /**
    * @param host  the game's UI layer (#ui): the bubble is put in FIRST, so the HUD made after it draws over it
    */
-  constructor(private readonly host: HTMLElement) {
+  constructor(private readonly host: HTMLElement, onMode?: () => void) {
     this.card = document.createElement('div');
     this.card.className = 'gd-thought';
     this.card.hidden = true;
+    // v0.3.108 (Joshua: "add auto/manual to their thought bubble"): a chip at its top, the one part of the bubble that
+    //   takes a touch -- 🎮 Manual (you play them) or 🤖 Auto (they live by their mind); a tap switches it
+    if (onMode) {
+      this.chip = document.createElement('button');
+      this.chip.type = 'button';
+      this.chip.className = 'gd-thought-mode';
+      this.chip.addEventListener('pointerdown', (e) => { e.stopPropagation(); e.preventDefault(); onMode(); });
+      this.card.appendChild(this.chip);
+    }
     this.text = document.createElement('pre');
     this.card.appendChild(this.text);
     host.prepend(this.card);
+  }
+
+  private chip: HTMLButtonElement | null = null;
+  private chipAuto: boolean | null = null;
+  /** v0.3.108 the chip: 🤖 Auto (they live by their mind) or 🎮 Manual (played by you) */
+  setMode(auto: boolean): void {
+    if (!this.chip || this.chipAuto === auto) return;
+    this.chipAuto = auto;
+    this.chip.textContent = auto ? '🤖 Auto' : '🎮 Manual';
+    this.chip.classList.toggle('is-auto', auto);
+    this.lastX = NaN;
   }
 
   /** COMPACT (Settings -> AI thoughts -> Compact): smaller letters and a narrower card (thoughtBubble.css). */

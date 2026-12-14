@@ -28,6 +28,23 @@
   will-change: transform;
 }
 .gd-thought[hidden] { display: none; }
+/* v0.3.108 the Manual / Auto chip at its top: the one part of the bubble that takes a touch (a big enough target) */
+.gd-thought-mode {
+  pointer-events: auto;
+  touch-action: none;
+  display: block;
+  margin: 1px 0 3px;
+  padding: 4px 9px;
+  min-height: 24px;
+  border: 1px solid rgba(255, 194, 74, 0.85);
+  border-radius: 999px;
+  background: rgba(40, 30, 10, 0.85);
+  color: #ffd98a;
+  font: 800 11px/1.2 system-ui, sans-serif;
+  letter-spacing: .03em;
+}
+.gd-thought-mode.is-auto { border-color: rgba(94, 232, 200, 0.9); background: rgba(10, 40, 40, 0.85); color: #9ff5e0; }
+.gd-thought.is-compact .gd-thought-mode { font-size: 10px; padding: 3px 8px; min-height: 22px; }
 /* COMPACT (Settings -> AI thoughts -> Compact; Joshua, 2026-11-28: "a smaller/compressed chat/thought bubble"): two
    short lines in smaller letters, a tighter card, a smaller tail */
 .gd-thought.is-compact {

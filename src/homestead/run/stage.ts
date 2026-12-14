@@ -35,6 +35,8 @@ export interface StageEvents {
   /** v0.3.104 CAM held: its list */
   viewList(): void;
   swap(): void;
+  /** v0.3.108 AUTO: the one played lives by their mind too (both on their own), or taken back */
+  auto(): void;
   use(): void;
   more(): void;
   bathroom(): void;
@@ -66,6 +68,8 @@ export class HomesteadStage {
   /** v0.3.104 CAM's list (held) */
   private readonly camList: HTMLDivElement;
   readonly swapButton: HTMLButtonElement;
+  /** v0.3.108 AUTO: both live on their own */
+  readonly autoButton: HTMLButtonElement;
   private readonly readout: HTMLDivElement;
   private noticeTimer = 0;
   /** the canvas while it is here, and where it came from */
@@ -132,6 +136,11 @@ export class HomesteadStage {
     this.swapButton = el('button', 'hs-button hs-swap', rail, '🔄');
     this.swapButton.type = 'button'; this.swapButton.setAttribute('aria-label', 'Switch character');
     tap(this.swapButton, () => this.events.swap());
+    // v0.3.108 AUTO (Joshua: "turns both characters into AI so you can watch them on their own"): the one played lives
+    //   by their mind too; tap again, or push the MOVE stick, to take them back
+    this.autoButton = el('button', 'hs-button hs-word hs-auto', rail, 'AUTO');
+    this.autoButton.type = 'button'; this.autoButton.setAttribute('aria-label', 'Auto: both live on their own');
+    tap(this.autoButton, () => this.events.auto());
     // BOTTOM LEFT: the MOVE stick (built by the run: TOTL's MoveStick in this holder)
     this.moveHolder = el('div', 'hs-move', this.ui);
     // BOTTOM RIGHT: the prompt

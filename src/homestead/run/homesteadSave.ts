@@ -23,6 +23,8 @@ export interface HomesteadSave {
   version: 1;
   team: FarmTeam;
   played: 'mary' | 'john';
+  /** v0.3.108 AUTO: the one played lives by their mind too */
+  auto?: boolean;
   clock: { day: number; secondOfDay: number; speed: number } | null;
   people: Partial<Record<'mary' | 'john', { x: number; z: number; yaw: number }>>;
   minds: Partial<Record<'mary' | 'john', unknown>>;
@@ -46,6 +48,7 @@ export function readHomestead(slot: number, careerCreated: string): HomesteadSav
       version: 1,
       team: s.team === 'lettuce' ? 'lettuce' : 'orange',
       played: s.played === 'john' ? 'john' : 'mary',
+      auto: s.auto === true,
       clock: s.clock && Number.isFinite(s.clock.day) && Number.isFinite(s.clock.secondOfDay) ? s.clock : null,
       people: s.people ?? {},
       minds: s.minds ?? {},
