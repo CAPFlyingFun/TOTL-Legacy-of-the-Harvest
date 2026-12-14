@@ -4,11 +4,14 @@
  * are than the builder's own (×). Developer setting, saved on this device (Settings → Developer).
  */
 export const BREATH = { scale: loadBreath() };
+// v0.3.107 (Joshua: "make both at 1 since live now"): GDM's own size, 1x, for everyone -- the builder's skin breath is on
+//   every body now; a new key, so the 1.8 kept on a device by v0.3.63's setting no longer applies
+const KEY = 'tovl-breath-v2';
 function loadBreath(): number {
-  try { const v = Number(localStorage.getItem('tovl-breath')); if (localStorage.getItem('tovl-breath') !== null && Number.isFinite(v) && v >= 0 && v <= 4) return v; } catch { /* no storage */ }
-  return 1.8;
+  try { const v = Number(localStorage.getItem(KEY)); if (localStorage.getItem(KEY) !== null && Number.isFinite(v) && v >= 0 && v <= 4) return v; } catch { /* no storage */ }
+  return 1;
 }
 export function setBreath(scale: number): void {
   BREATH.scale = Math.max(0, Math.min(4, scale));
-  try { localStorage.setItem('tovl-breath', String(BREATH.scale)); } catch { /* no storage */ }
+  try { localStorage.setItem(KEY, String(BREATH.scale)); } catch { /* no storage */ }
 }
