@@ -68,6 +68,9 @@ export class HomesteadStage {
   /** v0.3.104 CAM's list (held) */
   private readonly camList: HTMLDivElement;
   readonly swapButton: HTMLButtonElement;
+  /** v0.3.109 the character cards' holder, and the task menu */
+  readonly cardsHost: HTMLDivElement;
+  readonly taskMenu: HTMLDivElement;
   /** v0.3.108 AUTO: both live on their own */
   readonly autoButton: HTMLButtonElement;
   private readonly readout: HTMLDivElement;
@@ -153,6 +156,10 @@ export class HomesteadStage {
       // (the ⇄ part goes round the choices; the rest does the one shown)
       if (e.target === this.promptMore) this.events.more(); else this.events.use();
     });
+    // v0.3.109 the character cards (homestead/ui/characterCards.ts fills it) and the task menu
+    this.cardsHost = el('div', 'hs-cards', this.ui);
+    this.taskMenu = el('div', 'hs-task-menu', this.ui);
+    this.taskMenu.hidden = true;
     this.notice = el('div', 'hs-notice', this.ui);
     this.readout = el('div', 'hs-readout', this.ui);
     this.panel = el('div', 'hs-panel', this.ui);
@@ -290,6 +297,33 @@ export class HomesteadStage {
     this.close();
     this.root.remove();
   }
+
+  /**
+   * v0.3.109 THE TASK MENU at a point of the picture (a card selected, then a thing tapped): a title and its choices;
+   * a pick (or a touch anywhere else) closes it.
+   */
+  showTaskMenu(x: number, y: number, title: string, items: { word: string; go: () => void }[]): void {
+    const m = this.taskMenu;
+    const head = el('div', 'hs-task-title', m, title);
+    m.replaceChildren(head, ...items.map((it) => {
+      const b = el('button', 'hs-task-item', m, it.word);
+      b.type = 'button';
+      b.addEventListener('pointerdown', (e) => { e.stopPropagation(); e.preventDefault(); this.hideTaskMenu(); it.go(); });
+      return b;
+    }));
+    m.hidden = false;
+    const w = this.ui.clientWidth, h = this.ui.clientHeight, mw = m.offsetWidth, mh = m.offsetHeight;
+    m.style.left = `${Math.round(Math.max(6, Math.min(w - mw - 6, x - mw / 2)))}px`;
+    m.style.top = `${Math.round(Math.max(6, Math.min(h - mh - 6, y + 12)))}px`;
+    this.menuAway ??= (e: PointerEvent) => { if (!this.taskMenu.contains(e.target as Node)) this.hideTaskMenu(); };
+    removeEventListener('pointerdown', this.menuAway, true);
+    setTimeout(() => { if (!this.taskMenu.hidden && this.menuAway) addEventListener('pointerdown', this.menuAway, true); }, 0);
+  }
+  hideTaskMenu(): void {
+    this.taskMenu.hidden = true;
+    if (this.menuAway) removeEventListener('pointerdown', this.menuAway, true);
+  }
+  private menuAway: ((e: PointerEvent) => void) | null = null;
 
   /** v0.3.104 CAM held: the ten cameras listed just under it (the one on marked); a pick closes it. */
   showCamList(items: { id: string; name: string }[], on: string, pick: (id: string) => void): void {

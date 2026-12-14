@@ -28,6 +28,8 @@ export interface Interaction {
   readonly activity: ActivityId;
   readonly object?: SmartObject;
   readonly slot?: ObjectSlot;
+  /** v0.3.109 a spot to walk to (a tap on the floor with a card selected: 'wander' there) */
+  readonly spot?: Vec2;
   /** the person, for TALK */
   readonly with?: ActorId;
   readonly withName?: string;
@@ -157,6 +159,11 @@ export function askedChoice(c: MindContext, i: Interaction): Choice | null {
     const other = c.others.find((o) => o.id === i.with);
     return other ? { activity: 'talk', score: 100, reason, with: other.id, spot: other.position, asked: true } : null;
   }
+  // (v0.3.109 WALK HERE: a tap on the floor -- there and a look around, if the way there can be walked)
+  if (i.activity === 'wander' && i.spot) {
+    if (c.world.travel(c.body.position(), i.spot) === null) return null;
+    return { activity: 'wander', score: 100, reason, spot: i.spot, asked: true };
+  }
   if (!i.object || !i.slot) return null;
   const here = c.body.position();
   const pick: Pick = { object: i.object, slot: i.slot, metres: c.world.travel(here, i.slot.approach) ?? 0 };
@@ -187,3 +194,28 @@ export function nearestInteraction(world: MindWorld, me: ActorId, at: Vec2, type
   }
   return best;
 }
+
+/**
+ * v0.3.109 WHAT A TAPPED THING OFFERS someone standing at `at` (a character card selected, then the thing tapped): its
+ * ways of using it, each with the slot nearest them that no one else holds. Its panel ways (the fridge's, the pantry's
+ * pick) are left out: those are picked standing at it. Empty if every slot is held.
+ */
+export function offersOf(world: MindWorld, me: ActorId, o: SmartObject, at: Vec2): Interaction[] {
+  let slot: ObjectSlot | null = null, best = Infinity;
+  for (const s of o.slots) {
+    const holder = world.holder(o.id, s.id);
+    if (holder && holder !== me) continue;
+    const d = Math.hypot(s.approach.x - at.x, s.approach.z - at.z);
+    if (d < best) { best = d; slot = s; }
+  }
+  if (!slot) return [];
+  const out: Interaction[] = [];
+  for (const offer of INTERACTIONS[o.type] ?? []) {
+    if (offer.panel || (offer.when && !offer.when(o, world))) continue;
+    out.push({ word: offer.word, activity: offer.activity, object: o, slot });
+  }
+  return out;
+}
+
+/** v0.3.109 how far a floor point is from a thing's box, metres (0 inside it) */
+export const distanceToThing = (o: SmartObject, p: Vec2): number => boxDistance(o, p);

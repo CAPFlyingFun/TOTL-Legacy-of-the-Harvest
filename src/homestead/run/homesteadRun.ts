@@ -52,7 +52,9 @@ import { createFarmScene, type FarmScene } from '../world/farm/farmScene';
 import { environmentAt, makeEnvironment } from '../world/island/proceduralSky';
 import { StrategyCamera } from '../camera/strategyCamera';
 import { ThoughtBubble } from '../ui/thoughtBubble';
-import { Mind, Society, MARY_PROFILE, JOHN_PROFILE, interactionsNear, nearestInteraction, type Interaction } from '../mind';
+import { Mind, Society, MARY_PROFILE, JOHN_PROFILE, interactionsNear, nearestInteraction, offersOf, distanceToThing, type Interaction } from '../mind';
+import type { ActivityId, SmartObject } from '../mind/types';
+import { CharacterCards, PORTRAIT_CSS } from '../ui/characterCards';
 import { HomeWorld } from '../world/home/homeWorld';
 import { HomeMindBody } from '../world/home/homeMindBody';
 import { BODY_RADIUS, PEOPLE_APART, PLAYER_APART } from '../world/home/homeBlocks';
@@ -137,6 +139,15 @@ export class HomesteadRun {
   /** v0.3.108 AUTO (Joshua: "turns both characters into AI so you can watch them on their own"): the one played lives by
    *  their mind too (the camera still follows them); the MOVE stick, the AUTO button or their bubble's chip takes them back */
   private auto = false;
+  /** v0.3.109 THE CHARACTER CARDS: who is selected (a tap on the floor or a thing then asks them), their live pictures */
+  private cards: CharacterCards | null = null;
+  private readonly selected = new Set<string>();
+  private portraitIn = 0;
+  private portraitNext = 0;
+  private cardsIn = 0;
+  /** (the first frames: everyone's picture taken behind the loading screen, their heads shown even in first person) */
+  private portraitWarm = 0;
+  private readonly portraitCam = new THREE.PerspectiveCamera(26, 1, 1, 400);
   private readonly flips = new Map<string, boolean>();
   private seeThrough: 'auto' | 'roof' | 'cutaway' = 'auto';
   private stats = { fps: 60, frames: 0, t: 0, draws: 0, tris: 0, frameMs: 0 };
@@ -288,6 +299,12 @@ export class HomesteadRun {
       this.game.vitalsHud.training.attach(name, vitals);
     }
     this.people = made;
+    // v0.3.109 their character cards (a tap selects; the chip switches Manual / Auto)
+    this.selected.clear();
+    this.cards = new CharacterCards(stage.cardsHost, made.map((m) => m.name), {
+      select: (n) => { if (this.selected.has(n)) this.selected.delete(n); else this.selected.add(n); this.stage?.hideTaskMenu(); this.cardsIn = 0; },
+      mode: (n) => this.modeTap(n),
+    });
     // (each is solid to the other, standing; her belly too: GDM v0.2.181/182)
     for (const me of made) {
       me.body.walls.people = () => {
@@ -307,7 +324,8 @@ export class HomesteadRun {
     this.offProfiles?.();
     this.offProfiles = onProfilesSaved(() => this.followLooks());
     this.playing = made.find((m) => m.body.actor === (saved?.played ?? 'mary')) ?? made[0];
-    this.auto = saved?.auto === true;
+    // (v0.3.109 Joshua: "For mobile and in Portrait, auto is better": opened in portrait, both start on Auto)
+    this.auto = saved?.auto === true || innerHeight > innerWidth;
     this.playing.mind.setMode(this.auto ? 'autonomous' : 'manual');
     stage.autoButton.classList.toggle('is-on', this.auto);
 
@@ -354,7 +372,8 @@ export class HomesteadRun {
       await renderer.compileAsync(chars, this.camU);
       for (const r of restore) r();
     } catch (e) { console.warn('[homestead] warming the characters', e); }
-    stage.setLoading(null);
+    // (v0.3.109 the loading screen stays up two frames more: everyone's card picture taken, heads shown)
+    this.portraitWarm = 2;
     this.showReadout = /[?&]hs_readout=1/.test(location.search);
     this.open = true;
     addEventListener('visibilitychange', this.onHidden);
@@ -493,6 +512,180 @@ export class HomesteadRun {
     if (!this.auto) { this.swap(); return; }
     this.swapTo(p);
     this.setAuto(false);
+  }
+
+  // ---- v0.3.109 the character cards: live pictures, selecting, and asking by a tap -----------------------------------
+
+  /** The selected people (by their cards). */
+  private chosen(): Person[] { return this.people.filter((p) => this.selected.has(p.name)); }
+
+  /** The cards' words and bars, four times a second. */
+  private cardsFrame(dt: number): void {
+    const cards = this.cards;
+    if (!cards) return;
+    this.cardsIn -= dt;
+    if (this.cardsIn > 0) return;
+    this.cardsIn = 0.25;
+    for (const p of this.people) {
+      const r = p.body.vitals.reading, n = needsFromReading(r);
+      const played = p === this.playing && !this.auto;
+      const doing = played && !p.mind.activity ? (p.body.motion.speed > 0.2 ? 'Walking' : 'Standing') : p.mind.doing;
+      cards.update(p.name, {
+        doing: doing.charAt(0).toUpperCase() + doing.slice(1), auto: !played, selected: this.selected.has(p.name),
+        food: n.food, water: n.water, bathroom: n.bathroom, energy: n.energy,
+      });
+    }
+  }
+
+  /**
+   * A card's LIVE PICTURE (Joshua: "real little profile pictures ... that automatically update like the pre-battle
+   * loading game screen"): one person every half second (each about once a second), head and shoulders from in front,
+   * the others hidden, drawn into the canvas's bottom-left corner and copied into their card before the frame is drawn
+   * over it. Not while their head is hidden for the first-person camera (their last picture stays).
+   */
+  private portraitFrame(r: THREE.WebGLRenderer): void {
+    const cards = this.cards, chars = this.charScene;
+    if (!cards || !chars || !this.people.length) return;
+    const dt = 1 / 60;
+    this.portraitIn -= dt;
+    const warm = this.portraitWarm > 0;
+    if (!warm && this.portraitIn > 0) return;
+    this.portraitIn = 0.5;
+    const list = warm ? this.people : [this.people[this.portraitNext++ % this.people.length]];
+    for (const p of list) {
+      if (!warm && p.body.firstPerson) continue;
+      const face = cards.face(p.name), ch = p.body.ch;
+      const head = ch.headWorld(new THREE.Vector3()), eye = ch.eyeWorld(new THREE.Vector3());
+      if (!face || !head) continue;
+      // (in front of their face: the way from the crown to the eyes, flat; else the way they face)
+      let fx = 0, fz = 0;
+      if (eye) { fx = eye.x - head.x; fz = eye.z - head.z; }
+      const fl = Math.hypot(fx, fz);
+      if (fl > 0.5) { fx /= fl; fz /= fl; } else { const y = p.body.facing(); fx = Math.sin(y); fz = Math.cos(y); }
+      const target = head.clone().add(new THREE.Vector3(0, -0.08 * U, 0));
+      const c = this.portraitCam;
+      c.near = 0.05 * U; c.far = 6 * U; c.aspect = 1; c.updateProjectionMatrix();
+      c.position.set(target.x + fx * 0.95 * U, target.y + 0.06 * U, target.z + fz * 0.95 * U);
+      c.lookAt(target);
+      c.updateMatrixWorld();
+      c.layers.set(0);
+      const hidden: THREE.Object3D[] = [];
+      for (const o of this.people) if (o !== p && o.body.ch.root.visible) { o.body.ch.root.visible = false; hidden.push(o.body.ch.root); }
+      const pr = r.getPixelRatio(), size = r.getSize(new THREE.Vector2()), dev = Math.round(PORTRAIT_CSS * pr);
+      r.setScissorTest(true);
+      r.setViewport(0, 0, PORTRAIT_CSS, PORTRAIT_CSS);
+      r.setScissor(0, 0, PORTRAIT_CSS, PORTRAIT_CSS);
+      r.setClearColor(0x1d4361, 1);
+      r.clear();
+      r.render(chars, c);
+      const canvas = r.domElement;
+      try { face.ctx.drawImage(canvas, 0, canvas.height - dev, dev, dev, 0, 0, face.canvas.width, face.canvas.height); } catch { /* (not drawable) */ }
+      r.setScissorTest(false);
+      r.setViewport(0, 0, size.x, size.y);
+      for (const h of hidden) h.visible = true;
+    }
+  }
+
+  /** The floor point under a point of the screen (metres), or null (the sky). */
+  private floorAt(x: number, y: number): { x: number; z: number } | null {
+    const camera = this.cam!.camera, w = this.stage!.root.clientWidth, h = this.stage!.root.clientHeight;
+    const ray = new THREE.Raycaster();
+    ray.setFromCamera(new THREE.Vector2((x / w) * 2 - 1, 1 - (y / h) * 2), camera);
+    const o = ray.ray.origin, d = ray.ray.direction;
+    if (d.y > -1e-3) return null;
+    // (the ground's height where the ray meets it: a few steps toward it)
+    let gy = this.playing?.body.ground ?? 0, px = o.x, pz = o.z;
+    for (let k = 0; k < 4; k++) {
+      const t = (gy - o.y) / d.y;
+      if (t < 0) return null;
+      px = o.x + d.x * t; pz = o.z + d.z * t;
+      gy = this.farm?.heightAt(px, pz) ?? gy;
+    }
+    return { x: px, z: pz };
+  }
+
+  /** The thing under a point of the screen: the floor point there in (or just by) its box, else a thing drawn there. */
+  private thingAt(x: number, y: number, floor: { x: number; z: number } | null): SmartObject | null {
+    const w = this.world; if (!w) return null;
+    const camera = this.cam!.camera, sw = this.stage!.root.clientWidth, sh = this.stage!.root.clientHeight;
+    let best: SmartObject | null = null, bestD = Infinity;
+    for (const o of w.objects()) {
+      if (!offersOf(w, this.people[0]?.mind.id ?? 'mary', o, o.at).length && o.type !== 'fridge' && o.type !== 'cabinet') continue;
+      // (on the floor: in its box, or a little way out)
+      if (floor) { const d = distanceToThing(o, floor); if (d < 0.35 && d < bestD) { best = o; bestD = d; } }
+      // (as drawn: its middle a little above the floor, on screen, within its own size there)
+      const ground = this.farm?.heightAt(o.at.x, o.at.z) ?? 0;
+      const v = new THREE.Vector3(o.at.x, ground + 0.6, o.at.z).applyMatrix4(camera.matrixWorldInverse);
+      if (v.z > -0.2) continue;
+      const depth = -v.z;
+      v.applyMatrix4(camera.projectionMatrix);
+      const sx = (v.x + 1) / 2 * sw, sy = (1 - v.y) / 2 * sh;
+      const reach = Math.max(26, (Math.max(o.size.w, o.size.d) / 2) * camera.projectionMatrix.elements[5] * sh / 2 / depth);
+      const off = Math.hypot(x - sx, y - sy) / reach;
+      if (off < 1 && 0.35 + off < bestD) { best = o; bestD = 0.35 + off; }
+    }
+    return best;
+  }
+
+  /**
+   * v0.3.109 A TAP WITH A CARD SELECTED (Joshua: "like Sims on mobile where you tap to move or tap where you want the
+   * character"): on the other person, TALK; on a thing, its menu (SIT, SLEEP, SHOWER, EAT A MEAL...); on the floor,
+   * they walk there. Whoever is on Auto does it and then lives on; the one played does it and waits. True if it was used.
+   */
+  private assignTap(x: number, y: number): boolean {
+    const who = this.chosen(), w = this.world, stage = this.stage!;
+    if (!who.length || !w) return false;
+    // THE OTHER PERSON: talk with them
+    const person = this.personAt(x, y);
+    if (person) {
+      const talkers = who.filter((p) => p !== person);
+      if (!talkers.length) return false;   // (a tap on the one selected: their thoughts, as before)
+      stage.showTaskMenu(x, y, person.name, [{ word: `TALK TO ${person.name.split(' ')[0].toUpperCase()}`, go: () => {
+        for (const p of talkers) this.ask(p, { word: 'TALK', activity: 'talk', with: person.mind.id, withName: person.name });
+      } }]);
+      return true;
+    }
+    const floor = this.floorAt(x, y);
+    // A THING: what can be done with it
+    const thing = this.thingAt(x, y, floor);
+    if (thing) {
+      const items: { word: string; go: () => void }[] = [];
+      if (thing.type === 'fridge' || thing.type === 'cabinet') {
+        // (the fridge or the pantry: a meal or a snack, as they would pick it themselves)
+        for (const [word, id] of [['EAT A MEAL', 'eatMeal'], ['SNACK', 'snack']] as [string, ActivityId][]) {
+          items.push({ word, go: () => { for (const p of who) this.askActivity(p, id, word); } });
+        }
+      }
+      const at = (p: Person) => ({ x: p.body.motion.x, z: p.body.motion.z });
+      for (const offer of offersOf(w, who[0].mind.id, thing, at(who[0]))) {
+        items.push({ word: offer.word, go: () => {
+          for (const p of who) {
+            const mine = offersOf(w, p.mind.id, thing, at(p)).find((i) => i.word === offer.word);
+            if (mine) this.ask(p, mine); else stage.showNotice(`${p.name}: no room at the ${thing.name.toLowerCase()}`, 1.6);
+          }
+        } });
+      }
+      if (items.length) { stage.showTaskMenu(x, y, `${thing.name} · ${who.map((p) => p.name).join(' & ')}`, items); return true; }
+    }
+    // THE FLOOR: walk there (two of them side by side)
+    if (!floor) return false;
+    who.forEach((p, k) => {
+      const spot = { x: floor.x + (k ? 0.6 : 0), z: floor.z };
+      this.ask(p, { word: 'WALK HERE', activity: 'wander', spot });
+    });
+    return true;
+  }
+
+  /** Ask someone to do one thing now (the one played is taken from the stick's hold first). */
+  private ask(p: Person, i: Interaction): void {
+    if (p === this.playing && p.mind.asked) this.stopAsked();
+    if (!p.mind.doNow(i)) this.stage?.showNotice(`${p.name} can't ${i.word.toLowerCase()} there now`, 1.6);
+    else this.stage?.showNotice(`${p.name}: ${i.word.toLowerCase()}`, 1.2);
+  }
+  private askActivity(p: Person, id: ActivityId, word: string): void {
+    if (p === this.playing && p.mind.asked) this.stopAsked();
+    if (!p.mind.doActivity(id)) this.stage?.showNotice(`${p.name} can't ${word.toLowerCase()} now`, 1.6);
+    else this.stage?.showNotice(`${p.name}: ${word.toLowerCase()}`, 1.2);
   }
 
   /** The prompt: what they asked for, or STOP / GET UP while they do it; at the fridge or pantry, its panel. */
@@ -757,7 +950,7 @@ export class HomesteadRun {
       body.motion.nudge();
     }
     stick.setPace(body.pace.name, body.pace.ring);
-    body.firstPerson = cam.mode === 'first' && !strategy.on;
+    body.firstPerson = cam.mode === 'first' && !strategy.on && this.portraitWarm <= 0;
     // (first person, walking by the stick: their head and body look where the camera looks)
     const byStick = !(this.auto || me.mind.asked || mb.walkTo || down);
     if (body.firstPerson && byStick) body.look = cam.yaw;
@@ -817,6 +1010,8 @@ export class HomesteadRun {
     this.key.target.updateMatrixWorld(); this.keyU.target.updateMatrixWorld();
 
     this.render();
+    if (this.portraitWarm > 0 && --this.portraitWarm === 0) stage.setLoading(null);
+    this.cardsFrame(dt);
 
     // THE SCREEN: thoughts, the card, the prompt, the bathroom
     this.thoughtsFrame(dt, input);
@@ -894,6 +1089,8 @@ export class HomesteadRun {
     r.info.reset();
     const auto = r.autoClear;
     r.autoClear = false;
+    // v0.3.109 a card's live picture first (drawn into a corner of the canvas, copied out, then the frame over it)
+    this.portraitFrame(r);
     r.setClearColor(this.haze, 1);
     r.clear();
     camera.layers.set(0);
@@ -915,6 +1112,8 @@ export class HomesteadRun {
     const camera = this.cam!.camera;
     // a tap on someone: theirs shown or hidden
     for (const t of input.taps) {
+      // (v0.3.109 a card selected: the tap asks them -- the floor, a thing, the other person)
+      if (this.selected.size && this.assignTap(t.x, t.y)) continue;
       const who = this.personAt(t.x, t.y);
       if (who) this.flip([who], false);
     }

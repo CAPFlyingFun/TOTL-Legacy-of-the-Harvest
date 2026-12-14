@@ -93,3 +93,37 @@
 .hs-cam-item { min-width: 86px; padding: 9px 10px; border-radius: 10px; border: 1px solid #2f4b5f; background: #1b2a3c;
   color: #e8f1f8; font: 800 13px/1 system-ui, sans-serif; }
 .hs-cam-item.is-on { border-color: #ffd166; color: #ffd166; }
+
+/* v0.3.109 THE CHARACTER CARDS (homestead/ui/characterCards.ts): top centre, side by side (a little right of the middle,
+   clear of the vitals card); in portrait just under the vitals card. Only the cards take touches. */
+.hs-cards { position: absolute; left: calc(50% + 24px); top: max(8px, env(safe-area-inset-top)); transform: translateX(-50%);
+  display: flex; gap: 6px; pointer-events: none; z-index: 2; }
+@media (orientation: portrait) { .hs-cards { left: 50%; top: calc(max(8px, env(safe-area-inset-top)) + 110px); } }
+.hs-card { pointer-events: auto; touch-action: none; box-sizing: border-box; width: 128px; padding: 5px; display: grid;
+  grid-template-columns: 44px 1fr; grid-template-rows: auto auto auto; column-gap: 6px; row-gap: 3px;
+  border: 2px solid rgba(94, 232, 200, 0.55); border-radius: 12px; background: rgba(16, 26, 46, 0.84); color: #eaf2ff;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, .35); }
+.hs-card.is-selected { border-color: #ffc24a; box-shadow: 0 0 12px rgba(255, 194, 74, .6); }
+.hs-card-face { grid-row: 1; grid-column: 1; width: 44px; height: 44px; border-radius: 9px;
+  background: radial-gradient(circle at 50% 35%, #2c5878, #12263a); }
+.hs-card-head { grid-row: 1; grid-column: 2; display: flex; flex-direction: column; align-items: flex-start; gap: 4px; min-width: 0; }
+.hs-card-head b { font: 800 12px/1.1 system-ui, sans-serif; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
+.hs-card-mode { pointer-events: auto; touch-action: none; padding: 3px 7px; border-radius: 999px; font: 800 10px/1.1 system-ui, sans-serif;
+  border: 1px solid rgba(255, 194, 74, 0.85); background: rgba(40, 30, 10, 0.85); color: #ffd98a; white-space: nowrap; }
+.hs-card-mode.is-auto { border-color: rgba(94, 232, 200, 0.9); background: rgba(10, 40, 40, 0.85); color: #9ff5e0; }
+.hs-card-doing { grid-row: 2; grid-column: 1 / 3; font: 600 10px/1.2 system-ui, sans-serif; color: #c9d6ea;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.hs-card-bars { grid-row: 3; grid-column: 1 / 3; display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; }
+.hs-bar { display: block; height: 4px; border-radius: 2px; background: rgba(255, 255, 255, .14); overflow: hidden; }
+.hs-bar b { display: block; height: 100%; width: 0; border-radius: 2px; }
+.hs-bar-food b { background: #ffb35c; } .hs-bar-water b { background: #5cc8ff; }
+.hs-bar-bath b { background: #d6b98a; } .hs-bar-energy b { background: #7ee07e; }
+
+/* v0.3.109 the task menu (a card selected, a thing tapped): what can be done with it, by the tap */
+.hs-task-menu { position: absolute; z-index: 31; display: flex; flex-direction: column; gap: 5px; padding: 7px; min-width: 132px;
+  border: 2px solid rgba(255, 194, 74, 0.85); border-radius: 12px; background: rgba(16, 26, 40, 0.95); pointer-events: auto;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, .5); }
+.hs-task-menu[hidden] { display: none; }
+.hs-task-title { font: 800 11px/1.2 system-ui, sans-serif; color: #ffd98a; padding: 0 3px 2px; }
+.hs-task-item { padding: 9px 12px; border-radius: 9px; border: 1px solid #2f4b5f; background: #1b2a3c; color: #eaf2ff;
+  font: 800 13px/1.1 system-ui, sans-serif; letter-spacing: .03em; text-align: left; touch-action: none; }
