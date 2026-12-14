@@ -50,22 +50,60 @@ interface Card {
 
 /**
  * v0.3.109 THE METERS (Joshua: "combine the stat bars to the object's shape ... food will show a solid fill and as it
- * depletes, you will see it lower"): each a solid shape in one colour (`currentColor`), drawn twice -- faint behind, and
- * tinted in front, cut to its level (food, water and the bathroom fill from the bottom, the battery from the left). A
- * plate between a fork and a knife, a drop, a toilet from the side, a battery with a bolt through it.
+ * depletes, you will see it lower"; "one color per icon"; "make it pop out like a 3D icon button"): each sits on a small
+ * bevelled tile, its shape drawn three times -- EMPTY behind (dark, edged), FULL in front (shaded in its colour, lit from
+ * the top left with a shine), cut to its level (food, water and the bathroom fill from the bottom, the battery from the
+ * left), and its marks on top (the plate's rim, the toilet's flush, the battery's bolt). Shaded SVG, sharp at any size.
  */
-const ICONS: Record<'food' | 'water' | 'bath' | 'energy', string> = {
-  food: '<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M1.5 2v6c0 1 .6 1.8 1.5 2.1V22h2V10.1c.9-.3 1.5-1.1 1.5-2.1V2H5.3v5H4.6V2H3.4v5h-.7V2z"/><circle cx="13.5" cy="12" r="6.5" fill="currentColor"/><path fill="currentColor" d="M22.5 2c-1.6.9-2.4 3-2.4 5.6V14h1.4v8h1z"/></svg>',
-  water: '<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M12 1.5C8.6 6.2 4.8 10.4 4.8 14.7a7.2 7.2 0 0 0 14.4 0c0-4.3-3.8-8.5-7.2-13.2z"/></svg>',
-  bath: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2.5" y="1.5" width="6.5" height="10" rx="1.2" fill="currentColor"/><rect x="8" y="9" width="13.5" height="2.2" rx="1" fill="currentColor"/><path fill="currentColor" d="M2.5 12.5h19c0 3.2-2.3 5.6-5.4 6l.4 4H8.5l.5-4.1C5.3 17.8 2.5 15.4 2.5 12.5z"/></svg>',
-  energy: '<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" fill-rule="evenodd" d="M4 5.5h14a2.5 2.5 0 0 1 2.5 2.5v8a2.5 2.5 0 0 1-2.5 2.5H4A2.5 2.5 0 0 1 1.5 16V8A2.5 2.5 0 0 1 4 5.5zM12.6 7.4 6.6 13h3.7l-1.7 3.8 6.1-5.8h-3.7z"/><rect x="21" y="9.3" width="2.3" height="5.4" rx="1" fill="currentColor"/></svg>',
+type MeterKey = 'food' | 'water' | 'bath' | 'energy';
+/** each shape, its fill left as FILL (the empty or the full shading); its marks drawn over whatever the level */
+const SHAPES: Record<MeterKey, { shape: string; over: string }> = {
+  food: {
+    shape: '<path d="M1.5 2v6c0 1 .6 1.8 1.5 2.1V22h2V10.1c.9-.3 1.5-1.1 1.5-2.1V2H5.3v5H4.6V2H3.4v5h-.7V2z"/><circle cx="13.5" cy="12" r="6.7"/><path d="M22.5 2c-1.6.9-2.4 3-2.4 5.6V14h1.4v8h1z"/>',
+    over: '<circle cx="13.5" cy="12" r="6.7" fill="none" stroke="#fff" stroke-opacity=".55" stroke-width=".9"/><circle cx="13.5" cy="12" r="4.4" fill="none" stroke="#000" stroke-opacity=".25" stroke-width=".8"/>',
+  },
+  water: {
+    shape: '<path d="M12 1.5C8.6 6.2 4.8 10.4 4.8 14.7a7.2 7.2 0 0 0 14.4 0c0-4.3-3.8-8.5-7.2-13.2z"/>',
+    over: '<path d="M8.6 13.4c0 1.8.8 3.3 2.2 4.2" fill="none" stroke="#fff" stroke-opacity=".7" stroke-width="1.3" stroke-linecap="round"/>',
+  },
+  bath: {
+    shape: '<rect x="2.5" y="1.5" width="6.5" height="10" rx="1.2"/><rect x="8" y="9" width="13.5" height="2.2" rx="1"/><path d="M2.5 12.5h19c0 3.2-2.3 5.6-5.4 6l.4 4H8.5l.5-4.1C5.3 17.8 2.5 15.4 2.5 12.5z"/>',
+    over: '<rect x="4.3" y="3.2" width="2.9" height="1.4" rx=".6" fill="#000" fill-opacity=".35"/><path d="M5 14.2c.9 1.6 2.9 2.7 5.4 2.9" fill="none" stroke="#000" stroke-opacity=".18" stroke-width="1"/>',
+  },
+  energy: {
+    shape: '<path d="M4 5.5h14a2.5 2.5 0 0 1 2.5 2.5v8a2.5 2.5 0 0 1-2.5 2.5H4A2.5 2.5 0 0 1 1.5 16V8A2.5 2.5 0 0 1 4 5.5z"/><rect x="21" y="9.3" width="2.3" height="5.4" rx="1"/>',
+    over: '<path d="M12.6 7.2 6.4 13h3.8l-1.8 3.9 6.3-6h-3.8z" fill="#fff" stroke="#000" stroke-opacity=".45" stroke-width=".7" stroke-linejoin="round"/>',
+  },
 };
+/** each meter's colour, light to dark (Joshua: food warm orange, water blue, the toilet porcelain white, energy green) */
+const SHADES: Record<MeterKey, [string, string, string]> = {
+  food: ['#ffe0b0', '#ffb35c', '#d9731c'],
+  water: ['#c4f0ff', '#5cc8ff', '#1a78cc'],
+  bath: ['#ffffff', '#eef2f7', '#9fabbb'],
+  energy: ['#d4ffc4', '#7ee07e', '#2b9139'],
+};
+/** The shadings, once in the page (a defs-only svg: never inside a hidden card, which would keep it from drawing). */
+function ensureDefs(): void {
+  if (document.getElementById('totl-meter-defs')) return;
+  const grad = (id: string, [a, b, c]: [string, string, string]) =>
+    `<linearGradient id="${id}" x1="0" y1="0" x2=".35" y2="1"><stop offset="0" stop-color="${a}"/><stop offset=".45" stop-color="${b}"/><stop offset="1" stop-color="${c}"/></linearGradient>`;
+  const defs = (Object.keys(SHADES) as MeterKey[]).map((k) => grad(`totl-m-${k}`, SHADES[k])).join('')
+    + grad('totl-m-empty', ['#3a4659', '#222c3b', '#141a24'])
+    + '<radialGradient id="totl-m-shine" cx=".3" cy=".2" r=".55"><stop offset="0" stop-color="#fff" stop-opacity=".75"/><stop offset="1" stop-color="#fff" stop-opacity="0"/></radialGradient>';
+  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  svg.id = 'totl-meter-defs';
+  svg.setAttribute('aria-hidden', 'true');
+  svg.setAttribute('style', 'position:absolute;width:0;height:0;overflow:hidden');
+  svg.innerHTML = `<defs>${defs}</defs>`;
+  document.body.appendChild(svg);
+}
+const svgOf = (inner: string) => `<svg viewBox="0 0 24 24" aria-hidden="true">${inner}</svg>`;
+/** empty: dark, with a dark edge */
+const emptyOf = (k: MeterKey) => svgOf(`<g fill="url(#totl-m-empty)" stroke="#000" stroke-opacity=".6" stroke-width=".9">${SHAPES[k].shape}</g>`);
+/** full: its shading, a fine edge, and the shine from the top left on it */
+const fullOf = (k: MeterKey) => svgOf(`<g fill="url(#totl-m-${k})" stroke="#000" stroke-opacity=".45" stroke-width=".7">${SHAPES[k].shape}</g><g fill="url(#totl-m-shine)">${SHAPES[k].shape}</g>`);
+const overOf = (k: MeterKey) => svgOf(SHAPES[k].over);
 
-/**
- * v0.3.109 ONE COLOUR PER METER (Joshua: "assign one color per icon ... too colorful like a Christmas tree"): food warm
- * orange, water blue (the vitals card's own), the toilet white (porcelain: sanitation), energy green.
- */
-const METER_COLOURS = ['#ffb35c', '#5cc8ff', '#f4f7fb', '#7ee07e'] as const;
 /**
  * A meter is CRITICAL (a soft red glow, pulsing slowly): food, water or energy under 20 %, the bathroom over 80 %.
  */
@@ -83,6 +121,7 @@ export class CharacterCards {
   /** @param host the stage's `.hs-cards` holder (its old cards, from another visit, are let go) */
   constructor(host: HTMLElement, names: readonly string[], events: CardEvents) {
     host.replaceChildren();
+    ensureDefs();
     for (const name of names) {
       const el = document.createElement('div');
       el.className = 'hs-card';
@@ -115,13 +154,17 @@ export class CharacterCards {
         const m = document.createElement('span');
         m.className = `hs-meter hs-meter-${k}`;
         m.title = { food: 'Food', water: 'Water', bath: 'Bathroom', energy: 'Energy' }[k];
+        // (our own fixed drawings, never data)
         const back = document.createElement('span');
         back.className = 'hs-meter-back';
-        back.innerHTML = ICONS[k];   // (our own fixed drawings, never data)
+        back.innerHTML = emptyOf(k);
         const fill = document.createElement('span');
         fill.className = 'hs-meter-fill';
-        fill.innerHTML = ICONS[k];
-        m.append(back, fill);
+        fill.innerHTML = fullOf(k);
+        const over = document.createElement('span');
+        over.className = 'hs-meter-over';
+        over.innerHTML = overOf(k);
+        m.append(back, fill, over);
         barRow.appendChild(m);
         meters.push(m); fills.push(fill);
       }
@@ -160,7 +203,6 @@ export class CharacterCards {
     [s.food, s.water, s.bathroom, s.energy].forEach((v, i) => {
       const left = 100 - pc(v);
       c.fills[i].style.clipPath = i === 3 ? `inset(0 ${left}% 0 0)` : `inset(${left}% 0 0 0)`;
-      c.meters[i].style.color = METER_COLOURS[i];
       c.meters[i].classList.toggle('is-critical', critical(v, i === 2));
     });
   }
