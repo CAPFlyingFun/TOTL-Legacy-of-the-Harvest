@@ -53,7 +53,7 @@ import { environmentAt, makeEnvironment } from '../world/island/proceduralSky';
 import { StrategyCamera } from '../camera/strategyCamera';
 import { ThoughtBubble } from '../ui/thoughtBubble';
 import { Mind, Society, MARY_PROFILE, JOHN_PROFILE, interactionsNear, nearestInteraction, offersOf, distanceToThing, type Interaction } from '../mind';
-import type { ActivityId, SmartObject } from '../mind/types';
+import type { SmartObject } from '../mind/types';
 import { CharacterCards, PORTRAIT_CSS, type MeterKey } from '../ui/characterCards';
 import { HomeWorld } from '../world/home/homeWorld';
 import { HomeMindBody } from '../world/home/homeMindBody';
@@ -708,10 +708,19 @@ export class HomesteadRun {
     if (thing) {
       const items: { word: string; go: () => void }[] = [];
       if (thing.type === 'fridge' || thing.type === 'cabinet') {
-        // (the fridge or the pantry: a meal or a snack, as they would pick it themselves)
-        for (const [word, id] of [['EAT A MEAL', 'eatMeal'], ['SNACK', 'snack']] as [string, ActivityId][]) {
-          items.push({ word, go: () => { for (const p of who) this.askActivity(p, id, word); } });
+        // (v0.3.109 Joshua: "it should allow eating and drinking and will just cap at 100%": what is IN the fridge or the
+        //  pantry, each a pick as from its own panel -- had when asked, hungry or not, and eaten at the table if it is a
+        //  meal; the stomach's own limits cap it)
+        const stock = w.items(thing.id).filter((e) => e.count > 0).slice(0, 8);
+        for (const e of stock) {
+          items.push({ word: `${e.item.emoji} ${e.item.name.toUpperCase()}`, go: () => {
+            for (const p of who) {
+              const slot = offersOf(w, p.mind.id, thing, { x: p.body.motion.x, z: p.body.motion.z })[0]?.slot ?? thing.slots[0];
+              this.ask(p, { word: e.item.name.toUpperCase(), activity: 'eatItem', object: thing, slot, item: e.item });
+            }
+          } });
         }
+        if (!stock.length) stage.showNotice(`The ${thing.name.toLowerCase()} is empty`, 1.6);
       }
       const at = (p: Person) => ({ x: p.body.motion.x, z: p.body.motion.z });
       for (const offer of offersOf(w, who[0].mind.id, thing, at(who[0]))) {
@@ -738,11 +747,6 @@ export class HomesteadRun {
     if (p === this.playing && p.mind.asked) this.stopAsked();
     if (!p.mind.doNow(i)) this.stage?.showNotice(`${p.name} can't ${i.word.toLowerCase()} there now`, 1.6);
     else this.stage?.showNotice(`${p.name}: ${i.word.toLowerCase()}`, 1.2);
-  }
-  private askActivity(p: Person, id: ActivityId, word: string): void {
-    if (p === this.playing && p.mind.asked) this.stopAsked();
-    if (!p.mind.doActivity(id)) this.stage?.showNotice(`${p.name} can't ${word.toLowerCase()} now`, 1.6);
-    else this.stage?.showNotice(`${p.name}: ${word.toLowerCase()}`, 1.2);
   }
 
   /** The prompt: what they asked for, or STOP / GET UP while they do it; at the fridge or pantry, its panel. */

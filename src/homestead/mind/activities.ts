@@ -625,6 +625,10 @@ const sleep: ActivityDef = {
         //  once the worst of it is gone)
         until: (cc) => {
           const n = cc.needs, night = inNight(cc.hour, h.bedtime, h.wake - 0.5);
+          // (TOTL v0.3.109, ASKED by the player -- a card's SLEEP, or the prompt's -- Joshua: "make sure it all works at
+          //  full/mid/empty": they sleep whatever the hour, until rested, at least a 20-minute nap (fully rested, that is
+          //  all it is), at most 9 hours; before, by day the rules below had them up again the moment they lay down)
+          if (ch.asked) return slept >= 9 * 3600 || (slept >= 20 * 60 && n.sleepiness <= 0.04);
           if (!night && n.sleepiness <= 0.2 && slept > 1800 && inNight(cc.hour, h.wake + 2, h.bedtime - 1)) return true;
           const awakeWindow = (((cc.hour - (h.wake - 0.5)) % 24) + 24) % 24 < 12;
           return awakeWindow && (n.sleepiness <= 0.04 || (((cc.hour - (h.wake + 1.5)) % 24) + 24) % 24 < 10);

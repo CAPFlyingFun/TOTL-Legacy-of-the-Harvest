@@ -356,19 +356,6 @@ export class Mind {
     return !!this.running;
   }
 
-  /**
-   * v0.3.109 THE PLAYER ASSIGNS AN ACTIVITY (a character card selected, then a thing tapped: "EAT A MEAL" at the
-   * fridge): the AI's own choice of it, as if they had picked it themselves, started now as asked. False if it cannot be
-   * done now (not hungry enough to eat a meal, nothing free): realism kept, the activity's own rules decide.
-   */
-  doActivity(id: ActivityId): boolean {
-    const choice = ACTIVITY_BY_ID[id]?.evaluate(this.context());
-    if (!choice) { this.memory.note(this.time, this.when(), 'fail', id, `${id}: cannot now`); return false; }
-    if (this.running) this.stop('interrupted', 'the player asked for something else');
-    this.start({ ...choice, score: 100, reason: 'the player asked', asked: true }, 'asked');
-    return !!this.running;
-  }
-
   /** The player lets go of what they asked for (the stick pushed, or the button): stopped where it is (they get up). */
   stopNow(): void {
     if (this.running) this.stop('interrupted', 'the player let go');
