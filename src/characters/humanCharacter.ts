@@ -111,6 +111,13 @@ export interface HumanFrame {
    *  head-led turning (bodyTurn.ts: body round at TURN.moveTurn, the head first) does the turning. Unset: on (home and
    *  arena alike); false: v0.3.50's smooth turn. */
   readonly turnAtOnce?: boolean;
+  /**
+   * v0.3.114 GDM'S TURNING, AS GDM's main.ts GIVES IT (bodyTurn.ts TurnInput): where her head looks (`look`, her compass
+   * way as `aim` takes it; null: the way she faces, or goes), the way her body keeps (`hold`: a seat's, a thing's) and
+   * whether her head alone turns (`grip`). Given, it turns her instead of `aim` (which still points her gun), and first
+   * person her head -- the camera -- is where her head band is. Left out: turned by `aim`, as the arena.
+   */
+  readonly turn?: { readonly look: number | null; readonly hold?: number | null; readonly grip?: boolean } | null;
   readonly unarmed?: boolean;
   /**
    * TOTL HOMESTEAD (GDM agent, 2026-12-13): laid on LAST, after every pose of hers (her head held steady included) and
@@ -444,14 +451,8 @@ export class HumanCharacter {
    * HEAD_DOWN_MOST down and HEAD_UP_MOST up -- and the camera sits at her eyes on her skull (`eyeWorld`).
    */
   lookDownDeg = 0;
-  /**
-   * v0.3.114 HER HEAD TURNED BY THE PLAYER, NOT HER BODY (GDM: first person the camera is her head, and dragging turns
-   * her head within her neck's reach; Joshua, 2026-12-14: "the head moves the camera and the user controls the head ...
-   * it also worked in 3rd person"): where her head looks (`yaw` her compass way as `aim` takes it, `downDeg` + down),
-   * her body left as it is. The caller keeps it within her neck's reach of her body. null: her head as her aim and clip
-   * have it.
-   */
-  headLook: { yaw: number; downDeg: number } | null = null;
+  /** v0.3.114 turned by GDM's turning input this frame (HumanFrame `turn`): her head band is where her head looks */
+  private turnGiven = false;
   /**
    * v0.3.104 her eyes' middle in her SKULL's own frame (GDM fastHeroine.ts `skullFrame`: the bone that carries her skull,
    * face and hair, the builder's head joint's parent: TOTL's `neck2`), measured on THIS body after its build
@@ -1069,7 +1070,10 @@ export class HumanCharacter {
     else this.aimShown = this.smooth.step(dt, this.aimIn);
     this.shown.aimLagDeg = Math.round(Math.abs(wrapAngle(f.aim - this.aimShown)) * 180 / Math.PI);
     const want = bodyYaw(this.aimShown, move);
-    this.bands.step(dt, { view: this.view, look: this.aimShown, move: move === null ? null : want.legs, smooth: this.view === 'third' });
+    // (v0.3.114 GDM's own turning input when the game gives one: a home's seat held square, her head alone turning)
+    this.turnGiven = !!f.turn;
+    if (f.turn) this.bands.step(dt, { view: this.view, look: f.turn.look, move: move === null ? null : want.legs, hold: f.turn.hold ?? null, grip: !!f.turn.grip });
+    else this.bands.step(dt, { view: this.view, look: this.aimShown, move: move === null ? null : want.legs, smooth: this.view === 'third' });
     // (the shooter's bladed stance: standing, her feet turned a little with her chest; moving, her legs go her way)
     this.standW += ((move === null ? 1 : 0) - this.standW) * (1 - Math.exp(-6 * dt));
     // (TOTL Homestead: unarmed, no shooter's blade -- she stands square to where she faces)
@@ -1258,7 +1262,8 @@ export class HumanCharacter {
     // ---- 7a') v0.3.97 HER HEAD HELD STEADY (GDM fastHeroine.ts `steadyHead`): first person, her neck bowed and her head
     //      pointed where the player looks -- her head leads -- with no roll; third person, no bank while she moves, level
     //      from a jog up, and eased, so a clip change or a step doesn't jolt it
-    if (this.view === 'first') this.tipHead(this.headLook?.downDeg ?? this.lookDownDeg);
+    // (v0.3.114 third person too, given GDM's turning: her head tips to what she does -- GDM main.ts actionPitchWant)
+    if (this.view === 'first' || (this.turnGiven && this.lookDownDeg !== 0)) this.tipHead(this.lookDownDeg);
     this.steadyHead(f.dt);
     // (TOTL Homestead: its own poses laid on last, so her middle and far models copy them too)
     f.after?.(this);
@@ -1398,9 +1403,9 @@ export class HumanCharacter {
     const first = this.view === 'first';
     const wantF = new THREE.Vector3(), wantU = new THREE.Vector3();
     const s01 = (a: number, b: number, x: number) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
-    const look = this.headLook;
-    if (first || look) {
-      const yaw = look?.yaw ?? this.aimShown ?? this.legsShown ?? 0, p = THREE.MathUtils.clamp(look?.downDeg ?? this.lookDownDeg, -HEAD_UP_MOST, HEAD_DOWN_MOST) * Math.PI / 180;
+    if (first) {
+      // (v0.3.114 given GDM's turning, her head band: within her reach of her body, as GDM's camera is her head)
+      const yaw = (this.turnGiven ? this.bands.head : this.aimShown) ?? this.legsShown ?? 0, p = THREE.MathUtils.clamp(this.lookDownDeg, -HEAD_UP_MOST, HEAD_DOWN_MOST) * Math.PI / 180;
       wantF.set(Math.sin(yaw) * Math.cos(p), -Math.sin(p), -Math.cos(yaw) * Math.cos(p));
     } else {
       wantF.copy(nowF);
@@ -1408,7 +1413,7 @@ export class HumanCharacter {
       if (level > 0) { const flat = _v3.set(wantF.x, 0, wantF.z); if (flat.lengthSq() > 1e-6) wantF.lerp(flat.normalize(), level).normalize(); }
     }
     // (no roll: its up in the upright plane through its way -- first person always, third person as she moves)
-    const noRoll = first || look ? 1 : s01(HEAD_NO_ROLL[0], HEAD_NO_ROLL[1], this.speed) * (1 - this.seatW);
+    const noRoll = first ? 1 : s01(HEAD_NO_ROLL[0], HEAD_NO_ROLL[1], this.speed) * (1 - this.seatW);
     wantU.copy(nowU).addScaledVector(wantF, -nowU.dot(wantF)).normalize();
     if (noRoll > 0) {
       const lv = _v4.set(0, 1, 0).addScaledVector(wantF, -wantF.y);
@@ -1433,9 +1438,9 @@ export class HumanCharacter {
   private tipHead(downDeg: number): void {
     const a = THREE.MathUtils.clamp(downDeg, -HEAD_UP_MOST, HEAD_DOWN_MOST) * Math.PI / 180;
     if (Math.abs(a) < 1e-4) return;
-    // (the way she looks, level: her aim as drawn -- or where the player turned her head; the axis is her right, so a +
+    // (the way she looks, level: her aim as drawn -- given GDM's turning, her head band; the axis is her right, so a +
     //  turn tips her face down)
-    const yaw = this.headLook?.yaw ?? this.aimShown ?? this.legsShown ?? 0;
+    const yaw = (this.turnGiven ? this.bands.head : this.aimShown) ?? this.legsShown ?? 0;
     const look = _v5.set(Math.sin(yaw), 0, -Math.cos(yaw));
     const axis = _v6.crossVectors(UP, look).normalize();
     const parents: [THREE.Bone, THREE.Quaternion, number][] = [];

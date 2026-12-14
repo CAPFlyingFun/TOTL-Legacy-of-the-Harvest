@@ -77,8 +77,23 @@ const SAVE_EVERY = 20;
  * how far a head turns from the body, each side (radians), and tips up and down (degrees).
  */
 const NECK = { side: 90 * Math.PI / 180, upDeg: 55, downDeg: 75 } as const;
-/** v0.3.114 the third person cameras whose drag turns the head (the ones looking along with them, not at them) */
-const THIRD_HEAD_STYLES = new Set<string>(['follow', 'shoulder', 'orbit']);
+/**
+ * v0.3.114 GDM main.ts, AT HOME DOING WHAT THEY ASKED FOR: their head turns to the thing this near it (the walk left,
+ * metres); first person the view eases there over ASKED_VIEW_SECONDS; walking over, the view looks a little down
+ * (FIRST_PERSON_WALK_PITCH, radians, + up as GDM's); at the thing, down to it, at most FIRST_PERSON_BUSY_PITCH_MOST; their
+ * head tips up or down to it over ACTION_PITCH_SECONDS.
+ */
+const ASKED_LOOK_NEAR = 1.8, ASKED_VIEW_SECONDS = 0.35;
+const FIRST_PERSON_WALK_PITCH = -0.14, FIRST_PERSON_BUSY_PITCH_MOST = 1.4, ACTION_PITCH_SECONDS = 0.3;
+/** GDM main.ts: where on each kind of thing they look, metres over the floor (the fridge's handle, the sink's basin...) */
+const THING_LOOK_HEIGHT: Record<string, number> = {
+  fridge: 1.15, sink: 0.85, cabinet: 1.05, counter: 0.9, stove: 0.9, toilet: 0.42, shower: 1.0, bed: 0.55,
+  sofa: 0.45, armchair: 0.45, diningChair: 0.45, deskChair: 0.45, diningTable: 0.75, desk: 0.75, screen: 1.1,
+  wardrobe: 1.2, window: 1.3, floorSpot: 0.05, nightstand: 0.6,
+};
+/** GDM main.ts: the things sat or lain on (turning to sit, they look ahead), and a chair in use looked at by its back */
+const SEATS = new Set(['toilet', 'bed', 'sofa', 'armchair', 'diningChair', 'deskChair']);
+const CHAIR_LOOK_HEIGHT = 0.85;
 /** v0.3.113 GAME TUNING: the Free camera's one-finger drag, radians a pixel (across a phone, about 150 degrees round) */
 const FREE_TOUCH = { turnPerPixel: 0.006, tiltPerPixel: 0.005 } as const;
 /** GAME TUNING (GDM main.ts LOCK_*): the MOVE stick's lock lets go when she makes no headway for this long. */
@@ -491,6 +506,46 @@ export class HomesteadRun {
     cam.setStyle(style, this.headYaw());
     this.viewLabel();
   }
+  /**
+   * v0.3.114 GDM main.ts `thingLook`, WORD FOR WORD: where their head looks, and which way their body keeps, while their
+   * mind has them do something at home -- walking, the way they walk (body and head), and once the walk left is under
+   * ASKED_LOOK_NEAR, their head turns to the thing; there, squared up to it (`holdYaw`), looking at it (`at`, the point on
+   * it) or, at a seat or bed, ahead; where the mind looks (the screen), there. Null: their mind has them do nothing.
+   * (GDM's look at the food in their hand, homeLife.ts `lookPoint`, is not in TOTL's home life yet.)
+   */
+  private thingLook(p: Person, at: THREE.Vector3): { yaw: number; hold: number | null; atOn: boolean } | null {
+    const mb = p.mb, mind = p.mind, m = p.body.motion;
+    if (!mind.activity && !mb.leaving) return null;
+    const chair = mb.chairNow;
+    const thing = chair?.object ?? mind.thing;
+    const place = chair?.at ?? thing?.at ?? null;
+    if (thing && place) at.set(place.x, p.body.ground + (chair ? CHAIR_LOOK_HEIGHT : THING_LOOK_HEIGHT[thing.type] ?? 0.8), place.z);
+    const toThing = place ? Math.atan2(place.x - m.x, place.z - m.z) : null;
+    const walkTo = mb.walkTo;
+    if (walkTo && mb.faceWalking !== null) return { yaw: toThing ?? mb.faceWalking, hold: mb.faceWalking, atOn: toThing !== null };
+    if (walkTo) {
+      const hold = Math.atan2(walkTo.x - m.x, walkTo.z - m.z);
+      return toThing !== null && mb.walkLeft() < ASKED_LOOK_NEAR ? { yaw: toThing, hold, atOn: true } : { yaw: hold, hold, atOn: false };
+    }
+    if (mb.lookYaw !== null) return { yaw: mb.lookYaw, hold: mb.holdYaw, atOn: !!thing && !SEATS.has(thing.type) };
+    if (!thing || SEATS.has(thing.type) || toThing === null) return { yaw: mb.holdYaw ?? p.body.facing(), hold: mb.holdYaw, atOn: false };
+    return { yaw: toThing, hold: mb.holdYaw, atOn: true };
+  }
+
+  /**
+   * v0.3.114 GDM main.ts `actionPitchWant` at home: how far their head (first person, the view) looks DOWN at what they
+   * do, radians (+ down, the Homestead camera's way): at the thing, down to it from their eyes; walking over, a little.
+   */
+  private actionPitch(p: Person, asked: { atOn: boolean } | null, at: THREE.Vector3): number {
+    if (!asked) return 0;
+    if (asked.atOn) {
+      const eye = p.body.ch.eyeWorld(this.v5) ? this.v5.divideScalar(U) : null;
+      if (!eye) return 0;
+      return -Math.max(-FIRST_PERSON_BUSY_PITCH_MOST, Math.atan2(at.y - eye.y, Math.max(0.3, Math.hypot(at.x - eye.x, at.z - eye.z))));
+    }
+    return p.mb.walkTo ? -FIRST_PERSON_WALK_PITCH : 0;
+  }
+
   /** v0.3.114 first person's view kept within their neck's reach of their body (`NECK`): the drag stops there */
   private keepInNeck(cam: HomeCamera, base: number): void {
     const off = Math.atan2(Math.sin(cam.yaw - base), Math.cos(cam.yaw - base));
@@ -1059,6 +1114,10 @@ export class HomesteadRun {
   private readonly v1 = new THREE.Vector3();
   private readonly v2 = new THREE.Vector3();
   private readonly v3 = new THREE.Vector3();
+  private readonly v4 = new THREE.Vector3();
+  private readonly v5 = new THREE.Vector3();
+  /** v0.3.114 how far the one played looks down now, degrees (first person the view's; third person eased to the action) */
+  private lookDownNow = 0;
 
   private step(dt: number): void {
     const stage = this.stage!, cam = this.cam!, lab = this.lab!, farm = this.farm!, me = this.playing!, strategy = this.strategy!;
@@ -1124,36 +1183,34 @@ export class HomesteadRun {
     if (this.auto || me.mind.asked || mb.walkTo || down) {
       // (doing what they asked: their mind walks them, as it walks the one not played)
       this.walkByMind(me, dt);
-      // FIRST PERSON, THE VIEW EASES TO WHERE THEIR BODY LOOKS (GDM main.ts ASKED_VIEW_SECONDS, v0.2.181) until the
-      // player drags it, which frees it until the action is done; lying down, third person (GDM: "lying is not for
-      // first person yet"), back to first once they are up
-      if (input.dragX || input.dragY) this.viewFreed = true;
+      // v0.3.114 DOING WHAT THEY ASKED FOR, OR ON AUTO -- GDM main.ts, word for word (`thingLook`, `askedFreed`,
+      //   ASKED_VIEW_SECONDS, actionPitchWant): their head looks the way they walk, at the thing once the walk left is
+      //   under ASKED_LOOK_NEAR, then at it (or ahead on a seat); their body keeps square to it (`hold`) and their head
+      //   alone turns (`grip`). FIRST PERSON the camera is their head: the view eases there until the player turns it,
+      //   from then it is theirs until the action is done, within their neck's reach. THIRD PERSON the camera never turns
+      //   their head (Joshua: "only manual control in 3rd person"). Lying down, third person (GDM: "lying is not for
+      //   first person yet"), back to first once they are up.
+      const asked = this.thingLook(me, this.v3);
+      const pitchWant = this.actionPitch(me, asked, this.v3);
+      if (cam.mode === 'first' && (input.dragX || input.dragY)) this.viewFreed = true;
       // (v0.3.111 a new action -- on Auto one follows another -- and the view is theirs again)
       const act = me.mind.activity ?? '';
       if (act !== this.viewAct) { this.viewAct = act; this.viewFreed = false; }
-      // (v0.3.111 Joshua: "the heading of the camera especially in 1st person isn't linking to the head": it eased to
-      //  the way they last WALKED -- sat down, turned round onto the seat, it looked back over the seat; now locked
-      //  to the way their head faces as drawn, closely)
-      // v0.3.114 FIRST PERSON THE CAMERA IS THEIR HEAD (GDM; Joshua: "the head moves the camera and the user controls
-      //   the head"): the view is where their head looks. Until it is dragged their head looks where what they do has it
-      //   look (the view easing there); dragged, their head turns to the drag, within their neck's reach of their body
-      //   (NECK: 90 degrees each side, 55 up, 75 down), their body left as it is -- seated, they look round from the seat
+      const hold = body.seatYaw() ?? asked?.hold ?? null;
       if (cam.mode === 'first' && !aerial) {
         if (!this.viewFreed) {
-          const k = 1 - Math.exp(-dt / 0.12), want = body.seatYaw() ?? body.look ?? body.yaw;
+          const k = 1 - Math.exp(-dt / ASKED_VIEW_SECONDS), want = asked?.yaw ?? body.seatYaw() ?? body.yaw;
           cam.yaw += Math.atan2(Math.sin(want - cam.yaw), Math.cos(want - cam.yaw)) * k;
-          cam.pitch += ((body.sitShare() > 0 ? 0.2 : 0.3) - cam.pitch) * k;
+          cam.pitch += (pitchWant - cam.pitch) * k;
         }
-        this.keepInNeck(cam, body.bodyYaw());
-        body.headLook = { yaw: cam.yaw, down: cam.pitch * 180 / Math.PI };
-      } else if (cam.mode === 'third' && !aerial && this.viewFreed && THIRD_HEAD_STYLES.has(cam.style)) {
-        // v0.3.114 THIRD PERSON TOO ("it also worked in 3rd person"): dragged, their head turns to look where the camera
-        //   looks, within their neck's reach (eased, as GDM's third person head); let go again with the next thing to do
-        const d = cam.camera.getWorldDirection(this.v3);
-        const look = { yaw: Math.atan2(d.x, d.z), down: Math.asin(THREE.MathUtils.clamp(-d.y, -1, 1)) * 180 / Math.PI };
-        const base = body.bodyYaw(), off = Math.atan2(Math.sin(look.yaw - base), Math.cos(look.yaw - base));
-        body.headLook = { yaw: base + THREE.MathUtils.clamp(off, -NECK.side, NECK.side), down: THREE.MathUtils.clamp(look.down, -NECK.upDeg, NECK.downDeg) };
-      } else body.headLook = null;
+        this.keepInNeck(cam, hold ?? body.bodyYaw());
+        body.turn = { look: cam.yaw, hold, grip: true };
+        this.lookDownNow = cam.pitch * 180 / Math.PI;
+      } else {
+        body.turn = asked ? { look: asked.yaw, hold, grip: true } : null;
+        // (third person their head tips to what they do, eased: GDM ACTION_PITCH_SECONDS)
+        this.lookDownNow += (pitchWant * 180 / Math.PI - this.lookDownNow) * (1 - Math.exp(-dt / ACTION_PITCH_SECONDS));
+      }
       if (body.lieShare() > 0 && cam.mode === 'first') { cam.mode = 'third'; this.thirdForLying = true; }
     } else {
       this.viewFreed = false;
@@ -1171,10 +1228,23 @@ export class HomesteadRun {
       //   face where the camera looks -- first person, Follow, Shoulder, Orbit, Top, Tactical, Drone -- and the stick
       //   walks them forward, sideways or back from it; Side L / R and Cinematic look AT them: they face their way
       const facesView = cam.mode === 'first' || !(cam.style === 'sideLeft' || cam.style === 'sideRight' || cam.style === 'cinematic');
-      body.headLook = null;   // (by hand: their whole body turns with the view, their head leading, as in the arena)
+      // v0.3.114 BY HAND, GDM main.ts `applyView` (Joshua: "port over all of the camera code ... only in manual control"):
+      //   FIRST PERSON  their head looks where the camera looks, at once, and their body follows it (GDM bodyTurn.ts:
+      //                 past 90 degrees body North is pulled round, and it comes round to match once the look stops;
+      //                 moving, it goes the way they go within their head's reach of the look, backing up past 105);
+      //                 up and down within their neck's reach;
+      //   THIRD PERSON  standing, their head turns to where the camera looks and their body follows it round; moving,
+      //                 THE BODY A TANK, THE CAMERA ITS TURRET (GDM `runningFree`): they turn and go the way the stick
+      //                 sends them against the camera, their head leading; Side and Cinematic look AT them: their head
+      //                 the way they face.
+      const moving = pushLen > 0.05;
       if (cam.mode === 'first') cam.pitch = THREE.MathUtils.clamp(cam.pitch, -NECK.upDeg * Math.PI / 180, NECK.downDeg * Math.PI / 180);
-      if (facesView && !aerial) body.yaw = cam.yaw;
+      if (aerial) body.turn = null;
+      else if (cam.mode === 'first' || (facesView && !moving)) body.turn = { look: cam.yaw, hold: null, grip: false };
+      else body.turn = { look: null, hold: null, grip: false };
+      if (facesView && !aerial && !(cam.mode === 'third' && moving)) body.yaw = cam.yaw;
       else if (body.motion.heading !== null && body.motion.speed > 0.05) body.yaw = body.motion.heading;
+      this.lookDownNow = cam.mode === 'first' ? cam.pitch * 180 / Math.PI : 0;
       body.look = null;
       body.motion.nudge();
     }
@@ -1183,14 +1253,17 @@ export class HomesteadRun {
     // (first person, walking by the stick: their head and body look where the camera looks)
     const byStick = !(this.auto || me.mind.asked || mb.walkTo || down);
     if (body.firstPerson && byStick) body.look = cam.yaw;
-    body.lookDown = body.firstPerson && !down ? cam.pitch * 180 / Math.PI : 0;
+    body.lookDown = aerial ? 0 : this.lookDownNow;
 
     // THE OTHER(S): their mind decides; their body walks, sits, lies
     for (const o of others) {
-      o.body.headLook = null;
       o.mb.frame(dt);
       o.mind.tick(dt, this.timeNow(), needsFromReading(o.body.vitals.reading));
       this.walkByMind(o, dt);
+      // (v0.3.114 the one standing by turns as GDM's does: `thingLook`, third person, head tipped to what they do)
+      const oa = this.thingLook(o, this.v4);
+      o.body.turn = oa ? { look: oa.yaw, hold: o.body.seatYaw() ?? oa.hold, grip: true } : null;
+      o.body.lookDown = this.actionPitch(o, oa, this.v4) * 180 / Math.PI;
       o.body.firstPerson = false;
     }
 

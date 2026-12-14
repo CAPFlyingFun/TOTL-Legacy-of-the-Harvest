@@ -81,8 +81,11 @@ export class HomeBody {
   firstPerson = false;
   /** first person: how far down they look, degrees */
   lookDown = 0;
-  /** v0.3.114 where the player turned their head (yaw: compass, radians; down: degrees), their body left be; null: none */
-  headLook: { yaw: number; down: number } | null = null;
+  /**
+   * v0.3.114 GDM'S TURNING (bodyTurn.ts, as GDM main.ts gives it): where their head looks, the way their body keeps,
+   * whether their head alone turns (compass, radians); null: turned by `look` and `yaw` (their aim)
+   */
+  turn: { look: number | null; hold: number | null; grip: boolean } | null = null;
   /** the ground under them (the farm's hills), metres */
   ground = 0;
   /** asleep (their mind's sleep): the body breathes as asleep */
@@ -276,7 +279,6 @@ export class HomeBody {
     this.ch.view = this.firstPerson ? 'first' : 'third';
     this.ch.hideHead = this.firstPerson;
     this.ch.lookDownDeg = this.lookDown;
-    this.ch.headLook = this.headLook ? { yaw: totlFacing(this.headLook.yaw), downDeg: this.headLook.down } : null;
     const thighsW = sitW * (1 - lieW);
     const f: HumanFrame = {
       dt, x: px, y: pz, aim: totlFacing(aimYaw), shot: false, reload: null,
@@ -286,6 +288,7 @@ export class HomeBody {
       vitals: this.vitals.reading,
       unarmed: true,
       turnAtOnce: true,
+      turn: this.turn ? { look: this.turn.look === null ? null : totlFacing(this.turn.look), hold: this.turn.hold === null ? null : totlFacing(this.turn.hold), grip: this.turn.grip } : null,
       squat: this.squat && !seated,
       // her seated pose (straightening out as she lies back), her hands on the tops of her thighs
       seat: thighsW > 0.001 ? { w: thighsW, top: (this.ground + this.sitTop) * U, stick: this.thighR, console: this.thighL } : null,
