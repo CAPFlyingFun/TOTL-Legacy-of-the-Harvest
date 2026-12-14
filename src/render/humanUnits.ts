@@ -325,7 +325,8 @@ export class HumanUnits {
       }
       this.active = this.entries.length > 0;
       // v0.3.58: ONE hidden live body shapes them in turn (the frozen ones first), opened last of all
-      if (targets.length && this.renderer) {
+      // (v0.3.103 review: an ended match never takes the live body -- it may be the Homestead's now)
+      if (targets.length && this.renderer && m.phase !== 'ended') {
         const { LiveSession } = await import('../characters/live/liveSession');
         if (job !== this.building) return;
         this.live = new LiveSession(this.renderer, targets);

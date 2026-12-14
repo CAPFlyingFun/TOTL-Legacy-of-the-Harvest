@@ -535,6 +535,9 @@ export class HomeBody {
     this.ch.root.traverse((o) => {
       const m = o as THREE.SkinnedMesh;
       if (!m.isSkinnedMesh || !m.visible || !o.parent?.visible) return;
+      // (v0.3.103 review: never the hair -- at far detail a light hair file has more points than her body)
+      const mat = (m.userData.materialName as string | undefined) ?? (m.material as THREE.Material).name;
+      if (mat === 'hair' || mat === 'hair-style' || m.name === 'hair-style') return;
       const n = m.geometry.attributes.position.count;
       if (n > most) { most = n; best = m; }
     });
