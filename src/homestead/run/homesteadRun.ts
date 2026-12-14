@@ -135,7 +135,9 @@ export class HomesteadRun {
   private choiceKey = '';
   private readonly lockRun = { for: 0, stuck: 0 };
   private saveTimer = 0;
-  private thoughts: 'on' | 'compact' | 'off' = 'on';
+  /** (v0.3.109 Joshua: "Remove manual and auto from the thoughts ... a little ℹ️ button on the cards that give the same
+   *  information but on ask": hidden to start; a card's ℹ️, a tap on someone, or T shows theirs) */
+  private thoughts: 'on' | 'compact' | 'off' = 'off';
   /** v0.3.108 AUTO (Joshua: "turns both characters into AI so you can watch them on their own"): the one played lives by
    *  their mind too (the camera still follows them); the MOVE stick, the AUTO button or their bubble's chip takes them back */
   private auto = false;
@@ -293,7 +295,7 @@ export class HomesteadRun {
       const mb = new HomeMindBody(body.hooks(actor, () => 'mixed'), lab.layout, lab.nav, lab.chairs);
       const mind = new Mind({ ...gdmProfile, name: p.name }, mb, this.world, this.society, { mode: 'autonomous' });
       if (saved?.minds[actor]) mind.load(saved.minds[actor]);
-      const bubble = new ThoughtBubble(stage.ui, () => this.modeTap(name));
+      const bubble = new ThoughtBubble(stage.ui);
       const life = new HomesteadLife(body, mind, mb, lab.layout, world);
       made.push({ id, name, body, mind, mb, bubble, life, cam: null });
       this.game.vitalsHud.training.attach(name, vitals);
@@ -304,6 +306,7 @@ export class HomesteadRun {
     this.cards = new CharacterCards(stage.cardsHost, made.map((m) => m.name), {
       select: (n) => { if (this.selected.has(n)) this.selected.delete(n); else this.selected.add(n); this.stage?.hideTaskMenu(); this.cardsIn = 0; },
       mode: (n) => this.modeTap(n),
+      info: (n) => { const p = made.find((m) => m.name === n); if (p) this.flip([p], false); },
     });
     // (each is solid to the other, standing; her belly too: GDM v0.2.181/182)
     for (const me of made) {
@@ -536,7 +539,7 @@ export class HomesteadRun {
       const played = p === this.playing && !this.auto;
       const doing = played && !p.mind.activity ? (p.body.motion.speed > 0.2 ? 'Walking' : 'Standing') : p.mind.doing;
       cards.update(p.name, {
-        doing: doing.charAt(0).toUpperCase() + doing.slice(1), auto: !played, selected: this.selected.has(p.name),
+        doing: doing.charAt(0).toUpperCase() + doing.slice(1), auto: !played, selected: this.selected.has(p.name), info: this.thoughtsShown(p),
         food: n.food, water: n.water, bathroom: n.bathroom, energy: n.energy,
       });
     }
@@ -790,7 +793,7 @@ export class HomesteadRun {
     };
     row('Farm team', 'Team Lettuce is the same farm turned half round, its crops lettuce.', [['orange', '🍊 Orange'], ['lettuce', '🥬 Lettuce']], this.team, (v) => this.setTeam(v as FarmTeam));
     row('Game speed', 'Game hours a real hour (6x: a day in 4 real hours).', [['1', '1x'], ['6', '6x'], ['30', '30x'], ['120', '120x']], String(this.clock.speed), (v) => { this.clock.speed = Number(v); });
-    row('Thoughts', 'Over the one not played. Tap someone (T on a computer) to show or hide theirs.', [['on', 'Show'], ['compact', 'Compact'], ['off', 'Hide']], this.thoughts, (v) => { this.thoughts = v as typeof this.thoughts; this.flips.clear(); });
+    row('Thoughts', 'Hidden to start: a card\'s ℹ️, a tap on someone (T on a computer) shows or hides theirs. Show: over everyone not played.', [['on', 'Show'], ['compact', 'Compact'], ['off', 'Hide']], this.thoughts, (v) => { this.thoughts = v as typeof this.thoughts; this.flips.clear(); });
     row('See-through', 'Third person: what stands between the camera and them drawn faint, the roof faded inside.', [['auto', 'Auto'], ['cutaway', 'Cutaway'], ['roof', 'Roof on']], this.seeThrough, (v) => { this.seeThrough = v as typeof this.seeThrough; });
     row('Fridge and pantry', '', [['restock', 'Restock']], '', () => { this.world?.restock(); this.stage?.showNotice('Restocked', 1.2); });
     row('Readout', 'FPS, draws and triangles.', [['on', 'Show'], ['off', 'Hide']], this.showReadout ? 'on' : 'off', (v) => { this.showReadout = v === 'on'; });
@@ -1130,7 +1133,6 @@ export class HomesteadRun {
     for (const p of this.people) {
       if (!this.thoughtsShown(p) || this.strategy?.on) { p.bubble.hide(); continue; }
       p.bubble.setCompact(this.thoughts === 'compact');
-      p.bubble.setMode(p !== this.playing || this.auto);
       const at = p.body.headPoint(new THREE.Vector3());
       at.y += 0.3;
       p.bubble.update(dt, camera, at, () => this.thoughtWords(p));
