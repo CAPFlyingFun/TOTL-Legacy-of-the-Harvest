@@ -126,6 +126,12 @@
 .hs-card-meters { grid-row: 3; grid-column: 1 / 3; display: flex; justify-content: space-between; padding: 1px 4px 0; }
 /* (the shape faint behind, the tinted shape in front cut to the level: characterCards.ts) */
 .hs-meter { position: relative; display: block; width: 20px; height: 20px; filter: drop-shadow(0 0 2px rgba(0, 0, 0, .65)); }
+/* (critical -- food, water or energy under 20 %, the bathroom over 80 %: a soft red glow, pulsing slowly) */
+.hs-meter.is-critical { animation: hs-meter-warn 1.6s ease-in-out infinite; }
+@keyframes hs-meter-warn {
+  0%, 100% { filter: drop-shadow(0 0 2px rgba(0, 0, 0, .65)) drop-shadow(0 0 2px rgba(255, 60, 60, .45)); }
+  50% { filter: drop-shadow(0 0 2px rgba(0, 0, 0, .65)) drop-shadow(0 0 7px rgba(255, 60, 60, .95)); }
+}
 .hs-meter-back, .hs-meter-fill { position: absolute; inset: 0; display: block; }
 .hs-meter-back { opacity: .3; }
 .hs-meter svg { display: block; width: 100%; height: 100%; }

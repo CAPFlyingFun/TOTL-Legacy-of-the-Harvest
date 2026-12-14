@@ -62,14 +62,16 @@ const ICONS: Record<'food' | 'water' | 'bath' | 'energy', string> = {
 };
 
 /**
- * v0.3.109 AN ICON'S TINT BY ITS LEVEL (Joshua's bands for the bathroom: 0-20 % neon green, 21-40 dark green, 41-60 neon
- * yellow, 61-80 orange, 81-100 neon red). The bathroom's rise with the urge; food, water and energy the other way
- * round (full is green, nearly empty is red).
+ * v0.3.109 ONE COLOUR PER METER (Joshua: "assign one color per icon ... too colorful like a Christmas tree"): food warm
+ * orange, water blue (the vitals card's own), the toilet white (porcelain: sanitation), energy green.
  */
-const TINTS = ['#39ff6a', '#1fa045', '#f2ff3a', '#ff9a2e', '#ff3b3b'];
-export function tintOf(level: number, worseWhenHigh: boolean): string {
-  const pc = Math.round(Math.max(0, Math.min(1, level)) * 100), bad = worseWhenHigh ? pc : 100 - pc;
-  return TINTS[bad <= 20 ? 0 : bad <= 40 ? 1 : bad <= 60 ? 2 : bad <= 80 ? 3 : 4];
+const METER_COLOURS = ['#ffb35c', '#5cc8ff', '#f4f7fb', '#7ee07e'] as const;
+/**
+ * A meter is CRITICAL (a soft red glow, pulsing slowly): food, water or energy under 20 %, the bathroom over 80 %.
+ */
+export function critical(level: number, worseWhenHigh: boolean): boolean {
+  const pc = Math.round(Math.max(0, Math.min(1, level)) * 100);
+  return worseWhenHigh ? pc > 80 : pc < 20;
 }
 
 /** The picture's size on screen, CSS pixels (its canvas holds twice as many on a sharp screen). */
@@ -158,7 +160,8 @@ export class CharacterCards {
     [s.food, s.water, s.bathroom, s.energy].forEach((v, i) => {
       const left = 100 - pc(v);
       c.fills[i].style.clipPath = i === 3 ? `inset(0 ${left}% 0 0)` : `inset(${left}% 0 0 0)`;
-      c.meters[i].style.color = tintOf(v, i === 2);
+      c.meters[i].style.color = METER_COLOURS[i];
+      c.meters[i].classList.toggle('is-critical', critical(v, i === 2));
     });
   }
 }
