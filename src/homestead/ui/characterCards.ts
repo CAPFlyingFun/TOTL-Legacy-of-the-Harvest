@@ -43,7 +43,30 @@ interface Card {
   info: HTMLButtonElement;
   doing: HTMLDivElement;
   bars: HTMLElement[];
+  icons: HTMLElement[];
   last: string;
+}
+
+/**
+ * v0.3.109 THE BARS' OWN ICONS, drawn in one colour (`currentColor`) so each can be tinted by its level (Joshua: "custom
+ * icons that you can tint easily"): a fork and knife, a drop, a toilet, a battery.
+ */
+const ICONS: Record<'food' | 'water' | 'bath' | 'energy', string> = {
+  food: '<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M6 2v7.2c0 1.2.8 2.2 2 2.6V22h2.2V11.8c1.2-.4 2-1.4 2-2.6V2h-1.6v6.4h-1V2H8.2v6.4h-1V2zM17.8 2c-2 1.3-3.2 4-3.2 7.4V14h2v8h2.2V2z"/></svg>',
+  water: '<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M12 2.2C8.8 6.6 5.2 10.6 5.2 14.6a6.8 6.8 0 0 0 13.6 0c0-4-3.6-8-6.8-12.4z"/></svg>',
+  bath: '<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M5 2h8.5v6.5H5zM3 10h17c0 3.7-2.8 6.6-6.5 7.1V20H16v2H7v-2h2.5v-2.9C5.8 16.6 3 13.7 3 10z"/></svg>',
+  energy: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2.5" y="6.5" width="16" height="11" rx="2.2" fill="none" stroke="currentColor" stroke-width="2.2"/><rect x="19.6" y="9.8" width="2.6" height="4.4" rx="1" fill="currentColor"/><rect x="5.3" y="9.3" width="10.4" height="5.4" rx="1" fill="currentColor"/></svg>',
+};
+
+/**
+ * v0.3.109 AN ICON'S TINT BY ITS LEVEL (Joshua's bands for the bathroom: 0-20 % neon green, 21-40 dark green, 41-60 neon
+ * yellow, 61-80 orange, 81-100 neon red). The bathroom's rise with the urge; food, water and energy the other way
+ * round (full is green, nearly empty is red).
+ */
+const TINTS = ['#39ff6a', '#1fa045', '#f2ff3a', '#ff9a2e', '#ff3b3b'];
+export function tintOf(level: number, worseWhenHigh: boolean): string {
+  const pc = Math.round(Math.max(0, Math.min(1, level)) * 100), bad = worseWhenHigh ? pc : 100 - pc;
+  return TINTS[bad <= 20 ? 0 : bad <= 40 ? 1 : bad <= 60 ? 2 : bad <= 80 ? 3 : 4];
 }
 
 /** The picture's size on screen, CSS pixels (its canvas holds twice as many on a sharp screen). */
@@ -68,22 +91,29 @@ export class CharacterCards {
       const chip = document.createElement('button');
       chip.type = 'button';
       chip.className = 'hs-card-mode';
-      head.append(nameEl, chip);
+      // (their name, and the ℹ️ just right of it)
+      const nameRow = document.createElement('div');
+      nameRow.className = 'hs-card-name';
       const info = document.createElement('button');
       info.type = 'button';
       info.className = 'hs-card-info';
       info.textContent = 'ℹ️';
       info.setAttribute('aria-label', `${name}'s thoughts`);
+      nameRow.append(nameEl, info);
+      head.append(nameRow, chip);
       const doing = document.createElement('div');
       doing.className = 'hs-card-doing';
       const barRow = document.createElement('div');
       barRow.className = 'hs-card-bars';
       // (each bar with its icon, as the vitals card shows it: Joshua, "I see the stat bars but no icons")
-      const bars = ([['food', '🍽️'], ['water', '💧'], ['bath', '🚽'], ['energy', '🔋']] as const).map(([k, icon]) => {
+      const icons: HTMLElement[] = [];
+      const bars = (['food', 'water', 'bath', 'energy'] as const).map((k) => {
         const cell = document.createElement('span');
         cell.className = 'hs-bar-cell';
         const em = document.createElement('em');
-        em.textContent = icon;
+        em.className = 'hs-ico';
+        em.innerHTML = ICONS[k];   // (our own fixed drawings, never data)
+        icons.push(em);
         const i = document.createElement('i');
         i.className = `hs-bar hs-bar-${k}`;
         const b = document.createElement('b');
@@ -92,13 +122,13 @@ export class CharacterCards {
         barRow.appendChild(cell);
         return b;
       });
-      el.append(canvas, head, doing, barRow, info);
+      el.append(canvas, head, doing, barRow);
       info.addEventListener('pointerdown', (e) => { e.stopPropagation(); e.preventDefault(); events.info(name); });
       // (the chip switches Manual / Auto; anywhere else on the card selects it)
       chip.addEventListener('pointerdown', (e) => { e.stopPropagation(); e.preventDefault(); events.mode(name); });
       el.addEventListener('pointerdown', (e) => { e.stopPropagation(); e.preventDefault(); events.select(name); });
       host.appendChild(el);
-      this.cards.set(name, { el, canvas, ctx: canvas.getContext('2d'), chip, info, doing, bars, last: '' });
+      this.cards.set(name, { el, canvas, ctx: canvas.getContext('2d'), chip, info, doing, bars, icons, last: '' });
     }
   }
 
@@ -124,6 +154,9 @@ export class CharacterCards {
     c.chip.textContent = s.auto ? '🤖 Auto' : '🎮 Manual';
     c.chip.classList.toggle('is-auto', s.auto);
     c.doing.textContent = s.doing;
-    [s.food, s.water, s.bathroom, s.energy].forEach((v, i) => { c.bars[i].style.width = `${pc(v)}%`; });
+    [s.food, s.water, s.bathroom, s.energy].forEach((v, i) => {
+      c.bars[i].style.width = `${pc(v)}%`;
+      c.icons[i].style.color = tintOf(v, i === 2);
+    });
   }
 }
