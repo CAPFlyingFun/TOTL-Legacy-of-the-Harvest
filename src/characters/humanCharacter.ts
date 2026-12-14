@@ -2123,7 +2123,11 @@ export class HumanCharacter {
     this.dressToken++;
     this.hair?.dispose(); this.hair = null;
     for (const m of this.ownMaterials.values()) m.dispose();
-    if (this.laid.near) for (const m of [...this.nearMeshes, ...this.midMeshes, ...this.farMeshes]) if (m.geometry.userData.ownBuild || m.geometry.userData.ownBoots) m.geometry.dispose();
+    // (v0.3.103 review: her baked hair put away while a style is worn is in none of the lists, but a built body gave it
+    //  its own points too: let go of them as well -- each match leaked them, a geometry or two a character)
+    const put = this.bakedHair?.map((b) => b.mesh) ?? [];
+    this.bakedHair = null;
+    if (this.laid.near) for (const m of [...this.nearMeshes, ...this.midMeshes, ...this.farMeshes, ...put]) if (m.geometry.userData.ownBuild || m.geometry.userData.ownBoots) m.geometry.dispose();
   }
 
   // ---- v0.3.103 APPEARANCE (characters/appearance/) --------------------------------------------------------------------
