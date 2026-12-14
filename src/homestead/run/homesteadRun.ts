@@ -28,6 +28,7 @@ import type { Game } from '../../game';
 import type { HumanCharacter } from '../../characters/humanCharacter';
 import type { HumanLibrary } from '../../characters/library';
 import { UNITS_PER_METRE, teamPalette } from '../../characters/humanMath';
+import { CAM_NAMES, CAM_STYLES, type CamStyle } from '../../render/cameraStyles';
 import { PROFILE_DEFAULTS, firstName, loadProfiles, onProfilesSaved, type CharacterId } from '../../characters/profiles';
 import { appearanceOfProfile } from '../../characters/appearance/appearance';
 import { openAppearanceEditor } from '../../ui/appearanceEditor';
@@ -172,6 +173,7 @@ export class HomesteadRun {
       settings: () => this.toggleSettings(),
       strategy: () => this.toggleStrategy(),
       view: () => this.toggleView(),
+      viewList: () => this.stage?.showCamList(CAM_STYLES.map((st) => ({ id: st, name: CAM_NAMES[st] })), this.cam?.style ?? 'first', (st) => this.pickView(st as CamStyle)),
       swap: () => this.swap(),
       use: () => this.use(),
       more: () => { if (this.choices.length > 1) this.choiceAt = (this.choiceAt + 1) % this.choices.length; },
@@ -311,6 +313,8 @@ export class HomesteadRun {
     cam.keepClear = (from, to) => farm.keepClear(from, to);
     cam.mode = saved?.view?.mode ?? 'first';
     if (saved?.view) cam.zoom = saved.view.zoom;
+    // v0.3.104 the camera style chosen last (and each one's tilt and zoom); a save from before: first person or Follow
+    cam.loadStyles(saved?.view?.styles ?? { style: cam.mode === 'first' ? 'first' : 'follow' });
     cam.yaw = this.playing.body.yaw; cam.pitch = 0.12;
     this.strategy = new StrategyCamera();
     this.strategy.groundAt = farm.heightAt;
@@ -331,7 +335,19 @@ export class HomesteadRun {
         if (at) this.doAsked({ word: item.name.toUpperCase(), activity: 'eatItem', object: at.object, slot: at.slot, item });
       }, () => { this.foodAt = null; });
     }
-    stage.viewButton.textContent = cam.mode === 'first' ? '1st' : '3rd';
+    this.viewLabel();
+    // v0.3.104 (Joshua: "at first load he was jittery and appeared to be glitching but fixed itself"): their looks put
+    // on (colours, a hairstyle's file) and her kept shape laid on BEHIND the loading screen, then every program they
+    // may draw with made at once -- nothing rebuilt or compiled in the Homestead's first seconds (at most 8 s waited)
+    stage.setLoading('Getting everyone ready…');
+    const ready = Promise.all([...made.map((p) => p.body.ch.dressing), this.live?.shaped ?? Promise.resolve()]);
+    await Promise.race([ready, new Promise((r) => setTimeout(r, 8000))]);
+    try {
+      this.copyUnits(cam.camera);
+      const restore = made.map((p) => p.body.ch.showAllForCompile());
+      await renderer.compileAsync(chars, this.camU);
+      for (const r of restore) r();
+    } catch (e) { console.warn('[homestead] warming the characters', e); }
     stage.setLoading(null);
     this.showReadout = /[?&]hs_readout=1/.test(location.search);
     this.open = true;
@@ -382,7 +398,7 @@ export class HomesteadRun {
       people: Object.fromEntries(this.people.map((p) => [p.body.actor, { x: p.body.motion.x, z: p.body.motion.z, yaw: p.body.yaw }])),
       minds: Object.fromEntries(this.people.map((p) => [p.body.actor, p.mind.save()])),
       larder: this.world.save(),
-      view: { mode: this.cam.mode, zoom: this.cam.zoom },
+      view: { mode: this.cam.mode, zoom: this.cam.zoom, styles: this.cam.styleState },
       saved: new Date().toISOString(), career: this.career.created,
     };
     writeHomestead(this.slot, s);
@@ -391,10 +407,26 @@ export class HomesteadRun {
 
   // ---- the player's buttons ------------------------------------------------------------------------------------------
 
+  /** v0.3.104 CAM tapped: the next of the arena's ten cameras (held: the list, `pickView`). */
   private toggleView(): void {
     const cam = this.cam; if (!cam || this.strategy?.on) return;
-    cam.mode = cam.mode === 'first' ? 'third' : 'first';
-    this.stage!.viewButton.textContent = cam.mode === 'first' ? '1st' : '3rd';
+    this.thirdForLying = false;
+    cam.cycle(1);
+    this.viewLabel();
+    this.stage!.showNotice(`${CAM_NAMES[cam.style]} camera`, 1.2);
+  }
+  /** v0.3.104 a camera chosen from CAM's list. */
+  private pickView(style: CamStyle): void {
+    const cam = this.cam; if (!cam || this.strategy?.on) return;
+    this.thirdForLying = false;
+    cam.setStyle(style);
+    this.viewLabel();
+  }
+  /** v0.3.104 the CAM button: "CAM" and the style on, as the arena's */
+  private viewLabel(): void {
+    const cam = this.cam, b = this.stage?.viewButton;
+    if (!cam || !b) return;
+    b.replaceChildren('CAM', Object.assign(document.createElement('small'), { textContent: CAM_NAMES[cam.style] }));
   }
 
   private strategyFromFirst = false;
@@ -410,7 +442,7 @@ export class HomesteadRun {
       if (this.strategyFromFirst) cam.mode = 'first';
     }
     this.stage!.strategyButton.classList.toggle('is-on', s.on);
-    this.stage!.viewButton.textContent = cam.mode === 'first' ? '1st' : '3rd';
+    this.viewLabel();
   }
 
   /** 🔄: the other one is played; the one left lives by their mind (GDM `swapCharacter`). */
@@ -630,7 +662,11 @@ export class HomesteadRun {
     const stick = this.stick!, keys = stage.keys;
     const kx = (keys.has('d') || keys.has('arrowright') ? 1 : 0) - (keys.has('a') || keys.has('arrowleft') ? 1 : 0);
     const ky = (keys.has('s') || keys.has('arrowdown') ? 1 : 0) - (keys.has('w') || keys.has('arrowup') ? 1 : 0);
-    const push = stick.sample(kx, ky);
+    let push = stick.sample(kx, ky);
+    // v0.3.104 the drone (the arena's): the MOVE stick flies it while they stand (as in the arena), a pinch its height
+    const droneOn = cam.styledNow && cam.style === 'drone' && !strategy.on;
+    cam.styleCam.droneInput.x = droneOn ? push.x : 0; cam.styleCam.droneInput.y = droneOn ? -push.y : 0;
+    if (droneOn) push = { ...push, x: 0, y: 0 };
     if (strategy.on) {
       strategy.steer(dt, cam.camera, stage.root.clientHeight, { dragX: input.dragX, dragY: input.dragY, pinch: input.pinch, moveX: push.x, moveY: -push.y, lookX: 0, lookY: 0 });
     } else {
@@ -661,10 +697,10 @@ export class HomesteadRun {
         cam.yaw += Math.atan2(Math.sin(want - cam.yaw), Math.cos(want - cam.yaw)) * k;
         cam.pitch += ((body.sitShare() > 0 ? 0.2 : 0.3) - cam.pitch) * k;
       }
-      if (body.lieShare() > 0 && cam.mode === 'first') { cam.mode = 'third'; this.thirdForLying = true; stage.viewButton.textContent = '3rd'; }
+      if (body.lieShare() > 0 && cam.mode === 'first') { cam.mode = 'third'; this.thirdForLying = true; }
     } else {
       this.viewFreed = false;
-      if (this.thirdForLying && body.lieShare() <= 0 && body.sitShare() <= 0) { this.thirdForLying = false; cam.mode = 'first'; stage.viewButton.textContent = '1st'; }
+      if (this.thirdForLying && body.lieShare() <= 0 && body.sitShare() <= 0) { this.thirdForLying = false; cam.mode = 'first'; }
       body.pace.step(dt, pushLen, body.vitals.reading);
       body.motion.update(dt, push.x, -push.y, cam.yaw, body.pace.speed);
       // the lock lets go on a wall (GDM main.ts LOCK_*)
@@ -718,7 +754,12 @@ export class HomesteadRun {
     const eye = me.body.ch.eyeWorld(this.v1) ? this.v1.divideScalar(U) : null;
     const feet = this.v2.set(body.motion.x, body.ground, body.motion.z);
     if (strategy.on) strategy.place(dt, camera);
-    else cam.place(dt, eye, feet);
+    else if (cam.styledNow) {
+      // v0.3.104 the arena's camera styles (homeCamera.ts placeStyled): head in units as drawn, the other for cinematic
+      const head = me.body.ch.headWorld(new THREE.Vector3()), eyeU = me.body.ch.eyeWorld(new THREE.Vector3());
+      cam.placeStyled(dt, { feet: feet.clone(), facing: body.facing(), head, eye: eyeU },
+        others.map((o) => ({ feet: new THREE.Vector3(o.body.motion.x, o.body.ground, o.body.motion.z), facing: o.body.facing(), head: o.body.ch.headWorld(new THREE.Vector3()) })));
+    } else cam.place(dt, eye, feet);
     this.copyUnits(camera);
     // THE HOMESTEAD SEEN THROUGH (GDM v0.2.207): third person, what is between the camera and them faint, the roof faded
     const seen = cam.mode === 'third' && !strategy.on && this.seeThrough !== 'roof';

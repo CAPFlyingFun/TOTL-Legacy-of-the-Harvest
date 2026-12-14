@@ -61,6 +61,12 @@ const ARMS = new Map<string, Float32Array>();
 /** (tests, the readout) how many tables have been laid (each a pass over a body's points and triangles) */
 export const breathStats = { laid: 0 };
 
+/** v0.3.104 a piece worn on a body (the emblem): its own units to its rest frame and back, taken at rest. */
+export function frameOf(root: THREE.Object3D, mesh: THREE.SkinnedMesh): { toRest: { value: THREE.Matrix4 }; toUnits: { value: THREE.Matrix3 } } {
+  const toRest = { value: restFrameOf(root, mesh) };
+  return { toRest, toUnits: { value: new THREE.Matrix3().setFromMatrix4(toRest.value).invert() } };
+}
+
 /**
  * A body mesh's own units into its rest frame (metres, soles on the floor, facing +Z), by its hips bone's rest carriage
  * (at rest every bone agrees). Taken while the character is at rest (as it is made).
@@ -126,12 +132,18 @@ export class SkinBreath {
     this.swept = t.swept;
   }
 
-  /** Her own copy of `shared` with the builder's breath lines (GDM's `patch`, on a copy: the palette's is shared). */
-  material(shared: THREE.Material): THREE.Material {
+  /**
+   * v0.3.104 WHAT IS WORN ON HER BODY BREATHES WITH IT (Joshua, 2026-12-13: "his logo keeps showing and disappearing"):
+   * the emblem's two pieces sit a hair over her chest; breathing moved her skin out over them and back, hiding the logo
+   * on every breath in. The builder's breath is the same move for anything fitted to her ("moves her skin ... and
+   * whatever she wears fitted to her alike", breathSkin.ts), so they take the same lines and uniforms, with their own
+   * mesh's frame (`frame`: `restFrameOf` that piece, taken at rest as the body's is).
+   */
+  material(shared: THREE.Material, frame?: { toRest: { value: THREE.Matrix4 }; toUnits: { value: THREE.Matrix3 } }): THREE.Material {
     const own = shared.clone();
     SHARED_OF.set(own, SHARED_OF.get(shared) ?? shared);
     const before = shared.onBeforeCompile, key = shared.customProgramCacheKey;
-    const u = this.uniforms, toRest = this.toRest, toUnits = this.toUnits;
+    const u = this.uniforms, toRest = frame?.toRest ?? this.toRest, toUnits = frame?.toUnits ?? this.toUnits;
     own.onBeforeCompile = (shader, renderer) => {
       before.call(shared, shader, renderer);
       shader.uniforms.uBreath = u.breath;

@@ -27,7 +27,7 @@ export interface HomesteadSave {
   people: Partial<Record<'mary' | 'john', { x: number; z: number; yaw: number }>>;
   minds: Partial<Record<'mary' | 'john', unknown>>;
   larder: unknown;
-  view: { mode: 'first' | 'third'; zoom: number } | null;
+  view: { mode: 'first' | 'third'; zoom: number; styles?: { style?: import('../../render/cameraStyles').CamStyle; kept?: Partial<Record<import('../../render/cameraStyles').CamStyle, { pitch: number; zoom: number }>> } } | null;
   /** when it was written (ISO), and the career's own `created`, to tell a new game in the same slot */
   saved: string;
   career: string;

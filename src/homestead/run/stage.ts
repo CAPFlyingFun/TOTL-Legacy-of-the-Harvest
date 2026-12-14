@@ -32,6 +32,8 @@ export interface StageEvents {
   settings(): void;
   strategy(): void;
   view(): void;
+  /** v0.3.104 CAM held: its list */
+  viewList(): void;
   swap(): void;
   use(): void;
   more(): void;
@@ -61,6 +63,8 @@ export class HomesteadStage {
   private readonly bathButton: HTMLButtonElement;
   readonly strategyButton: HTMLButtonElement;
   readonly viewButton: HTMLButtonElement;
+  /** v0.3.104 CAM's list (held) */
+  private readonly camList: HTMLDivElement;
   readonly swapButton: HTMLButtonElement;
   private readonly readout: HTMLDivElement;
   private noticeTimer = 0;
@@ -106,9 +110,25 @@ export class HomesteadStage {
     this.strategyButton = el('button', 'hs-button hs-strategy', rail, '🗺️');
     this.strategyButton.type = 'button'; this.strategyButton.setAttribute('aria-label', 'Strategy view');
     tap(this.strategyButton, () => this.events.strategy());
-    this.viewButton = el('button', 'hs-button hs-word hs-view', rail, '1st');
-    this.viewButton.type = 'button'; this.viewButton.setAttribute('aria-label', 'First or third person');
-    tap(this.viewButton, () => this.events.view());
+    this.viewButton = el('button', 'hs-button hs-word hs-view hs-cam', rail, 'CAM');
+    this.viewButton.type = 'button'; this.viewButton.setAttribute('aria-label', 'Camera: tap for the next one, hold for the list');
+    // v0.3.104 the arena's CAM: tap for the next camera, hold for the list
+    {
+      let held: number | null = null, opened = false;
+      this.viewButton.addEventListener('pointerdown', (e) => {
+        e.stopPropagation(); e.preventDefault(); opened = false;
+        held = window.setTimeout(() => { held = null; opened = true; this.events.viewList(); }, 450);
+      });
+      const up = (e: Event, go: boolean) => {
+        e.stopPropagation();
+        if (held !== null) { clearTimeout(held); held = null; if (go && !opened) this.events.view(); }
+      };
+      this.viewButton.addEventListener('pointerup', (e) => up(e, true));
+      for (const ev of ['pointerleave', 'pointercancel']) this.viewButton.addEventListener(ev, (e) => up(e, false));
+      this.viewButton.addEventListener('contextmenu', (e) => e.preventDefault());
+    }
+    this.camList = el('div', 'hs-cam-list', this.ui);
+    this.camList.hidden = true;
     this.swapButton = el('button', 'hs-button hs-swap', rail, '🔄');
     this.swapButton.type = 'button'; this.swapButton.setAttribute('aria-label', 'Switch character');
     tap(this.swapButton, () => this.events.swap());
@@ -260,6 +280,23 @@ export class HomesteadStage {
   dispose(): void {
     this.close();
     this.root.remove();
+  }
+
+  /** v0.3.104 CAM held: the ten cameras listed just under it (the one on marked); a pick closes it. */
+  showCamList(items: { id: string; name: string }[], on: string, pick: (id: string) => void): void {
+    const list = this.camList;
+    list.replaceChildren(...items.map((it) => {
+      const b = el('button', it.id === on ? 'hs-cam-item is-on' : 'hs-cam-item', list, it.name);
+      b.type = 'button';
+      b.addEventListener('pointerdown', (e) => { e.stopPropagation(); e.preventDefault(); list.hidden = true; pick(it.id); });
+      return b;
+    }));
+    const r = this.viewButton.getBoundingClientRect(), w = this.ui.getBoundingClientRect();
+    list.style.top = `${Math.round(r.bottom - w.top + 4)}px`;
+    list.style.right = `${Math.max(4, Math.round(w.right - r.left + 6))}px`;
+    list.hidden = false;
+    const away = (e: PointerEvent) => { if (!list.contains(e.target as Node)) { list.hidden = true; removeEventListener('pointerdown', away, true); } };
+    setTimeout(() => addEventListener('pointerdown', away, true), 0);
   }
 }
 

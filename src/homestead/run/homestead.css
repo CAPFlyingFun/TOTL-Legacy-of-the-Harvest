@@ -83,3 +83,12 @@
 .hs-stage.hs-hud-editing .hs-prompt > span:first-child:empty::before { content: 'PROMPT'; }
 .hs-stage.hs-hud-editing .hs-notice { opacity: 1; transform: translate(-50%, 0); transition: none; }
 .hs-stage.hs-hud-editing .hs-notice:empty::before { content: 'Notice'; }
+
+/* v0.3.104 the arena's CAM at home: "CAM" over the camera's name, and its list (held) */
+.hs-button.hs-cam { display: flex; flex-direction: column; align-items: center; justify-content: center; line-height: 1.05; font-size: 12px; }
+.hs-button.hs-cam small { font-size: 9px; font-weight: 800; letter-spacing: .02em; opacity: .9; white-space: nowrap; }
+.hs-cam-list { position: absolute; z-index: 30; display: grid; grid-template-columns: 1fr 1fr; gap: 6px; padding: 8px;
+  background: rgba(16, 26, 40, .94); border: 2px solid #3d8c86; border-radius: 14px; pointer-events: auto; }
+.hs-cam-item { min-width: 86px; padding: 9px 10px; border-radius: 10px; border: 1px solid #2f4b5f; background: #1b2a3c;
+  color: #e8f1f8; font: 800 13px/1 system-ui, sans-serif; }
+.hs-cam-item.is-on { border-color: #ffd166; color: #ffd166; }

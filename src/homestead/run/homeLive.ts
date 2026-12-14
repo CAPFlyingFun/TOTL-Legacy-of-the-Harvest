@@ -27,17 +27,22 @@ export class HomeLive {
   readonly guard = new FpsGuard();
   private closed = false;
 
+  /** v0.3.104 her kept shape laid on (or found missing): the Homestead waits for it behind its loading screen */
+  readonly shaped: Promise<void>;
   constructor(renderer: THREE.WebGLRenderer, readonly ch: HumanCharacter, belly: number, pregnant: boolean) {
+    let shaped: () => void = () => {};
+    this.shaped = new Promise<void>((r) => { shaped = r; });
     void (async () => {
       // her kept shape at once (the frozen look), then the live body borrowed
       const { keptShape } = await import('../../characters/live/shapeCache');
       const k = await keptShape(belly, pregnant, ch.buildKey);   // (v0.3.103: her kept shape is her build's)
       if (this.closed) return;
       if (k) ch.setLiveShape(k.points, k.normals);
+      shaped();
       const { LiveSession } = await import('../../characters/live/liveSession');
       if (this.closed) return;
       this.session = new LiveSession(renderer, [{ ch, belly, pregnant, frozen: false, kept: !!k }]);
-    })().catch((e) => console.warn('[homestead] live body', e));
+    })().catch((e) => console.warn('[homestead] live body', e)).finally(() => shaped());
   }
 
   /** Each frame, before she is drawn: the safety net, the live body stepped (or not), whose kicks she wears. */

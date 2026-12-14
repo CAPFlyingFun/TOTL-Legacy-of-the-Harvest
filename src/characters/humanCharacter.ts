@@ -47,7 +47,7 @@ import { TurnSmoother } from './turnSmoother';
 import { FootPlant } from './footPlant';
 import { LiveSkin } from './live/liveSkin';
 import { KickSim } from './live/kickSim';
-import { SkinBreath, type BreathVitals } from './live/skinBreath';
+import { SkinBreath, frameOf as wornFrameOf, type BreathVitals } from './live/skinBreath';
 import { herWeek } from '@ccbs/sarahlab/baby';
 import { readPregnancy } from '@ccbs/sarahlab/pregnancy';
 import type { LiveShape } from './live/liveBody';
@@ -311,6 +311,8 @@ export class HumanCharacter {
    */
   readonly breaths: SkinBreath[] = [];
   private breathOwn: THREE.Material[] = [];
+  /** v0.3.104 the emblem's pieces worn on a breathing body: breathing with it */
+  private readonly breathRiders: { sb: SkinBreath; mesh: THREE.SkinnedMesh; name: string; frame: ReturnType<typeof wornFrameOf> }[] = [];
   private shapeVersion = 0;
 
   /* ---- v0.3.58 HER HAND TO A KICK, AND SOMETIMES A LOOK DOWN (Joshua: "trigger the hand moment and look depending on
@@ -631,7 +633,16 @@ export class HumanCharacter {
     // v0.3.103 her breathing on her high-detail (the live skin's, for the live version) and middle bodies
     const male = asset.id === 'john';
     const bodyOf = (list: THREE.Mesh[]) => list.find(m => (m as THREE.SkinnedMesh).isSkinnedMesh && ((m.userData.materialName as string | undefined) ?? (m.material as THREE.Material).name) === 'body') as THREE.SkinnedMesh | undefined;
-    for (const b of [this.liveSkin?.body ?? bodyOf(this.nearMeshes), bodyOf(this.midMeshes)]) if (b) this.breaths.push(new SkinBreath(b, this.root, male));
+    for (const [b, list] of [[this.liveSkin?.body ?? bodyOf(this.nearMeshes), this.nearMeshes], [bodyOf(this.midMeshes), this.midMeshes]] as const) {
+      if (!b) continue;
+      const sb = new SkinBreath(b, this.root, male);
+      this.breaths.push(sb);
+      // v0.3.104 the emblem's pieces on her chest breathe with her skin (skinBreath.ts `material`), frames taken at rest
+      for (const m of list) {
+        const name = (m.userData.materialName as string | undefined) ?? (m.material as THREE.Material).name;
+        if ((m as THREE.SkinnedMesh).isSkinnedMesh && name.startsWith('emblem')) this.breathRiders.push({ sb, mesh: m as THREE.SkinnedMesh, name, frame: wornFrameOf(this.root, m as THREE.SkinnedMesh) });
+      }
+    }
 
     // a soft blob shadow under the feet (no shadow maps: TOTL's way)
     this.shadow = new THREE.Mesh(shadow.geometry, shadow.material);
@@ -793,7 +804,7 @@ export class HumanCharacter {
         const m = set.get(name);
         if (m) mesh.material = m;
       }
-      this.layBodyCopies(set.get('body'));
+      this.layBodyCopies(set.get('body'), set);
     }
     if (first || look.belly !== was.belly || look.pregnant !== was.pregnant) {
       // (v0.3.103 her lower ribs flare wider late in a pregnancy: the builder's breathFlare by her week)
@@ -803,7 +814,7 @@ export class HumanCharacter {
     }
     if (first || look.weapon !== was.weapon || look.palette !== was.palette) this.fitWeapon();
     // v0.3.103 her colours and hair (live): again after a palette change (her own copies are of the new palette's)
-    if (look.appearance && (first || look.palette !== was.palette || look.appearance !== was.appearance)) void this.dress(look.appearance, first || look.palette !== was.palette);
+    if (look.appearance && (first || look.palette !== was.palette || look.appearance !== was.appearance)) this.dressing = this.dress(look.appearance, first || look.palette !== was.palette);
     if (!first && look.belly !== was.belly) this.play(this.shown.pace, CLIP_FADE, this.shown.timeScale);
   }
 
@@ -848,11 +859,18 @@ export class HumanCharacter {
    * them changes (a palette change, the appearance's first wrap: `refreshCopies`); the cache keys stack the same way
    * (`…|totl-appearance-v1|breath|livekick3`), one program per combination. `body` undefined: no breathing copies.
    */
-  private layBodyCopies(body: THREE.Material | undefined): void {
+  private layBodyCopies(body: THREE.Material | undefined, set?: Map<string, THREE.Material>): void {
     for (const own of this.breathOwn) own.dispose();
     this.breathOwn = [];
     if (!body) return;
     for (const sb of this.breaths) { const own = sb.material(body); this.breathOwn.push(own); sb.mesh.material = own; }
+    // v0.3.104 the emblem's pieces breathe with the body they sit on (its own uniforms: the same move at the same place)
+    for (const r of this.breathRiders) {
+      const under = set?.get(r.name);
+      if (!under) continue;
+      const own = r.sb.material(under, r.frame);
+      this.breathOwn.push(own); r.mesh.material = own;
+    }
     // v0.3.56: the live body's baby kicks on her skin, over her breathing copy
     if (this.liveSkin) {
       const under = this.liveSkin.body.material as THREE.Material;
@@ -2221,6 +2239,20 @@ export class HumanCharacter {
   /** her GLB's own hair meshes (Aurora's baked ponytail), put away while another style is worn */
   private bakedHair: { mesh: THREE.Mesh; list: THREE.Mesh[]; parent: THREE.Object3D }[] | null = null;
   private dressToken = 0;
+  /** v0.3.104 her look being put on (colours, then a hairstyle's file): a scene can wait for it before it is shown, so
+   *  nothing is rebuilt -- and no shader made -- in its first seconds (Joshua: "at first load he was jittery") */
+  dressing: Promise<void> = Promise.resolve();
+  /**
+   * v0.3.104 Every model she may draw (high-detail, middle, far; her hair) shown for a moment, so a renderer's
+   * `compileAsync` makes all their programs at once, behind a loading screen; `restore` puts them back as they were.
+   */
+  showAllForCompile(): () => void {
+    const was = [...this.nearMeshes, ...this.midMeshes, ...this.farMeshes].map((m) => [m, m.visible] as const);
+    const models = [this.near, this.mid, this.far].filter((m): m is THREE.Object3D => !!m).map((m) => [m, m.visible] as const);
+    for (const [m] of was) m.visible = true;
+    for (const [m] of models) m.visible = true;
+    return () => { for (const [m, v] of was) m.visible = v; for (const [m, v] of models) m.visible = v; };
+  }
   /** the hair worn now (for tests and the readout): its style, its paired bones' spread (mm) */
   get hairShown(): { style: string; spreadMm: number; baked: boolean } { return { style: this.hair?.style ?? 'own', spreadMm: this.hair?.spreadMm ?? 0, baked: !this.bakedHair }; }
 
@@ -2336,7 +2368,8 @@ export class HumanCharacter {
     this.showHead(true);
     // (v0.3.103 merge: her breathing and kick copies too -- they chain her own body material as it was when made, so
     //  after the appearance's wrap they are made again over it: colours AND breathing, each once)
-    this.layBodyCopies(this.materialSet(this.look.palette).get('body'));
+    const set = this.materialSet(this.look.palette);
+    this.layBodyCopies(set.get('body'), set);
   }
 }
 
