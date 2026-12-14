@@ -44,7 +44,9 @@ export interface StageEvents {
 }
 
 /** A finger or the mouse on the picture this frame (the run reads and clears it). */
-export interface ViewInput { dragX: number; dragY: number; pinch: number; taps: { x: number; y: number }[]; hover: { x: number; y: number } | null }
+export interface ViewInput { dragX: number; dragY: number; pinch: number;
+  /** v0.3.113 two fingers: their middle moved (pixels), and turned (radians, clockwise on the screen) */
+  panX: number; panY: number; twist: number; taps: { x: number; y: number }[]; hover: { x: number; y: number } | null }
 
 /** GAME TUNING (GDM Controls): a tap moves under this many pixels and lifts within this long. */
 const TAP_SLOP = 12, TAP_SECONDS = 0.35;
@@ -82,7 +84,7 @@ export class HomesteadStage {
   private canvasHome: { canvas: HTMLCanvasElement; parent: Node; next: Node | null } | null = null;
 
   /** the input on the picture since it was last read */
-  private readonly input: ViewInput = { dragX: 0, dragY: 0, pinch: 0, taps: [], hover: null };
+  private readonly input: ViewInput = { dragX: 0, dragY: 0, pinch: 0, panX: 0, panY: 0, twist: 0, taps: [], hover: null };
   private readonly pointers = new Map<number, { x: number; y: number }>();
   private tapFrom: { id: number; x: number; y: number; t: number } | null = null;
   private pinchFrom = 0;
@@ -251,7 +253,7 @@ export class HomesteadStage {
   /** The drag, pinch, taps and hover since the last frame (then cleared). */
   takeInput(): ViewInput {
     const out: ViewInput = { ...this.input, taps: [...this.input.taps] };
-    this.input.dragX = 0; this.input.dragY = 0; this.input.pinch = 0; this.input.taps.length = 0;
+    this.input.dragX = 0; this.input.dragY = 0; this.input.pinch = 0; this.input.panX = 0; this.input.panY = 0; this.input.twist = 0; this.input.taps.length = 0;
     return out;
   }
 
@@ -275,7 +277,16 @@ export class HomesteadStage {
       const was = this.pointers.get(e.pointerId);
       if (!was) return;
       if (this.pointers.size === 1) { this.input.dragX += p.x - was.x; this.input.dragY += p.y - was.y; }
+      // (v0.3.113 two fingers: their middle's move pans, their turn twists)
+      const pair = this.pointers.size === 2 ? this.pairNow() : null;
       this.pointers.set(e.pointerId, p);
+      if (pair) {
+        const now = this.pairNow();
+        this.input.panX += now.x - pair.x; this.input.panY += now.y - pair.y;
+        let turn = now.angle - pair.angle;
+        if (turn > Math.PI) turn -= 2 * Math.PI; else if (turn < -Math.PI) turn += 2 * Math.PI;
+        this.input.twist += turn;
+      }
       if (this.pointers.size === 2) {
         const now = this.spread();
         if (this.pinchFrom > 0 && now > 0) this.input.pinch += Math.log(this.pinchFrom / now);
@@ -296,6 +307,11 @@ export class HomesteadStage {
     r.addEventListener('pointerleave', (e) => { if (e.pointerType === 'mouse') this.input.hover = null; });
     r.addEventListener('wheel', (e) => { e.preventDefault(); this.input.pinch += Math.sign(e.deltaY) * 0.12; }, { passive: false });
     r.addEventListener('contextmenu', (e) => e.preventDefault());
+  }
+  /** The two fingers' middle and the angle from one to the other. */
+  private pairNow(): { x: number; y: number; angle: number } {
+    const [a, b] = [...this.pointers.values()];
+    return { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, angle: Math.atan2(b.y - a.y, b.x - a.x) };
   }
   private spread(): number {
     const ps = [...this.pointers.values()];

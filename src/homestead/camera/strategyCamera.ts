@@ -101,6 +101,8 @@ export class StrategyCamera {
    */
   steer(dt: number, camera: THREE.PerspectiveCamera, screenHeight: number, input: {
     dragX: number; dragY: number; pinch: number; moveX: number; moveY: number; lookX: number; lookY: number;
+    /** v0.3.113 turned round and tilted by touch (radians) */
+    turn?: number; tiltBy?: number;
   }): void {
     // (the view's own across and ahead on the ground)
     const fx = Math.sin(this.heading), fz = Math.cos(this.heading);
@@ -121,6 +123,9 @@ export class StrategyCamera {
     // THE CAMERA STICK: turns round, tilts
     this.heading -= input.lookX * Math.abs(input.lookX) * this.cfg.turnSpeed * dt;
     this.tilt = THREE.MathUtils.clamp(this.tilt - input.lookY * Math.abs(input.lookY) * this.cfg.tiltSpeed * dt, this.cfg.tiltLeast, this.cfg.tiltMost);
+    // v0.3.113 TURNED AND TILTED BY TOUCH (one finger, or two twisted)
+    if (input.turn) this.heading += input.turn;
+    if (input.tiltBy) this.tilt = THREE.MathUtils.clamp(this.tilt + input.tiltBy, this.cfg.tiltLeast, this.cfg.tiltMost);
     // (kept over the map)
     const far = Math.hypot(this.focus.x, this.focus.y);
     if (far > this.cfg.reach) this.focus.multiplyScalar(this.cfg.reach / far);

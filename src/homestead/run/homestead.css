@@ -42,7 +42,8 @@
 
 .hs-notice { position: absolute; left: 50%; top: 18%; transform: translate(-50%, -6px); padding: 7px 16px; border-radius: 999px;
   background: rgba(16, 26, 46, 0.86); border: 1px solid rgba(94, 232, 200, 0.55); color: #eaf2ff; font-weight: 800; font-size: 14px;
-  opacity: 0; transition: opacity .3s ease, transform .3s ease; pointer-events: none; white-space: nowrap; }
+  opacity: 0; transition: opacity .3s ease, transform .3s ease; pointer-events: none; white-space: normal; text-align: center;
+  width: max-content; max-width: calc(100% - 32px); box-sizing: border-box; }   /* (v0.3.113: a long notice wraps inside the screen) */
 .hs-notice.is-on { opacity: 1; transform: translate(-50%, 0); }
 
 .hs-readout { position: absolute; left: max(8px, env(safe-area-inset-left)); bottom: 4px; font: 10px/1.25 ui-monospace, Menlo, Consolas, monospace;
@@ -86,7 +87,7 @@
 
 /* v0.3.104 the arena's CAM at home: "CAM" over the camera's name, and its list (held) */
 .hs-button.hs-cam { display: flex; flex-direction: column; align-items: center; justify-content: center; line-height: 1.05; font-size: 12px; }
-.hs-button.hs-cam small { font-size: 9px; font-weight: 800; letter-spacing: .02em; opacity: .9; white-space: nowrap; }
+.hs-button.hs-cam small { font-size: 9px; font-weight: 800; letter-spacing: 0; opacity: .9; white-space: normal; text-align: center; line-height: 1.05; max-width: 100%; overflow-wrap: anywhere; }   /* (v0.3.113: long names, "1st Person", go onto two lines inside the button) */
 .hs-cam-list[hidden] { display: none; }   /* (v0.3.108: its display: grid had kept it up, empty, in the top-left corner) */
 .hs-cam-list { position: absolute; z-index: 30; display: grid; grid-template-columns: 1fr 1fr; gap: 6px; padding: 8px;
   background: rgba(16, 26, 40, .94); border: 2px solid #3d8c86; border-radius: 14px; pointer-events: auto; }

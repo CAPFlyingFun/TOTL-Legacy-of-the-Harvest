@@ -72,6 +72,8 @@ const U = UNITS_PER_METRE;
 const SEE_THROUGH_LAYER = 2;
 /** GAME TUNING: saved this often while it runs, seconds (and on leaving, and when the app is hidden). */
 const SAVE_EVERY = 20;
+/** v0.3.113 GAME TUNING: the Free camera's one-finger drag, radians a pixel (across a phone, about 150 degrees round) */
+const FREE_TOUCH = { turnPerPixel: 0.006, tiltPerPixel: 0.005 } as const;
 /** GAME TUNING (GDM main.ts LOCK_*): the MOVE stick's lock lets go when she makes no headway for this long. */
 const LOCK = { startSeconds: 1.5, stuckSpeed: 0.3, stuckSeconds: 0.8 } as const;
 /** GDM v0.2.207: a tap on someone reaches this far round their body line, metres, and never less than this many pixels. */
@@ -582,7 +584,7 @@ export class HomesteadRun {
     if (!me || !cam || this.strategy?.on) return;
     if (!this.free.on) this.free.open(me.body.motion.x, me.body.motion.z, cam.yaw);
     this.viewLabel();
-    this.stage?.showNotice('🎥 Free camera: drag to pan, pinch to zoom, the stick turns and tilts', 2.4);
+    this.stage?.showNotice('🎥 Free camera: 1 finger turns · 2 fingers pan · pinch zooms · twist turns', 2.4);
   }
   private freeOff(): void {
     if (!this.free.on) return;
@@ -1069,14 +1071,22 @@ export class HomesteadRun {
     // v0.3.104 the drone (the arena's): the MOVE stick flies it while they stand (as in the arena), a pinch its height
     // (v0.3.112 the Free camera, as the strategy view: off them, steered by drag, pinch and the stick)
     const free = this.free, aerial = strategy.on || free.on;
+    // (v0.3.113 no MOVE stick and pace ring on the Free camera, when no one is played: Joshua, "confusing with the speed
+    //  selectors"; touch steers it)
+    const stickShown = !free.on;
+    if ((stage.moveHolder.style.display !== 'none') !== stickShown) stage.moveHolder.style.display = stickShown ? '' : 'none';
     const droneOn = cam.styledNow && cam.style === 'drone' && !aerial;
     cam.styleCam.droneInput.x = droneOn ? push.x : 0; cam.styleCam.droneInput.y = droneOn ? -push.y : 0;
     if (droneOn) push = { ...push, x: 0, y: 0 };
     if (strategy.on) {
       strategy.steer(dt, cam.camera, stage.root.clientHeight, { dragX: input.dragX, dragY: input.dragY, pinch: input.pinch, moveX: push.x, moveY: -push.y, lookX: 0, lookY: 0 });
     } else if (free.on) {
-      // (the Free camera: a drag pans, a pinch zooms, the MOVE stick turns it round and tilts it)
-      free.steer(dt, cam.camera, stage.root.clientHeight, { dragX: input.dragX, dragY: input.dragY, pinch: input.pinch, moveX: 0, moveY: 0, lookX: push.x, lookY: -push.y });
+      // (v0.3.113 the Free camera as games have it -- Joshua: "1 finger = Rotating, 2 fingers = Pan, 2 fingers twisting =
+      //  Rotate": one finger turns it round and tilts it, two fingers pan it, pinch zooms, a twist turns it round)
+      free.steer(dt, cam.camera, stage.root.clientHeight, {
+        dragX: input.panX, dragY: input.panY, pinch: input.pinch, moveX: 0, moveY: 0, lookX: 0, lookY: 0,
+        turn: -input.dragX * FREE_TOUCH.turnPerPixel + input.twist, tiltBy: input.dragY * FREE_TOUCH.tiltPerPixel,
+      });
     } else {
       cam.drag(input.dragX, input.dragY);
       if (cam.mode === 'third') cam.pinch(input.pinch);
