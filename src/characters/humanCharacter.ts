@@ -1073,6 +1073,9 @@ export class HumanCharacter {
     this.shown.pace = pace.name; this.shown.timeScale = this.playing?.timeScale ?? ts;
     for (const [b, q, p] of this.rests) { b.quaternion.copy(q); b.position.copy(p); }
     this.mixer.update(dt);
+    // v0.3.107 HIS OWN WALK (Joshua: "he is walking like the female model"): the builder walks everyone the same way;
+    //   on a man's body each moving clip is shaped as a man walks (MALE_GAIT)
+    if (this.asset.id === 'john') this.maleGait(dt, pace.name !== 'idle');
     // v0.3.98 HER PLANTED FOOT CARRIES HER (Joshua, 2026-12-12: "if her feet are truly sticking to the floor, there should
     //   be no slipping... her feet drive her body not her animation"): the foot the clip has down moved back under her
     //   by so much this frame; her body goes forward by exactly that. No foot down (a run's flight): at her speed.
@@ -1225,6 +1228,59 @@ export class HumanCharacter {
     const drawn = (l: 0 | 1 | 2) => this.level === l || (this.fade !== null && (this.fade.from === l || this.fade.to === l));
     if (drawn(2)) for (const [a, b] of this.farPairs) { b.position.copy(a.position); b.quaternion.copy(a.quaternion); b.scale.copy(a.scale); }
     if (drawn(1)) for (const [a, b] of this.midPairs) { b.position.copy(a.position); b.quaternion.copy(a.quaternion); b.scale.copy(a.scale); }
+  }
+
+  /** v0.3.107 each moving clip's own average pose of a bone (its tracks' keys, averaged), for MALE_GAIT */
+  private gaitMeans = new Map<THREE.AnimationClip, { q: Map<string, THREE.Quaternion>; rootX: number }>();
+  private gaitW = 0;
+  private gaitMeanOf(clip: THREE.AnimationClip): { q: Map<string, THREE.Quaternion>; rootX: number } {
+    let m = this.gaitMeans.get(clip);
+    if (m) return m;
+    m = { q: new Map(), rootX: 0 };
+    for (const t of clip.tracks) {
+      const [bone, prop] = t.name.split('.');
+      if (prop === 'quaternion' && bone in MALE_GAIT.bones) {
+        const v = t.values, sum = new THREE.Quaternion(0, 0, 0, 0), q = new THREE.Quaternion(), first = new THREE.Quaternion(v[0], v[1], v[2], v[3]);
+        for (let i = 0; i < v.length; i += 4) {
+          q.set(v[i], v[i + 1], v[i + 2], v[i + 3]);
+          if (q.dot(first) < 0) q.set(-q.x, -q.y, -q.z, -q.w);   // (one hemisphere: q and -q are one turn)
+          sum.x += q.x; sum.y += q.y; sum.z += q.z; sum.w += q.w;
+        }
+        m.q.set(bone, sum.normalize());
+      } else if (prop === 'position' && bone === 'root') {
+        let x = 0; for (let i = 0; i < t.values.length; i += 3) x += t.values[i];
+        m.rootX = x / (t.values.length / 3);
+      }
+    }
+    this.gaitMeans.set(clip, m);
+    return m;
+  }
+  /**
+   * v0.3.107 A MAN'S WALK on the builder's one walk (it walks everyone alike, scaled to their body): each bone's swing
+   * about the clip's own average pose scaled (MALE_GAIT: less hip sway and twist, less side-to-side shift, more
+   * shoulder counter-turn and arm swing), eased in and out as he sets off and stops. Before his feet are planted.
+   */
+  private maleGait(dt: number, moving: boolean): void {
+    this.gaitW += ((moving ? 1 : 0) - this.gaitW) * (1 - Math.exp(-6 * dt));
+    const clip = this.playing?.getClip();
+    if (this.gaitW < 0.001 || !clip || clip.name.startsWith('idle')) return;
+    const mean = this.gaitMeanOf(clip), w = this.gaitW, d = _gq1, t = _gq2;
+    for (const [name, k] of Object.entries(MALE_GAIT.bones)) {
+      const b = this.bones.get(name), m = mean.q.get(name);
+      if (!b || !m) continue;
+      // q = mean * dev  ->  mean * dev^k (dev^k: the same turn, k times as far), eased by w
+      d.copy(m).invert().multiply(b.quaternion);
+      if (d.w < 0) d.set(-d.x, -d.y, -d.z, -d.w);
+      const ang = 2 * Math.acos(Math.min(1, d.w));
+      if (ang < 1e-5) continue;
+      const kk = 1 + (k - 1) * w, s = Math.sin(ang / 2);
+      t.set(d.x / s, d.y / s, d.z / s, 0);
+      const a2 = (ang * kk) / 2, s2 = Math.sin(a2);
+      d.set(t.x * s2, t.y * s2, t.z * s2, Math.cos(a2));
+      b.quaternion.copy(m).multiply(d);
+    }
+    const root = this.bones.get('root');
+    if (root) root.position.x = mean.rootX + (root.position.x - mean.rootX) * (1 + (MALE_GAIT.sway - 1) * w);
   }
 
   private meshesOf(l: 0 | 1 | 2): THREE.Mesh[] { return l === 0 ? this.nearMeshes : l === 1 ? (this.mid ? this.midMeshes : this.nearMeshes) : (this.far ? this.farMeshes : this.nearMeshes); }
@@ -2539,6 +2595,17 @@ const FOOT_LOCK_MOST = 0.25;   // (v0.3.60: a foot that's down stays down: was 7
 //   her legs a moment later: carried only along her legs she drifted up to lagMost sideways); `lagMost` 3 -> 0.75 m;
 //   `stopCatch` once the game has stopped, she closes what is left at up to this (m/s, a brisk step), not catchBase
 const FEET_DRIVE = { accel: 3.5, brake: 7, brakeShare: 0.8, catchUp: 4, catchMost: 0.15, catchBase: 0.35, lagMost: 3, settle: 0.03, teleport: 4, steerMost: Math.PI / 9, stopCatch: 1.1, absorb: 0.12 } as const;
+/**
+ * GAME TUNING v0.3.107 HIS WALK (Joshua: "he is walking like the female model"): each bone's swing about its clip's own
+ * average pose, times this (1: as the builder walks everyone). A man's walk, as gait studies tell it: his pelvis rolls
+ * and twists less (hips), his body shifts less side to side (`sway`, the root's), his shoulders turn more against his
+ * hips (spine, chest) and his arms swing more (upper arms; a little at the forearms).
+ */
+export const MALE_GAIT = {
+  bones: { hips: 0.55, spine: 1.2, chest: 1.2, upperArm_L: 1.15, upperArm_R: 1.15 } as Record<string, number>,
+  sway: 0.6,
+};
+const _gq1 = new THREE.Quaternion(), _gq2 = new THREE.Quaternion();
 const clampA = (a: number, most: number) => Math.max(-most, Math.min(most, a));
 const deg = (a: number) => Math.round((wrapAngle(a) * 180) / Math.PI);
 
