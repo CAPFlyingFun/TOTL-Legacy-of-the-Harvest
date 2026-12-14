@@ -44,6 +44,8 @@ const EXERCISE = { routineSeconds: 24, changeSeconds: 0.8 } as const;
 const EATING = new Set(['eatMeal', 'snack', 'eatItem', 'drink']);
 /** A table's top (homesteadScene.ts TABLE_TOP), metres. */
 const TABLE_TOP = 0.76;
+/** GDM homeLife.ts LOOK_UP_FROM: from this far on the way up (0 at rest, 1 at their lips) they look ahead, not at it. */
+const LOOK_UP_FROM = 0.3;
 const between = (a: readonly [number, number]): number => a[0] + Math.random() * (a[1] - a[0]);
 
 /** GDM homeLife.ts `duvetColour`: a bed's own colour from its tags, else a double's blue, a single's in turn. */
@@ -63,6 +65,9 @@ export class HomesteadLife {
   private plate: Prop | null = null;
   private eatingKey = '';
   private bitePhase: 'first' | 'up' | 'at' | 'down' | 'rest' = 'first';
+  /** v0.3.115 where their head looks while they eat (GDM homeLife.ts `look`), this frame: world metres */
+  private readonly lookAt = new THREE.Vector3();
+  private looking = false;
   private biteLeft: number = EAT.first;
   // exercise
   private exT = 0;
@@ -87,8 +92,20 @@ export class HomesteadLife {
     private readonly world: THREE.Object3D,
   ) {}
 
+  /**
+   * v0.3.115 GDM homeLife.ts `lookPoint`: where their head looks while their hands are at work (the food in their hand
+   * or on the plate between bites, ahead over it as it comes up): homesteadRun.ts `thingLook` turns their head there, and
+   * first person the view. False: nowhere in particular.
+   */
+  lookPoint(out: THREE.Vector3): boolean {
+    if (!this.looking) return false;
+    out.copy(this.lookAt);
+    return true;
+  }
+
   /** One frame, before their body is drawn. */
   step(dt: number): void {
+    this.looking = false;
     this.stepEat(dt);
     this.stepExercise(dt);
     this.stepCover(dt);
@@ -170,6 +187,18 @@ export class HomesteadLife {
     held.object.position.copy(atRest).lerp(atLips, t);
     held.object.quaternion.copy(qRest).slerp(qLips, t);
     held.object.updateMatrixWorld(true);
+    // v0.3.115 WHERE THEY LOOK (GDM homeLife.ts, LOOK_UP_FROM): at rest and setting off, at the food -- what they hold,
+    //   or on the plate where the fork goes in; on its way up and at their lips, their head comes up, looking ahead
+    //   over it (bowed to look at it, the bite came up under their chin)
+    if (toLips < LOOK_UP_FROM) {
+      if (this.fork && this.plate) this.lookAt.copy(this.plate.object.position).addScaledVector(UP, 0.035);
+      else this.lookAt.setFromMatrixPosition(held.object.matrixWorld).add(held.grip.at.clone().applyQuaternion(held.object.quaternion));
+    } else {
+      const eye = b.ch.eyeWorld(new THREE.Vector3());
+      if (eye) this.lookAt.copy(eye.divideScalar(U)).addScaledVector(F, 1.5).addScaledVector(UP, -0.25);
+      else this.lookAt.copy(mouth).addScaledVector(F, 1.5).addScaledVector(UP, -0.25);
+    }
+    this.looking = true;
     // HER RIGHT HAND ON ITS GRIP: her palm facing in (her left, square to the grip's line), on the grip's near side, her
     // fingers round the far side (forward on an upright thing, down under a lying one).
     const grip = held.grip.at.clone().applyQuaternion(held.object.quaternion).add(held.object.position);

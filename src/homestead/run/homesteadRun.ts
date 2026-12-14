@@ -511,17 +511,22 @@ export class HomesteadRun {
    * mind has them do something at home -- walking, the way they walk (body and head), and once the walk left is under
    * ASKED_LOOK_NEAR, their head turns to the thing; there, squared up to it (`holdYaw`), looking at it (`at`, the point on
    * it) or, at a seat or bed, ahead; where the mind looks (the screen), there. Null: their mind has them do nothing.
-   * (GDM's look at the food in their hand, homeLife.ts `lookPoint`, is not in TOTL's home life yet.)
    */
   private thingLook(p: Person, at: THREE.Vector3): { yaw: number; hold: number | null; atOn: boolean } | null {
-    const mb = p.mb, mind = p.mind, m = p.body.motion;
+    const mb = p.mb, mind = p.mind;
     if (!mind.activity && !mb.leaving) return null;
+    // (where they are: seated or lying, where their eyes are -- TOTL keeps their place where they stood to sit, beside
+    //  the seat -- else where they stand)
+    const eyeNow = p.body.sitShare() > 0 || p.body.lieShare() > 0 ? p.body.ch.eyeWorld(this.v5) : null;
+    const m = eyeNow ? { x: eyeNow.x / U, z: eyeNow.z / U } : p.body.motion;
     const chair = mb.chairNow;
     const thing = chair?.object ?? mind.thing;
     const place = chair?.at ?? thing?.at ?? null;
     if (thing && place) at.set(place.x, p.body.ground + (chair ? CHAIR_LOOK_HEIGHT : THING_LOOK_HEIGHT[thing.type] ?? 0.8), place.z);
     const toThing = place ? Math.atan2(place.x - m.x, place.z - m.z) : null;
     const walkTo = mb.walkTo;
+    // (their hands at work, home life: at the food in their hand or on the plate, standing or seated -- v0.3.115)
+    if (!walkTo && p.life.lookPoint(at)) return { yaw: Math.atan2(at.x - m.x, at.z - m.z), hold: mb.holdYaw, atOn: true };
     if (walkTo && mb.faceWalking !== null) return { yaw: toThing ?? mb.faceWalking, hold: mb.faceWalking, atOn: toThing !== null };
     if (walkTo) {
       const hold = Math.atan2(walkTo.x - m.x, walkTo.z - m.z);
