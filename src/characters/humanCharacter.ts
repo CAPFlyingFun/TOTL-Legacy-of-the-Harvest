@@ -771,9 +771,24 @@ export class HumanCharacter {
     // her own frame turned as she faces (root yaw π − legs), metres to room units
     const yaw = Math.PI - (this.legsShown ?? 0), c = Math.cos(yaw), s = Math.sin(yaw);
     let wx: number, wz: number;
-    if (n > 0) { mx /= n; mz /= n; wx = (c * mx + s * mz) * u; wz = (-s * mx + c * mz) * u; }
+    if (n > 0) {
+      mx /= n; mz /= n; wx = (c * mx + s * mz) * u; wz = (-s * mx + c * mz) * u;
+      // v0.3.105 HER STEPS TAKE HER WHERE SHE IS GOING: how far is her planted foot's (her legs'), which way bends toward
+      //   where the game has her, by at most FEET_DRIVE.steerMost (as a walker turning leans each step round)
+      const ex = f.x - this.drawn.x, ez = f.y - this.drawn.y, el = Math.hypot(ex, ez), wl = Math.hypot(wx, wz);
+      if (wl > 1e-9 && el > FEET_DRIVE.settle * u) {
+        const from = Math.atan2(wz, wx), to = Math.atan2(ez, ex), d = clampA(wrapAngle(to - from), FEET_DRIVE.steerMost), a = from + d;
+        // (no further than to where the game has her)
+        const go = Math.min(wl, el);
+        wx = Math.cos(a) * go; wz = Math.sin(a) * go;
+      }
+    }
     else if (this.shown.pace !== 'idle') { wx = this.velocity.x * dt; wz = this.velocity.y * dt; }   // (both feet up)
-    else { wx = 0; wz = 0; }
+    else {
+      // v0.3.105 standing: what is left to where the game has her (within FEET_DRIVE.absorb) eased in, a few cm a second
+      const ex = f.x - this.drawn.x, ez = f.y - this.drawn.y, k = Math.hypot(ex, ez) < FEET_DRIVE.absorb * u ? 1 - Math.exp(-3 * dt) : 0;
+      wx = ex * k; wz = ez * k;
+    }
     this.drawn.x += wx; this.drawn.y += wz;
     this.moved.set(wx / dt, wz / dt);
     // (never further behind than FEET_DRIVE.lagMost: past it she is carried -- a safety, not her steps)
@@ -967,10 +982,16 @@ export class HumanCharacter {
       if (Math.hypot(f.x - this.drawn.x, f.y - this.drawn.y) > FEET_DRIVE.teleport * u) { this.drawn = { x: f.x, y: f.y }; ex = ey = 0; this.velocity.set(0, 0); this.moved.set(0, 0); }
       // the velocity her steps head for: the game's, plus catching up what she is behind (nothing to catch up standing
       // within a hair of it: no creeping)
-      const still = Math.hypot(sx, sy) < STAND_BELOW * u && Math.hypot(ex, ey) < FEET_DRIVE.settle * u;
+      // (v0.3.105: within `absorb` of a stopped spot she is standing -- the last few centimetres are eased in where she
+      //  stands, footCarry -- or a 3 cm gap kept her "walking" at 4 × 3 cm a second for ever, her feet never squared up)
+      const still = Math.hypot(sx, sy) < STAND_BELOW * u && Math.hypot(ex, ey) < FEET_DRIVE.absorb * u;
       // (catching up never more than a little over her own speed: a quick step, not a burst into the next clip)
       let cx = FEET_DRIVE.catchUp * ex, cy = FEET_DRIVE.catchUp * ey;
-      const c = Math.hypot(cx, cy), cMost = (FEET_DRIVE.catchMost * Math.hypot(sx, sy) + FEET_DRIVE.catchBase * u);
+      const gsp = Math.hypot(sx, sy), eLen = Math.hypot(ex, ey);
+      // (v0.3.105 the game stopped short of her or ahead of her: she walks the rest briskly, braking into it -- the brake
+      //  cap below -- rather than creeping it at catchBase)
+      const cMostStop = gsp < STAND_BELOW * u ? Math.min(FEET_DRIVE.stopCatch * u, Math.sqrt(2 * FEET_DRIVE.brake * u * FEET_DRIVE.brakeShare * eLen)) : 0;
+      const c = Math.hypot(cx, cy), cMost = Math.max(cMostStop, FEET_DRIVE.catchMost * gsp + FEET_DRIVE.catchBase * u);
       if (c > cMost) { cx *= cMost / c; cy *= cMost / c; }
       let tx = still ? 0 : sx + cx, ty = still ? 0 : sy + cy;
       // v0.3.98 SHE STOPS WITHOUT GOING PAST (Joshua 2026-12-12: "reversed sometimes stopping quickly"): toward where the
@@ -2502,7 +2523,11 @@ const FOOT_LOCK_MOST = 0.25;   // (v0.3.60: a foot that's down stays down: was 7
  */
 /** (v0.3.98: speeding up at `accel`, slowing at `brake` m/s², a human's; up to `lagMost` behind; toward a stopped spot no faster
  *  than she can stop in `brakeShare` of the way; her steps' speed eased over `stepEase` a second. Were accel 22, lagMost 0.35.) */
-const FEET_DRIVE = { accel: 3.5, brake: 7, brakeShare: 0.8, catchUp: 4, catchMost: 0.15, catchBase: 0.35, lagMost: 3, settle: 0.03, teleport: 4 } as const;
+// v0.3.105 (Joshua: "GDM has the feet if idle return to normal not float between strides"): `steerMost` how far
+//   (radians) her steps' carry may bend from her legs toward where the game has her (turning, the game turns at once and
+//   her legs a moment later: carried only along her legs she drifted up to lagMost sideways); `lagMost` 3 -> 0.75 m;
+//   `stopCatch` once the game has stopped, she closes what is left at up to this (m/s, a brisk step), not catchBase
+const FEET_DRIVE = { accel: 3.5, brake: 7, brakeShare: 0.8, catchUp: 4, catchMost: 0.15, catchBase: 0.35, lagMost: 3, settle: 0.03, teleport: 4, steerMost: Math.PI / 9, stopCatch: 1.1, absorb: 0.12 } as const;
 const clampA = (a: number, most: number) => Math.max(-most, Math.min(most, a));
 const deg = (a: number) => Math.round((wrapAngle(a) * 180) / Math.PI);
 
