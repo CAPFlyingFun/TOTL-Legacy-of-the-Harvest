@@ -1071,9 +1071,10 @@ export class HomesteadRun {
     // v0.3.104 the drone (the arena's): the MOVE stick flies it while they stand (as in the arena), a pinch its height
     // (v0.3.112 the Free camera, as the strategy view: off them, steered by drag, pinch and the stick)
     const free = this.free, aerial = strategy.on || free.on;
-    // (v0.3.113 no MOVE stick and pace ring on the Free camera, when no one is played: Joshua, "confusing with the speed
-    //  selectors"; touch steers it)
-    const stickShown = !free.on;
+    // (v0.3.113 no MOVE stick and pace ring while both are on Auto, whatever the camera: Joshua, "confusing with the
+    //  speed selectors... I'd always hide the joystick if both are in auto regardless of camera"; touch steers the
+    //  Free camera, and AUTO or a card's chip takes someone back)
+    const stickShown = !this.auto;
     if ((stage.moveHolder.style.display !== 'none') !== stickShown) stage.moveHolder.style.display = stickShown ? '' : 'none';
     const droneOn = cam.styledNow && cam.style === 'drone' && !aerial;
     cam.styleCam.droneInput.x = droneOn ? push.x : 0; cam.styleCam.droneInput.y = droneOn ? -push.y : 0;
