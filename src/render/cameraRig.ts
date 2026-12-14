@@ -13,6 +13,7 @@ import * as THREE from 'three';
 import { CONFIG } from '../sim/config';
 import { StyleCamera, STYLE_PITCH, STYLE_ZOOM, STYLE, type CamStyle, type CamSubject, type CamScene } from './cameraStyles';
 import { UNITS_PER_METRE } from '../characters/humanMath';
+import { cameraFov } from '../ui/visualSettings';
 
 
 export type ViewMode = 'top' | 'tactical';
@@ -66,7 +67,6 @@ export class CameraRig {
   followAim = false;
   /** v0.3.55 Settings → Cameras: smoothing (1 = normal) and degrees added to the close cameras' lens (set each frame). */
   styleSmooth = 1;
-  fovAdd = 0;
   /** v0.3.58 DRONE: ▲ ▼ / U O held this frame (+1 up, -1 down): its height is the style's zoom. */
   droneClimb = 0;
   /** The 3D view is on and a character style is chosen. */
@@ -425,7 +425,8 @@ export class CameraRig {
     p.aspect = this.viewW / this.viewH;
     // (a wider lens close to her, as in GDM: tall screens see more)
     const close = this.style === 'first' || this.style === 'shoulder' || this.style === 'follow' || this.style === 'orbit';
-    p.fov = (close ? (p.aspect < 1 ? 70 : 58) : (p.aspect < 1 ? 55 : 45)) + this.fovAdd;
+    // (v0.3.112 Settings → Cameras → Field of view: visualSettings.ts cameraFov)
+    p.fov = cameraFov(this.style === 'first' ? 'first' : close ? 'close' : 'far', p.aspect);
     // (v0.3.97 first person from 1 cm, GDM's FIRST_NEAR: her shoulders, arms and belly whole however near her eyes they come)
     p.near = (this.style === 'first' ? 0.01 : 0.08) * UNITS_PER_METRE;
     p.far = 9000;

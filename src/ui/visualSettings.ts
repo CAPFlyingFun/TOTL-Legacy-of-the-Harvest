@@ -59,8 +59,13 @@ export interface VisualSettings {
   roofs: RoofMode;
   /** v0.3.55 close cameras (Follow, Shoulder, Orbit, Top, Side, Drone): how slowly they settle (1 = normal, more = smoother) */
   camSmooth: number;
-  /** v0.3.55 close cameras' field of view: degrees added to the usual (negative = narrower) */
-  camFov: number;
+  /**
+   * v0.3.112 FIELD OF VIEW (Joshua: "Add a FOV in settings", two sliders, "max FOV @ 120° like my other games"):
+   * first person, and the third-person cameras, degrees as on a landscape screen (40..120). A tall screen sees more
+   * (x 70/58, as before), the far cameras less (x 45/58) -- `cameraFov`. Replaces v0.3.55's close-camera offset.
+   */
+  fovFirst: number;
+  fovThird: number;
   /** v0.3.58 HUD with the close cameras: compact (the status line and the Art / − / + / Fit / 2D buttons hidden) or full */
   hudClose: HudCloseMode;
   /** v0.3.58 HUD with the cinematic camera: watch (only the score and timer; a tap shows the rest) or full */
@@ -77,7 +82,7 @@ export const VISUAL_DEFAULTS: Readonly<VisualSettings> = Object.freeze({
   damage: true, energy: true, tiles: false, opponent: true, flashes: true,
   textSize: 1, linger: 1, fade: 0.3, hpBars: 'always',
   rings: true, hpPct: 'auto', adaptive: true, oppIndicators: true, indicatorSize: 1, roofs: 'hidden',
-  camSmooth: 1, camFov: 0, hudClose: 'compact', hudCine: 'watch',
+  camSmooth: 1, fovFirst: 60, fovThird: 58, hudClose: 'compact', hudCine: 'watch',
   preBg: 'random', pre3d: true, preCine: true, preLeast: 4
 });
 
@@ -102,7 +107,10 @@ function load(): VisualSettings {
       hpPct: (['auto', 'always', 'off'] as const).includes(s.hpPct as HpPctMode) ? s.hpPct as HpPctMode : d.hpPct,
       indicatorSize: clamp(s.indicatorSize, 0.8, 1.4, d.indicatorSize),
       roofs: (['hidden', 'under', 'off'] as const).includes(s.roofs as RoofMode) ? s.roofs as RoofMode : d.roofs,
-      camSmooth: clamp(s.camSmooth, 0.3, 3, d.camSmooth), camFov: clamp(s.camFov, -15, 20, d.camFov),
+      camSmooth: clamp(s.camSmooth, 0.3, 3, d.camSmooth),
+      fovFirst: clamp(s.fovFirst, 40, 120, d.fovFirst),
+      // (the old offset kept: 58 + it)
+      fovThird: clamp(s.fovThird ?? (Number.isFinite(Number((s as { camFov?: number }).camFov)) ? 58 + Number((s as { camFov?: number }).camFov) : undefined), 40, 120, d.fovThird),
       hudClose: s.hudClose === 'full' ? 'full' : 'compact', hudCine: s.hudCine === 'full' ? 'full' : 'watch',
       preBg: (['random', 'championship', 'rival', 'arch'] as const).includes(s.preBg as PreBgMode) ? s.preBg as PreBgMode : d.preBg,
       pre3d: b(s.pre3d, d.pre3d), preCine: b(s.preCine, d.preCine), preLeast: clamp(s.preLeast, 3, 10, d.preLeast)
@@ -129,7 +137,7 @@ export function bindVisualPanel(root: ParentNode = document): void {
       else el.value = String(v);
       const out = el.parentElement?.querySelector('output');
       if (out) out.textContent = k === 'textSize' || k === 'indicatorSize' ? `${Math.round(Number(v) * 100)}%`
-        : k === 'camSmooth' ? `${Number(v).toFixed(1)}×` : k === 'camFov' ? `${Number(v) > 0 ? '+' : ''}${Math.round(Number(v))}°` : `${Number(v).toFixed(1)} s`;
+        : k === 'camSmooth' ? `${Number(v).toFixed(1)}×` : k === 'fovFirst' || k === 'fovThird' ? `${Math.round(Number(v))}°` : `${Number(v).toFixed(1)} s`;
     }
   };
   for (const el of els) {
@@ -144,4 +152,16 @@ export function bindVisualPanel(root: ParentNode = document): void {
   }
   root.querySelector<HTMLButtonElement>('#visual-reset')?.addEventListener('click', () => { resetVisual(); show(); });
   show();
+}
+
+/**
+ * v0.3.112 A CAMERA'S FIELD OF VIEW (vertical degrees, as three.js takes it) from the two FOV settings: first person
+ * `fovFirst`, the close cameras (Follow, Shoulder, Orbit) `fovThird`, the far ones (Top, Side, Drone, Cinematic...)
+ * `fovThird` x 45/58; a tall screen x 70/58 (55/45 for the far ones) as before. At most 120.
+ */
+export function cameraFov(kind: 'first' | 'close' | 'far', aspect: number): number {
+  const tall = aspect < 1;
+  const base = kind === 'first' ? visual.fovFirst : kind === 'close' ? visual.fovThird : visual.fovThird * 45 / 58;
+  const k = tall ? (kind === 'far' ? 55 / 45 : 70 / 58) : 1;
+  return Math.max(20, Math.min(120, base * k));
 }

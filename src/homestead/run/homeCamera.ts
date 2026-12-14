@@ -11,6 +11,7 @@
                    is never pushed into a ceiling. Only the orange trees' crowns keep it out (farmScene.ts `keepClear`).
    The strategy view (camera/strategyCamera.ts) places it itself while it is open.
    ===================================================================== */
+import { cameraFov } from '../../ui/visualSettings';
 import * as THREE from 'three';
 import { StyleCamera, STYLE, STYLE_PITCH, STYLE_ZOOM, CAM_STYLES, type CamStyle, type CamSubject, type CamScene } from '../../render/cameraStyles';
 import { UNITS_PER_METRE } from '../../characters/humanMath';
@@ -156,7 +157,7 @@ export class HomeCamera {
     const u = this.unitsCam, cam = this.camera;
     u.aspect = cam.aspect;
     const close = st === 'shoulder' || st === 'follow' || st === 'orbit';
-    u.fov = close ? (u.aspect < 1 ? 70 : 58) : (u.aspect < 1 ? 55 : 45);
+    u.fov = cameraFov(close ? 'close' : 'far', u.aspect);   // (v0.3.112 Settings → Cameras → Field of view)
     if (!this.styled) { u.position.set(s.x, s.ground + 2 * U, s.z + 3 * U); this.styled = true; }
     const placeAs: Exclude<CamStyle, 'tactical' | 'first'> = st === 'tactical' ? 'top' : st;
     this.styleCam.place(dt, u, placeAs, s, this.sYaw, this.sPitch, this.sZoom, { w: 2 * O * U, h: 2 * O * U }, 1, scene);
@@ -191,10 +192,12 @@ export class HomeCamera {
     const look = new THREE.Vector3(Math.sin(this.yaw) * cy, -Math.sin(this.pitch), Math.cos(this.yaw) * cy);
     if (this.mode === 'first' && eye) {
       cam.near = HOME_CAMERA.firstNear;
+      cam.fov = cameraFov('first', cam.aspect);   // (v0.3.112 Settings → Cameras → Field of view: 1st person)
       cam.position.copy(eye);
       this.pivotSet = false;
     } else {
       cam.near = HOME_CAMERA.thirdNear;
+      cam.fov = cameraFov('close', cam.aspect);
       const want = new THREE.Vector3(feet.x, feet.y + HOME_CAMERA.pivotUp, feet.z);
       if (!this.pivotSet) { this.pivot.copy(want); this.pivotSet = true; }
       // (a big jump -- a teleport, a swap: straight there)

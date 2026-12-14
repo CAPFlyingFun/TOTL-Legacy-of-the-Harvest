@@ -563,7 +563,7 @@ export class HumanCharacter {
   private drawn: { x: number; y: number } | null = null;
   private reloadTilt = 0;
   /** what the pose did this frame, for tests and the preview's readout */
-  readonly shown = { pace: 'idle' as PaceName, timeScale: 1, backwards: false, twistDeg: 0, near: true, clip: 'idle', reloadStage: '', missCm: { L: 0, R: 0 }, aimLagDeg: 0, footSteps: 0, heldSlideCmS: 0, feetDown: 0, lockOffCm: 0, bandsDeg: { head: 0, shoulders: 0, belly: 0, feet: 0, base: 0 }, standoffCm: 0, swingDeg: { L: 0, R: 0 }, insideCm: 0 };
+  readonly shown = { pace: 'idle' as PaceName, timeScale: 1, backwards: false, twistDeg: 0, near: true, clip: 'idle', reloadStage: '', missCm: { L: 0, R: 0 }, aimLagDeg: 0, footSteps: 0, heldSlideCmS: 0, feetDown: 0, lockOffCm: 0, bandsDeg: { head: 0, shoulders: 0, belly: 0, feet: 0, base: 0 }, standoffCm: 0, swingDeg: { L: 0, R: 0 }, insideCm: 0, seatHandCm: { L: { palm: null as number | null, lift: 0 }, R: { palm: null as number | null, lift: 0 } } };
 
   constructor(private readonly asset: HumanAsset, look: HumanLook, shadow: { geometry: THREE.BufferGeometry; material: THREE.Material }) {
     this.id = asset.id;
@@ -2166,11 +2166,114 @@ export class HumanCharacter {
       const rest: HandRest = this.asset.hands[side], sg = side === 'L' ? 1 : -1;
       const point = (side === 'R' ? seat.stick : seat.console).clone();
       const palmDown = new THREE.Vector3(0, -1, 0), along = fwd.clone().addScaledVector(left, -sg * 0.25).normalize();
-      const turn = new THREE.Quaternion().setFromRotationMatrix(frameOf(along, palmDown, new THREE.Matrix4()).multiply(frameOf(rest.d, rest.n, new THREE.Matrix4()).transpose()));
+      let turn = new THREE.Quaternion().setFromRotationMatrix(frameOf(along, palmDown, new THREE.Matrix4()).multiply(frameOf(rest.d, rest.n, new THREE.Matrix4()).transpose()));
       // (v0.3.94: her forearms along the armrests: elbows down, back and a little out)
       const pole = left.clone().multiplyScalar(sg * 0.5).addScaledVector(UP, -0.8).addScaledVector(fwd, -0.9).normalize();
+      // v0.3.112 SKIN TO SKIN (Joshua: "hands for the male model are passing through the skin... do the same skin to skin
+      //   measurements"): the point given is a guess at her thigh's top (the bone's line, a fixed 7.5 cm up: tuned on
+      //   Aurora; John's thighs are thicker); her palm is laid on the thigh's skin itself as posed, SEAT_HAND.gap off it
+      // (her fingers laid out along her thigh, as a hand resting on a leg: the clip's loose curl pointed them down into it)
+      this.flattenFingers(side, SEAT_HAND.flatten);
+      const skin = this.thighSkin(point);
+      if (skin) {
+        point.copy(skin.p).addScaledVector(skin.n, SEAT_HAND.gap * UNITS_PER_METRE);
+        // (laid flat on it: her palm facing into the skin there, her fingers along her thigh toward her knee)
+        const hip = worldPos(this.bones.get(`upperLeg_${side}`)!, new THREE.Vector3()), knee = worldPos(this.bones.get(`lowerLeg_${side}`)!, new THREE.Vector3());
+        // (the skin's own slope under her fingers: the skin a hand's length further along her thigh)
+        const way0 = knee.sub(hip).normalize().lerp(along, 0.3).normalize();
+        const far = this.thighSkin(skin.p.clone().addScaledVector(way0, 0.08 * UNITS_PER_METRE));
+        const nrm = far ? skin.n.clone().add(far.n).normalize() : skin.n.clone();
+        const into = nrm.clone().negate();
+        const fingersWay = (far ? far.p.clone().sub(skin.p) : way0.clone()).addScaledVector(into, 0).normalize();
+        into.addScaledVector(fingersWay, -into.dot(fingersWay)).normalize();
+        turn = new THREE.Quaternion().setFromRotationMatrix(frameOf(fingersWay, into, new THREE.Matrix4()).multiply(frameOf(rest.d, rest.n, new THREE.Matrix4()).transpose()));
+      }
       this.reachHand(side, point, turn, pole);
+      // ...and her fingertips: any in her thigh (or the other leg) lift her hand out by as much
+      const lift = this.fingersIn(side);
+      if (lift > 0 && skin) { point.addScaledVector(skin.n, lift * UNITS_PER_METRE); this.reachHand(side, point, turn, pole); }
+      this.shown.seatHandCm[side] = { palm: skin ? Math.round(SEAT_HAND.gap * 1000) / 10 : null, lift: Math.round(lift * 1000) / 10 };
     }
+  }
+
+  /**
+   * v0.3.112 HER THIGH'S SKIN under a point (room units): the skin top found from the point (her legs' measured skin,
+   * bodyClear.ts, as posed now), and the way out of it there (unit). Null with no measured body (her far model).
+   */
+  private thighSkin(point: THREE.Vector3): { p: THREE.Vector3; n: THREE.Vector3 } | null {
+    const c = this.clear;
+    if (!c || c.samples <= 0) return null;
+    c.place(['legs'], UNITS_PER_METRE);
+    // (from a little above: walked onto the skin a few times along its own way out)
+    const q = point.clone().addScaledVector(UP, 0.06 * UNITS_PER_METRE), n = new THREE.Vector3();
+    let found = false;
+    for (let i = 0; i < 4; i++) {
+      const h = c.surface(q, ['legs'], n);
+      if (h === null) break;
+      q.addScaledVector(n, -h * UNITS_PER_METRE);
+      found = true;
+      if (Math.abs(h) < 0.001) break;
+    }
+    return found ? { p: q, n: n.clone() } : null;
+  }
+
+  /**
+   * v0.3.112 A HAND LAID OUT FLAT, as on a leg: each finger's joints turned so its bones run along her palm's own length
+   * (HandRest `d`), each joint `SEAT_HAND.curlDeg` toward her palm (a relaxed hand, not a board), the thumb along its
+   * rest. Measured on John: the clip's loose curl had his middle fingertip 4 cm on the palm side of his palm.
+   */
+  private flattenFingers(side: 'L' | 'R', w: number): void {
+    const hand = this.bones.get(`hand_${side}`);
+    if (!hand || w <= 0) return;
+    const rest = this.asset.hands[side];
+    const hq = worldQuat(hand, new THREE.Quaternion()), d = rest.d.clone().applyQuaternion(hq), n = rest.n.clone().applyQuaternion(hq);
+    const a = (SEAT_HAND.curlDeg * Math.PI) / 180;
+    for (const f of ['index', 'middle', 'ring', 'little']) {
+      for (const j of [1, 2, 3]) {
+        const b = this.bones.get(`${f}${j}_${side}`), c = this.bones.get(j < 3 ? `${f}${j + 1}_${side}` : `${f}Tip_${side}`);
+        if (!b || !c) continue;
+        const B = worldPos(b, new THREE.Vector3()), C = worldPos(c, new THREE.Vector3());
+        const way = d.clone().multiplyScalar(Math.cos(a * j)).addScaledVector(n, Math.sin(a * j)).normalize();
+        const now = C.sub(B).normalize();
+        _q1.setFromUnitVectors(now, now.clone().lerp(way, w).normalize());
+        worldQuat(b, _q2); setWorldQuat(b, _q2.premultiply(_q1));
+        b.updateMatrixWorld(true);
+      }
+    }
+    // (her thumb in the palm's plane, out to its side and forward: off the skin, not hooked under her hand)
+    const i1 = this.bones.get(`index1_${side}`), l1 = this.bones.get(`little1_${side}`);
+    if (!i1 || !l1) return;
+    const out = worldPos(i1, new THREE.Vector3()).sub(worldPos(l1, new THREE.Vector3())).addScaledVector(n, 0);
+    out.addScaledVector(n, -out.dot(n)).normalize();
+    const thumbWay = d.clone().multiplyScalar(0.75).addScaledVector(out, 0.66).normalize();
+    for (const j of [1, 2, 3]) {
+      const b = this.bones.get(`thumb${j}_${side}`), c = this.bones.get(j < 3 ? `thumb${j + 1}_${side}` : `thumbTip_${side}`);
+      if (!b || !c) continue;
+      const B = worldPos(b, new THREE.Vector3()), C = worldPos(c, new THREE.Vector3());
+      const now = C.sub(B).normalize();
+      _q1.setFromUnitVectors(now, now.clone().lerp(thumbWay, w).normalize());
+      worldQuat(b, _q2); setWorldQuat(b, _q2.premultiply(_q1));
+      b.updateMatrixWorld(true);
+    }
+  }
+
+
+  /** v0.3.112 how far (metres) the deepest fingertip of a hand is inside her legs' skin plus the gap (0: none is) */
+  private fingersIn(side: 'L' | 'R'): number {
+    const c = this.clear;
+    if (!c || c.samples <= 0) return 0;
+    const n = new THREE.Vector3();
+    let most = 0;
+    for (const f of ['thumb', 'index', 'middle', 'ring', 'little']) {
+      for (const j of ['Tip', '3', '2']) {
+        const b = this.bones.get(`${f}${j}_${side}`);
+        if (!b) continue;
+        const h = c.surface(worldPos(b, new THREE.Vector3()), ['legs'], n);
+        if (h !== null) most = Math.max(most, SEAT_HAND.fingerGap - h);
+        break;
+      }
+    }
+    return Math.min(0.06, most);
   }
 
   private reachLeg(side: 'L' | 'R', ankle: THREE.Vector3, turnBy: number, foot: THREE.Bone, kneeWay?: THREE.Vector3): void {
@@ -2555,6 +2658,9 @@ const TOUCH_TURN_IN = 0.35;
 const TOUCH_THUMB_LIFT = (18 * Math.PI) / 180;
 /** how far in from her palm's skin a hand's contact point is (library.ts lays it 2.5 cm out from her palm's bones) */
 const PALM_SKIN = 0.013;
+/** v0.3.112 GAME TUNING (m): a seated palm this far off her thigh's skin; a fingertip at least this far (its joint's
+ *  middle: about half a fingertip's thickness) */
+const SEAT_HAND = { gap: 0.005, fingerGap: 0.008, flatten: 0.9, curlDeg: 6 } as const;
 /** v0.3.92 GAME TUNING (m): sitting: her hip joints this far over the seat's top, her feet this far in front of her hips and this far apart */
 const SIT = {
   hipOverSeat: 0.1, feetAhead: 0.42, feetApart: 0.26,

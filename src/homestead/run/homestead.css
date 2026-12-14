@@ -183,3 +183,10 @@
 .hs-card-tip::before { content: ''; position: absolute; left: 50%; top: -5px; width: 8px; height: 8px; margin-left: -4px;
   background: rgba(4, 14, 26, .95); border-left: 1px solid rgba(95, 240, 255, .55); border-top: 1px solid rgba(95, 240, 255, .55);
   transform: rotate(45deg); }
+
+/* v0.3.112 a card's 📊 Stats: the vitals card's own panel, theirs, under the cards (the sci-fi glass round it) */
+.hs-stats { position: absolute; left: 50px; top: 112px; pointer-events: none; transform: scale(.82); transform-origin: top left;
+  padding: 6px; border: 1px solid rgba(95, 240, 255, .45); border-radius: 12px; background: rgba(4, 14, 26, .55);
+  box-shadow: 0 0 14px rgba(40, 180, 255, .25); }
+.hs-stats[hidden] { display: none; }
+.hs-stats-title { font: italic 800 14px/1.1 'Exo 2', system-ui, sans-serif; color: #8ce9ff; padding: 0 4px 5px; }

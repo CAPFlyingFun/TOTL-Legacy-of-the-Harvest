@@ -39,19 +39,33 @@ export const STRATEGY = {
   reach: 650,
   /** how quickly the camera follows where it is asked to be (a share of the way each 1/60 s): smooth, never late */
   ease: 0.35,
+  /** never into a hill: kept this far over the ground under the camera (metres) */
+  clearance: 8,
+};
+export type CameraLimits = { [K in keyof typeof STRATEGY]: number };
+
+/**
+ * v0.3.112 THE FREE CAMERA (Joshua: "If you aren't controlling either character, we should make the available cameras
+ * generic like pan, tilt, zoom"): the strategy view's camera at the house's own scale -- 1.5 to 60 m up, opening 9 m
+ * up looking 45 degrees down; tilted from 10 degrees (near level) to straight down.
+ */
+export const FREE_CAMERA: CameraLimits = {
+  ...STRATEGY, lowest: 1.5, highest: 60, startHeight: 9, startTilt: 45 * (Math.PI / 180), tiltLeast: 10 * (Math.PI / 180), clearance: 0.6,
 };
 
 export class StrategyCamera {
+  /** v0.3.112 its limits and speeds: the strategy view's (STRATEGY), or the Free camera's (FREE_CAMERA) */
+  constructor(private readonly cfg: CameraLimits = STRATEGY) { this.height = cfg.startHeight; this.tilt = cfg.startTilt; }
   /** Whether the strategy view is in use. */
   on = false;
   /** The ground point it looks at (metres). */
   readonly focus = new THREE.Vector2();
   /** How high over that point (metres). */
-  height = STRATEGY.startHeight;
+  height: number;
   /** The way the view faces across the map, a compass angle (radians; 0 looks toward +z, PI toward -z, north). */
   heading = Math.PI;
   /** How far it looks down from level (radians). */
-  tilt = STRATEGY.startTilt;
+  tilt: number;
   /** The ground's height under a point (the farm's: farmScene.ts `heightAt`). */
   groundAt: (x: number, z: number) => number = () => 0;
 
@@ -67,8 +81,8 @@ export class StrategyCamera {
     this.on = true;
     this.focus.set(x, z);
     this.heading = heading;
-    this.height = STRATEGY.startHeight;
-    this.tilt = STRATEGY.startTilt;
+    this.height = this.cfg.startHeight;
+    this.tilt = this.cfg.startTilt;
     this.fresh = true;
   }
 
@@ -99,17 +113,17 @@ export class StrategyCamera {
     this.focus.x += -input.dragX * mpp * rx + ahead * fx;
     this.focus.y += -input.dragX * mpp * rz + ahead * fz;
     // THE MOVE STICK: pans, faster the higher it is
-    const pan = STRATEGY.panSpeed * this.height * dt;
+    const pan = this.cfg.panSpeed * this.height * dt;
     this.focus.x += (input.moveX * rx + input.moveY * fx) * pan;
     this.focus.y += (input.moveX * rz + input.moveY * fz) * pan;
     // PINCHED: the height, as a share of itself (each pinch the same feel near and far)
-    this.height = THREE.MathUtils.clamp(this.height * Math.exp(input.pinch * STRATEGY.zoomStep), STRATEGY.lowest, STRATEGY.highest);
+    this.height = THREE.MathUtils.clamp(this.height * Math.exp(input.pinch * this.cfg.zoomStep), this.cfg.lowest, this.cfg.highest);
     // THE CAMERA STICK: turns round, tilts
-    this.heading -= input.lookX * Math.abs(input.lookX) * STRATEGY.turnSpeed * dt;
-    this.tilt = THREE.MathUtils.clamp(this.tilt - input.lookY * Math.abs(input.lookY) * STRATEGY.tiltSpeed * dt, STRATEGY.tiltLeast, STRATEGY.tiltMost);
+    this.heading -= input.lookX * Math.abs(input.lookX) * this.cfg.turnSpeed * dt;
+    this.tilt = THREE.MathUtils.clamp(this.tilt - input.lookY * Math.abs(input.lookY) * this.cfg.tiltSpeed * dt, this.cfg.tiltLeast, this.cfg.tiltMost);
     // (kept over the map)
     const far = Math.hypot(this.focus.x, this.focus.y);
-    if (far > STRATEGY.reach) this.focus.multiplyScalar(STRATEGY.reach / far);
+    if (far > this.cfg.reach) this.focus.multiplyScalar(this.cfg.reach / far);
   }
 
   /** Puts `camera` where the view is (after the game's own camera has placed it: this one wins while it is on). */
@@ -118,11 +132,11 @@ export class StrategyCamera {
     const fx = Math.sin(this.heading), fz = Math.cos(this.heading);
     const back = this.height / Math.tan(this.tilt);
     const want = new THREE.Vector3(this.focus.x - fx * back, ground + this.height, this.focus.y - fz * back);
-    // (never into a hill: kept 8 m over the ground under the camera)
-    want.y = Math.max(want.y, this.groundAt(want.x, want.z) + 8);
+    // (never into a hill: kept `clearance` over the ground under the camera)
+    want.y = Math.max(want.y, this.groundAt(want.x, want.z) + this.cfg.clearance);
     const look = new THREE.Vector3(this.focus.x, ground, this.focus.y);
     if (this.fresh) { this.drawnAt.copy(want); this.lookAt.copy(look); this.fresh = false; }
-    const k = 1 - Math.pow(1 - STRATEGY.ease, dt * 60);
+    const k = 1 - Math.pow(1 - this.cfg.ease, dt * 60);
     this.drawnAt.lerp(want, k);
     this.lookAt.lerp(look, k);
     camera.position.copy(this.drawnAt);

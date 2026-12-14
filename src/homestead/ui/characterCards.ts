@@ -5,7 +5,7 @@
 //
 // One card per person: a live head-and-shoulders picture (drawn by the run, homesteadRun.ts `drawPortrait`, about
 // once a second), their name, the 🎮 Manual / 🤖 Auto chip, what they are doing, and four meters shaped as what they
-// measure (food, water, bathroom, energy: each fills and empties), and an ℹ️ that shows or hides their thought bubble (v0.3.109: what it tells, on ask). A tap on the card selects it (a gold edge); a tap on the other selects both; a tap on a selected
+// measure (food, water, bathroom, energy: each fills and empties), and (v0.3.112) their picture opens their menu. A tap on the card selects it (a gold edge); a tap on the other selects both; a tap on a selected
 // card lets it go. With a card selected, a tap on the floor walks them there and a tap on a thing offers what can be
 // done with it (homesteadRun.ts `assignTap`).
 //
@@ -17,8 +17,8 @@ export interface CardEvents {
   select(name: string): void;
   /** its 🎮 / 🤖 chip tapped (homesteadRun.ts `modeTap`) */
   mode(name: string): void;
-  /** its ℹ️ tapped: their thoughts shown or hidden (what the thought bubble tells, on ask) */
-  info(name: string): void;
+  /** v0.3.112 their picture tapped: their menu (Watch, Take control, Stats, Thoughts, Look), under `at` (the picture) */
+  menu(name: string, at: DOMRect): void;
   /** v0.3.109 a meter tapped: its level and how long until it runs out (or fills), for 3 seconds */
   meter(name: string, key: MeterKey): void;
 }
@@ -28,8 +28,6 @@ export interface CardState {
   doing: string;
   auto: boolean;
   selected: boolean;
-  /** their thoughts shown (the ℹ️ lit) */
-  info: boolean;
   /** 0..1 each: how full (food, water, energy) or how urgent (bathroom) */
   food: number;
   water: number;
@@ -42,7 +40,6 @@ interface Card {
   canvas: HTMLCanvasElement;
   ctx: CanvasRenderingContext2D | null;
   chip: HTMLButtonElement;
-  info: HTMLButtonElement;
   doing: HTMLDivElement;
   /** each meter (its tint) and its front shape (cut to the level) */
   meters: HTMLElement[];
@@ -142,12 +139,7 @@ export class CharacterCards {
       // (their name, and the ℹ️ just right of it)
       const nameRow = document.createElement('div');
       nameRow.className = 'hs-card-name';
-      const info = document.createElement('button');
-      info.type = 'button';
-      info.className = 'hs-card-info';
-      info.textContent = 'ℹ️';
-      info.setAttribute('aria-label', `${name}'s thoughts`);
-      nameRow.append(nameEl, info);
+      nameRow.append(nameEl);
       head.append(nameRow, chip);
       const doing = document.createElement('div');
       doing.className = 'hs-card-doing';
@@ -177,12 +169,14 @@ export class CharacterCards {
       tip.className = 'hs-card-tip';
       tip.hidden = true;
       el.append(canvas, head, doing, barRow, tip);
-      info.addEventListener('pointerdown', (e) => { e.stopPropagation(); e.preventDefault(); events.info(name); });
+      // (v0.3.112 Joshua: "tapping on their character image ... will show options like camera, settings ... like a
+      //  dropdown menu list": the picture opens their menu; the rest of the card selects them)
+      canvas.addEventListener('pointerdown', (e) => { e.stopPropagation(); e.preventDefault(); events.menu(name, canvas.getBoundingClientRect()); });
       // (the chip switches Manual / Auto; anywhere else on the card selects it)
       chip.addEventListener('pointerdown', (e) => { e.stopPropagation(); e.preventDefault(); events.mode(name); });
       el.addEventListener('pointerdown', (e) => { e.stopPropagation(); e.preventDefault(); events.select(name); });
       host.appendChild(el);
-      this.cards.set(name, { el, canvas, ctx: canvas.getContext('2d'), chip, info, doing, meters, fills, tip, last: '' });
+      this.cards.set(name, { el, canvas, ctx: canvas.getContext('2d'), chip, doing, meters, fills, tip, last: '' });
     }
   }
 
@@ -214,11 +208,10 @@ export class CharacterCards {
     const c = this.cards.get(name);
     if (!c) return;
     const pc = (v: number) => Math.round(Math.max(0, Math.min(1, v)) * 100);
-    const key = `${s.doing}|${s.auto}|${s.selected}|${s.info}|${pc(s.food)}|${pc(s.water)}|${pc(s.bathroom)}|${pc(s.energy)}`;
+    const key = `${s.doing}|${s.auto}|${s.selected}|${pc(s.food)}|${pc(s.water)}|${pc(s.bathroom)}|${pc(s.energy)}`;
     if (key === c.last) return;
     c.last = key;
     c.el.classList.toggle('is-selected', s.selected);
-    c.info.classList.toggle('is-on', s.info);
     c.chip.textContent = s.auto ? '🤖 Auto' : '🎮 Manual';
     c.chip.classList.toggle('is-auto', s.auto);
     c.doing.textContent = s.doing;

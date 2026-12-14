@@ -70,6 +70,9 @@ export class HomesteadStage {
   readonly swapButton: HTMLButtonElement;
   /** v0.3.109 the character cards' holder, and the task menu */
   readonly cardsHost: HTMLDivElement;
+  /** v0.3.112 a card's 📊 Stats under the cards, and its title */
+  readonly statsHost: HTMLDivElement;
+  readonly statsTitle: HTMLDivElement;
   readonly taskMenu: HTMLDivElement;
   /** v0.3.108 AUTO: both live on their own */
   readonly autoButton: HTMLButtonElement;
@@ -109,6 +112,10 @@ export class HomesteadStage {
     // v0.3.109 the character cards, over the vitals card's spot (one or the other shows: `setAutoLook`)
     this.cardsHost = el('div', 'hs-cards', this.topLeft);
     this.cardsHost.hidden = true;
+    // v0.3.112 a card's 📊 Stats: the vitals card's panel, theirs, under the cards
+    this.statsHost = el('div', 'hs-stats', this.topLeft);
+    this.statsTitle = el('div', 'hs-stats-title', this.statsHost, '');
+    this.statsHost.hidden = true;
     this.bathButton = el('button', 'hs-button hs-bath', this.topLeft, '🚽');
     this.bathButton.type = 'button'; this.bathButton.hidden = true; this.bathButton.setAttribute('aria-label', 'Go to the bathroom');
     tap(this.bathButton, () => this.events.bathroom());

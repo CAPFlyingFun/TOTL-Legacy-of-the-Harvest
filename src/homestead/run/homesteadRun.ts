@@ -34,6 +34,7 @@ import { appearanceOfProfile } from '../../characters/appearance/appearance';
 import { openAppearanceEditor } from '../../ui/appearanceEditor';
 import { HeroineVitals } from '../../vitals/heroineVitals';
 import { VitalsPanel } from '../../vitals/vitalsPanel';
+import { cameraFov, visual, saveVisual } from '../../ui/visualSettings';
 import { FoodPanel } from '../../vitals/food/foodPanel';
 import { needsFromReading } from '../../vitals/food/mindBridge';
 import { MoveStick } from '../../ui/moveStick';
@@ -50,7 +51,7 @@ import type { CareerSave } from '../../career/saves';
 import { createHomesteadScene, type HomesteadScene } from '../world/homestead/homesteadScene';
 import { createFarmScene, type FarmScene } from '../world/farm/farmScene';
 import { environmentAt, makeEnvironment } from '../world/island/proceduralSky';
-import { StrategyCamera } from '../camera/strategyCamera';
+import { StrategyCamera, FREE_CAMERA } from '../camera/strategyCamera';
 import { ThoughtBubble } from '../ui/thoughtBubble';
 import { Mind, Society, MARY_PROFILE, JOHN_PROFILE, interactionsNear, nearestInteraction, offersOf, distanceToThing, type Interaction } from '../mind';
 import type { SmartObject } from '../mind/types';
@@ -126,6 +127,12 @@ export class HomesteadRun {
   private cam: HomeCamera | null = null;
   private readonly camU = new THREE.PerspectiveCamera();
   private strategy: StrategyCamera | null = null;
+  /** v0.3.112 THE FREE CAMERA (both on Auto: pan, tilt, zoom over the house -- strategyCamera.ts FREE_CAMERA) */
+  private readonly free = new StrategyCamera(FREE_CAMERA);
+  /** v0.3.112 a character's stats asked for from their card's menu (shown under the cards), and its panel */
+  private statsFor: Person | null = null;
+  private statsPanel: VitalsPanel | null = null;
+  private statsLook: { style: HudVitalsOptions['style']; units: HudVitalsOptions['units'] } = { style: 'list', units: 'both' };
   private stick: MoveStick | null = null;
   private vitalsPanel: VitalsPanel | null = null;
   private food: FoodPanel | null = null;
@@ -194,7 +201,7 @@ export class HomesteadRun {
       settings: () => this.toggleSettings(),
       strategy: () => this.toggleStrategy(),
       view: () => this.toggleView(),
-      viewList: () => this.stage?.showCamList(CAM_STYLES.map((st) => ({ id: st, name: CAM_NAMES[st] })), this.cam?.style ?? 'first', (st) => this.pickView(st as CamStyle)),
+      viewList: () => this.camList(),
       swap: () => this.swap(),
       auto: () => this.setAuto(!this.auto),
       use: () => this.use(),
@@ -312,7 +319,7 @@ export class HomesteadRun {
     this.cards = new CharacterCards(stage.cardsHost, made.map((m) => m.name), {
       select: (n) => { if (this.selected.has(n)) this.selected.delete(n); else this.selected.add(n); this.stage?.hideTaskMenu(); this.cardsIn = 0; },
       mode: (n) => this.modeTap(n),
-      info: (n) => { const p = made.find((m) => m.name === n); if (p) this.flip([p], false); },
+      menu: (n, at) => this.cardMenu(n, at),
       meter: (n, k) => {
         if (this.meterTip) this.cards?.tip(this.meterTip.name, null);
         this.meterTip = { name: n, key: k, until: performance.now() + 3000 };
@@ -356,8 +363,11 @@ export class HomesteadRun {
     // v0.3.104 the camera style chosen last (and each one's tilt and zoom); a save from before: first person or Follow
     cam.loadStyles(saved?.view?.styles ?? { style: cam.mode === 'first' ? 'first' : 'follow' });
     cam.yaw = this.playing.body.yaw; cam.pitch = 0.12;
+    // (v0.3.112 on Auto from the start: the Free camera, over the one followed)
+    if (this.auto) this.free.open(this.playing.body.motion.x, this.playing.body.motion.z, cam.yaw);
     this.strategy = new StrategyCamera();
     this.strategy.groundAt = farm.heightAt;
+    this.free.groundAt = farm.heightAt;
     if (!this.stick) this.stick = new MoveStick(stage.moveHolder);
     if (!this.vitalsPanel) {
       const panel = (this.vitalsPanel = new VitalsPanel());
@@ -451,6 +461,12 @@ export class HomesteadRun {
   /** v0.3.104 CAM tapped: the next of the arena's ten cameras (held: the list, `pickView`). */
   private toggleView(): void {
     const cam = this.cam; if (!cam || this.strategy?.on) return;
+    // (v0.3.112 on Auto, CAM goes between the Free camera and the one followed's camera)
+    if (this.auto) {
+      if (this.free.on) this.watch(this.playing!, cam.style);
+      else this.freeOn();
+      return;
+    }
     this.thirdForLying = false;
     this.viewFreed = false;
     cam.cycle(1, this.headYaw());
@@ -460,6 +476,7 @@ export class HomesteadRun {
   /** v0.3.104 a camera chosen from CAM's list. */
   private pickView(style: CamStyle): void {
     const cam = this.cam; if (!cam || this.strategy?.on) return;
+    this.freeOff();
     this.thirdForLying = false;
     this.viewFreed = false;
     cam.setStyle(style, this.headYaw());
@@ -484,7 +501,7 @@ export class HomesteadRun {
   private viewLabel(): void {
     const cam = this.cam, b = this.stage?.viewButton;
     if (!cam || !b) return;
-    b.replaceChildren('CAM', Object.assign(document.createElement('small'), { textContent: CAM_NAMES[cam.style] }));
+    b.replaceChildren('CAM', Object.assign(document.createElement('small'), { textContent: this.free.on ? 'Free' : CAM_NAMES[cam.style] }));
   }
 
   private strategyFromFirst = false;
@@ -493,6 +510,7 @@ export class HomesteadRun {
   private toggleStrategy(): void {
     const s = this.strategy, cam = this.cam, me = this.playing;
     if (!s || !cam || !me) return;
+    if (!s.on && this.free.on) this.freeOff();
     if (!s.on) {
       this.strategyFromFirst = cam.mode === 'first';
       cam.mode = 'third';
@@ -500,6 +518,7 @@ export class HomesteadRun {
     } else {
       s.close();
       if (this.strategyFromFirst) cam.mode = 'first';
+      if (this.auto) this.free.open(me.body.motion.x, me.body.motion.z, cam.yaw);   // (v0.3.112 back to the Free camera)
     }
     this.stage!.strategyButton.classList.toggle('is-on', s.on);
     this.viewLabel();
@@ -539,7 +558,10 @@ export class HomesteadRun {
     this.stage?.autoButton.classList.toggle('is-on', on);
     // (v0.3.109 on Auto the cards where the vitals card is; by hand the vitals card, nothing selected)
     this.stage?.setAutoLook(on);
-    if (!on) this.selected.clear();
+    if (!on) { this.selected.clear(); this.statsFor = null; this.freeOff(); }
+    // (v0.3.112 Joshua: "If you aren't controlling either character, we should make the available cameras generic like
+    //  pan, tilt, zoom": on Auto, the Free camera; a card's 🎥 Watch puts a camera on one of them)
+    else if (!this.strategy?.on) this.freeOn();
     this.stage?.showNotice(on ? '🤖 Auto: both live on their own' : `🎮 Manual: you play ${me.name}${why}`, 1.8);
   }
   /** v0.3.108 their bubble's chip: 🤖 Auto -> you play them (the other is on their own); 🎮 Manual -> Auto */
@@ -550,6 +572,73 @@ export class HomesteadRun {
     if (!this.auto) { this.swap(); return; }
     this.swapTo(p);
     this.setAuto(false);
+  }
+
+  // ---- v0.3.112 the Free camera, Watch, and each card's menu --------------------------------------------------------
+
+  /** The Free camera on, over the one followed, looking the way the view looked. */
+  private freeOn(): void {
+    const me = this.playing, cam = this.cam;
+    if (!me || !cam || this.strategy?.on) return;
+    if (!this.free.on) this.free.open(me.body.motion.x, me.body.motion.z, cam.yaw);
+    this.viewLabel();
+    this.stage?.showNotice('🎥 Free camera: drag to pan, pinch to zoom, the stick turns and tilts', 2.4);
+  }
+  private freeOff(): void {
+    if (!this.free.on) return;
+    this.free.close();
+    this.viewLabel();
+  }
+  /** 🎥 WATCH: a camera on someone (on Auto both stay on their own; the camera follows them). */
+  private watch(p: Person, style: CamStyle): void {
+    const cam = this.cam; if (!cam) return;
+    if (this.strategy?.on) this.toggleStrategy();
+    if (p !== this.playing) this.swapTo(p);
+    this.freeOff();
+    this.thirdForLying = false;
+    this.viewFreed = false;
+    cam.setStyle(style, this.headYaw());
+    this.viewLabel();
+    this.stage?.showNotice(`🎥 ${CAM_NAMES[style]} on ${p.name}`, 1.4);
+  }
+  /** CAM held: on Auto the Free camera and each camera on the one followed; by hand, the cameras on them. */
+  private camList(): void {
+    const cam = this.cam, me = this.playing; if (!cam || !me || !this.stage) return;
+    const items = CAM_STYLES.map((st) => ({ id: st as string, name: this.auto ? `${CAM_NAMES[st]} · ${me.name}` : CAM_NAMES[st] }));
+    if (this.auto) items.unshift({ id: 'free', name: '🎥 Free camera' });
+    this.stage.showCamList(items, this.free.on ? 'free' : cam.style, (id) => {
+      if (id === 'free') this.freeOn();
+      else if (this.auto) this.watch(me, id as CamStyle);
+      else this.pickView(id as CamStyle);
+    });
+  }
+  /**
+   * v0.3.112 A CARD'S MENU (Joshua: "tapping on their character image/model will show options like camera, settings ...
+   * like a dropdown menu list"): 🎥 Watch (its cameras), 🎮 Take control, 📊 Stats, 💭 Thoughts, 🎨 Look.
+   */
+  private cardMenu(name: string, at: DOMRect): void {
+    const p = this.people.find((q) => q.name === name), stage = this.stage;
+    if (!p || !stage) return;
+    const ui = stage.ui.getBoundingClientRect(), x = at.left + at.width / 2 - ui.left + 40, y = at.bottom - ui.top;
+    stage.showTaskMenu(x, y, p.name, [
+      { word: '🎥 Watch…', go: () => stage.showTaskMenu(x, y, `🎥 Watch ${p.name}`, CAM_STYLES.map((st) => ({ word: CAM_NAMES[st], go: () => this.watch(p, st) }))) },
+      { word: '🎮 Take control', go: () => { if (p !== this.playing) this.swapTo(p); this.setAuto(false); } },
+      { word: this.statsFor === p ? '📊 Hide stats' : '📊 Stats', go: () => { this.statsFor = this.statsFor === p ? null : p; } },
+      { word: this.thoughtsShown(p) ? '💭 Hide thoughts' : '💭 Thoughts', go: () => this.flip([p], false) },
+      { word: '🎨 Look', go: () => this.openAppearance(p.id) },
+    ]);
+  }
+  /** v0.3.112 the stats asked for from a card: the vitals card's own panel, theirs, under the cards */
+  private statsFrame(): void {
+    const stage = this.stage, p = this.statsFor;
+    const show = !!p && this.auto && !!stage;
+    // (all their stats, as the big card shows them, in the card's own style and units)
+    if (!this.statsPanel && show) { this.statsPanel = new VitalsPanel(); this.statsPanel.setShown('all'); this.statsPanel.setStyle(this.statsLook.style); this.statsPanel.setUnits(this.statsLook.units); stage!.statsHost.appendChild(this.statsPanel.element); }
+    if (stage) stage.statsHost.hidden = !show;
+    if (!show || !this.statsPanel) return;
+    const b = p!.body;
+    this.statsPanel.show(b.vitals.reading, { speed: b.motion.speed, week: null, kick: false, winded: b.pace.holdLeft > 0 });
+    stage!.statsTitle.textContent = `📊 ${p!.name}`;
   }
 
   // ---- v0.3.109 the character cards: live pictures, selecting, and asking by a tap -----------------------------------
@@ -585,7 +674,7 @@ export class HomesteadRun {
       const played = p === this.playing && !this.auto;
       const doing = played && !p.mind.activity ? (p.body.motion.speed > 0.2 ? 'Walking' : 'Standing') : p.mind.doing;
       cards.update(p.name, {
-        doing: doing.charAt(0).toUpperCase() + doing.slice(1), auto: !played, selected: this.selected.has(p.name), info: this.thoughtsShown(p),
+        doing: doing.charAt(0).toUpperCase() + doing.slice(1), auto: !played, selected: this.selected.has(p.name),
         food: n.food, water: n.water, bathroom: n.bathroom, energy: n.energy,
       });
       if (this.meterTip?.name === p.name) cards.tip(p.name, this.meterTip.key, this.meterText(p, this.meterTip.key));
@@ -819,6 +908,8 @@ export class HomesteadRun {
   private vitalsOptions(v: HudVitalsOptions): void {
     const p = this.vitalsPanel; if (!p) return;
     p.setStyle(v.style); p.setShown(v.shown); p.setUnits(v.units);
+    this.statsLook = { style: v.style, units: v.units };
+    this.statsPanel?.setStyle(v.style); this.statsPanel?.setUnits(v.units);
     this.vitalsHidden = new Set(v.hidden);
     tagHidden(p.element, this.vitalsHidden);
   }
@@ -865,9 +956,13 @@ export class HomesteadRun {
     };
     row('Farm team', 'Team Lettuce is the same farm turned half round, its crops lettuce.', [['orange', '🍊 Orange'], ['lettuce', '🥬 Lettuce']], this.team, (v) => this.setTeam(v as FarmTeam));
     row('Game speed', 'Game hours a real hour (6x: a day in 4 real hours).', [['1', '1x'], ['6', '6x'], ['30', '30x'], ['120', '120x']], String(this.clock.speed), (v) => { this.clock.speed = Number(v); });
-    row('Thoughts', 'Hidden to start: a card\'s ℹ️, a tap on someone (T on a computer) shows or hides theirs. Show: over everyone not played.', [['on', 'Show'], ['compact', 'Compact'], ['off', 'Hide']], this.thoughts, (v) => { this.thoughts = v as typeof this.thoughts; this.flips.clear(); });
+    row('Thoughts', 'Hidden to start: a card\'s menu (tap their picture) → 💭 Thoughts, a tap on someone (T on a computer) shows or hides theirs. Show: over everyone not played.', [['on', 'Show'], ['compact', 'Compact'], ['off', 'Hide']], this.thoughts, (v) => { this.thoughts = v as typeof this.thoughts; this.flips.clear(); });
     row('See-through', 'Third person: what stands between the camera and them drawn faint, the roof faded inside.', [['auto', 'Auto'], ['cutaway', 'Cutaway'], ['roof', 'Roof on']], this.seeThrough, (v) => { this.seeThrough = v as typeof this.seeThrough; });
     row('Fridge and pantry', '', [['restock', 'Restock']], '', () => { this.world?.restock(); this.stage?.showNotice('Restocked', 1.2); });
+    // v0.3.112 FIELD OF VIEW (Settings → Cameras has the sliders, 40-120°; the same two, kept on this device)
+    const fovs: [string, string][] = [['50', '50°'], ['60', '60°'], ['75', '75°'], ['90', '90°'], ['105', '105°'], ['120', '120°']];
+    row('Field of view: 1st person', 'Settings → Cameras has a slider for any angle from 40° to 120°.', fovs, String(visual.fovFirst), (v) => { visual.fovFirst = Number(v); saveVisual(); });
+    row('Field of view: 3rd person', 'Follow, Shoulder, Orbit; the far cameras and the Free camera in step.', fovs, String(visual.fovThird), (v) => { visual.fovThird = Number(v); saveVisual(); });
     row('Readout', 'FPS, draws and triangles.', [['on', 'Show'], ['off', 'Hide']], this.showReadout ? 'on' : 'off', (v) => { this.showReadout = v === 'on'; });
     this.fillAppearance(panel, row);
   }
@@ -882,10 +977,10 @@ export class HomesteadRun {
     void panel;
   }
   /** The one appearance editor, over the Homestead, on whoever is played. */
-  openAppearance(): void {
+  openAppearance(who?: string): void {
     this.closeEditor?.();
     if (this.stage) this.stage.panel.hidden = true;
-    const first = (this.playing?.id ?? 'sterling-aurora') as CharacterId;
+    const first = (who ?? this.playing?.id ?? 'sterling-aurora') as CharacterId;
     this.closeEditor = openAppearanceEditor(() => this.followLooks(), first, () => { this.closeEditor = null; });
   }
   /**
@@ -972,11 +1067,16 @@ export class HomesteadRun {
     const ky = (keys.has('s') || keys.has('arrowdown') ? 1 : 0) - (keys.has('w') || keys.has('arrowup') ? 1 : 0);
     let push = stick.sample(kx, ky);
     // v0.3.104 the drone (the arena's): the MOVE stick flies it while they stand (as in the arena), a pinch its height
-    const droneOn = cam.styledNow && cam.style === 'drone' && !strategy.on;
+    // (v0.3.112 the Free camera, as the strategy view: off them, steered by drag, pinch and the stick)
+    const free = this.free, aerial = strategy.on || free.on;
+    const droneOn = cam.styledNow && cam.style === 'drone' && !aerial;
     cam.styleCam.droneInput.x = droneOn ? push.x : 0; cam.styleCam.droneInput.y = droneOn ? -push.y : 0;
     if (droneOn) push = { ...push, x: 0, y: 0 };
     if (strategy.on) {
       strategy.steer(dt, cam.camera, stage.root.clientHeight, { dragX: input.dragX, dragY: input.dragY, pinch: input.pinch, moveX: push.x, moveY: -push.y, lookX: 0, lookY: 0 });
+    } else if (free.on) {
+      // (the Free camera: a drag pans, a pinch zooms, the MOVE stick turns it round and tilts it)
+      free.steer(dt, cam.camera, stage.root.clientHeight, { dragX: input.dragX, dragY: input.dragY, pinch: input.pinch, moveX: 0, moveY: 0, lookX: push.x, lookY: -push.y });
     } else {
       cam.drag(input.dragX, input.dragY);
       if (cam.mode === 'third') cam.pinch(input.pinch);
@@ -984,7 +1084,7 @@ export class HomesteadRun {
 
     // THE ONE PLAYED
     const others = this.people.filter((p) => p !== me);
-    const pushLen = strategy.on ? 0 : Math.min(1, Math.hypot(push.x, push.y));
+    const pushLen = aerial ? 0 : Math.min(1, Math.hypot(push.x, push.y));
     const mb = me.mb, body = me.body;
     // (the stick lets go of what they asked for; they get up first, held still until they are up)
     if (pushLen > 0.25 && me.mind.asked) this.stopAsked();
@@ -1008,7 +1108,7 @@ export class HomesteadRun {
       // (v0.3.111 Joshua: "the heading of the camera especially in 1st person isn't linking to the head": it eased to
       //  the way they last WALKED -- sat down, turned round onto the seat, it looked back over the seat; now locked
       //  to the way their head faces as drawn, closely)
-      if (cam.mode === 'first' && !this.viewFreed && !strategy.on) {
+      if (cam.mode === 'first' && !this.viewFreed && !aerial) {
         const k = 1 - Math.exp(-dt / 0.12), want = this.headYaw() ?? body.look ?? body.yaw;
         cam.yaw += Math.atan2(Math.sin(want - cam.yaw), Math.cos(want - cam.yaw)) * k;
         cam.pitch += ((body.sitShare() > 0 ? 0.2 : 0.3) - cam.pitch) * k;
@@ -1030,13 +1130,13 @@ export class HomesteadRun {
       //   face where the camera looks -- first person, Follow, Shoulder, Orbit, Top, Tactical, Drone -- and the stick
       //   walks them forward, sideways or back from it; Side L / R and Cinematic look AT them: they face their way
       const facesView = cam.mode === 'first' || !(cam.style === 'sideLeft' || cam.style === 'sideRight' || cam.style === 'cinematic');
-      if (facesView && !strategy.on) body.yaw = cam.yaw;
+      if (facesView && !aerial) body.yaw = cam.yaw;
       else if (body.motion.heading !== null && body.motion.speed > 0.05) body.yaw = body.motion.heading;
       body.look = null;
       body.motion.nudge();
     }
     stick.setPace(body.pace.name, body.pace.ring);
-    body.firstPerson = cam.mode === 'first' && !strategy.on && this.portraitWarm <= 0;
+    body.firstPerson = cam.mode === 'first' && !aerial && this.portraitWarm <= 0;
     // (first person, walking by the stick: their head and body look where the camera looks)
     const byStick = !(this.auto || me.mind.asked || mb.walkTo || down);
     if (body.firstPerson && byStick) body.look = cam.yaw;
@@ -1074,6 +1174,7 @@ export class HomesteadRun {
     const eye = me.body.ch.eyeWorld(this.v1) ? this.v1.divideScalar(U) : null;
     const feet = this.v2.set(body.motion.x, body.ground, body.motion.z);
     if (strategy.on) strategy.place(dt, camera);
+    else if (free.on) { camera.fov = cameraFov('far', camera.aspect); camera.near = 0.06; camera.updateProjectionMatrix(); free.place(dt, camera); }
     else if (cam.styledNow) {
       // v0.3.104 the arena's camera styles (homeCamera.ts placeStyled): head in units as drawn, the other for cinematic
       const head = me.body.ch.headWorld(new THREE.Vector3()), eyeU = me.body.ch.eyeWorld(new THREE.Vector3());
@@ -1082,10 +1183,10 @@ export class HomesteadRun {
     } else cam.place(dt, eye, feet);
     this.copyUnits(camera);
     // THE HOMESTEAD SEEN THROUGH (GDM v0.2.207): third person, what is between the camera and them faint, the roof faded
-    const seen = cam.mode === 'third' && !strategy.on && this.seeThrough !== 'roof';
-    lab.setOverhead(strategy.on ? (this.seeThrough === 'roof' ? 'roof' : 'cutaway') : this.seeThrough);
+    const seen = cam.mode === 'third' && !aerial && this.seeThrough !== 'roof';
+    lab.setOverhead(aerial ? (this.seeThrough === 'roof' ? 'roof' : 'cutaway') : this.seeThrough);
     const headEye = me.body.ch.headWorld(this.v1) ? this.v1.divideScalar(U) : feet.clone().setY(body.ground + 1.6);
-    lab.view(camera, { x: body.motion.x, z: body.motion.z }, { on: seen, fromAbove: strategy.on, eye: headEye, feetY: body.ground, dt });
+    lab.view(camera, { x: body.motion.x, z: body.motion.z }, { on: seen, fromAbove: aerial, eye: headEye, feetY: body.ground, dt });
     farm.update(camera, strategy.on, dt);
     // the key light over them, toward the sun or moon (the characters' too, in units)
     const kd = this.env.keyDir;
@@ -1103,6 +1204,7 @@ export class HomesteadRun {
     this.thoughtsFrame(dt, input);
     const r = body.vitals.reading;
     this.vitalsPanel?.show(r, { speed: body.motion.speed, week: null, kick: (body.ch.kickSim?.kicking ?? 0) > 0, winded: body.pace.holdLeft > 0 });
+    this.statsFrame();
     stage.setBathroom(r.bathroomUrge && !me.mind.asked ? r.bathroomUrge : null);
     // (it can wait no longer: they go now, whatever they are doing: GDM `mustGoNow`)
     if (r.bathroomEta !== null && r.bathroomEta <= 0 && me.mind.activity !== 'toilet') this.goToToilet();
