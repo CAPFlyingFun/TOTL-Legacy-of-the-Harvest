@@ -78,12 +78,18 @@ export class CharacterCards {
       doing.className = 'hs-card-doing';
       const barRow = document.createElement('div');
       barRow.className = 'hs-card-bars';
-      const bars = (['food', 'water', 'bath', 'energy'] as const).map((k) => {
+      // (each bar with its icon, as the vitals card shows it: Joshua, "I see the stat bars but no icons")
+      const bars = ([['food', '🍽️'], ['water', '💧'], ['bath', '🚽'], ['energy', '🔋']] as const).map(([k, icon]) => {
+        const cell = document.createElement('span');
+        cell.className = 'hs-bar-cell';
+        const em = document.createElement('em');
+        em.textContent = icon;
         const i = document.createElement('i');
         i.className = `hs-bar hs-bar-${k}`;
         const b = document.createElement('b');
         i.appendChild(b);
-        barRow.appendChild(i);
+        cell.append(em, i);
+        barRow.appendChild(cell);
         return b;
       });
       el.append(canvas, head, doing, barRow, info);
