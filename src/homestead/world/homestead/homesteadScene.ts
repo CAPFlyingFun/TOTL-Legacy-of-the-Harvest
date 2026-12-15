@@ -72,6 +72,8 @@ import { SEE, makeSeeUniforms, placeSeeThrough, seeThroughMaterial } from './see
 import { HOMESTEAD_ANCHORS, HOMESTEAD_ORIGIN, PLANTS, PLOT, REV_B, SECTIONAL, at, extentOf, homesteadLayout, type Extent } from './homesteadLayout';
 import { SHOWER_GLASS, doorSpan, doorwayChords, showerOutlines, wayInEdge, type Chord } from './showerGlass';
 import { makeHomesteadMaterials, type HomesteadMaterials, type MaterialName } from './homesteadMaterials';
+import { ArtBatch, isArtName } from '../art/artMaterials';
+import { buildYard } from '../art/yard';
 
 /** A blueprint point: x east, z south, metres from the house's north-west corner. */
 type XZ = readonly [number, number];
@@ -694,6 +696,8 @@ export async function createHomesteadScene(renderer: THREE.WebGLRenderer, base: 
   house.add('graphite_brushed', prismGeo(offsetPoly(outerRing, 0.12), -0.14, -0.014), undefined, 'keep');
   house.add('porch_paver', prismGeo(B.porch_polygon_xz.map((p) => p as XZ), -0.16, -0.004), undefined, 'keep');
   { const c = at(8, 11.55); house.box('neon_cyan', 3.6, 0.006, 0.04, c.x, -0.003, c.z); }
+  /** v0.3.119 the yard's own materials (art/artMaterials.ts), given the see-through below as the house's are */
+  const yardMaterials: THREE.Material[] = [];
   buildPlot(house);
 
   // ---- 6. THE FURNITURE -------------------------------------------------------------------------------------------
@@ -919,6 +923,7 @@ export async function createHomesteadScene(renderer: THREE.WebGLRenderer, base: 
   const floors = new Set<THREE.Material>((['stone_tile', 'rug', 'grass', 'meadow', 'porch_paver'] as MaterialName[]).map((n) => M.get(n)));
   for (const m of M.all) if (!floors.has(m)) seeThroughMaterial(m, see);
   for (const m of roofMaterials) seeThroughMaterial(m, see);
+  for (const m of yardMaterials) seeThroughMaterial(m, see);
   /** how much of the roof is drawn now (TOTL's `op`: 1 solid, SEE.keep faded) */
   let roofShown = 1;
   const seeMiddle = new THREE.Vector3(), seeCamera = new THREE.Vector3();
@@ -1081,26 +1086,13 @@ export async function createHomesteadScene(renderer: THREE.WebGLRenderer, base: 
 
   // ==== THE PLOT ======================================================================================================
 
-  /** The lawn, the meadow and hills round it, the path, the fence, the raised beds, the orange trees and the plants. */
+  /** The lawn, the fence, the orange trees, the potted plants, and (v0.3.119, art/yard.ts) the solarpunk yard. */
   function buildPlot(b: Batch): void {
     const P = PLOT;
     const plot: XZ[] = [[P.x0, P.z0], [P.x1, P.z0], [P.x1, P.z1], [P.x0, P.z1]];
     b.add('grass', flatGeo(plot, -0.03, true), undefined, 'keep');
     // (the meadow and the low hills round it are gone: the 1 km² farm is all round the plot now, its own ground and
     //  hills beyond its fence: world/farm/farmScene.ts, TOTL card 02.02)
-    // THE PATH from the porch to the south gate: paving stones, glowing bollards each side
-    // (the first stone starts just past the porch's edge, 11.7: it overlapped the porch by 3 cm, 3 mm under its top)
-    for (let z = 12.03, k = 0; z < P.z1 - 0.4; z += 0.68, k++) {
-      const c = at((P.path[0] + P.path[1]) / 2 + (k % 2 ? 0.1 : -0.1), z);
-      b.box('porch_paver', 0.8 + (k % 3) * 0.06, 0.03, 0.56, c.x, -0.022, c.z, undefined, 0.02);
-    }
-    for (let z = 13; z < P.z1 - 1; z += 3.5) {
-      for (const x of [P.path[0] - 0.35, P.path[1] + 0.35]) {
-        const c = at(x, z);
-        b.cylinder('champagne_brushed', 0.05, 0.045, 0.55, c.x, 0.245, c.z);
-        b.cylinder('neon_orange', 0.05, 0.05, 0.08, c.x, 0.56, c.z);
-      }
-    }
     // THE FENCE: graphite posts with orange lights, a champagne rail and a cyan line, all round; the gate shut
     const fence = (x0: number, z0: number, x1: number, z1: number): void => {
       const len = Math.hypot(x1 - x0, z1 - z0), n = Math.ceil(len / 2.5);
@@ -1114,23 +1106,14 @@ export async function createHomesteadScene(renderer: THREE.WebGLRenderer, base: 
     // (the south side either side of its open gate: the house's path out to the farm road)
     fence(P.x0, P.z0, P.x1, P.z0); fence(P.x1, P.z0, P.x1, P.z1); fence(P.x1, P.z1, P.gate[1], P.z1); fence(P.gate[0], P.z1, P.x0, P.z1); fence(P.x0, P.z1, P.x0, P.z0);
     for (const x of [P.gate[0], P.gate[1]]) { const c = at(x, P.z1); b.box('champagne_brushed', 0.18, 1.6, 0.18, c.x, 0.8, c.z, undefined, 0.04); b.box('neon_orange', 0.19, 0.07, 0.19, c.x, 1.62, c.z); }
-    // THE RAISED BEDS: graphite frames with an orange line, soil, rows of lettuce
-    const leafy = seeded(11);
-    for (const [x0, z0, x1, z1] of P.beds) {
-      const c = at((x0 + x1) / 2, (z0 + z1) / 2), w = x1 - x0, d = z1 - z0;
-      b.box('graphite_brushed', w, 0.45, 0.06, c.x, 0.225, c.z - d / 2 + 0.03); b.box('graphite_brushed', w, 0.45, 0.06, c.x, 0.225, c.z + d / 2 - 0.03);
-      b.box('graphite_brushed', 0.06, 0.45, d, c.x - w / 2 + 0.03, 0.225, c.z); b.box('graphite_brushed', 0.06, 0.45, d, c.x + w / 2 - 0.03, 0.225, c.z);
-      for (const s of [-1, 1]) b.box('neon_orange', w - 0.1, 0.025, 0.008, c.x, 0.33, c.z + s * (d / 2 + 0.004));
-      b.box('soil', w - 0.1, 0.04, d - 0.1, c.x, 0.37, c.z);
-      for (let row = 0; row < 2; row++) {
-        for (let k = 0; k < Math.round(w / 0.5); k++) {
-          const g = new THREE.IcosahedronGeometry(0.15 + leafy() * 0.05, 0);
-          g.scale(1, 0.6, 1);
-          g.translate(c.x - w / 2 + 0.3 + k * 0.5 + (leafy() - 0.5) * 0.06, 0.46, c.z - d / 4 + row * (d / 2));
-          b.add('leaf', g, undefined, 'box');
-        }
-      }
-    }
+    // v0.3.119 THE SOLARPUNK YARD (TOTL card C1.4, art/yard.ts): the lit paths (they replace the stepping stones and
+    // bollards, on the same line), the smart planters (they replace the raised beds' look: the same footprints, the soil's
+    // top still 0.39 m, no decorative lettuce: the Farm agent grows the crops), the ring planters round the orange trees,
+    // the hedges and pollinator strips, the rain garden, the solar pergola and the lawn's sprinklers. Pieces in the
+    // house's materials join this batch; the yard's own few (artMaterials.ts) are merged into a mesh each, here.
+    const art = new ArtBatch();
+    buildYard({ add: (name, g, colour) => (isArtName(name) ? art.add(name, g, undefined, colour) : b.add(name, g)) });
+    yardMaterials.push(...art.build(group));
     // THE ORANGE TREES: trunks, round canopies, oranges
     const fruit = seeded(23);
     for (const [x, z, h] of P.trees) {

@@ -751,6 +751,56 @@ function fenceRails(b: Batch): void {
   side(E, -E, E, E, null);
 }
 /**
+ * v0.3.119 THE SOLARPUNK FIELD EDGES NEAR THE HOMESTEAD (TOTL card C1.4, a light pass, PREVIEW): along the fields' south
+ * edge by the cross road north of the house, a low pearl kerb with a cyan line and a solar post every 20 m (a graphite
+ * post, a tilted solar cap, a cyan light); in the two field sections nearest the house (either side of the north road,
+ * the row north of it) a drip line along every row of trees with a cyan emitter at each tree, and a smart valve station
+ * at each section's corner by the road; and cyan light strips along both edges of the house's path south to the farm
+ * road. Merged into the farm's own batches (no new draw but the solar caps join the solar roofs' mesh).
+ */
+function smartFieldEdges(b: Batch): void {
+  const E = -FARM.x0, ROAD_Z = FARM.z0 + 400, EDGE_Z = ROAD_Z - 4.6;
+  // the kerbs (the north road at x 0 leaves a gap), their cyan lines and the solar posts
+  for (const [x0, x1] of [[-E + 4, -6], [6, E - 4]] as const) {
+    b.along('pearl_panel', x0, EDGE_Z, x1, EDGE_Z, 0, 0.18, 0.3);
+    b.along('neon_cyan', x0, EDGE_Z + 0.152, x1, EDGE_Z + 0.152, 0.13, 0.16, 0.02);
+    for (let x = x0 + 10; x < x1; x += 20) {
+      b.box('graphite_brushed', 0.1, 1.15, 0.1, x, 0.575, EDGE_Z - 0.4, undefined, 0.02);
+      b.box('neon_cyan', 0.12, 0.05, 0.12, x, 0.9, EDGE_Z - 0.4);
+      const cap = new THREE.BoxGeometry(0.42, 0.03, 0.3);
+      cap.rotateX(-0.4);
+      cap.translate(x, 1.2, EDGE_Z - 0.4);
+      b.add('solar', cap);
+    }
+  }
+  // the drip lines in the two nearest field sections (columns 4 and 6, the row north of the road), along each tree row
+  for (const column of [4, 6]) {
+    const box = sectionBox(column, 3);
+    if (!isField(zoneOf(column, 3))) continue;
+    for (let z = FARM.z0 + ORCHARD.zFrom; z < box.z1; z += ORCHARD.between) {
+      if (z < box.z0) continue;
+      // (the row's trees, as orchardTrees lays them: only where planting is clear)
+      const xs: number[] = [];
+      for (let x = FARM.x0 + ORCHARD.xFrom; x < box.x1; x += ORCHARD.along) if (x >= box.x0 && clearForPlanting(x, z, 1)) xs.push(x);
+      if (xs.length < 2) continue;
+      const lz = z + 0.6;
+      b.along('rubber', xs[0] - 1.5, lz, xs[xs.length - 1] + 1.5, lz, 0.0, 0.035, 0.035);
+      for (const x of xs) b.box('neon_cyan', 0.07, 0.03, 0.07, x, 0.045, lz);
+    }
+    // the valve station at the section's south corner nearest the north road
+    const vx = column === 4 ? box.x1 - 9 : box.x0 + 9, vz = EDGE_Z - 2.2;
+    b.box('pearl_panel', 1.3, 1.0, 0.8, vx, 0.5, vz, undefined, 0.15);
+    b.box('screen', 0.7, 0.35, 0.02, vx, 0.68, vz + 0.41);
+    b.box('neon_cyan', 0.7, 0.03, 0.03, vx, 0.45, vz + 0.41);
+    b.box('neon_orange', 1.32, 0.04, 0.82, vx, 0.95, vz);
+    b.along('rubber', vx, vz - 0.4, vx, box.z1 - 13, 0.0, 0.06, 0.06);
+  }
+  // cyan light strips along the house's path south to the farm road (outside the plot's fence)
+  const path = PATHS[0], a = path.points[0], c = path.points[path.points.length - 1];
+  for (const s of [-1, 1]) b.along('neon_cyan', a.x + s * (path.width / 2 + 0.05), Math.max(a.z, PLOT_EDGE + 0.5), c.x + s * (path.width / 2 + 0.05), c.z - 4.5, 0.0, 0.025, 0.05);
+}
+
+/**
  * The main gate's sign: the farm's name in cream on graphite, its glow the team's accent. (TOTL Homestead, 2026-12-13:
  * Joshua, "Use the selected farm name for the property's signage": the Career's own farm name, up to 24 letters, in
  * capitals, its letters made smaller to fit the board; "STERLING HOMESTEAD" when none is given.)
@@ -855,6 +905,7 @@ export async function createFarmScene(M: HomesteadMaterials, faction: Faction, s
   mainGate(built);
   serviceGate(built);
   fenceRails(built);
+  smartFieldEdges(built);
   // glowing bollards along the house's path south to the farm road and along the homestead's loop road near the house
   for (const p of PATHS) {
     const [a, bb] = [p.points[0], p.points[p.points.length - 1]];
