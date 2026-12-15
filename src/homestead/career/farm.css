@@ -69,10 +69,12 @@
 
 /* v0.3.122 THE FARM'S TASK CARDS: upper left under the objective chip, one a job (who, which bed, where it's at, a bar
    while they work; a tick when done) */
-.fm-tasks { position: absolute; left: max(8px, env(safe-area-inset-left)); top: calc(max(8px, env(safe-area-inset-top)) + 158px);
+/* (v0.3.122 Joshua: "texts overlapping each other": below the notice line too -- the Homestead's notice sits 18 % down,
+   about 34 px tall -- whichever is lower) */
+.fm-tasks { position: absolute; left: max(8px, env(safe-area-inset-left)); top: max(calc(max(8px, env(safe-area-inset-top)) + 158px), calc(18% + 44px));
   display: flex; flex-direction: column; gap: 6px; width: min(260px, calc(100% - 96px)); pointer-events: none; z-index: 4; }
 .fm-tasks[hidden] { display: none; }
-@media (orientation: landscape) and (max-height: 600px) { .fm-tasks { top: calc(max(8px, env(safe-area-inset-top)) + 150px); width: 240px; } }
+@media (orientation: landscape) and (max-height: 600px) { .fm-tasks { top: max(calc(max(8px, env(safe-area-inset-top)) + 150px), calc(18% + 44px)); width: 240px; } }
 .fm-task { display: flex; align-items: center; gap: 8px; padding: 6px 9px; border-radius: 11px; box-sizing: border-box;
   background: rgba(10, 20, 36, 0.88); border: 1.5px solid rgba(94, 232, 200, .55); color: #eaf2ff;
   box-shadow: 0 4px 12px rgba(0, 0, 0, .4); animation: fm-task-in .25s ease-out; }

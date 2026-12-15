@@ -33,11 +33,14 @@
 .cu-money.is-up .cu-money-cash { color: #b8ffcf; }
 .cu-money.is-down { border-color: rgba(255, 120, 90, .9); box-shadow: 0 0 18px rgba(255, 100, 70, .5), inset 0 0 12px rgba(255, 100, 70, .16); }
 .cu-money.is-down .cu-money-cash { color: #ffc2b0; }
-.cu-money-pop { position: absolute; right: 8px; top: 100%; margin-top: 2px; pointer-events: none; white-space: nowrap;
+/* (v0.3.122 Joshua: "texts overlapping each other": the change shows INSIDE the chip, over its rate line, never below it
+   where the notices and the farm's task cards are) */
+.cu-money-pop { position: absolute; right: 8px; bottom: 4px; padding: 1px 5px; border-radius: 5px; background: rgba(8, 18, 32, .96);
+  pointer-events: none; white-space: nowrap;
   font: italic 800 13px/1 'Exo 2', system-ui, sans-serif; text-shadow: 0 1px 3px #000; animation: cu-pop 1.3s ease-out forwards; }
 .cu-money-pop.is-up { color: #8dffb4; }
 .cu-money-pop.is-down { color: #ff9c86; }
-@keyframes cu-pop { 0% { opacity: 0; transform: translateY(-6px); } 15% { opacity: 1; } 70% { opacity: 1; } 100% { opacity: 0; transform: translateY(10px); } }
+@keyframes cu-pop { 0% { opacity: 0; transform: translateY(3px); } 15% { opacity: 1; transform: none; } 75% { opacity: 1; } 100% { opacity: 0; } }
 
 /* ---- THE OVERLAYS (Farm Office, offline card): a dim backdrop (tapping it closes the office) ---------------------- */
 .cu-overlay { position: absolute; inset: 0; z-index: 40; display: grid; place-items: center; pointer-events: auto; touch-action: none;
