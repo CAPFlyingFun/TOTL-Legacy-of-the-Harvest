@@ -66,6 +66,7 @@ import { HomeLive } from './homeLive';
 import { LIVE_CHARACTER } from '../../render/humanUnits';
 import { HomesteadStage } from './stage';
 import { readHomestead, writeHomestead, type FarmTeam, type HomesteadSave } from './homesteadSave';
+import { CareerLink } from '../career/careerLink';
 
 const U = UNITS_PER_METRE;
 /** The world's glass, water and other see-through things are drawn on this layer, after the characters. */
@@ -142,6 +143,8 @@ export class HomesteadRun {
   /** the haze's colour now (the picture is cleared to it) */
   private readonly haze = new THREE.Color(0x9fc6df);
   private clock = new GameClock(8, NORMAL_SPEED);
+  /** v0.3.119 THE CAREER (money, crops, bots, story, League: homestead/career/careerLink.ts), made when a career opens */
+  private careerLink: CareerLink | null = null;
   // the people
   private people: Person[] = [];
   /** v0.3.103 Aurora's live body, borrowed from the one opened at launch (homeLive.ts); null when she isn't pregnant */
@@ -249,6 +252,7 @@ export class HomesteadRun {
   leave(): void {
     if (this.open) this.save();
     this.open = false;
+    this.careerLink?.close(); this.careerLink = null;
     this.offProfiles?.(); this.offProfiles = null;
     this.closeEditor?.(); this.closeEditor = null;
     cancelAnimationFrame(this.raf);
@@ -428,6 +432,19 @@ export class HomesteadRun {
     this.portraitWarm = 2;
     this.showReadout = /[?&]hs_readout=1/.test(location.search);
     this.open = true;
+    // v0.3.119 THE CAREER'S OWN PARTS (careerLink.ts): its economy caught up, its modules opened
+    if (this.career) {
+      const link = new CareerLink(this.slot, this.career, {
+        team: this.team, ui: stage.ui, world: this.worldScene!,
+        playerAt: () => ({ x: this.playing?.body.motion.x ?? 0, z: this.playing?.body.motion.z ?? 0 }),
+        strategyOn: () => !!this.strategy?.on,
+        camera: () => this.cam!.camera,
+        notice: (text, seconds) => this.stage?.showNotice(text, seconds),
+        saveNow: () => this.save(),
+      });
+      this.careerLink = link;
+      await link.open();
+    }
     addEventListener('visibilitychange', this.onHidden);
     // v0.3.103 the controls where the Homestead's HUD layout puts them (at its defaults: where its CSS does), again on a turn
     HudEditor.applySaved('homestead');
@@ -479,6 +496,7 @@ export class HomesteadRun {
       saved: new Date().toISOString(), career: this.career.created,
     };
     writeHomestead(this.slot, s);
+    this.careerLink?.save();
     for (const p of this.people) saveVitals(p.name, p.body.vitals);
   }
 
@@ -1133,6 +1151,7 @@ export class HomesteadRun {
   private step(dt: number): void {
     const stage = this.stage!, cam = this.cam!, lab = this.lab!, farm = this.farm!, me = this.playing!, strategy = this.strategy!;
     const input = stage.takeInput();
+    this.careerLink?.frame(dt);
     // v0.3.103 her live body stepped before she is drawn (the match's FPS safety net with it)
     this.live?.step(dt);
     // THE CLOCK AND THE SKY (GDM main.ts `stepSky`): the sun by day, the moon by night; Team Lettuce's compass turned

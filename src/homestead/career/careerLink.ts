@@ -1,0 +1,102 @@
+/* =====================================================================
+   homestead/career/careerLink.ts — WHERE THE CAREER PLUGS INTO THE HOMESTEAD (v0.3.119, Chapter 1; Trello 00.04).
+
+   The Homestead (homesteadRun.ts) knows nothing of money, crops, the story or the League: it makes one CareerLink when a
+   career opens, steps it every frame, saves it with the slot and closes it on leaving. The link owns the career's
+   EconomyState (career/economy.ts): loads it, catches up the time away ONCE (`catchUp`), simulates the bots every
+   frame (`advance`), saves it with the Homestead and on hiding the page.
+
+   EACH PART OF THE CAREER IS A MODULE (its own file, its own agent): it gets a CareerContext on `open`, a `frame` each
+   frame and `close` on leaving. Add a module by adding one line to MODULES below; nothing else of the Homestead's code
+   is touched. The modules share state only through the context (the economy, its events: `onEconomy`, the story's
+   triggers: `storyTrigger`).
+   ===================================================================== */
+import type * as THREE from 'three';
+import type { CareerSave } from '../../career/saves';
+import { catchUp, loadEconomy, saveEconomy, advance, type EconomyState, type ProductionReport } from '../../career/economy';
+
+/** What a module may use of the Homestead (read only; its own UI goes in `ui`, its own meshes in `world`). */
+export interface CareerContext {
+  readonly slot: number;
+  readonly career: CareerSave;
+  readonly economy: EconomyState;
+  /** what the time away earned when this career opened (null: nothing counted); the economy module shows it once */
+  readonly offline: ProductionReport | null;
+  /** the farm's team ('lettuce': the same farm turned half round) */
+  readonly team: 'orange' | 'lettuce';
+  /** the HUD's layer over the game (stage.ts `ui`): a module adds its own elements here and removes them on close */
+  readonly ui: HTMLElement;
+  /** the world scene (metres): a module adds its own meshes here and removes and disposes them on close */
+  readonly world: THREE.Scene;
+  /** where the one played is now (metres) */
+  playerAt(): { x: number; z: number };
+  /** whether the strategy (🗺️) view is open */
+  strategyOn(): boolean;
+  /** the camera drawing the world (metres) */
+  camera(): THREE.Camera;
+  /** a short notice at the top of the screen */
+  notice(text: string, seconds?: number): void;
+  /** save the slot now (the Homestead and the economy) */
+  saveNow(): void;
+}
+
+export interface CareerModule {
+  readonly id: string;
+  open(ctx: CareerContext): void | Promise<void>;
+  frame(dt: number, ctx: CareerContext): void;
+  close(ctx: CareerContext): void;
+}
+
+/** THE MODULES, in the order they open (each agent adds its own line; a module that fails to load is left out). */
+const MODULES: (() => Promise<CareerModule>)[] = [
+  // e.g. () => import('./farmBeds').then((m) => m.farmBeds),
+];
+
+/** How often the bots' production is simulated while playing (seconds). */
+const SIM_EVERY = 0.5;
+
+export class CareerLink {
+  readonly economy: EconomyState;
+  private modules: CareerModule[] = [];
+  private ctx: CareerContext;
+  private simT = 0;
+
+  constructor(slot: number, career: CareerSave, host: Omit<CareerContext, 'slot' | 'career' | 'economy' | 'offline'>) {
+    const now = Date.now();
+    this.economy = loadEconomy(slot, career.created, undefined, now);
+    // (the time away caught up once, before anything is shown; only the career played last earns)
+    const offline = catchUp(slot, this.economy, now);
+    saveEconomy(slot, this.economy);
+    this.ctx = { slot, career, economy: this.economy, offline, ...host };
+  }
+
+  async open(): Promise<void> {
+    for (const load of MODULES) {
+      try {
+        const m = await load();
+        await m.open(this.ctx);
+        this.modules.push(m);
+      } catch (e) { console.error('[career] a module could not open', e); }
+    }
+  }
+
+  frame(dt: number): void {
+    this.simT += dt;
+    if (this.simT >= SIM_EVERY) { this.simT = 0; advance(this.economy, Date.now()); }
+    for (const m of this.modules) {
+      try { m.frame(dt, this.ctx); } catch (e) { console.error(`[career] ${m.id}`, e); }
+    }
+  }
+
+  save(): void {
+    advance(this.economy, Date.now());
+    saveEconomy(this.ctx.slot, this.economy);
+  }
+
+  close(): void {
+    this.save();
+    for (const m of this.modules.splice(0)) {
+      try { m.close(this.ctx); } catch (e) { console.error(`[career] ${m.id} close`, e); }
+    }
+  }
+}
