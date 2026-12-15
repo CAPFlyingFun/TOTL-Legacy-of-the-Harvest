@@ -111,6 +111,8 @@ const STEP_MOST = (() => { const v = Number(new URLSearchParams(location.search)
 const PORTRAIT_EVERY = 1 / 12;
 /** v0.3.122 the portrait models are drawn as if this far (metres): their light middle model, never the high-detail one */
 const PORTRAIT_LIGHT_METRES = 20;
+/** v0.3.122 a new portrait model's first updates, before its first picture (a second and a half at 30 a second) */
+const PORTRAIT_SETTLE_STEPS = 45;
 /** v0.3.120 how long a portrait's blink stays shut (seconds) */
 const PORTRAIT_BLINK = 0.14;
 
@@ -205,6 +207,8 @@ export class HomesteadRun {
   private portraitRT: THREE.WebGLRenderTarget | null = null;
   /** v0.3.122 pictures read back and not yet landed (tests, the Developer readout) */
   private portraitReads = 0;
+  /** v0.3.122 portrait models made (tests: once each, again only when a look changes) */
+  private portraitMade = 0;
   private HumanCharacterClass: typeof import('../../characters/humanCharacter').HumanCharacter | null = null;
   private cardsIn = 0;
   /** (the first frames: everyone's picture taken behind the loading screen, their heads shown even in first person) */
@@ -459,6 +463,13 @@ export class HomesteadRun {
       await renderer.compileAsync(chars, this.camU);
       for (const r of restore) r();
     } catch (e) { console.warn('[homestead] warming the characters', e); }
+    // (v0.3.122 each card's portrait model made and dressed -- its hair in -- behind the loading screen, at most a few seconds)
+    try {
+      const made = this.people.map((p) => this.portraitModel(p)).filter((m): m is NonNullable<typeof m> => !!m);
+      await Promise.race([Promise.all(made.map((m) => m.ch.dressing.catch(() => {}))), new Promise((ok) => setTimeout(ok, 5000))]);
+      for (const m of made) m.ready = true;
+      if (this.portraitScene) await renderer.compileAsync(this.portraitScene, this.portraitCam);
+    } catch (e) { console.warn('[homestead] portrait models', e); }
     // (v0.3.109 the loading screen stays up two frames more: everyone's card picture taken, heads shown)
     this.portraitWarm = 2;
     this.showReadout = /[?&]hs_readout=1/.test(location.search);
@@ -867,7 +878,6 @@ export class HomesteadRun {
         if (p.mind.doNow({ word: 'FARM', activity: 'farm', task })) {
           j.worker = p; j.arrived = false;
           j.ask.assigned(p.name);
-          this.stage?.showNotice(`${p.name}: ${j.ask.what.toLowerCase()}`, 1.4);
           break;
         }
         this.farmRest.set(p.name, now + 5000);   // (can't get there now: tried again shortly)
@@ -925,7 +935,7 @@ export class HomesteadRun {
       if (!face || !model || !model.ready) continue;
       const ch = model.ch;
       // (their own idle, on the spot, at real speed; then their face to the lens, breathing and swaying)
-      ch.update({ dt: since, x: model.x, y: 0, aim: 0, shot: false, reload: null, pixelsPerMetre: null, cameraMetres: PORTRAIT_LIGHT_METRES, ground: 0, unarmed: true, turnAtOnce: true });
+      ch.update(this.portraitFrameIn(model.x, since));
       const head = ch.headWorld(new THREE.Vector3()), eye = ch.eyeWorld(new THREE.Vector3());
       if (!head) continue;
       let fx = 0, fz = 1;
@@ -966,13 +976,24 @@ export class HomesteadRun {
     if (m) { m.ch.root.removeFromParent(); m.ch.dispose(); }
     // (each one well apart from the others: nobody else in their picture)
     const x = (this.portraitModels.size + (m ? 0 : 0)) * 40 * U;
+    this.portraitMade++;
     const ch: HumanCharacter = new HC(asset, { ...src.currentLook }, this.shadow);
     this.portraitScene!.add(ch.root);
     const made = { ch, x: m?.x ?? x, key, ready: false };
+    // (settled before its first picture: a new character turns to its facing and fades to its light model over its
+    //  first second -- drawn straight away it showed the back of her head, or nothing; and never culled: the portrait
+    //  camera is right on it)
+    ch.root.traverse((o) => { o.frustumCulled = false; });
+    for (let k = 0; k < PORTRAIT_SETTLE_STEPS; k++) ch.update(this.portraitFrameIn(made.x, 1 / 30));
     // (drawn once its look is on -- colours, then its hairstyle's file: until then the card keeps its last picture)
     void ch.dressing.then(() => { made.ready = true; }, () => { made.ready = true; });
     this.portraitModels.set(p.name, made);
     return made;
+  }
+
+  /** v0.3.122 a portrait model's frame: standing on its own spot, facing the same way, on its light model */
+  private portraitFrameIn(x: number, dt: number): import('../../characters/humanCharacter').HumanFrame {
+    return { dt, x, y: 0, aim: 0, shot: false, reload: null, pixelsPerMetre: null, cameraMetres: PORTRAIT_LIGHT_METRES, ground: 0, unarmed: true, turnAtOnce: true };
   }
 
   /** v0.3.122 the small target a picture is drawn into (the card's own size; one, reused) */
