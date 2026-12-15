@@ -223,14 +223,39 @@
     $$('[data-setting-tab]').forEach(x => x.classList.toggle('on', x === b));
     $$('[data-setting-page]').forEach(x => x.classList.toggle('active', x.dataset.settingPage === b.dataset.settingTab))
    });
-   $('#reset').onclick = () => modal('Reset demo?', 'This clears the local prototype research and settings.', [
+   // v0.3.125 START OVER (Joshua: "clear only battle, farm, or all data (like a factory reset)")
+   const wipe = test => { try { const ks = []; for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i); if (k && test(k)) ks.push(k); } ks.forEach(k => localStorage.removeItem(k)); return ks.length; } catch { return 0; } };
+   $('#reset').onclick = () => modal('Reset battle progress?', 'Your Commander level, research, gems, and Test Battle\'s ⬢ and upgrades go back to the start. Careers and settings are kept.', [
     ['Reset', () => {
-     save = structuredClone(initial);
+     save = { ...structuredClone(initial), settings: save.settings };
      persist();
      profile();
      syncSettings();
-     toast('Demo reset')
+     // (Test Battle's ⬢, upgrades, unit slots and loadout; a saved Test Battle to resume)
+     try { window.TOVL?.game?.progress?.devReset(); } catch { /* (no game yet) */ }
+     wipe(k => k === 'tovl-progress-v1' || k === 'tovl-saved-match');
+     toast('Battle progress reset')
     }, true],
+    ['Cancel', () => {}]
+   ]);
+   $('#reset-farm').onclick = () => modal('Reset the farm?', 'Every career slot is deleted: farms, money, planters, bots, story and their upgrades. This cannot be undone.', [
+    ['Continue', () => setTimeout(() => modal('Delete every career?', 'Last check: all three career slots will be empty.', [
+     ['Delete them', () => {
+      const n = wipe(k => k.startsWith('totl-career') || k.startsWith('totl-homestead-'));
+      toast(n ? 'Every career deleted' : 'No careers to delete')
+     }, true],
+     ['Cancel', () => {}]
+    ]), 0), true],
+    ['Cancel', () => {}]
+   ]);
+   $('#reset-all').onclick = () => modal('Factory reset?', 'Everything this game keeps on this device is deleted: battle progress, every career, settings and HUD layouts.', [
+    ['Continue', () => setTimeout(() => modal('Delete all data?', 'Last check: the game starts again as on the first day.', [
+     ['Delete everything', () => {
+      try { localStorage.clear(); sessionStorage.clear(); } catch { /* (no storage) */ }
+      location.reload()
+     }, true],
+     ['Cancel', () => {}]
+    ]), 0), true],
     ['Cancel', () => {}]
    ]);
    const research = {

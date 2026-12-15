@@ -123,6 +123,13 @@ export const ECONOMY = {
     loserBase: 0.10,
   },
 
+  /**
+   * v0.3.125 A CAREER'S BATTLE UPGRADES (Joshua: "both" currencies): each level and unit slot can be bought with ⬢ won in
+   * League matches or with the farm's dollars, at its ⬢ price × `dollarsPerCoin`; League matches pay ⬢ by Test Battle's
+   * rule (progression.ts rewardFor) on top of their dollar prize.
+   */
+  battleUpgrades: { dollarsPerCoin: 1 },
+
   /** how many ledger lines and one-time keys a career keeps (oldest dropped) */
   ledgerKeep: 200,
   paidKeysKeep: 500,

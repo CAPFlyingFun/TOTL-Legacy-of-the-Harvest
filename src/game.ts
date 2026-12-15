@@ -24,7 +24,7 @@ import { HudEditor } from './ui/hudEditor';
 import { reapplyLayout } from './ui/hudLayout';
 import { shell } from './shell/shellApi';
 import { PerfMonitor } from './perf';
-import { Progression, opponentLoadout } from './progression/progression';
+import { Progression, opponentLoadout, setSharedProgression } from './progression/progression';
 import { Placement } from './ui/placement';
 import { EnergyBar } from './ui/energyBar';
 import { EquipPanel } from './ui/equipPanel';
@@ -133,6 +133,7 @@ export class Game {
   private career: CareerMatchHook | null = null;
 
   constructor() {
+    setSharedProgression(this.progress);   // (v0.3.125 the League card's upgrades)
     const canvas = document.getElementById('arena3d') as HTMLCanvasElement;
     this.field = new Battlefield(canvas);
     // v0.3.45: leaving the app (home screen, app switcher, closing it) freezes the match in a save

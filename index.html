@@ -866,6 +866,9 @@
   .career-del { flex: none; min-height: 44px; padding: 8px 12px; font-size: 12px; border-color: #a05a4a; color: #ffb4a4 }
   .career-confirm { display: grid; gap: 8px; padding: 10px; border: 1px solid #ff7a5a; border-radius: 5px; background: #2a1210 }
   .career-confirm p { margin: 0; font-size: 13px; line-height: 1.4 }
+  /* v0.3.125 Settings → Start over */
+  .reset-list { display: grid; gap: 4px } .reset-list p { margin: 0 0 8px }
+  #reset-all.danger { border-color: #ff7a5a; color: #ffb4a4 }
   .career-confirm .danger { min-height: 44px; background: linear-gradient(165deg, #b23a26, #5a1b14); border-color: #ff7a5a; font-weight: 900; text-transform: uppercase }
   .career-name { display: grid; gap: 6px }
   .career-name label { font-weight: 800; font-size: 13px }
@@ -3437,8 +3440,16 @@
        <div class="live-buttons"><button class="primary cyan" id="keep-now">Download now</button><button id="keep-clear">Clear kept files</button></div>
       </div>
       <div class="panel">
-       <h2>Local demo profile</h2>
-       <p class="muted">Research and preferences stay in this browser if local storage is supported. No account, server or payments.</p><button class="full" id="reset">Reset demo progress</button>
+       <h2>Start over</h2>
+       <p class="muted">Everything is kept in this browser only. No account, server or payments.</p>
+       <div class="reset-list">
+        <button class="full" id="reset">⚔ Reset battle progress</button>
+        <p class="muted small">Commander level, research, ◆ gems, and Test Battle's ⬢ and upgrades. Careers and settings are kept.</p>
+        <button class="full" id="reset-farm">🌱 Reset farm (every career)</button>
+        <p class="muted small">Every career slot: its farm, money, planters, bots, story and its own upgrades. Battle progress and settings are kept.</p>
+        <button class="full danger" id="reset-all">⚠ Factory reset (all data)</button>
+        <p class="muted small">Everything this game keeps on this device, settings and HUD layouts too, as on the first day.</p>
+       </div>
       </div>
      </div>
     </div>

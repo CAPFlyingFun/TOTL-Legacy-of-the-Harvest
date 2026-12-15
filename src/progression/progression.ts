@@ -216,6 +216,35 @@ export class Progression {
     return coins;
   }
 
+  /* ---------------- v0.3.125 a career's upgrades, between League matches (the 🏆 League card) ---------------- */
+
+  /** v0.3.125 Buy the next level paid another way (the farm's dollars): `pay(cost in ⬢)` takes the money, false if it can't. */
+  buyWith(id: UpgradeId, pay: (coinCost: number) => boolean): boolean {
+    const cost = this.nextCost(id);
+    if (cost === null || this.inCompetition || !pay(cost)) return false;
+    this.state.levels[id]++;
+    this.save();
+    return true;
+  }
+
+  /** v0.3.125 The next unit slot paid another way (the farm's dollars), as `buyWith`. */
+  buySlotWith(pay: (coinCost: number) => boolean): boolean {
+    const cost = this.nextSlotCost();
+    if (cost === null || this.inCompetition || !pay(cost)) return false;
+    this.state.unitSlots++;
+    this.save();
+    return true;
+  }
+
+  /** v0.3.125 ⬢ paid once for a key (a Harvest League match's id: never twice). Returns the coins paid. */
+  awardCoins(key: string, coins: number): number {
+    if (!(coins > 0) || this.state.rewarded.includes(key)) return 0;
+    this.state.coins += Math.round(coins);
+    this.state.rewarded = [...this.state.rewarded, key].slice(-50);
+    this.save();
+    return Math.round(coins);
+  }
+
   /* ---------------- developer tools ---------------- */
   devAddCoins(n: number): void { this.state.coins = Math.max(0, this.state.coins + n); this.save(); }
   devSetLevel(id: UpgradeId, lv: number): void {
@@ -286,3 +315,8 @@ export function cleanLoadout(v: unknown, slots: number): string[] {
   for (const k of v) if (typeof k === 'string' && (LOADOUT_UNITS as readonly string[]).includes(k) && !out.includes(k)) out.push(k);
   return out.slice(0, slots);
 }
+
+/** v0.3.125 the game's own Progression (game.ts sets it): the League card reads and buys a career's upgrades through it. */
+let shared: Progression | null = null;
+export function setSharedProgression(p: Progression): void { shared = p; }
+export const sharedProgression = (): Progression | null => shared;

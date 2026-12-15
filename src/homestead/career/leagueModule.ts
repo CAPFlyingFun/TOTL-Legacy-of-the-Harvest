@@ -10,6 +10,11 @@
    'totl:league-enter' to career/league/leagueMatch.ts, which leaves the Homestead cleanly and starts the match.
    HOME AGAIN: the triggers kept while the Homestead was closed ('competition-finished', 'returned-home':
    career/league/league.ts) are raised on this module's FIRST FRAME, once every module (the Story's too) is open.
+   v0.3.125 UPGRADES (Joshua: "in the leagues tab, you can also upgrade your equipment and stats without having to be in
+   battle"): the card's second tab, the career's own battle upgrades (careerScope.ts keeps them apart from Test Battle's):
+   Global Paint ATK, Global Tile HP and unit slots, each bought with ⬢ (won in League matches) or the farm's dollars
+   (ECONOMY.battleUpgrades), and the loadout (the unit cards brought into a match). Never during a match: the battle's
+   own Upgrades panel stays locked while one runs.
    Its own elements only; all removed on close.
    ===================================================================== */
 import '../../career/league/league.css';
@@ -18,6 +23,10 @@ import { storyTrigger } from '../../career/story/storyTypes';
 import { takeTriggers } from '../../career/league/league';
 import { LEAGUE, dollars, standardEvent } from '../../career/league/leagueConfig';
 import { LEAGUE_ENTER, type LeagueEnter } from '../../career/league/leagueMatch';
+import { CONFIG, WEAPON_DEFAULTS } from '../../sim/config';
+import { ECONOMY } from '../../career/economyConfig';
+import { debit } from '../../career/economy';
+import { LOADOUT_UNITS, READY_UNITS, effectiveAtk, sharedProgression, type UpgradeId } from '../../progression/progression';
 
 /** GAME TUNING: the gap under the rail's last button, and the fewest pixels kept above the bottom-right prompt. */
 const BELOW_RAIL = 10, ABOVE_PROMPT = 10;
@@ -34,6 +43,8 @@ class LeagueModule implements CareerModule {
   private first = true;
   private placeT = 0;
   private entering = false;
+  /** v0.3.125 the card's tab */
+  private tab: 'event' | 'upgrades' = 'event';
 
   open(ctx: CareerContext): void {
     this.first = true; this.entering = false;
@@ -115,7 +126,22 @@ class LeagueModule implements CareerModule {
     const card = el('div', 'lg-card');
     card.setAttribute('role', 'dialog');
     card.setAttribute('aria-label', `${LEAGUE.name}: ${ev.title}`);
-    card.append(el('div', 'lg-eyebrow', `🏆 ${LEAGUE.name}`), el('div', 'lg-title', ev.title));
+    card.append(el('div', 'lg-eyebrow', `🏆 ${LEAGUE.name}`));
+    // (v0.3.125 two tabs: the event, and the career's upgrades between matches)
+    const tabs = el('div', 'lg-tabs');
+    for (const [id, label] of [['event', 'EVENT'], ['upgrades', 'UPGRADES']] as const) {
+      const b = el('button', `lg-tab${this.tab === id ? ' is-on' : ''}`, label);
+      b.type = 'button';
+      tap(b, () => { this.tab = id; this.redraw(ctx); });
+      tabs.append(b);
+    }
+    card.append(tabs);
+    if (this.tab === 'upgrades') {
+      this.upgrades(ctx, card, el);
+      for (const t of ['pointerdown', 'touchstart', 'wheel'] as const) card.addEventListener(t, (e) => e.stopPropagation());
+      return card;
+    }
+    card.append(el('div', 'lg-title', ev.title));
     const facts = el('div', 'lg-facts');
     const fact = (value: string, label: string, cls = ''): HTMLElement => { const f = el('div', 'lg-fact ' + cls); f.append(el('b', '', value), el('span', '', label)); return f; };
     facts.append(fact(ev.format, 'Teams'), fact(`${ev.minutes} min`, 'Match'), fact(dollars(ev.prize), 'Prize', 'lg-money'));
@@ -141,6 +167,80 @@ class LeagueModule implements CareerModule {
     // (a finger on the card never turns the view under it)
     for (const t of ['pointerdown', 'touchstart', 'wheel'] as const) card.addEventListener(t, (e) => e.stopPropagation());
     return card;
+  }
+
+  /** v0.3.125 the open card drawn again (a tab changed, something bought) */
+  private redraw(ctx: CareerContext): void {
+    if (!this.card) return;
+    const keep = this.card.scrollTop;
+    this.card.remove();
+    this.card = this.makeCard(ctx);
+    ctx.ui.appendChild(this.card);
+    this.placeCard(ctx);
+    this.card.scrollTop = keep;
+  }
+
+  /** v0.3.125 THE UPGRADES TAB: ATK, HP and unit slots for ⬢ or $, and the loadout. */
+  private upgrades(ctx: CareerContext, card: HTMLDivElement, el: <K extends keyof HTMLElementTagNameMap>(tag: K, cls?: string, text?: string) => HTMLElementTagNameMap[K]): void {
+    const p = sharedProgression();
+    if (!p) { card.append(el('p', 'lg-closed', 'Upgrades are not available right now.')); return; }
+    const st = p.state, rate = ECONOMY.battleUpgrades.dollarsPerCoin;
+    const wallet = el('div', 'lg-wallet');
+    wallet.append(el('b', '', `⬢ ${st.coins.toLocaleString()}`), el('b', 'lg-money', dollars(ctx.economy.cash)));
+    card.append(wallet);
+    const payDollars = (what: string) => (coinCost: number): boolean => {
+      const ok = debit(ctx.economy, coinCost * rate, 'upgrade', { note: `⬆ ${what}` });
+      if (ok) ctx.saveNow(); else ctx.notice(`Not enough money for ${what}`, 2);
+      return ok;
+    };
+    const buttons = (row: HTMLElement, cost: number | null, what: string, coins: () => boolean, cash: (pay: (c: number) => boolean) => boolean): void => {
+      const box = el('div', 'lg-buy');
+      if (cost === null) { box.append(el('span', 'lg-max', 'MAX')); row.append(box); return; }
+      const c = el('button', 'lg-buy-btn', `⬢ ${cost.toLocaleString()}`); c.type = 'button';
+      c.disabled = p.inCompetition || st.coins < cost;
+      tap(c, () => { if (coins()) { ctx.notice(`⬆ ${what}`, 1.6); this.redraw(ctx); } });
+      const d = el('button', 'lg-buy-btn is-cash', dollars(cost * rate)); d.type = 'button';
+      d.disabled = p.inCompetition || ctx.economy.cash + 1e-9 < cost * rate;
+      tap(d, () => { if (cash(payDollars(what))) { ctx.notice(`⬆ ${what}`, 1.6); this.redraw(ctx); } });
+      box.append(c, d);
+      row.append(box);
+    };
+    const pips = (n: number, max: number): HTMLElement => { const d = el('div', 'lg-pips'); for (let i = 0; i < max; i++) d.append(el('i', i < n ? 'on' : '')); return d; };
+    const hand = WEAPON_DEFAULTS[st.handheld];
+    const stat = (id: UpgradeId, effect: string): void => {
+      const u = CONFIG.upgrades[id], lv = st.levels[id], row = el('div', 'lg-up');
+      const info = el('div', 'lg-up-info');
+      info.append(el('b', '', `${u.name} · Lv ${lv}/${u.max}`), pips(lv, u.max), el('small', '', effect));
+      row.append(info);
+      buttons(row, p.nextCost(id), `${u.name} Lv ${lv + 1}`, () => p.buy(id), (pay) => p.buyWith(id, pay));
+      card.append(row);
+    };
+    stat('paintAtk', `${hand?.name ?? 'Your weapon'} hits with ATK ${effectiveAtk(st.handheld, st.levels.paintAtk)}.`);
+    stat('tileHp', `Your tiles start with ${st.levels.tileHp} HP.`);
+    {
+      const max = CONFIG.unitSlots.max, row = el('div', 'lg-up'), info = el('div', 'lg-up-info');
+      info.append(el('b', '', `Unit slots · ${st.unitSlots}/${max}`), pips(st.unitSlots, max), el('small', '', 'How many unit cards you bring into a match.'));
+      row.append(info);
+      buttons(row, p.nextSlotCost(), `Unit slot ${st.unitSlots + 1}`, () => p.buySlot(), (pay) => p.buySlotWith(pay));
+      card.append(row);
+    }
+    // (the loadout: tap a unit to bring it or leave it)
+    card.append(el('div', 'lg-sub', `Loadout · ${st.loadout.length}/${st.unitSlots}`));
+    const units = el('div', 'lg-units');
+    for (const k of LOADOUT_UNITS) {
+      const inIt = st.loadout.includes(k), ready = READY_UNITS.includes(k), why = p.loadoutBlocker(k);
+      const b = el('button', `lg-unit${inIt ? ' is-on' : ''}`, `${inIt ? '✓ ' : ''}${WEAPON_DEFAULTS[k]?.short ?? k}`);
+      b.type = 'button';
+      b.disabled = !ready || (!inIt && !!why);
+      tap(b, () => { if (p.toggleLoadout(k)) this.redraw(ctx); });
+      units.append(b);
+    }
+    card.append(units);
+    card.append(el('p', 'lg-rule', `Win ⬢ in League matches (on top of the dollar prize), or pay from the farm. This career's upgrades are its own: Test Battle keeps its own.`));
+    const close = el('button', '', 'Close'); close.type = 'button';
+    tap(close, () => this.toggle(ctx));
+    const actions = el('div', 'lg-actions'); actions.append(close);
+    card.append(actions);
   }
 
   /** ENTER: the farm saved, the Story told, and the League takes it from here (leagueMatch.ts). */

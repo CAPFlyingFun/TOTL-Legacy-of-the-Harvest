@@ -53,3 +53,30 @@
 .league-row.league-prize strong { font-size: 26px; color: #ffd166; text-shadow: 0 0 10px rgba(255, 194, 74, .45); }
 .league-rule { margin: 4px 0 4px; font-size: 12px; color: var(--muted, #9aa6b8); }
 .league-home { width: 100%; margin-top: 12px; }
+
+/* v0.3.125 the card's tabs, and UPGRADES: the career's own ATK / HP / unit slots for ⬢ or $, and the loadout */
+.lg-card { max-height: calc(100% - 140px); overflow-y: auto; touch-action: pan-y; }
+.lg-tabs { display: flex; gap: 4px; margin: 6px 0 8px; }
+.lg-tab { flex: 1; min-height: 36px; border-radius: 8px; border: 1px solid rgba(95, 240, 255, .35); background: rgba(6, 22, 38, .8); color: #9fc6d6;
+  font: italic 800 12px/1 'Exo 2', system-ui, sans-serif; letter-spacing: .06em; }
+.lg-tab.is-on { color: #fff4dc; border-color: #ffb347; background: rgba(48, 28, 6, .8); }
+.lg-wallet { display: flex; justify-content: space-between; gap: 8px; margin-bottom: 6px; font: italic 800 15px/1 'Exo 2', system-ui, sans-serif; color: #8ce9ff; }
+.lg-wallet .lg-money { color: #ffe3a6; }
+.lg-up { display: flex; align-items: center; gap: 8px; padding: 7px 0; border-top: 1px dashed rgba(95, 240, 255, .22); }
+.lg-up-info { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+.lg-up-info b { font: italic 800 13px/1.1 'Exo 2', system-ui, sans-serif; color: #f4f8ff; }
+.lg-up-info small { font: 600 11px/1.25 system-ui, sans-serif; color: #9fb4c8; }
+.lg-pips { display: flex; gap: 2px; }
+.lg-pips i { flex: 1; max-width: 14px; height: 5px; border-radius: 2px; background: rgba(95, 240, 255, .18); }
+.lg-pips i.on { background: linear-gradient(90deg, #36c9ff, #8dffb4); }
+.lg-buy { flex: none; display: flex; flex-direction: column; gap: 4px; }
+.lg-buy-btn { min-width: 76px; min-height: 36px; padding: 0 8px; border-radius: 8px; border: 1px solid #5ff0ff; background: rgba(6, 40, 58, .95); color: #dff8ff;
+  font: italic 800 12px/1 'Exo 2', system-ui, sans-serif; }
+.lg-buy-btn.is-cash { border-color: #ffb347; background: rgba(60, 34, 6, .9); color: #fff4dc; }
+.lg-buy-btn:disabled { opacity: .4; }
+.lg-max { font: italic 900 13px/1 'Exo 2', system-ui, sans-serif; color: #8dffb4; padding: 0 6px; }
+.lg-sub { margin-top: 6px; font: italic 800 12px/1.2 'Exo 2', system-ui, sans-serif; color: #8ce9ff; letter-spacing: .04em; }
+.lg-units { display: flex; flex-wrap: wrap; gap: 5px; margin: 6px 0; }
+.lg-unit { min-height: 34px; padding: 0 10px; border-radius: 999px; border: 1px solid rgba(95, 240, 255, .35); background: rgba(6, 22, 38, .85); color: #cfe6f0; font: 700 12px/1 system-ui, sans-serif; }
+.lg-unit.is-on { border-color: #8dffb4; color: #eaffef; background: rgba(10, 60, 36, .9); }
+.lg-unit:disabled { opacity: .4; }
