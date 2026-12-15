@@ -207,3 +207,30 @@ describe('Career isolation: each career its own saves', () => {
     expect(n).toBe(2);
   });
 });
+
+// v0.3.120 a Lettuce career plays Lettuce: the arena seats you on Lettuce, and the League pays by Lettuce's result
+import { Match } from '../src/sim/match';
+import { TEAM } from '../src/sim/config';
+describe('v0.3.120 Lettuce careers play Lettuce', () => {
+  it('seats you on Lettuce with Lettuce ids, the opponent on Orange', () => {
+    const m = new Match({ ...careerMatchOptions('sterling-aurora', { seed: 1 }, 'lettuce') });
+    expect(m.you).toBe(TEAM.LETTUCE);
+    expect(m.player.entity.team).toBe(TEAM.LETTUCE);
+    expect(m.player.id).toBe('lettuce-1');
+    expect(m.byId('orange-1')?.entity.team).toBe(TEAM.ORANGE);
+    expect(m.teamOf(TEAM.LETTUCE)).toHaveLength(2);
+    expect(m.byId('lettuce-1')?.characterId).toBe('sterling-aurora');
+    expect(m.autoDeploy[TEAM.ORANGE]).toBe(true);
+  });
+  it('Test Battle (no side) stays Orange', () => {
+    const m = new Match({ seed: 1, format: '2v2' });
+    expect(m.you).toBe(TEAM.ORANGE);
+    expect(m.player.id).toBe('orange-1');
+  });
+  it('pays by the career side: Lettuce wins at 70% → $1,700', () => {
+    const p = payLeaguePrize(3, 'lettuce-career', 'L1', { reason: 'time', winner: 'lettuce', orange: 30, lettuce: 70 }, { store, side: 'lettuce' });
+    expect(p.outcome).toBe('win');
+    expect(p.territory).toBe(70);
+    expect(p.amount).toBe(1700);
+  });
+});

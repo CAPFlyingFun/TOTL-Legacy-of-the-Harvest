@@ -23,8 +23,10 @@ import { dollars } from './leagueConfig';
 export interface LeagueResult {
   reason: string;
   winner: 'orange' | 'lettuce' | 'draw';
-  /** the career's side's final territory % (the player's side: Orange in the arena) */
+  /** Orange's final territory % */
   orange: number;
+  /** Lettuce's final territory % (v0.3.120: read when the career plays Lettuce) */
+  lettuce?: number;
 }
 
 export type LeagueOutcome = 'win' | 'loss' | 'draw';
@@ -47,7 +49,11 @@ export interface LeaguePayout {
 /** Only a competition whose clock ran out (or its overtime) pays, as Test Battle's ⬢ (progression.ts award). */
 export const completed = (reason: string): boolean => reason === 'time' || reason === 'overtime';
 
-export const outcomeOf = (r: LeagueResult): LeagueOutcome => (r.winner === 'orange' ? 'win' : r.winner === 'draw' ? 'draw' : 'loss');
+/** won, drawn or lost by the career's side (v0.3.120: a Lettuce career plays Lettuce) */
+export const outcomeOf = (r: LeagueResult, side: 'orange' | 'lettuce' = 'orange'): LeagueOutcome => (r.winner === side ? 'win' : r.winner === 'draw' ? 'draw' : 'loss');
+/** the career's side's final territory % */
+export const territoryOf = (r: LeagueResult, side: 'orange' | 'lettuce' = 'orange'): number =>
+  Math.max(0, Math.min(100, Number(side === 'lettuce' ? (r.lettuce ?? 100 - r.orange) : r.orange) || 0));
 
 /** The ledger's one-time key for a match's prize. */
 export const prizeKey = (matchId: string): string => `match-${matchId}`;
@@ -65,8 +71,8 @@ export function prizeRule(outcome: LeagueOutcome, territory: number, early: bool
  * `prize` / `loserBase`: the event's (ECONOMY.competition by default, through careerPrize).
  */
 export function payLeaguePrize(slot: number, career: string, matchId: string, r: LeagueResult,
-  opts: { prize?: number; loserBase?: number; store?: EconomyStore | null; now?: number } = {}): LeaguePayout {
-  const outcome = outcomeOf(r), territory = Math.max(0, Math.min(100, Number(r.orange) || 0));
+  opts: { prize?: number; loserBase?: number; store?: EconomyStore | null; now?: number; side?: 'orange' | 'lettuce' } = {}): LeaguePayout {
+  const outcome = outcomeOf(r, opts.side), territory = territoryOf(r, opts.side);
   const early = !completed(r.reason);
   const prize = opts.prize ?? ECONOMY.competition.prize, loserBase = opts.loserBase ?? ECONOMY.competition.loserBase;
   const amount = early ? 0 : careerPrize(outcome, territory, prize);

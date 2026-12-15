@@ -71,6 +71,11 @@ export interface MatchOptions {
   roles?: Record<string, Role>;
   /** v0.3.89 Advanced Quick Battle: the four test looks (Settings → Characters) instead of the characters' own */
   testLooks?: boolean;
+  /**
+   * v0.3.120 THE SIDE YOU PLAY (Joshua, 2026-12-15: "Lettuce careers should play from the Lettuce side in
+   * competitions"): your commander starts in that team's base, the opponent in the other. Default Orange (Test Battle).
+   */
+  side?: 'orange' | 'lettuce';
 }
 
 /** v0.3.87 competitors a team */
@@ -249,14 +254,17 @@ export class Match {
    * player's Orange one only runs when `autoDeploy[ORANGE]` is on (dev / tests,
    * for fair AI vs AI). Same rules as placing by hand.
    */
-  readonly equipAI: Record<number, EquipmentAI> = { [TEAM.ORANGE]: new EquipmentAI(TEAM.ORANGE, 0.7), [TEAM.LETTUCE]: new EquipmentAI(TEAM.LETTUCE) };
-  readonly autoDeploy: Record<number, boolean> = { [TEAM.ORANGE]: false, [TEAM.LETTUCE]: true };
+  readonly equipAI: Record<number, EquipmentAI>;
+  readonly autoDeploy: Record<number, boolean>;
+  /** v0.3.120 the team you play (MatchOptions.side) and the other */
+  readonly you: TeamId;
+  readonly them: TeamId;
   /**
    * v0.3.31: AI RETIREMENT of idle equipment, separate from deployment. For
    * the player's team both are Settings → Controls switches (default OFF) and
    * work in Manual, Semi-Auto and Auto alike; the bot's team has both on.
    */
-  readonly autoRetire: Record<number, boolean> = { [TEAM.ORANGE]: false, [TEAM.LETTUCE]: true };
+  readonly autoRetire: Record<number, boolean>;
   /**
    * v0.3.31: energy and slots the player has set aside for equipment they are
    * PLANNING (placement toolbar open). The equipment AI leaves them alone, so
@@ -330,6 +338,11 @@ export class Match {
     // matches; effective paint ATK = weapon base ATK + level − 1 (shotAtk),
     // and every friendly tile starts with (and every capture gets) the team's
     // Tile HP level.
+    this.you = opts.side === 'lettuce' ? TEAM.LETTUCE : TEAM.ORANGE;
+    this.them = this.you === TEAM.ORANGE ? TEAM.LETTUCE : TEAM.ORANGE;
+    this.equipAI = { [this.you]: new EquipmentAI(this.you, 0.7), [this.them]: new EquipmentAI(this.them) };
+    this.autoDeploy = { [this.you]: false, [this.them]: true };
+    this.autoRetire = { [this.you]: false, [this.them]: true };
     this.id = opts.id ?? `m-${Date.now().toString(36)}-${Math.floor(Math.random() * 1e6).toString(36)}`;
     const lo = (t: TeamId): Loadout => Object.freeze({
       paintAtkLevel: 1, tileHpLevel: 1, handheld: STARTING_WEAPON, baseIncome: CONFIG.points.baseIncome,
@@ -356,9 +369,9 @@ export class Match {
 
     this.solids = this.buildSolids();
     this.towers = CONFIG.bases.map(b => new Tower(b.team, towerFrame(b), this.defs));
-    const home = this.bases.find(b => b.team === TEAM.ORANGE)!;
+    const home = this.bases.find(b => b.team === this.you)!;
     this.commander = this.add({
-      id: 'commander', kind: 'commander', team: TEAM.ORANGE,
+      id: 'commander', kind: 'commander', team: this.you,
       // v0.3.44: start in the middle of your own base, under its roof
       x: home.x,
       y: home.y,
@@ -366,22 +379,22 @@ export class Match {
       facing: 0
     });
 
-    this.player = new Commander(this.commander, this.loadouts[TEAM.ORANGE].handheld, this.defs);
+    this.player = new Commander(this.commander, this.loadouts[this.you].handheld, this.defs);
     this.player.control = opts.mode || 'manual';
     this.commanders.push(this.player);
 
     // v0.3.18: Lettuce bot — a mirror of the player's commander, always in Auto
     if (opts.bot !== false) {
-      const lh = this.bases.find(b => b.team === TEAM.LETTUCE)!;
+      const lh = this.bases.find(b => b.team === this.them)!;
       const e = this.add({
-        id: 'bot', kind: 'commander', team: TEAM.LETTUCE,
+        id: 'bot', kind: 'commander', team: this.them,
         // v0.3.44: the bot starts in the middle of its base too
         x: lh.x,
         y: lh.y,
         r: CONFIG.commander.radius,
         facing: 0
       });
-      this.bot = new Commander(e, this.loadouts[TEAM.LETTUCE].handheld, this.defs);
+      this.bot = new Commander(e, this.loadouts[this.them].handheld, this.defs);
       this.bot.control = 'auto';
       this.commanders.push(this.bot);
     } else this.bot = null;
@@ -389,11 +402,12 @@ export class Match {
     // v0.3.87 THE ROSTER: each competitor's stable id (orange-1 is you to start, lettuce-1 the first opponent); in 2v2
     // a second of each, beside the first in their base, always driven by the AI unless you switch to them
     this.format = opts.format === '2v2' ? '2v2' : '1v1';
-    this.player.id = 'orange-1';
-    if (this.bot) this.bot.id = 'lettuce-1';
+    const yours = this.you === TEAM.ORANGE ? 'orange' : 'lettuce', theirs = yours === 'orange' ? 'lettuce' : 'orange';
+    this.player.id = `${yours}-1`;
+    if (this.bot) this.bot.id = `${theirs}-1`;
     if (this.format === '2v2') {
       const side = CONFIG.grid.tile * 1.5;
-      for (const [lead, id] of [[this.player, 'orange-2'], [this.bot, 'lettuce-2']] as const) {
+      for (const [lead, id] of [[this.player, `${yours}-2`], [this.bot, `${theirs}-2`]] as const) {
         if (!lead) continue;
         const team = lead.entity.team, b = this.baseOf(team);
         lead.entity.x = b.x - side; lead.mover.x = lead.entity.x;
@@ -912,7 +926,7 @@ export class Match {
     const fm = this as unknown as { format?: MatchFormat };
     if (!fm.format) fm.format = '1v1';
     if ((this as { testLooks?: boolean }).testLooks === undefined) this.testLooks = true;   // (v0.3.89: a match saved before the profiles keeps the looks it was played with)
-    this.commanders.forEach((c, k) => { if (!c.id) c.id = c === this.player ? 'orange-1' : c === this.bot ? 'lettuce-1' : `c-${k}`; });
+    this.commanders.forEach((c, k) => { if (!c.id) c.id = c === this.player ? (this.you === TEAM.ORANGE ? 'orange-1' : 'lettuce-1') : c === this.bot ? (this.you === TEAM.ORANGE ? 'lettuce-1' : 'orange-1') : `c-${k}`; });
     // v0.3.75: a match saved before the reload tables comes back without them (a save is rebuilt field by field, no
     //   setup runs): the fixed tables, and the Reload Table in its locked unit list (its characters' table state:
     //   Commander.afterRestore)
@@ -976,7 +990,7 @@ export class Match {
     for (let k = 0; k < n; k++) { let fired = false; for (let i = shots0; i < this.projectiles.length; i++) if (this.projectiles[i].by === k) { fired = true; break; } cs[k].stepVitals(dt, fired, this); }
     for (const t of this.towers) t.step(dt);   // v0.3.92 an empty lift fetching someone
     for (const t of [TEAM.ORANGE, TEAM.LETTUCE] as TeamId[])
-      if ((this.autoDeploy[t] || this.autoRetire[t]) && (t === TEAM.ORANGE || this.bot)) this.equipAI[t].tick(this, dt, this.autoDeploy[t], this.autoRetire[t]);
+      if ((this.autoDeploy[t] || this.autoRetire[t]) && (t === this.you || this.bot)) this.equipAI[t].tick(this, dt, this.autoDeploy[t], this.autoRetire[t]);
     this.equipment.step(dt);
     this.stepProjectiles(dt);
     this.earnPoints(dt);
@@ -1085,9 +1099,9 @@ export class Match {
       // tiny epsilon: 30 steps of 1/30 s can land at 2.0000000000000004
       time: this.overtime ? Math.max(0, Math.ceil(CONFIG.rules.maxOvertime - this.overtimeElapsed - 1e-6)) : Math.ceil(this.timeLeft - 1e-6),
       orange: p.orange, lettuce: p.lettuce,
-      points: this.points[TEAM.ORANGE], cap: this.pointCap,
-      slots: this.equipment.slotsUsed(TEAM.ORANGE), slotCap: this.equipment.capacity(), overtime: this.overtime,
-      deployed: this.equipment.list.filter(e => e.team === TEAM.ORANGE).length,
+      points: this.points[this.you], cap: this.pointCap,
+      slots: this.equipment.slotsUsed(this.you), slotCap: this.equipment.capacity(), overtime: this.overtime,
+      deployed: this.equipment.list.filter(e => e.team === this.you).length,
       mode: this.mode, paused: this.paused, phase: this.phase
     };
   }

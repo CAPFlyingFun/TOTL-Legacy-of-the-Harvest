@@ -5,7 +5,7 @@
    ONE CAREER MODULE, 'farm' (careerLink.ts MODULES), runs the three parts of the farm's gameplay:
      THE BEDS     (this file) each of the Homestead's three raised beds (homesteadLayout.ts PLOT.beds, bed-1/2/3 in that
                   order) draws the crop the EconomyState says grows in it: empty soil, then seedlings → young → full →
-                  ready (a soft glow pulsing when ready). Lettuce rosettes, carrot tops (feathery greens, orange shoulders
+                  ready (a soft glow pulsing when ready); v0.3.120 gradually, in GROW_STEPS steps of its saved growth. Lettuce rosettes, carrot tops (feathery greens, orange shoulders
                   showing when ready), tomato plants on little stakes with green, then red, fruit. Procedural, ONE merged
                   mesh a bed and stage (vertex colours: one shared material, one draw a bed), rebuilt only when a bed's
                   stage changes (on the economy's 'bed' event, and a check twice a second — never every frame).
@@ -144,72 +144,107 @@ function piece(g: THREE.BufferGeometry, color: number, x: number, y: number, z: 
 const ico = (): THREE.BufferGeometry => new THREE.IcosahedronGeometry(1, 0);
 const ball = (): THREE.BufferGeometry => new THREE.IcosahedronGeometry(1, 1);
 
-/** How big each stage is (share of full size). */
-const SIZE: Record<Exclude<CropStage, 'empty'>, number> = { seedling: 0.28, young: 0.6, full: 0.92, ready: 1 };
+/**
+ * v0.3.120 GRADUAL GROWTH (Joshua, 2026-12-15: "visibly grow from empty soil to seedlings and gradually into fully
+ * grown crops... use the actual saved growth percentages, including after offline production"): a bed's plants are
+ * drawn at its growth (economy.ts `growth`, from the saved planting and ready times, so offline growth shows the moment
+ * the career opens) in GROW_STEPS steps, each a little bigger and further on than the last -- leaves added, stems
+ * longer, flowers, then fruit swelling and ripening. One merged mesh a bed still, rebuilt only when its step changes
+ * (lettuce, 10 minutes: about every 37 seconds).
+ */
+export const GROW_STEPS = 16;
 
-/** A seedling: a thread of stem and two seed leaves (any crop; its greens a little different). */
-function seedling(out: THREE.BufferGeometry[], x: number, z: number, r: () => number, leaf: number): void {
-  const h = 0.05 + r() * 0.02, yaw = r() * Math.PI;
-  out.push(piece(new THREE.CylinderGeometry(0.004, 0.005, h, 3), 0x6f9a3a, x, h / 2, z));
-  for (const s of [-1, 1]) out.push(piece(ico(), leaf, x + Math.cos(yaw) * s * 0.028, h, z + Math.sin(yaw) * s * 0.028, 0, -yaw, s * 0.4, 0.036, 0.009, 0.02));
+/** The step a bed is drawn at: 0..GROW_STEPS-1 growing, GROW_STEPS ready, -1 empty. */
+export function growStep(bed: BedState, now: number = Date.now()): number {
+  if (!bed.crop) return -1;
+  if (isReady(bed, now)) return GROW_STEPS;
+  return Math.min(GROW_STEPS - 1, Math.floor(growth(bed, now) * GROW_STEPS));
 }
 
-/** A lettuce rosette: outer leaves tilted out, inner ones upright, a pale heart. */
-function lettuce(out: THREE.BufferGeometry[], x: number, z: number, r: () => number, s: number): void {
-  const n = 7, turn = r() * Math.PI * 2;
+const clamp01 = (v: number): number => Math.max(0, Math.min(1, v));
+/** 0 before a, 1 after b, eased between */
+const ramp = (g: number, a: number, b: number): number => { const t = clamp01((g - a) / (b - a)); return t * t * (3 - 2 * t); };
+const mixHex = (a: number, b: number, t: number): number => tmpC.setHex(a).lerp(new THREE.Color(b), clamp01(t)).getHex();
+
+/** Below this growth a bed shows only seedlings: a stem and two seed leaves. */
+const SEEDLING_UNTIL = 0.12;
+
+/** A seedling: a thread of stem and two seed leaves (any crop; its greens a little different), `k` 0..1 of its size. */
+function seedling(out: THREE.BufferGeometry[], x: number, z: number, r: () => number, leaf: number, k = 1): void {
+  const h = (0.05 + r() * 0.02) * (0.35 + 0.65 * k), yaw = r() * Math.PI, sz = 0.4 + 0.6 * k;
+  out.push(piece(new THREE.CylinderGeometry(0.004, 0.005, h, 3), 0x6f9a3a, x, h / 2, z));
+  for (const s of [-1, 1]) out.push(piece(ico(), leaf, x + Math.cos(yaw) * s * 0.028 * sz, h, z + Math.sin(yaw) * s * 0.028 * sz, 0, -yaw, s * 0.4, 0.036 * sz, 0.009 * sz, 0.02 * sz));
+}
+
+/** A lettuce rosette at growth g: outer leaves added and widening, the inner ones closing into a pale heart late on. */
+function lettuce(out: THREE.BufferGeometry[], x: number, z: number, r: () => number, g: number): void {
+  const s = 0.22 + 0.78 * ramp(g, SEEDLING_UNTIL, 1), turn = r() * Math.PI * 2;
+  const n = 3 + Math.round(4 * ramp(g, SEEDLING_UNTIL, 0.55));
   for (let k = 0; k < n; k++) {
     const a = turn + (k / n) * Math.PI * 2;
-    out.push(piece(ico(), k % 2 ? 0x4f9a35 : 0x5fae3c, x + Math.cos(a) * 0.075 * s, 0.035 * s, z + Math.sin(a) * 0.075 * s, 0, -a, 0.45, 0.1 * s, 0.03 * s, 0.065 * s));
+    out.push(piece(ico(), k % 2 ? 0x4f9a35 : 0x5fae3c, x + Math.cos(a) * 0.075 * s, 0.035 * s, z + Math.sin(a) * 0.075 * s, 0, -a, 0.45 + 0.25 * (1 - s), 0.1 * s, 0.03 * s, 0.065 * s));
   }
-  for (let k = 0; k < 4; k++) {
+  const inner = Math.round(4 * ramp(g, 0.35, 0.75));
+  for (let k = 0; k < inner; k++) {
     const a = turn + 0.4 + (k / 4) * Math.PI * 2;
     out.push(piece(ico(), 0x86cc50, x + Math.cos(a) * 0.035 * s, 0.07 * s, z + Math.sin(a) * 0.035 * s, 0, -a, 0.95, 0.065 * s, 0.025 * s, 0.05 * s));
   }
-  out.push(piece(ball(), 0xc2ea86, x, 0.075 * s, z, 0, 0, 0, 0.045 * s, 0.04 * s, 0.045 * s));
+  const heart = ramp(g, 0.6, 1);
+  if (heart > 0) out.push(piece(ball(), 0xc2ea86, x, 0.075 * s, z, 0, 0, 0, 0.045 * s * heart, 0.04 * s * heart, 0.045 * s * heart));
 }
 
-/** A carrot: a fan of feathery fronds (stems with leaflet tufts), its orange shoulder showing once full and ready. */
-function carrot(out: THREE.BufferGeometry[], x: number, z: number, r: () => number, s: number, stage: CropStage): void {
-  const n = 5, turn = r() * Math.PI * 2;
+/** A carrot at growth g: fronds added and lengthening, the orange shoulder pushing up from the soil late on. */
+function carrot(out: THREE.BufferGeometry[], x: number, z: number, r: () => number, g: number, ready: boolean): void {
+  const s = 0.25 + 0.75 * ramp(g, SEEDLING_UNTIL, 0.9), turn = r() * Math.PI * 2;
+  const n = 2 + Math.round(3 * ramp(g, SEEDLING_UNTIL, 0.5));
   for (let k = 0; k < n; k++) {
     const a = turn + (k / n) * Math.PI * 2, tilt = 0.25 + r() * 0.35, len = (0.16 + r() * 0.08) * s;
     const dx = Math.cos(a) * Math.sin(tilt), dz = Math.sin(a) * Math.sin(tilt), dy = Math.cos(tilt);
     out.push(piece(new THREE.CylinderGeometry(0.0035, 0.005, len, 3), 0x4a8a2e, x + (dx * len) / 2, (dy * len) / 2, z + (dz * len) / 2, 0, -a, -tilt));
-    // (the feathery leaflets: three tufts up each stem, the top one the biggest)
-    for (let j = 1; j <= 3; j++) {
-      const t = j / 3, sz = (0.022 + 0.012 * j) * s;
-      out.push(piece(ico(), j === 3 ? 0x63b23e : 0x4f9a32, x + dx * len * t, dy * len * t, z + dz * len * t, r() * 3, -a, -tilt, sz, sz * 0.35, sz * 0.8));
+    // (the feathery leaflets: tufts up each stem, more as it grows, the top one the biggest)
+    const tufts = g < 0.35 ? 1 : g < 0.6 ? 2 : 3;
+    for (let j = 1; j <= tufts; j++) {
+      const t = (j + 3 - tufts) / 3, sz = (0.022 + 0.012 * j) * s;
+      out.push(piece(ico(), j === tufts ? 0x63b23e : 0x4f9a32, x + dx * len * t, dy * len * t, z + dz * len * t, r() * 3, -a, -tilt, sz, sz * 0.35, sz * 0.8));
     }
   }
-  if (stage === 'full' || stage === 'ready') {
-    const up = stage === 'ready' ? 0.03 : 0.008, rad = stage === 'ready' ? 0.032 : 0.024;
+  const root = ready ? 1 : ramp(g, 0.55, 1) * 0.85;
+  if (root > 0.05) {
+    const up = -0.012 + 0.042 * root, rad = 0.012 + 0.02 * root;
     out.push(piece(new THREE.CylinderGeometry(rad, rad * 0.75, 0.05, 7), 0xf08a24, x, up - 0.025, z));
     out.push(piece(new THREE.CylinderGeometry(rad * 0.55, rad, 0.008, 7), 0xe27a1c, x, up + 0.004, z));
   }
 }
 
-/** A tomato plant on a little stake: a stem, leaf clusters each side, fruit (green when full, red when ready). */
-function tomato(out: THREE.BufferGeometry[], x: number, z: number, r: () => number, stage: CropStage): void {
-  const H = stage === 'young' ? 0.3 : stage === 'full' ? 0.52 : 0.56, yaw = r() * Math.PI * 2;
-  // (the stake: cream bamboo with a cyan tie near its top, a little taller than the plant)
-  const sx = x + Math.cos(yaw) * 0.05, sz = z + Math.sin(yaw) * 0.05, stakeH = H + 0.12;
+/** A tomato plant at growth g on its stake: taller, more leaf clusters, yellow flowers, then fruit swelling and reddening. */
+function tomato(out: THREE.BufferGeometry[], x: number, z: number, r: () => number, g: number, ready: boolean): void {
+  const H = 0.1 + 0.46 * ramp(g, SEEDLING_UNTIL, 0.85), yaw = r() * Math.PI * 2;
+  // (the stake: cream bamboo with a cyan tie near its top, a little taller than the plant will be)
+  const sx = x + Math.cos(yaw) * 0.05, sz = z + Math.sin(yaw) * 0.05, stakeH = 0.68;
   out.push(piece(new THREE.BoxGeometry(0.018, stakeH, 0.018), 0xd9c9a0, sx, stakeH / 2 - 0.04, sz));
-  out.push(piece(new THREE.BoxGeometry(0.026, 0.012, 0.026), 0x3fd8c8, sx, H * 0.7, sz));
-  out.push(piece(new THREE.CylinderGeometry(0.009, 0.014, H, 5), 0x4c7a2c, x, H / 2, z));
-  const clusters = stage === 'young' ? 4 : 7;
+  out.push(piece(new THREE.BoxGeometry(0.026, 0.012, 0.026), 0x3fd8c8, sx, Math.max(0.08, H * 0.7), sz));
+  out.push(piece(new THREE.CylinderGeometry(0.006 + 0.003 * H / 0.56, 0.009 + 0.005 * H / 0.56, H, 5), 0x4c7a2c, x, H / 2, z));
+  const clusters = 2 + Math.round(5 * ramp(g, SEEDLING_UNTIL, 0.7));
+  const leaf = 0.05 + 0.05 * ramp(g, SEEDLING_UNTIL, 0.7);
   for (let k = 0; k < clusters; k++) {
-    const t = 0.25 + (0.75 * k) / clusters, a = yaw + k * 2.2, reach = 0.06 + 0.03 * Math.sin(k);
-    const sz2 = (stage === 'young' ? 0.075 : 0.1) * (1.1 - t * 0.35);
+    const t = 0.25 + (0.75 * k) / clusters, a = yaw + k * 2.2, reach = (0.06 + 0.03 * Math.sin(k)) * (0.5 + 0.5 * H / 0.56);
+    const sz2 = leaf * (1.1 - t * 0.35);
     out.push(piece(ico(), k % 2 ? 0x2f6e28 : 0x3f8a33, x + Math.cos(a) * reach, H * t, z + Math.sin(a) * reach, 0.3, -a, 0.35, sz2, sz2 * 0.4, sz2 * 0.75));
   }
   out.push(piece(ico(), 0x4f9a3a, x, H + 0.01, z, 0, yaw, 0, 0.045, 0.03, 0.045));
-  if (stage === 'full' || stage === 'ready') {
-    const fruit = stage === 'ready' ? [0xe8362a, 0xd92b22, 0xf04a2e] : [0x8cc63f, 0x7ab934, 0x9fd04a];
-    for (let k = 0; k < 3; k++) {
-      const t = 0.35 + k * 0.2, a = yaw + 1 + k * 2.4;
-      for (let j = 0; j < 2 + (k % 2); j++) {
-        const b = a + j * 0.7, rr = stage === 'ready' ? 0.034 : 0.027;
-        out.push(piece(ball(), fruit[(k + j) % 3], x + Math.cos(b) * 0.055, H * t - j * 0.035, z + Math.sin(b) * 0.055, 0, 0, 0, rr, rr * 0.9, rr));
+  // (flowers, then fruit where they were: green, swelling, blushing orange late, red when ready)
+  const bloom = ramp(g, 0.4, 0.5) * (1 - ramp(g, 0.6, 0.7)), fruit = ready ? 1 : ramp(g, 0.58, 0.95);
+  const ripe = ready ? 1 : ramp(g, 0.85, 1) * 0.6;
+  for (let k = 0; k < 3; k++) {
+    const t = 0.35 + k * 0.2, a = yaw + 1 + k * 2.4;
+    for (let j = 0; j < 2 + (k % 2); j++) {
+      const b = a + j * 0.7, fx = x + Math.cos(b) * 0.055, fy = H * t - j * 0.035, fz = z + Math.sin(b) * 0.055;
+      if (bloom > 0.05) out.push(piece(ico(), 0xf4d23a, fx, fy, fz, 0, b, 0, 0.012 * bloom, 0.006 * bloom, 0.012 * bloom));
+      if (fruit > 0.05) {
+        const green = [0x8cc63f, 0x7ab934, 0x9fd04a][(k + j) % 3], red = [0xe8362a, 0xd92b22, 0xf04a2e][(k + j) % 3];
+        const col = ripe >= 1 ? red : mixHex(green, 0xf08a2a, ripe / 0.6);
+        const rr = (0.01 + 0.024 * fruit) * (ready ? 1 : 1);
+        out.push(piece(ball(), col, fx, fy, fz, 0, 0, 0, rr, rr * 0.9, rr));
       }
     }
   }
@@ -233,20 +268,21 @@ export function plantSlots(crop: CropId, w: number, d: number): { x: number; z: 
   return out;
 }
 
-/** One bed's crop at one stage, merged into one geometry (vertex colours), in bed-local metres on the soil's top. */
-function cropGeometry(crop: CropId, stage: Exclude<CropStage, 'empty'>, w: number, d: number): THREE.BufferGeometry {
+/** One bed's crop at one growth step (or ready), merged into one geometry (vertex colours), in bed-local metres on the soil's top. */
+export function cropGeometry(crop: CropId, step: number, w: number, d: number): THREE.BufferGeometry {
   const parts: THREE.BufferGeometry[] = [];
   const r = seeded(crop.length * 97 + 13);
+  const ready = step >= GROW_STEPS, g = ready ? 1 : (step + 0.5) / GROW_STEPS;
   for (const p of plantSlots(crop, w, d)) {
-    const jx = (r() - 0.5) * 0.05, jz = (r() - 0.5) * 0.05, s = SIZE[stage] * (0.9 + r() * 0.2);
-    if (stage === 'seedling') {
-      const leaf = crop === 'lettuce' ? 0x8fd35a : crop === 'carrots' ? 0x5faa38 : 0x6dbb45;
+    const jx = (r() - 0.5) * 0.05, jz = (r() - 0.5) * 0.05, own = 0.9 + r() * 0.2;
+    if (g < SEEDLING_UNTIL) {
+      const leaf = crop === 'lettuce' ? 0x8fd35a : crop === 'carrots' ? 0x5faa38 : 0x6dbb45, k = clamp01(g / SEEDLING_UNTIL) * own;
       // (carrots are sown closer: three seedlings a place)
-      if (crop === 'carrots') for (const o of [-0.09, 0, 0.09]) seedling(parts, p.x + jx + o, p.z + jz, r, leaf);
-      else seedling(parts, p.x + jx, p.z + jz, r, leaf);
-    } else if (crop === 'lettuce') lettuce(parts, p.x + jx, p.z + jz, r, s);
-    else if (crop === 'carrots') for (const o of [-0.1, 0.02, 0.13]) carrot(parts, p.x + jx + o, p.z + jz + (r() - 0.5) * 0.05, r, s, stage);
-    else tomato(parts, p.x + jx, p.z + jz, r, stage);
+      if (crop === 'carrots') for (const o of [-0.09, 0, 0.09]) seedling(parts, p.x + jx + o, p.z + jz, r, leaf, k);
+      else seedling(parts, p.x + jx, p.z + jz, r, leaf, k);
+    } else if (crop === 'lettuce') lettuce(parts, p.x + jx, p.z + jz, r, Math.min(1, g * own));
+    else if (crop === 'carrots') for (const o of [-0.1, 0.02, 0.13]) carrot(parts, p.x + jx + o, p.z + jz + (r() - 0.5) * 0.05, r, Math.min(1, g * own), ready);
+    else tomato(parts, p.x + jx, p.z + jz, r, Math.min(1, g * (0.95 + 0.05 * own)), ready);
   }
   const merged = mergeGeometries(parts, false)!;
   for (const g of parts) g.dispose();
@@ -299,6 +335,8 @@ class BedView {
   private readonly glow: THREE.Mesh;
   stage: CropStage | null = null;
   cropId: CropId | null = null;
+  /** v0.3.120 the growth step drawn (growStep), or null before the first */
+  step: number | null = null;
 
   constructor(readonly place: BedPlace, private readonly kit: CropKit) {
     this.group.name = `career ${place.id}`;
@@ -311,16 +349,17 @@ class BedView {
     this.group.add(this.glow);
   }
 
-  /** Drawn as this bed is now: rebuilt only when its crop or stage changed. Returns whether it changed. */
+  /** Drawn as this bed is now: rebuilt only when its crop or growth step changed. Returns whether it changed. */
   show(bed: BedState, now: number): boolean {
-    const stage = stageOf(bed, now);
-    if (stage === this.stage && bed.crop === this.cropId) return false;
-    this.stage = stage; this.cropId = bed.crop;
+    const stage = stageOf(bed, now), step = growStep(bed, now);
+    if (step === this.step && bed.crop === this.cropId) return false;
+    this.stage = stage; this.step = step; this.cropId = bed.crop;
     if (this.crop) { this.group.remove(this.crop); this.crop = null; }
-    if (bed.crop && stage !== 'empty') {
-      const key = `${bed.crop}:${stage}:${this.place.w}x${this.place.d}`;
+    if (bed.crop && step >= 0) {
+      const key = `${bed.crop}:${step}:${this.place.w}x${this.place.d}`;
       let geo = this.kit.geos.get(key);
-      if (!geo) { geo = cropGeometry(bed.crop, stage, this.place.w, this.place.d); this.kit.geos.set(key, geo); }
+      // (at most GROW_STEPS + 1 small geometries a crop, kept for the visit and disposed on close)
+      if (!geo) { geo = cropGeometry(bed.crop, step, this.place.w, this.place.d); this.kit.geos.set(key, geo); }
       this.crop = new THREE.Mesh(geo, stage === 'ready' ? this.kit.ready : this.kit.grow);
       this.crop.name = `${this.place.id} ${bed.crop} ${stage}`;
       this.group.add(this.crop);

@@ -22,7 +22,7 @@
    Tap a card (no drag) → the same planning mode: tap the battlefield to
    put it down, then adjust and Deploy.
    ===================================================================== */
-import { CONFIG, TEAM, WEAPONS, type WeaponStats } from '../sim/config';
+import { CONFIG, WEAPONS, type WeaponStats } from '../sim/config';
 import { footprint, snapFootprint, isDeployable, type DeployKind } from '../sim/equipment';
 import type { Match } from '../sim/match';
 import type { EquipmentView } from '../render/equipmentView';
@@ -229,7 +229,7 @@ export class Placement {
     const m = this.host.match();
     if (!m || !this.kind) return 'No competition running';
     if (!this.at) return 'Put it on the battlefield first';
-    return m.equipment.placeError(TEAM.ORANGE, this.kind, this.at.col, this.at.row, this.rot);
+    return m.equipment.placeError(m.you, this.kind, this.at.col, this.at.row, this.rot);
   }
 
   deploy(): boolean {
@@ -238,7 +238,7 @@ export class Placement {
     const why = this.error();                        // revalidate EVERYTHING right now
     if (why) { this.host.toast(why); this.update(); return false; }
     const kind = this.kind;
-    if (!m.equipment.place(TEAM.ORANGE, kind, this.at.col, this.at.row, this.rot)) { this.update(); return false; }
+    if (!m.equipment.place(m.you, kind, this.at.col, this.at.row, this.rot)) { this.update(); return false; }
     this.card = null; this.kind = null; this.at = null; this.stage = null; this.grabbing = false;
     this.syncReserve();
     this.host.view().setGhost(null);
@@ -255,7 +255,7 @@ export class Placement {
    * they're free again. v0.3.36: also updated the moment a piece starts or ends.
    */
   private syncReserve(): void {
-    const r = this.host.match()?.reserved[TEAM.ORANGE];
+    const mm = this.host.match(), r = mm?.reserved[mm.you];
     if (r) { const d = this.kind ? this.def(this.kind) : null; r.cost = d ? d.cost : 0; r.slots = d ? d.slots : 0; }
   }
 
@@ -267,8 +267,8 @@ export class Placement {
     if (!m || m.phase !== 'running') { this.cancel(); return; }
     const s = this.def(this.kind), fp = footprint(this.kind, this.rot), why = this.error();
     const show = this.at ?? this.hoverAt;
-    const showWhy = this.at ? why : show ? m.equipment.placeError(TEAM.ORANGE, this.kind, show.col, show.row, this.rot) : null;
-    if (show) this.host.view().setGhost({ kind: this.kind, col: show.col, row: show.row, w: fp.w, h: fp.h, team: TEAM.ORANGE, valid: !showWhy, range: s.attacks ? s.range : 0 });
+    const showWhy = this.at ? why : show ? m.equipment.placeError(m.you, this.kind, show.col, show.row, this.rot) : null;
+    if (show) this.host.view().setGhost({ kind: this.kind, col: show.col, row: show.row, w: fp.w, h: fp.h, team: m.you, valid: !showWhy, range: s.attacks ? s.range : 0 });
     else this.host.view().setGhost(null);
     const b = this.bar;
     if (!b) return;

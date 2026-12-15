@@ -331,7 +331,8 @@ export class Game {
     // v0.3.87 2v2, for testing until Stage 2 brings it to the menus: add ?format=2v2 to the page's address
     let format = opts.format;
     try { if (new URLSearchParams(location.search).get('format') === '2v2') format = '2v2'; } catch { /* (tests) */ }
-    const m = new Match({ ...opts, format, loadouts: { [TEAM.ORANGE]: this.progress.lockLoadout(), [TEAM.LETTUCE]: opponentLoadout(undefined, CONFIG.unitSlots.botMatchesPlayer ? this.progress.state.unitSlots : CONFIG.unitSlots.max) } });   // v0.3.43: the bot brings as many units as you
+    const you = opts.side === 'lettuce' ? TEAM.LETTUCE : TEAM.ORANGE, them = you === TEAM.ORANGE ? TEAM.LETTUCE : TEAM.ORANGE;   // v0.3.120 the side you play
+    const m = new Match({ ...opts, format, loadouts: { [you]: this.progress.lockLoadout(), [them]: opponentLoadout(undefined, CONFIG.unitSlots.botMatchesPlayer ? this.progress.state.unitSlots : CONFIG.unitSlots.max) } });   // v0.3.43: the bot brings as many units as you
     bringMatchVitals(m);   // v0.3.100 their vitals from their last match (bots over 60 % go first: ui/vitalsCarry.ts)
     this.attach(m, false);
   }
@@ -346,7 +347,8 @@ export class Game {
     this.saveTimer = 0;
     this.progress.inCompetition = true;
     this.touchAim = this.mouseAim = null; this.fireDrag = null; this.fireUiKey = ''; this.moveState = '';
-    this.heldAim = null; this.stick = null; this.stickCenter = null; this.field.rig.setStyle('tactical'); this.field.rig.setYaw(0);
+    this.heldAim = null; this.stick = null; this.stickCenter = null; this.field.rig.setStyle('tactical');
+    this.field.rig.setYaw(this.sideYaw);
     this.match.collisionMode = this.collisionMode;
     this.applyAutomation();
     this.applyControlUi(this.match.mode);
@@ -424,7 +426,7 @@ export class Game {
     // v0.3.33: a new match starts with the 3D camera you left (turn, tilt, zoom), on your character
     const cam = this.loadTacticalCam();
     if (cam) {
-      rig.setYaw(cam.yaw); rig.setPitch(cam.pitch);
+      rig.setYaw(cam.yaw + this.sideYaw); rig.setPitch(cam.pitch);
       if (this.view === 'tactical') { rig.zoom = Math.min(rig.maxZoom, Math.max(1, cam.zoom)); rig.cx = c.x; rig.cz = c.y; rig.clamp(); rig.apply(); }
       this.camSaved = JSON.stringify(cam);
     }
@@ -440,16 +442,18 @@ export class Game {
     this.placement.cancel(); this.equipPanel.close();
     const career = this.careerOf(this.match);   // v0.3.119 a Harvest League match: its end is the League's (below)
     if (!career) clearSavedMatch();   // v0.3.45: it's over — nothing to resume (v0.3.119: a career match leaves Test Battle's alone)
-    const title = r.winner === 'orange' ? 'Victory' : r.winner === 'lettuce' ? 'Defeat' : 'Draw';
+    // v0.3.120 won or lost by the side you played
+    const yours = this.match && this.match.you === TEAM.LETTUCE ? 'lettuce' : 'orange';
+    const title = r.winner === yours ? 'Victory' : r.winner === 'draw' ? 'Draw' : 'Defeat';
     sound.loop('arena-crowd', false);
-    sound.play(r.winner === 'lettuce' ? 'match-lose' : 'match-win');   // v0.3.72 (a draw gets the cheerful one)
+    sound.play(r.winner !== yours && r.winner !== 'draw' ? 'match-lose' : 'match-win');   // v0.3.72 (a draw gets the cheerful one)
     this.progress.inCompetition = false;
     // v0.3.26: competition reward, paid once and only for a completed match
     const prize = CONFIG.rewards.prize, coins = career ? 0 : this.progress.award(this.match!.id, r, prize);
-    const outcome = r.winner === 'orange' ? 'win' : r.winner === 'draw' ? 'draw' : 'loss';
+    const outcome = r.winner === yours ? 'win' : r.winner === 'draw' ? 'draw' : 'loss';
     const note = r.reason !== 'time' && r.reason !== 'overtime' ? 'No reward: the competition ended early'
       : outcome === 'win' ? `Winner: 100% of the ⬢ ${prize.toLocaleString()} prize`
-      : `${outcome === 'draw' ? 'Draw' : 'Participation'}: 10% + 10% of your ${r.orange.toFixed(1)}% territory`;
+      : `${outcome === 'draw' ? 'Draw' : 'Participation'}: 10% + 10% of your ${r[yours].toFixed(1)}% territory`;
     const m = this.match!;
     shell().showResults({ title, orange: r.orange, lettuce: r.lettuce, reason: r.reason, names: this.namesForCast(Object.fromEntries(m.commanders.map(c => [c.id, c.characterId]))),
       reward: career ? undefined : { coins, outcome, prize, note, wallet: this.progress.state.coins } });
@@ -540,7 +544,7 @@ export class Game {
       this.field.selectedComp = this.equipPanel.shownComp;   // v0.3.46
       this.equipPanel.avoid(this.selectedScreenY(), this.field.canvas.clientHeight);
       const et = document.getElementById('energy-track');
-      if (et) (this.energyBar ??= new EnergyBar(et)).update(m.points[TEAM.ORANGE], m.pointCap, dt);
+      if (et) (this.energyBar ??= new EnergyBar(et)).update(m.points[m.you], m.pointCap, dt);
       this.field.render(dt);
       this.pushHud(false);
       this.perf.frame(now, this.field.stats);
@@ -557,7 +561,7 @@ export class Game {
     for (const [card, kind] of Object.entries(CARD_KINDS)) { const d = m.defs[kind]; if (d) cards[card] = { cost: d.cost, slots: d.slots }; }
     // v0.3.43: the card row shows this battle's loadout (card ids), then a lock per slot not owned yet
     const kindToCard = Object.fromEntries(Object.entries(CARD_KINDS).map(([c, k]) => [k, c]));
-    const units = m.loadouts[TEAM.ORANGE].units;
+    const units = m.loadouts[m.you].units;
     const deck = units ? units.map(k => kindToCard[k]).filter(Boolean) : undefined;
     const st = this.progress.state;
     const slotsInfo = { owned: st.unitSlots, max: CONFIG.unitSlots.max, prices: CONFIG.unitSlots.costs.slice(st.unitSlots - CONFIG.unitSlots.start) };
@@ -581,8 +585,8 @@ export class Game {
   applyAutomation(): void {
     if (!this.match) return;
     const auto = this.match.mode === 'auto';
-    this.match.autoDeploy[TEAM.ORANGE] = auto || automation.deploy;
-    this.match.autoRetire[TEAM.ORANGE] = auto || automation.retire;
+    this.match.autoDeploy[this.match.you] = auto || automation.deploy;
+    this.match.autoRetire[this.match.you] = auto || automation.retire;
   }
 
   /* ---------------- called by the shell ---------------- */
@@ -699,7 +703,7 @@ export class Game {
     // 2D (or the setting off) eases back to the fixed view.
     // v0.3.33: the 3D angle you chose is kept — 2D just shows north-up meanwhile
     // (updateYaw eases the picture, not your setting), and Semi-Auto / Auto never turn it
-    if (!this.orbitEnabled() && !rig.onCharacter) rig.yawTarget = 0;
+    if (!this.orbitEnabled() && !rig.onCharacter) rig.yawTarget = this.sideYaw;
     // v0.3.53: first person and shoulder in Auto look where she aims (the camera never steers the AI)
     // (v0.3.99 not in Semi-Auto: GDM never turns the camera to her aim -- the player looks, and she picks by where the
     //  camera looks, `pickYaw` below)
@@ -718,13 +722,18 @@ export class Game {
    * ('tovl-cam3d'), saved at most once a second while it changes.
    */
   private camSavedAt = 0;
+  /**
+   * v0.3.120 the field turned to the side you play: 0 for Orange (your base at the bottom), half a turn for Lettuce (a
+   * Lettuce career's competition: its base at the bottom instead). Your remembered 3D turn is kept relative to it.
+   */
+  private get sideYaw(): number { return this.match?.you === TEAM.LETTUCE ? Math.PI : 0; }
   private camSaved = '';
   private saveTacticalCam(force = false): void {
     if (this.view !== 'tactical' || !this.match) return;
     const now = performance.now();
     if (!force && now - this.camSavedAt < 1000) return;
     this.camSavedAt = now;
-    const r = this.field.rig, t = r.tacticalState, v = JSON.stringify({ yaw: +t.yaw.toFixed(3), pitch: +t.pitch.toFixed(1), zoom: +t.zoom.toFixed(3) });
+    const r = this.field.rig, t = r.tacticalState, v = JSON.stringify({ yaw: +Math.atan2(Math.sin(t.yaw - this.sideYaw), Math.cos(t.yaw - this.sideYaw)).toFixed(3), pitch: +t.pitch.toFixed(1), zoom: +t.zoom.toFixed(3) });
     if (r.onCharacter) this.saveCams();
     if (v === this.camSaved) return;
     this.camSaved = v;

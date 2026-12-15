@@ -2,7 +2,7 @@
 import { describe, it, expect } from 'vitest';
 import { newEconomy, plant, harvest } from '../src/career/economy';
 import { ECONOMY } from '../src/career/economyConfig';
-import { stageOf, bedPlaces, nearestBed, money, growTime, timeLeft, cropMoney, plantSlots, STAGE_FROM, SOIL_TOP } from '../src/homestead/career/farmBeds';
+import { stageOf, bedPlaces, nearestBed, money, growTime, timeLeft, cropMoney, plantSlots, STAGE_FROM, SOIL_TOP, growStep, GROW_STEPS } from '../src/homestead/career/farmBeds';
 import { corridorZ, workSpot, dockSpot, bedToWatch, GO_AT } from '../src/homestead/career/farmBot';
 import { activeSections, sectionState, sectionInfo, teamLabel, sectionKey, LOCKED_ZONES } from '../src/homestead/career/farmGrid';
 import { FARM, zoneOf } from '../src/homestead/world/farm/farmLayout';
@@ -35,6 +35,27 @@ describe('farm beds: stages', () => {
     const ms = ECONOMY.tutorial.firstGrowSeconds * 1000;
     expect(stageOf(s.beds[1], T0 + ms * 0.5)).toBe('young');
     expect(stageOf(s.beds[1], T0 + ms)).toBe('ready');
+  });
+
+  it('v0.3.120 grows gradually: a step every 1/GROW_STEPS of its saved growth, ready last, empty after harvest', () => {
+    const s = newEconomy('c', T0);
+    s.tutorialGrowUsed = true;
+    const bed = s.beds[0];
+    expect(growStep(bed, T0)).toBe(-1);
+    plant(s, 'bed-1', 'carrots', T0);
+    const span = bed.readyAt - bed.plantedAt;
+    let last = -1;
+    for (let k = 0; k < GROW_STEPS; k++) {
+      const step = growStep(bed, T0 + span * ((k + 0.5) / GROW_STEPS));
+      expect(step).toBe(k);
+      expect(step).toBeGreaterThan(last);
+      last = step;
+    }
+    expect(growStep(bed, T0 + span)).toBe(GROW_STEPS);
+    // (offline: the saved times alone say how far on it is, hours later too)
+    expect(growStep(bed, T0 + span * 5)).toBe(GROW_STEPS);
+    harvest(s, 'bed-1', T0 + span);
+    expect(growStep(bed, T0 + span)).toBe(-1);
   });
 });
 

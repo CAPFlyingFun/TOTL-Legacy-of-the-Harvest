@@ -460,6 +460,15 @@ export class HumanCharacter {
    * base of the skull: the camera stood 8.5 cm over her eyes, 3 cm under the top of her head.
    */
   private readonly eyeLocal = new THREE.Vector3();
+  /** v0.3.120 her two irises in her skull's frame (measured with her eyes), or null */
+  private irisLocal: [THREE.Vector3, THREE.Vector3] | null = null;
+  /** v0.3.120 her two irises in the world now (room units), for the portrait's blink; false when not measured */
+  irisesWorld(a: THREE.Vector3, b: THREE.Vector3): boolean {
+    const h = this.eyeBone, l = this.irisLocal;
+    if (!h || !l) return false;
+    h.localToWorld(a.copy(l[0])); h.localToWorld(b.copy(l[1]));
+    return true;
+  }
   /** the bone her eyes ride on (the skull; `head` on a body with no `neck2`) */
   private eyeBone: THREE.Bone | null = null;
   /** v0.3.104 how her eyes were measured (tests, readouts): from her irises, or GDM's numbers from her skull's base */
@@ -508,7 +517,10 @@ export class HumanCharacter {
         mid[k].add(v); n[k]++; front = Math.max(front, v.z);
       }
       if (n[0] && n[1]) {
-        at.copy(mid[0].divideScalar(n[0])).add(mid[1].divideScalar(n[1])).multiplyScalar(0.5);
+        mid[0].divideScalar(n[0]); mid[1].divideScalar(n[1]);
+        // v0.3.120 each iris on its own, for the portrait's blink
+        this.irisLocal = [skull.worldToLocal(mid[0].clone()), skull.worldToLocal(mid[1].clone())];
+        at.copy(mid[0]).add(mid[1]).multiplyScalar(0.5);
         at.z = front - EYE_BACK * U;
         from = 'irises';
       }
@@ -545,6 +557,84 @@ export class HumanCharacter {
     const h = this.bones.get('head');
     if (!h) return null;
     return out.copy(this.headF).applyQuaternion(worldQuat(h, new THREE.Quaternion())).normalize();
+  }
+  /**
+   * v0.3.120 HER PORTRAIT POSE (Joshua, 2026-12-15: "have their heads naturally face and look toward the portrait
+   * camera... subtle skeletal idle animations, including slight head, shoulder and upper-body sways, breathing...
+   * independent of their actual gameplay activities"). Laid on her bones just for the card's picture and taken off
+   * again by the function it returns (the same frame, before the world is drawn): her upper body sways and breathes on
+   * its own slow clock `t` (seconds; `seed` sets her apart from the others), her neck goes back to rest and her head
+   * turns to look into the lens at `camAt` (world, room units). Nothing else of her changes; no other model.
+   */
+  portraitPose(camAt: THREE.Vector3, t: number, seed: number): () => void {
+    const names = ['spine2', 'chest', 'neck', 'neck2', 'head', 'shoulder_L', 'shoulder_R'];
+    const saved: [THREE.Bone, THREE.Quaternion][] = [];
+    const posed = new Set<THREE.Bone>();
+    for (const n of names) { const b = this.bones.get(n); if (b) { saved.push([b, b.quaternion.clone()]); posed.add(b); } }
+    // (her middle and far models' twins of those bones too: whichever one is drawn shows the pose)
+    const twins = [...this.midPairs, ...this.farPairs].filter(([a]) => posed.has(a));
+    for (const [, t] of twins) saved.push([t, t.quaternion.clone()]);
+    const undo = () => { for (const [b, q] of saved) b.quaternion.copy(q); this.root.updateMatrixWorld(true); };
+    const copyTwins = () => { for (const [a, t] of twins) t.quaternion.copy(a.quaternion); this.root.updateMatrixWorld(true); };
+    const head = this.bones.get('head');
+    if (!head) return undo;
+    this.root.updateMatrixWorld(true);
+    const D = Math.PI / 180, TAU = Math.PI * 2;
+    const up = new THREE.Vector3(0, 1, 0);
+    const fwd = new THREE.Vector3(0, 0, 1).applyQuaternion(worldQuat(this.root, _q1)); fwd.y = 0;
+    if (fwd.lengthSq() < 1e-6) fwd.set(0, 0, 1); fwd.normalize();
+    const right = new THREE.Vector3().crossVectors(up, fwd).normalize();
+    const turn = (b: THREE.Bone | undefined, axis: THREE.Vector3, deg: number) => {
+      if (!b || !deg) return;
+      b.parent!.updateWorldMatrix(true, false);
+      setWorldQuat(b, _q2.setFromAxisAngle(axis, deg * D).multiply(worldQuat(b, _q1)));
+    };
+    // (slow waves, each her own: breathing about every 4.2 s, a sway about every 7 s, a turn about every 11 s)
+    const ph = seed * 1.7;
+    const breath = Math.sin(TAU * (t / 4.2) + ph);
+    const sway = Math.sin(TAU * (t / 7.1) + ph * 0.6), turnW = Math.sin(TAU * (t / 11.3) + ph * 1.3);
+    // (the upper body: a slight lean side to side and turn; the chest lifts a little as she breathes in)
+    turn(this.bones.get('spine2'), fwd, 1.4 * sway);
+    turn(this.bones.get('spine2'), up, 1.6 * turnW);
+    turn(this.bones.get('chest'), right, -0.9 * breath);
+    // (her shoulders rise a touch with each breath, and one dips as she leans)
+    for (const side of ['L', 'R'] as const) {
+      const sh = this.bones.get(`shoulder_${side}`), arm = this.bones.get(`upperArm_${side}`);
+      if (!sh || !arm) continue;
+      this.root.updateMatrixWorld(true);
+      const out = worldPos(arm, _v5).sub(worldPos(sh, _v6)); out.y = 0;
+      if (out.lengthSq() < 1e-8) continue;
+      const axis = new THREE.Vector3().crossVectors(out.normalize(), up).normalize();
+      const lean = (side === 'L' ? 1 : -1) * (out.dot(right) > 0 ? 1 : -1);
+      turn(sh, axis, 1.8 * (breath + 1) * 0.5 + 0.8 * sway * lean);
+    }
+    // (her neck back to rest: whatever she was looking at in the game is not in her picture)
+    for (const n of ['neck', 'neck2']) {
+      const b = this.bones.get(n), q = this.asset.restLocal.get(n);
+      if (b && q) b.quaternion.copy(q);
+    }
+    this.root.updateMatrixWorld(true);
+    // (her head into the lens, with a small nod and tilt of its own: she looks at you, never fixed like a statue)
+    const eye = this.eyeWorld(_v5) ?? worldPos(head, _v5);
+    const look = _v6.copy(camAt).sub(eye).normalize();
+    const nod = Math.sin(TAU * (t / 5.3) + ph * 2.1), tilt = Math.sin(TAU * (t / 8.7) + ph * 0.4);
+    look.addScaledVector(right, 0.035 * turnW).addScaledVector(up, 0.025 * nod).normalize();
+    const wantUp = up.clone().addScaledVector(right, 0.045 * tilt);
+    const want = new THREE.Quaternion().setFromRotationMatrix(frameOf(look, wantUp, _m1))
+      .multiply(new THREE.Quaternion().setFromRotationMatrix(frameOf(this.headF, this.headU, _m2)).invert());
+    // (the neck carries part of the turn, the head the rest, so it does not twist on a stiff neck)
+    const neck = this.bones.get('neck');
+    if (neck) {
+      const now = worldQuat(head, new THREE.Quaternion());
+      const delta = want.clone().multiply(now.invert());
+      const part = new THREE.Quaternion().slerp(delta, 0.35);
+      neck.parent!.updateWorldMatrix(true, false);
+      setWorldQuat(neck, part.multiply(worldQuat(neck, _q1)));
+    }
+    head.parent!.updateWorldMatrix(true, false);
+    setWorldQuat(head, want);
+    copyTwins();
+    return undo;
   }
   /** v0.3.53: her head bone in the world (room units), for the shoulder and first-person cameras */
   headWorld(out: THREE.Vector3): THREE.Vector3 | null {

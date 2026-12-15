@@ -107,6 +107,11 @@ const TAP_BODY_HALF = 0.3, TAP_REACH_PX = 28;
 const STEP_MOST = (() => { const v = Number(new URLSearchParams(location.search).get('hs_step')); return v > 0 && v <= 0.5 ? v : 0.1; })();
 
 /** One of the two at home: their body, their mind and their thoughts. */
+/** v0.3.120 each card's picture is drawn about this often (seconds), one picture a frame at most */
+const PORTRAIT_EVERY = 0.3;
+/** v0.3.120 how long a portrait's blink stays shut (seconds) */
+const PORTRAIT_BLINK = 0.14;
+
 interface Person {
   readonly id: CharacterId;
   readonly name: string;
@@ -180,8 +185,8 @@ export class HomesteadRun {
   /** v0.3.109 THE CHARACTER CARDS: who is selected (a tap on the floor or a thing then asks them), their live pictures */
   private cards: CharacterCards | null = null;
   private readonly selected = new Set<string>();
-  private portraitIn = 0;
-  private portraitNext = 0;
+  private portraitClock = 0;
+  private readonly portraitStates = new Map<string, { next: number; blinkAt: number; blinkOpen: number; seed: number }>();
   private cardsIn = 0;
   /** (the first frames: everyone's picture taken behind the loading screen, their heads shown even in first person) */
   private portraitWarm = 0;
@@ -804,29 +809,45 @@ export class HomesteadRun {
 
   /**
    * A card's LIVE PICTURE (Joshua: "real little profile pictures ... that automatically update like the pre-battle
-   * loading game screen"): one person every half second (each about once a second), head and shoulders from in front,
-   * the others hidden, drawn into the canvas's bottom-left corner and copied into their card before the frame is drawn
-   * over it. Not while their head is hidden for the first-person camera (their last picture stays).
+   * loading game screen"): head and shoulders from in front, the others hidden, drawn into the canvas's bottom-left
+   * corner and copied into their card before the frame is drawn over it. Not while their head is hidden for the
+   * first-person camera (their last picture stays).
+   * v0.3.120 (Joshua, 2026-12-15) they look into the lens and idle on their own -- a slight sway, breathing, a blink
+   * now and then (`portraitPose`, laid on only for the picture and taken off again): at most one picture a frame, each
+   * person about every PORTRAIT_EVERY seconds, a blink drawn closed and opened again PORTRAIT_BLINK later.
    */
   private portraitFrame(r: THREE.WebGLRenderer): void {
     const cards = this.cards, chars = this.charScene;
     if (!cards || !chars || !this.people.length) return;
     const dt = 1 / 60;
-    this.portraitIn -= dt;
+    this.portraitClock += dt;
+    const now = this.portraitClock;
     const warm = this.portraitWarm > 0;
-    if (!warm && this.portraitIn > 0) return;
-    this.portraitIn = 0.5;
-    const list = warm ? this.people : [this.people[this.portraitNext++ % this.people.length]];
+    let list: Person[];
+    if (warm) list = this.people;
+    else {
+      // (whoever is most overdue: a blink starting or ending first, else the next in turn)
+      let best: Person | null = null, bestDue = Infinity;
+      for (const p of this.people) {
+        const st = this.portraitState(p);
+        const due = Math.min(st.next, st.blinkOpen > 0 ? st.blinkOpen : Infinity, st.blinkAt);
+        if (due < bestDue) { bestDue = due; best = p; }
+      }
+      if (!best || bestDue > now) return;
+      list = [best];
+    }
     for (const p of list) {
+      const st = this.portraitState(p);
+      st.next = now + PORTRAIT_EVERY;
+      let shut = false;
+      if (st.blinkOpen > 0 && now >= st.blinkOpen) st.blinkOpen = 0;                         // (eyes open again)
+      else if (now >= st.blinkAt) { shut = true; st.blinkOpen = now + PORTRAIT_BLINK; st.blinkAt = now + 2.5 + Math.random() * 4; }
       if (!warm && p.body.firstPerson) continue;
       const face = cards.face(p.name), ch = p.body.ch;
-      const head = ch.headWorld(new THREE.Vector3()), eye = ch.eyeWorld(new THREE.Vector3());
+      const head = ch.headWorld(new THREE.Vector3());
       if (!face || !head) continue;
-      // (in front of their face: the way from the crown to the eyes, flat; else the way they face)
-      let fx = 0, fz = 0;
-      if (eye) { fx = eye.x - head.x; fz = eye.z - head.z; }
-      const fl = Math.hypot(fx, fz);
-      if (fl > 0.5) { fx /= fl; fz /= fl; } else { const y = p.body.facing(); fx = Math.sin(y); fz = Math.cos(y); }
+      // (in front of them, the way their body faces: their head turns to the lens, whatever it was doing)
+      const y = p.body.facing(), fx = Math.sin(y), fz = Math.cos(y);
       const target = head.clone().add(new THREE.Vector3(0, -0.08 * U, 0));
       const c = this.portraitCam;
       c.near = 0.05 * U; c.far = 6 * U; c.aspect = 1; c.updateProjectionMatrix();
@@ -834,6 +855,7 @@ export class HomesteadRun {
       c.lookAt(target);
       c.updateMatrixWorld();
       c.layers.set(0);
+      const undo = ch.portraitPose(c.position, now, st.seed);
       const hidden: THREE.Object3D[] = [];
       for (const o of this.people) if (o !== p && o.body.ch.root.visible) { o.body.ch.root.visible = false; hidden.push(o.body.ch.root); }
       const pr = r.getPixelRatio(), size = r.getSize(new THREE.Vector2()), dev = Math.round(PORTRAIT_CSS * pr);
@@ -845,9 +867,47 @@ export class HomesteadRun {
       r.render(chars, c);
       const canvas = r.domElement;
       try { face.ctx.drawImage(canvas, 0, canvas.height - dev, dev, dev, 0, 0, face.canvas.width, face.canvas.height); } catch { /* (not drawable) */ }
+      if (shut) this.portraitBlink(ch, face);
       r.setScissorTest(false);
       r.setViewport(0, 0, size.x, size.y);
       for (const h of hidden) h.visible = true;
+      undo();
+    }
+  }
+  /** v0.3.120 a person's portrait clock: when they are next drawn, when they next blink, their own wave offset */
+  private portraitState(p: Person): { next: number; blinkAt: number; blinkOpen: number; seed: number } {
+    let st = this.portraitStates.get(p.name);
+    if (!st) {
+      const seed = this.portraitStates.size + 1;
+      st = { next: this.portraitClock + seed * 0.07, blinkAt: this.portraitClock + 1.5 + seed * 1.3, blinkOpen: 0, seed };
+      this.portraitStates.set(p.name, st);
+    }
+    return st;
+  }
+  /**
+   * v0.3.120 a blink, drawn on the picture: each eye closed over by an eyelid the colour of the skin just under it,
+   * with a lash line (their eyes are painted on their skin, with no lids to move). Each iris is put on the picture by
+   * the portrait camera.
+   */
+  private portraitBlink(ch: HumanCharacter, face: { canvas: HTMLCanvasElement; ctx: CanvasRenderingContext2D }): void {
+    const a = new THREE.Vector3(), b = new THREE.Vector3();
+    if (!ch.irisesWorld(a, b)) return;
+    const W = face.canvas.width, H = face.canvas.height, ctx = face.ctx, cam = this.portraitCam;
+    const px = (v: THREE.Vector3) => { const q = v.clone().project(cam); return { x: (q.x + 1) * 0.5 * W, y: (1 - q.y) * 0.5 * H }; };
+    const pa = px(a), pb = px(b);
+    const gap = Math.hypot(pa.x - pb.x, pa.y - pb.y);
+    if (gap < 2) return;                                                  // (turned away: no eyes to close)
+    const rx = gap * 0.32, ry = gap * 0.2;
+    for (const e of [pa, pb]) {
+      let fill = 'rgb(200,150,120)';
+      try {
+        const d = ctx.getImageData(Math.round(e.x), Math.min(H - 1, Math.round(e.y + ry * 2.2)), 1, 1).data;
+        fill = `rgb(${d[0]},${d[1]},${d[2]})`;
+      } catch { /* (not readable) */ }
+      ctx.fillStyle = fill;
+      ctx.beginPath(); ctx.ellipse(e.x, e.y, rx, ry, 0, 0, Math.PI * 2); ctx.fill();
+      ctx.strokeStyle = 'rgba(40,25,20,0.75)'; ctx.lineWidth = Math.max(0.6, gap * 0.05);
+      ctx.beginPath(); ctx.ellipse(e.x, e.y - ry * 0.1, rx * 0.95, ry * 0.55, 0, 0.15 * Math.PI, 0.85 * Math.PI); ctx.stroke();
     }
   }
 

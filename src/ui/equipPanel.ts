@@ -136,7 +136,7 @@ export class EquipPanel {
 
   private setMode(mode: TargetMode): void {
     const e = this.equip();
-    if (!e || e.gone || e.team !== TEAM.ORANGE || !e.weapon) return;
+    if (!e || e.gone || e.team !== (this.host.match()?.you ?? TEAM.ORANGE) || !e.weapon) return;
     if (e.mode !== mode) { e.mode = mode; e.hold = 0; e.retarget = 0; }
     this.host.status(`${this.name(e)}: targeting ${TARGET_MODES.find(t => t.id === mode)!.name}`);
     this.render(true);
@@ -144,7 +144,7 @@ export class EquipPanel {
 
   private retire(): void {
     const m = this.host.match(), e = this.equip();
-    if (!m || !e || e.gone || e.team !== TEAM.ORANGE) return;
+    if (!m || !e || e.gone || e.team !== m.you) return;
     if (performance.now() > this.confirmUntil) {   // first press asks
       this.confirmUntil = performance.now() + 3000;
       this.render(true);
@@ -161,7 +161,7 @@ export class EquipPanel {
     const m = this.host.match(), el = this.el, cm = m?.commanders[this.comp];
     if (!m || !el || !cm) { this.close(); return; }
     const q = <T extends HTMLElement>(sel: string) => el.querySelector(sel) as T;
-    const w = cm.weapon, s = w.stats, mine = cm.team === TEAM.ORANGE;
+    const w = cm.weapon, s = w.stats, mine = cm.team === m.you;
     el.classList.toggle('enemy', !mine); el.classList.remove('gone'); el.classList.add('competitor');
     el.classList.toggle('team-o', mine); el.classList.toggle('team-l', !mine);
     if (full) {
@@ -184,7 +184,7 @@ export class EquipPanel {
     if (this.comp >= 0) { this.renderCompetitor(full); return; }
     const m = this.host.match(), e = this.equip(), el = this.el;
     if (!m || !e || !el) { this.close(); return; }
-    const s = m.defs[e.kind], mine = e.team === TEAM.ORANGE, live = !e.gone;
+    const s = m.defs[e.kind], mine = e.team === m.you, live = !e.gone;
     const q = <T extends HTMLElement>(sel: string) => el.querySelector(sel) as T;
     el.classList.toggle('enemy', !mine);
     el.classList.toggle('gone', !live);

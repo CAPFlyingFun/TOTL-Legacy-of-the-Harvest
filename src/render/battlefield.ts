@@ -477,7 +477,7 @@ export class Battlefield {
       const sel = e.uid === this.selectedUid;
       const r = Math.max(e.w, e.h) * T / 2 * Math.SQRT2 + 3;   // just outside the footprint's corners
       const { tier, ppu } = tierAt(e.uid, e.x, 0, e.y);
-      if (e.weapon && visual.rings && (visual.oppIndicators || e.team === TEAM.ORANGE || sel)) {
+      if (e.weapon && visual.rings && (visual.oppIndicators || e.team === m.you || sel)) {
         const a = ammoRingProgress(e.weapon);
         R.add({ x: e.x, y: e.y, h: 0, r, progress: a.progress, color: ammoRingColor(a.progress, a.reloading), strokePx: RING_PX[tier], pxPerUnit: ppu });
       }
@@ -486,7 +486,7 @@ export class Battlefield {
     m.commanders.forEach((cm, i) => {
       const en = cm.entity, dp = m.drawPos(en), h = this.lifts.get(en) ?? 0;
       const { tier, ppu } = tierAt(`c${i}`, dp.x, h, dp.y);
-      if (visual.rings && (visual.oppIndicators || cm.team === TEAM.ORANGE || this.selectedComp === i)) {
+      if (visual.rings && (visual.oppIndicators || cm.team === m.you || this.selectedComp === i)) {
         const a = ammoRingProgress(cm.weapon);
         R.add({ x: dp.x, y: dp.y, h, r: CHAR_RING_R, progress: a.progress, color: ammoRingColor(a.progress, a.reloading), strokePx: RING_PX[tier] + 0.4, pxPerUnit: ppu });
       }

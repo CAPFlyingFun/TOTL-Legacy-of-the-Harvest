@@ -23,7 +23,7 @@
 .st-dlg[data-kind='arch']::before, .st-dlg[data-kind='arch']::after { border-color: #ffc24a; }
 
 /* the speaker: portrait (or initial badge) and name, on one row above the words */
-.st-dlg-who { display: flex; align-items: center; gap: 10px; min-height: 30px; margin: 0 70px 6px 0; }
+.st-dlg-who { display: flex; align-items: center; gap: 10px; min-height: 30px; margin: 0 0 6px 0; }
 .st-dlg-face, .st-dlg-badge { flex: none; width: 46px; height: 46px; margin-top: -26px; border-radius: 9px; box-sizing: border-box;
   background: radial-gradient(circle at 50% 35%, #1f5d86, #0a1a2c);
   box-shadow: 0 0 0 1px rgba(95, 240, 255, .7), 0 0 10px rgba(40, 180, 255, .45); }
@@ -47,7 +47,9 @@
 .st-dlg-more.is-on { opacity: 1; animation: st-more 1s ease-in-out infinite; }
 @keyframes st-more { 50% { transform: translateY(3px); opacity: .5; } }
 
-.st-dlg-skip { position: absolute; right: 10px; top: 8px; padding: 5px 10px; border-radius: 7px; pointer-events: auto; touch-action: none;
+/* v0.3.120 (Joshua: "the Skip button slightly overlaps the opening dialogue text"): sits just above the box's top
+   right corner, clear of the words whatever kind of line it is */
+.st-dlg-skip { position: absolute; right: 0; bottom: calc(100% + 6px); padding: 5px 10px; border-radius: 7px; pointer-events: auto; touch-action: none;
   border: 1px solid rgba(95, 240, 255, .5); background: rgba(4, 20, 34, .9); color: #8ce9ff;
   font: italic 800 11px/1 'Exo 2', system-ui, sans-serif; letter-spacing: .05em; }
 

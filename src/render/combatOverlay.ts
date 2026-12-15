@@ -160,7 +160,7 @@ export class CombatOverlay {
     if (!m) return;
     for (const ev of list) {
       if (ev.type === 'energy') {
-        if (!visual.energy || (!visual.opponent && ev.team !== TEAM.ORANGE)) continue;
+        if (!visual.energy || (!visual.opponent && ev.team !== m.you)) continue;
         if (ev.src) {
           const e = m.equipment.get(ev.src);
           if (!e) continue;
@@ -170,7 +170,7 @@ export class CombatOverlay {
           this.bump(`c${ev.by}`, 'energy', ev.amount, c.x, 72, c.y, () => ({ x: c.x, y: c.y }), 8);
         }
       } else if (ev.type === 'impact' && ev.cracked > 0) {
-        if (!visual.tiles || (!visual.opponent && ev.team !== TEAM.ORANGE)) continue;
+        if (!visual.tiles || (!visual.opponent && ev.team !== m.you)) continue;
         const pc = Math.floor(ev.col / 4), pr = Math.floor(ev.row / 4), g = CONFIG.grid;
         this.bump(`t${ev.team}:${pc},${pr}`, 'tile', ev.cracked, g.originX + (pc * 4 + 2) * g.tile, 6, g.originY + (pr * 4 + 2) * g.tile, null, 0);
       }
@@ -269,7 +269,7 @@ export class CombatOverlay {
         const sel = e.uid === selectedUid, damaged = e.hp < e.maxHp;
         if (visual.hpBars === 'selected' && !sel) continue;
         if (visual.hpBars === 'damaged' && !sel && !damaged) continue;
-        if (!visual.oppIndicators && e.team !== TEAM.ORANGE && !sel) continue;
+        if (!visual.oppIndicators && e.team !== m.you && !sel) continue;
         // the whole model's extent on screen (head / barrel at any angle)
         const bd = f.bounds ? f.bounds(e) : { r: e.w * CONFIG.grid.tile / 2, top: this.barHeight(e) };
         let minY = Infinity, maxY = -Infinity, minX = Infinity, maxX = -Infinity, n = 0;
@@ -344,7 +344,7 @@ export class CombatOverlay {
         b.el.style.zIndex = String(z);
         { const d = this.dims(it.tier), k = visual.indicatorSize, f = Math.max(0, Math.min(1, it.e.hp / (it.e.maxHp || 1)));
           const pct = !it.simple && d.font > 0 && visual.hpPct !== 'off' && (it.tier === 2 || visual.hpPct === 'always');
-          b.view = { x: r.x, y: b.sy, w: it.w, h: it.h, opacity: hide ? 0 : 1, z, tier: it.tier, k, pct, heart: !it.simple && d.heart > 0, sel: it.e.uid === selectedUid, enemy: it.e.team !== TEAM.ORANGE, f, pctTxt: `${Math.round(f * 100)}%` }; }
+          b.view = { x: r.x, y: b.sy, w: it.w, h: it.h, opacity: hide ? 0 : 1, z, tier: it.tier, k, pct, heart: !it.simple && d.heart > 0, sel: it.e.uid === selectedUid, enemy: it.e.team !== (m?.you ?? TEAM.ORANGE), f, pctTxt: `${Math.round(f * 100)}%` }; }
         z--;
         b.el.style.transform = `translate(${r.x.toFixed(1)}px, ${b.sy.toFixed(1)}px)`;
         if (!hide) this.barTop.set(it.e.uid, { x: r.x + r.w / 2, y: Math.min(b.sy, below ? it.top : b.sy) });
@@ -375,7 +375,7 @@ export class CombatOverlay {
       if (showHeart) { b.heart.style.width = b.heart.style.height = `${(d.heart * k).toFixed(1)}px`; }
       b.pct.hidden = !showPct;
       if (showPct) b.pct.style.fontSize = `${(d.font * k).toFixed(1)}px`;
-      b.el.classList.toggle('enemy', e.team !== TEAM.ORANGE);
+      b.el.classList.toggle('enemy', e.team !== (this.match?.you ?? TEAM.ORANGE));
       b.el.classList.toggle('sel', sel);
     }
     const f = Math.max(0, Math.min(1, e.hp / (e.maxHp || 1)));

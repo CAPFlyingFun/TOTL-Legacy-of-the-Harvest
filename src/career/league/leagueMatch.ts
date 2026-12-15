@@ -70,16 +70,16 @@ function enter(game: Game, slot: number, career: CareerSave): void {
   // (this career's battle upgrades, vitals, looks and training for the match: set again after the Career list cleared them)
   setCareerScope(slot, career.created);
   const matchId = `league-${slot}-${Date.now().toString(36)}`;
-  // the one played at home controlled first; the arena seats the player's side as Orange (the farm's team is shown)
+  // the one played at home controlled first, on the career's own team (v0.3.120: a Lettuce career plays Lettuce)
   const pick = home?.played === 'john' ? 'sterling-nathan' : 'sterling-aurora';
-  const opts = careerMatchOptions(pick, { id: matchId });
   const team = home?.team ?? 'orange';
+  const opts = careerMatchOptions(pick, { id: matchId }, team);
   let shown = false;
   const hook: CareerMatchHook = {
     slot, matchId,
     finished: (m: Match, r: MatchResult) => {
       // (paid once whatever happens: the ledger's one-time key; the panel and the Story's trigger once too)
-      const payout = payLeaguePrize(slot, career.created, m.id, r);
+      const payout = payLeaguePrize(slot, career.created, m.id, r, { side: team });
       if (shown) return;
       shown = true;
       queueTrigger(slot, career.created, { type: 'competition-finished', what: payout.outcome, amount: payout.amount });

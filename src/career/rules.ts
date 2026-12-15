@@ -9,14 +9,15 @@ export const CAREER_COMPETITION = { mode: '2v2', minutes: 5 } as const;
 
 /** The match settings for a standard career competition: 2v2, 5 minutes; the Sterlings (the one picked controlled
  *  first) against the Grays; one Ground Commander and one Tower Operator a side (your teammate up the tower). */
-export function careerMatchOptions(pick: CharacterId = 'sterling-aurora', extra: Partial<MatchOptions> = {}): MatchOptions {
+export function careerMatchOptions(pick: CharacterId = 'sterling-aurora', extra: Partial<MatchOptions> = {}, side: 'orange' | 'lettuce' = 'orange'): MatchOptions {
   const format = CAREER_COMPETITION.mode;
   return {
     duration: CAREER_COMPETITION.minutes * 60,
     difficulty: 'Normal',
     mode: 'auto',
     format,
-    cast: castFor(format, pick, 'orange'),
+    cast: castFor(format, pick, side),
+    side,
     roles: { 'orange-2': 'tower', 'lettuce-2': 'tower' },
     testLooks: false,
     label: `CAREER / ${format}`,
