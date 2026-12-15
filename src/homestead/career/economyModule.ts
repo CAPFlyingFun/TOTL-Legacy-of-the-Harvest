@@ -15,7 +15,7 @@
    ===================================================================== */
 import '../../career/ui/careerUi.css';
 import { ECONOMY, type CropId } from '../../career/economyConfig';
-import { bedOf, botFor, buyBot, onEconomy, saveEconomy, sell, type BedId } from '../../career/economy';
+import { bedOf, botFor, buyBot, onEconomy, saveEconomy, sell, setAutoCrop, type BedId } from '../../career/economy';
 import { storyTrigger } from '../../career/story/storyTypes';
 import { MoneyHud } from '../../career/ui/moneyHud';
 import { FarmOffice } from '../../career/ui/farmOffice';
@@ -118,7 +118,7 @@ class EconomyModule implements CareerModule {
   /** The crop a bot replants in a bed (the economy has no event for this: saved straight away). */
   private setAutoCrop(ctx: CareerContext, bed: BedId, crop: CropId): void {
     if (!botFor(ctx.economy, bed)) return;
-    bedOf(ctx.economy, bed).autoCrop = crop;
+    setAutoCrop(ctx.economy, bed, crop);   // (the contract's setter: the beds hear it)
     this.rateT = RATE_EVERY;
     this.saveSoon(ctx);
   }

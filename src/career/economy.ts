@@ -224,6 +224,14 @@ export function sell(state: EconomyState, crop: CropId, count: number = state.st
   return dollars;
 }
 
+/** v0.3.119 The crop a bot replants in a bed (the player's pick; the Farm Office and the bed card): told to every part. */
+export function setAutoCrop(state: EconomyState, bedId: BedId, crop: CropId | null): void {
+  const bed = bedOf(state, bedId);
+  if (bed.autoCrop === crop) return;
+  bed.autoCrop = crop;
+  emit({ type: 'bed', bed: bedId });
+}
+
 /** The price of the next bot, or null when all eight are bought. */
 export const nextBotPrice = (state: EconomyState): number | null => botPrice(state.bots.length + 1);
 
