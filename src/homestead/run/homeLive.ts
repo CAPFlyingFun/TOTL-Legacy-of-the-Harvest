@@ -45,11 +45,20 @@ export class HomeLive {
     })().catch((e) => console.warn('[homestead] live body', e)).finally(() => shaped());
   }
 
+  /**
+   * v0.3.123 AWAKE OR ASLEEP (Task 02.05-B, GDM main.ts LIVE_NEAR / setLiveAwake): always awake while she is the one
+   * played; otherwise awake within LIVE_NEAR metres of the one played, asleep past LIVE_NEAR + 0.5. Asleep she is not
+   * stepped at all: her shape and her kicks stay just as they were until someone comes near.
+   */
+  awake = true;
+
   /** Each frame, before she is drawn: the safety net, the live body stepped (or not), whose kicks she wears. */
   step(dt: number): void {
     this.guard.step(dt, true);
     const s = this.session;
     if (!s) { this.ch.kicksFromLive = false; return; }
+    // (asleep: held as she is -- not stepped, and not handed back to run between matches either; her kicks frozen)
+    if (!this.awake) { s.step(dt, false, false); return; }
     s.step(dt, true, !this.guard.off);
     this.ch.kicksFromLive = s.ch === this.ch && s.kicksLive;
   }
@@ -60,7 +69,7 @@ export class HomeLive {
   /** For the readout: the live body's state, its step's ms, frames a second as the safety net sees them. */
   get text(): string {
     const s = this.session;
-    return `live ${s ? s.state : 'opening'}${this.guard.off ? ' (off: FPS)' : ''} · step ${s ? s.stepMs.toFixed(1) : '-'} ms · ${s?.readings ?? 0} readings · guard ${this.guard.fps.toFixed(0)} fps`;
+    return `live ${!this.awake ? 'asleep (far from the one played)' : s ? s.state : 'opening'}${this.guard.off ? ' (off: FPS)' : ''} · step ${s ? s.stepMs.toFixed(1) : '-'} ms · ${s?.readings ?? 0} readings · guard ${this.guard.fps.toFixed(0)} fps`;
   }
 
   /** Given back (leaving the Homestead): her shape stays as it is, the body runs between matches again. */

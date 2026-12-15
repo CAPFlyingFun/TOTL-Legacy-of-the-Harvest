@@ -26,7 +26,7 @@ const supported = (): boolean => typeof caches !== 'undefined' && typeof locatio
 function keyOf(belly: number, pregnant: boolean, build = ''): string {
   let v = 'dev';
   try { v = typeof __CCBS_VERSION__ === 'string' ? __CCBS_VERSION__ : 'dev'; } catch { /* (tests) */ }
-  const rev = characterUrl('', 'mary-live.glb').split('?r=')[1] ?? 'none';
+  const rev = characterUrl('', 'female-hd-live.glb').split('?r=')[1] ?? 'none';
   return `shape-v4/${rev}/${v}/${Math.round(belly)}-${pregnant ? 'p' : 'n'}${build ? `-${encodeURIComponent(build)}` : ''}`;
 }
 const urlOf = (key: string): string => new URL(`__totl-shapes/${key}`, location.href).href;

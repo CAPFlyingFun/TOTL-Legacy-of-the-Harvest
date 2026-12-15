@@ -535,6 +535,7 @@ export class Game {
       this.updateCrosshair(m);
       this.updateDrone();
       this.updateHudMode();
+      this.fitMapTools();
       const cp = m.drawPos(m.commander);   // v0.3.23: follow the smoothly drawn spot (no camera judder)
       this.field.rig.follow(cp.x, cp.y, dt);
       this.placement.update();
@@ -1282,6 +1283,36 @@ export class Game {
     r.styleCam.droneInput.x = on ? clamp1(j.x) : 0;
     r.styleCam.droneInput.y = on ? clamp1(-j.y) : 0;
     r.droneClimb = on ? clamp1(this.droneClimb + key('u') - key('o')) : 0;
+  }
+
+  /* ---------------- v0.3.123 the view tools never over the ammo ---------------- */
+  /**
+   * Joshua (v0.3.122 on his phone): with Top and 2D the whole row (Art, - +, Fit, Follow, 2D, CAM, tools) ran over the
+   * ammo counter. Twice a second: if the row reaches the left-hand buttons on its own height, it is drawn smaller
+   * (from its top-right corner, down to 60 %) so it ends just short of them; the HUD layout's own move and size stay.
+   */
+  private toolsFitAt = 0;
+  private toolsFit = 1;
+  private fitMapTools(): void {
+    const now = performance.now();
+    if (now < this.toolsFitAt) return;
+    this.toolsFitAt = now + 500;
+    const tools = document.querySelector<HTMLElement>('.battle-screen .map-tools');
+    if (!tools) return;
+    const r = tools.getBoundingClientRect();
+    if (!r.width) return;
+    const natW = r.width / this.toolsFit, natH = r.height / this.toolsFit;
+    let limit = -Infinity;
+    for (const id of ['arena-label', 'switch-btn', 'tower-btn']) {
+      const el = document.getElementById(id);
+      if (!el || el.offsetParent === null) continue;
+      const b = el.getBoundingClientRect();
+      if (b.width && b.bottom > r.top && b.top < r.top + natH) limit = Math.max(limit, b.right + 6);
+    }
+    const fit = limit === -Infinity ? 1 : Math.max(0.6, Math.min(1, (r.right - limit) / natW));
+    if (Math.abs(fit - this.toolsFit) < 0.01) return;
+    this.toolsFit = fit;
+    tools.style.transform = fit < 0.999 ? `scale(${fit.toFixed(3)})` : '';
   }
 
   /* ---------------- v0.3.58 the HUD by camera ---------------- */

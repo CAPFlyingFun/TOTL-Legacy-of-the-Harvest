@@ -24,6 +24,10 @@ import { decal as zDecal } from './construct';
 import { loadProfiles, modelOf, firstName, onProfilesSaved, type CharacterId, type CharacterProfile } from '../characters/profiles';
 import { appearanceOfProfile } from '../characters/appearance/appearance';
 import { FpsGuard } from '../characters/live/fpsGuard';
+import { DetailDirector } from '../characters/detail/detailDirector';
+
+/** v0.3.123 GDM main.ts LIVE_NEAR: a live body not yours is awake within this many metres of the one you control */
+const LIVE_NEAR = 12;
 import { clampBelly, loadHumanSettings, saveHumanSettings, LOOK_SLOT, LOOK_SLOTS, type CompetitorLook, type HumanSettings } from '../characters/humanSettings';
 
 /** v0.3.33: a change to the setting — each competitor's look is its own. */
@@ -58,6 +62,10 @@ export class HumanUnits {
    * the competitor it is on, and the renderer it compiles with (set by the battlefield).
    */
   live: import('../characters/live/liveSession').LiveSession | null = null;
+  /** v0.3.123 the live body awake (near the one you control) or asleep (GDM LIVE_NEAR) */
+  liveAwake = true;
+  /** v0.3.123 who is drawn at which detail */
+  readonly detail = new DetailDirector();
   renderer: THREE.WebGLRenderer | null = null;
   /** The competitor who gets the live body: v0.3.103 the player family's woman (Aurora), whoever you control. */
   liveFor(m: Match): Commander | null { return LIVE_IN_MATCHES ? liveCompetitor(m, (cm) => this.lookOf(cm)) : null; }
@@ -392,12 +400,29 @@ export class HumanUnits {
     this.fpsGuard(dt, playing);
     this.followSwitch(m);
     if (this.live) {
+      // v0.3.123 AWAKE OR ASLEEP (Task 02.05-B, GDM main.ts LIVE_NEAR): always awake for the one you control; anyone
+      //  else's live body awake within LIVE_NEAR metres of the one you control, asleep past LIVE_NEAR + 0.5 -- not
+      //  stepped at all, her shape and kicks held as they were
+      const her = this.entries.find((e) => e.ch === this.live!.ch), you = m.player;
+      if (her && you && her.cm !== you) {
+        const metres = Math.hypot(her.cm.entity.x - you.entity.x, her.cm.entity.y - you.entity.y) / UNITS_PER_METRE;
+        this.liveAwake = this.liveAwake ? metres <= LIVE_NEAR + 0.5 : metres <= LIVE_NEAR;
+      } else this.liveAwake = true;
       // v0.3.78 (Joshua): yours runs through the loading screen and countdown too, so she is live by GO
-      this.live.step(dt, playing || this.held, !this.liveOff);
+      this.live.step(dt, (playing || this.held) && this.liveAwake, !this.liveOff);
       if (this.live.state === 'closed' && !this.live.ch) this.live = null;   // (only frozen ones: shaped, let go)
     }
-    // (whose kicks come from the live body this frame: yours while it runs; everyone else has the game's own)
-    for (const e of this.entries) e.ch.kicksFromLive = !!this.live && this.live.ch === e.ch && this.live.kicksLive;
+    // (whose kicks come from the live body this frame: yours while it runs; everyone else has the game's own; asleep, hers
+    //  stay as they were)
+    if (this.liveAwake) for (const e of this.entries) e.ch.kicksFromLive = !!this.live && this.live.ch === e.ch && this.live.kicksLive;
+    // v0.3.123 each one's detail (GDM's rules: detail/detailDirector.ts): the one you control by Smart FPS, everyone else
+    //  by how far from them (the pre-battle screen: full detail, as before)
+    const youLevel = this.detail.frame(dt * 1000);
+    for (const e of this.entries) {
+      const you = m.player;
+      e.ch.detailWant = this.presenting ? 100 : !you || e.cm === you ? youLevel
+        : this.detail.other(e.cm, dt, Math.hypot(e.cm.entity.x - you.entity.x, e.cm.entity.y - you.entity.y) / UNITS_PER_METRE);
+    }
     for (const e of this.entries) {
       const cm = e.cm, w = cm.weapon, p0 = m.drawPos(cm.entity);
       // v0.3.92 in the tower's seat (or sitting down): where she sits is slid back with the seat, for her belly

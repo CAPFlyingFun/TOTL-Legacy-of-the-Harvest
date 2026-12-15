@@ -67,6 +67,7 @@ import { LIVE_CHARACTER } from '../../render/humanUnits';
 import { HomesteadStage } from './stage';
 import { readHomestead, writeHomestead, type FarmTeam, type HomesteadSave } from './homesteadSave';
 import { CareerLink, type FarmJobAsk } from '../career/careerLink';
+import { DetailDirector } from '../../characters/detail/detailDirector';
 
 const U = UNITS_PER_METRE;
 /** The world's glass, water and other see-through things are drawn on this layer, after the characters. */
@@ -109,10 +110,12 @@ const STEP_MOST = (() => { const v = Number(new URLSearchParams(location.search)
 /** One of the two at home: their body, their mind and their thoughts. */
 /** v0.3.120 each card's picture is drawn about this often (seconds), one picture a frame at most (v0.3.122: 12 a second, was 0.3 s) */
 const PORTRAIT_EVERY = 1 / 12;
-/** v0.3.122 the portrait models are drawn as if this far (metres): their light middle model, never the high-detail one */
-const PORTRAIT_LIGHT_METRES = 20;
+/** v0.3.123 the portrait models' detail (percent): light, their sharp set keeping the face, bust and hands at 100 % (detail/bodyDetail.ts) */
+const PORTRAIT_DETAIL = 10;
 /** v0.3.122 a new portrait model's first updates, before its first picture (a second and a half at 30 a second) */
 const PORTRAIT_SETTLE_STEPS = 45;
+/** v0.3.123 GDM main.ts LIVE_NEAR: her live body awake within this many metres of the one played (asleep past it + 0.5) */
+const LIVE_NEAR = 12;
 /** v0.3.120 how long a portrait's blink stays shut (seconds) */
 const PORTRAIT_BLINK = 0.14;
 
@@ -151,9 +154,13 @@ export class HomesteadRun {
   private readonly env = makeEnvironment();
   /** the haze's colour now (the picture is cleared to it) */
   private readonly haze = new THREE.Color(0x9fc6df);
+  /** v0.3.123 the renderer's clear colour before a frame (put back after it) */
+  private readonly clearWas = new THREE.Color();
   private clock = new GameClock(8, NORMAL_SPEED);
   /** v0.3.119 THE CAREER (money, crops, bots, story, League: homestead/career/careerLink.ts), made when a career opens */
   private careerLink: CareerLink | null = null;
+  /** v0.3.123 who is drawn at which detail (GDM's rules: detail/detailDirector.ts) */
+  private readonly detail = new DetailDirector();
   /**
    * v0.3.122 THE FARM'S JOBS (a bed planted or harvested, asked from its card: farmBeds.ts), in the order asked: each
    * given to someone free; one that is stopped (an urgent need, the player taking over) goes back to wait for whoever is
@@ -677,6 +684,7 @@ export class HomesteadRun {
   private swapTo(to: Person): void {
     const from = this.playing, cam = this.cam;
     if (!from || !cam || to === from) return;
+    this.detail.reset();
     from.cam = { yaw: cam.yaw, pitch: cam.pitch };
     from.mind.setMode('autonomous');
     // (v0.3.108 on AUTO both stay on their own: the camera just follows the other one)
@@ -894,7 +902,7 @@ export class HomesteadRun {
    *   another live CCBS instance"). v0.3.120 drew the person into a corner of the game's canvas and copied it out with
    *   drawImage: on an iPhone that snapshots the WHOLE full-screen canvas and makes the page wait for the GPU, about six
    *   times a second -- the stutter in the pictures and the late button taps. Now:
-   *     • each person has a second, light character (their middle model: the same files, textures and appearance, no
+   *     • each person has a second, light character (v0.3.123 its own runtime detail level, PORTRAIT_DETAIL: the same files, textures and appearance, no
    *       live body -- a pregnant Aurora's belly is her model's own shape keys) standing alone in a small portrait scene,
    *       playing its own idle and `portraitPose` (looking into the lens, sway, breathing), never what they are doing;
    *     • it is drawn into a small render target the card's size, read back WITHOUT waiting (readRenderTargetPixelsAsync:
@@ -991,9 +999,9 @@ export class HomesteadRun {
     return made;
   }
 
-  /** v0.3.122 a portrait model's frame: standing on its own spot, facing the same way, on its light model */
+  /** v0.3.122 a portrait model's frame: standing on its own spot, facing the same way, at its light detail (PORTRAIT_DETAIL, the camera right on it: its sharp set) */
   private portraitFrameIn(x: number, dt: number): import('../../characters/humanCharacter').HumanFrame {
-    return { dt, x, y: 0, aim: 0, shot: false, reload: null, pixelsPerMetre: null, cameraMetres: PORTRAIT_LIGHT_METRES, ground: 0, unarmed: true, turnAtOnce: true };
+    return { dt, x, y: 0, aim: 0, shot: false, reload: null, pixelsPerMetre: null, cameraMetres: 1, detail: PORTRAIT_DETAIL, ground: 0, unarmed: true, turnAtOnce: true };
   }
 
   /** v0.3.122 the small target a picture is drawn into (the card's own size; one, reused) */
@@ -1370,6 +1378,14 @@ export class HomesteadRun {
     this.careerLink?.frame(dt);
     if (this.farmJobs.length) this.assignFarmJobs();
     // v0.3.103 her live body stepped before she is drawn (the match's FPS safety net with it)
+    // v0.3.123 awake while she is the one played, or within LIVE_NEAR of the one played (asleep past LIVE_NEAR + 0.5)
+    if (this.live) {
+      const her = this.people.find((p) => p.body.ch === this.live!.ch), played = this.playing;
+      if (her && played && her !== played) {
+        const m = Math.hypot(her.body.motion.x - played.body.motion.x, her.body.motion.z - played.body.motion.z);
+        this.live.awake = this.live.awake ? m <= LIVE_NEAR + 0.5 : m <= LIVE_NEAR;
+      } else this.live.awake = true;
+    }
     this.live?.step(dt);
     // THE CLOCK AND THE SKY (GDM main.ts `stepSky`): the sun by day, the moon by night; Team Lettuce's compass turned
     this.clock.advance(dt);
@@ -1534,6 +1550,10 @@ export class HomesteadRun {
     this.copyUnits(camera);
     const viewH = stage.root.clientHeight;
     for (const p of this.people) p.life.step(dt);
+    // v0.3.123 each one's detail (GDM's rules, detail/detailDirector.ts): the one played by Smart FPS, the other by how
+    //  far from the one played
+    { const played = this.playing, lv = this.detail.frame(dt * 1000);
+      for (const p of this.people) p.body.detail = !played || p === played ? lv : this.detail.other(p, dt, Math.hypot(p.body.motion.x - played.body.motion.x, p.body.motion.z - played.body.motion.z)); }
     for (const p of this.people) p.body.draw(dt, this.camU, viewH);
     const eye = me.body.ch.eyeWorld(this.v1) ? this.v1.divideScalar(U) : null;
     const feet = this.v2.set(body.motion.x, body.ground, body.motion.z);
@@ -1591,6 +1611,8 @@ export class HomesteadRun {
       `${this.stats.fps.toFixed(0)} fps · ${this.stats.frameMs.toFixed(1)} ms · ${this.stats.draws} draws · ${Math.round(this.stats.tris / 1000)}K`,
       `${this.clock.text} · ${this.team} · ${me.name} ${body.motion.x.toFixed(1)}, ${body.motion.z.toFixed(1)}`,
       this.live ? this.live.text : 'live: none (Aurora not pregnant)',
+      // v0.3.123 each one's detail: level, set (sharp near the camera, plain far), triangles
+      this.people.map((p) => { const d = p.body.ch.detailShown; return `${p.name} ${d.detail}% ${d.sharp ? 'sharp' : 'plain'} ${d.triangles !== null ? `${Math.round(d.triangles / 1000)}K` : '…'}`; }).join(' · ') + ` · smart ${this.detail.auto.rate.toFixed(0)} fps ${this.detail.auto.doing}`,
     ] : null);
   }
 
@@ -1651,6 +1673,10 @@ export class HomesteadRun {
     const r = this.game.field.renderer, camera = this.cam!.camera;
     r.info.reset();
     const auto = r.autoClear;
+    // (v0.3.123 the screen's own clear colour kept and put back after: the arena shares this renderer, and its sky
+    //  stayed the Homestead's haze -- Joshua: "why is the background in the arena now gray?")
+    r.getClearColor(this.clearWas);
+    const clearAlpha = r.getClearAlpha();
     r.autoClear = false;
     // v0.3.109 a card's live picture first (drawn into a corner of the canvas, copied out, then the frame over it)
     this.portraitFrame(r);
@@ -1664,6 +1690,7 @@ export class HomesteadRun {
     r.render(this.worldScene!, camera);
     camera.layers.set(0);
     r.autoClear = auto;
+    r.setClearColor(this.clearWas, clearAlpha);
     this.stats.draws = r.info.render.calls;
     this.stats.tris = r.info.render.triangles;
   }

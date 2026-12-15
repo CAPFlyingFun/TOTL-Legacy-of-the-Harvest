@@ -55,6 +55,7 @@ import { buildKeyOf, buildSize, hairWorn, type Appearance } from './appearance/a
 import { buildOf, layBuild, type LaidBuild } from './appearance/characterBuild';
 import { dressMaterials, ownCopy } from './appearance/characterLook';
 import type { WornHair } from './appearance/characterHair';
+import { keyOf, detailOfKey, PLAIN_KEY, SHARP_WITHIN, SHARP_LEAVE } from './detail/bodyDetail';
 
 /** What the game tells a character each frame (room units; TOTL's facing angles: 0 = up the field). */
 export interface HumanFrame {
@@ -74,6 +75,12 @@ export interface HumanFrame {
   /** v0.3.96 how far the camera is from her (metres; an overhead camera's the distance that would draw her this size):
    *  within HD_WITHIN her high-detail model. Unset or null: as `pixelsPerMetre` alone says */
   readonly cameraMetres?: number | null;
+  /**
+   * v0.3.123 THE DETAIL WANTED (percent: 100, 50, 30 ... 1; detail/detailLevels.ts DETAILS), worn as soon as its level
+   * is made (detail/bodyDetail.ts): the sharp set while the camera is within SHARP_WITHIN (`cameraMetres`), the plain
+   * set past SHARP_LEAVE. Unset: `detailWant` (100 until something sets it).
+   */
+  readonly detail?: number | null;
   /** v0.3.75 at a reload table: its centre (room units), the way she faces it, seconds into the routine */
   readonly table?: { x: number; y: number; facing: number; t: number } | null;
   /**
@@ -1359,6 +1366,7 @@ export class HumanCharacter {
     f.after?.(this);
     // ---- 7b) which model is drawn (and the fade between two), and the others' poses
     this.showLevel(lodWant, f.dt);
+    this.wearDetail(f);
     this.shown.near = this.level === 0;
     // v0.3.55: first person, her head and hair left out of the camera's picture only (GDM's way): nothing is moved or
     //   shrunk, so her neck stays whole and any shadow keeps her whole head
@@ -1424,6 +1432,49 @@ export class HumanCharacter {
   private meshesOf(l: 0 | 1 | 2): THREE.Mesh[] { return l === 0 ? this.nearMeshes : l === 1 ? (this.mid ? this.midMeshes : this.nearMeshes) : (this.far ? this.farMeshes : this.nearMeshes); }
   /** v0.3.96 draw model `want`, faded in over HD_FADE from the one drawn now (a dither: each pixel is one model's or the
    *  other's, so she is never see-through and needs no sorting) */
+  // ---- v0.3.123 DETAIL (Task 02.05-B, GDM's: detail/bodyDetail.ts) -------------------------------------------------
+  /** the detail she is asked for when a frame gives none (percent) */
+  detailWant = 100;
+  /** the level key she wears now (bodyDetail.ts keyOf: the percent, + PLAIN_KEY for the plain set) */
+  private detailKey = 100;
+  /** the camera near her: the sharp set (within SHARP_WITHIN, far again past SHARP_LEAVE) */
+  private detailNear = true;
+  /** her body mesh, its own full triangle list, and the list she wears now (null: the full one) */
+  private detailBody: THREE.Mesh | null = null;
+  private detailFull: THREE.BufferAttribute | null = null;
+  private detailIndex: THREE.BufferAttribute | null = null;
+  /** v0.3.123 what she wears: its key, percent, set and triangles (the readout and the tests) */
+  get detailShown(): { key: number; detail: number; sharp: boolean; triangles: number | null } {
+    const d = this.asset.detail, key = this.detailKey;
+    return { key, detail: detailOfKey(key), sharp: key < PLAIN_KEY, triangles: d ? d.triangles(key) : null };
+  }
+  /**
+   * The level she is asked for, worn once it is made (her body's index swapped while she is drawn: the same points,
+   * the same shapes, the same everything else -- only fewer triangles). Every copy of a body shares one geometry, so
+   * hers goes on just before her body is drawn and comes off just after.
+   */
+  private wearDetail(f: HumanFrame): void {
+    const d = this.asset.detail;
+    if (!d) return;
+    if (!this.detailBody) {
+      const body = this.liveSkin?.body ?? this.nearMeshes.find(m => (m as THREE.SkinnedMesh).isSkinnedMesh && ((m.userData.materialName as string | undefined) ?? (m.material as THREE.Material).name) === 'body') ?? null;
+      if (!body || !body.geometry.index) return;
+      this.detailBody = body;
+      this.detailFull = body.geometry.index;
+      body.onBeforeRender = () => { if (this.detailIndex) body.geometry.index = this.detailIndex; };
+      body.onAfterRender = () => { body.geometry.index = this.detailFull; };
+    }
+    const m = f.cameraMetres;
+    if (m !== undefined && m !== null) this.detailNear = this.detailNear ? m < SHARP_LEAVE : m < SHARP_WITHIN;
+    const key = keyOf(f.detail ?? this.detailWant, this.detailNear);
+    if (key === this.detailKey) return;
+    const index = d.request(key);
+    if (!index) return;   // (being made: she keeps what she wears until it is)
+    d.wear(key, this.detailKey);
+    this.detailKey = key;
+    this.detailIndex = detailOfKey(key) >= 100 ? null : index;
+  }
+
   private showLevel(want: 0 | 1 | 2, dt: number): void {
     // (first person: no fade -- her head's own hiding copies of her materials are made from the plain ones)
     if (this.hideHead) { this.endFade(); dt = 0; }

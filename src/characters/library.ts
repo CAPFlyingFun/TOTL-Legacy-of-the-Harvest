@@ -15,9 +15,9 @@
    player, belly / pregnancy shape weights, weapon and pose.
 
    Files (public/assets/characters/, from Galaxy Defenders' TOTL export:
-   exports/totl-legacy/README.md there):
-     mary.glb  mary-far.glb  mary-palette-mask.png
-     john.glb  john-far.glb  john-palette-mask.png
+   exports/totl-legacy/README.md there; v0.3.123 one model a body, named for the body):
+     female-hd.glb  female-hd-live.glb  female-hd.json  female-palette-mask.png  female-skin.png
+     male-hd.glb    male-palette-mask.png  male-skin.png
    ===================================================================== */
 import type { TotlLiveMeta } from './export/totlCharacters';
 import * as THREE from 'three';
@@ -26,8 +26,14 @@ import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.j
 import { HUMAN_PALETTES, type HumanPalette } from './humanMath';
 import { characterUrl } from '../pwa/deviceFiles';
 import { addSkinDepth } from './skinDepth';
+import { BodyDetail } from './detail/bodyDetail';
 
 export type HumanId = 'mary' | 'john';
+/**
+ * v0.3.123 each body's files (Joshua: "name them generic Male/Female, since names can change per model, but the models
+ * don't"): the ids stay the code's own names for the two bodies, the files are named for the body.
+ */
+export const FILE_OF: Readonly<Record<HumanId, 'female' | 'male'>> = { mary: 'female', john: 'male' };
 export const HUMAN_IDS: readonly HumanId[] = ['mary', 'john'];
 
 /** John's soles: a dark shade of the accent (each sRGB channel times this: the export's `soleShade`). */
@@ -72,6 +78,8 @@ export interface HumanAsset {
   readonly restPosition: ReadonlyMap<string, THREE.Vector3>;
   /** the file sizes loaded (bytes), for the readout */
   readonly bytes: number;
+  /** v0.3.123 its body's detail levels, made at runtime from this one model (detail/bodyDetail.ts), shared by every copy */
+  readonly detail: BodyDetail | null;
   /** the palette's materials (one set per palette, shared by every copy wearing it) */
   materials(palette: HumanPalette | string): Map<string, THREE.Material>;
   /**
@@ -117,34 +125,24 @@ export class HumanLibrary {
       bytes += buf.byteLength;
       return buf;
     };
-    // v0.3.96 THE HIGH-DETAIL MODEL (Joshua, 2026-12-12: "is it using the higher quality version from GDM?... keep it
-    // exactly as GDM"): `<id>-hd.glb` is GDM's own near set -- her face, hands, arms, bust and belly at 100 %, her
-    // shoulders at 60 %, the rest at 30 % -- made by GDM's TOTL export. When it is there it is the model every system
-    // works on (near) and the light `<id>.glb` is the middle one (mid), shown past 10 m (humanCharacter.ts HD_WITHIN).
-    const [hdBuf, hdMetaBuf, farBuf, maskBuf, skinBuf] = await Promise.all([
+    // v0.3.123 ONE MODEL A BODY (Joshua, 2026-12-15, Task 02.05-B: "only the max model, with its detail lowered in the
+    // game, the way GDM does it"): `female-hd.glb` / `male-hd.glb` (the female one's live version `female-hd-live.glb`
+    // with `female-hd.json`'s live numbers), GDM's own near set from its TOTL export. No middle or far model: lighter
+    // levels are worked out from this one at runtime (characters/detail/, GDM's detailLevels.ts and detailWorker.ts).
+    const file = FILE_OF[id];
+    const [hdBuf, hdMetaBuf, maskBuf, skinBuf] = await Promise.all([
       // (v0.3.57: each address carries the file's fingerprint: kept on the device until it changes, pwa/deviceFiles.ts)
-      counted(characterUrl(dir, `${id}-hd${live ? '-live' : ''}.glb`)).catch(() => null),
-      live ? counted(characterUrl(dir, `${id}-hd.json`)).catch(() => null) : Promise.resolve(null),
-      counted(characterUrl(dir, `${id}-far.glb`)).catch(() => null),
-      counted(characterUrl(dir, `${id}-palette-mask.png`)),
+      counted(characterUrl(dir, `${file}-hd${live ? '-live' : ''}.glb`)),
+      live ? counted(characterUrl(dir, `${file}-hd.json`)) : Promise.resolve(null),
+      counted(characterUrl(dir, `${file}-palette-mask.png`)),
       // (v0.3.112 her skin depth, GDM's: skinDepth.ts; none for an older export)
-      counted(characterUrl(dir, `${id}-skin.png`)).catch(() => null),
+      counted(characterUrl(dir, `${file}-skin.png`)).catch(() => null),
     ]);
-    const hd = !!hdBuf && (!live || !!hdMetaBuf);
-    // (the middle model: with a high-detail one, the light one, never the live one -- its belly from its keys, as the far
-    //  one's; without, this is the near model as before, the live one for the live version)
-    const [plainBuf, plainMetaBuf] = await Promise.all([
-      counted(characterUrl(dir, `${id}${live && !hd ? '-live' : ''}.glb`)),
-      live && !hd ? counted(characterUrl(dir, `${id}.json`)) : Promise.resolve(null),
-    ]);
-    const metaBuf = hd ? hdMetaBuf : plainMetaBuf;
-    const liveMeta = metaBuf ? ((JSON.parse(new TextDecoder().decode(metaBuf)) as { live?: TotlLiveMeta }).live ?? null) : null;
-    if (live && !liveMeta) throw new Error(`${id}${hd ? '-hd' : ''}.json has no "live" numbers`);
-    const near = await loader.parseAsync(hd ? hdBuf! : plainBuf, dir);
-    const plain = hd ? await loader.parseAsync(plainBuf, dir) : null;
-    const far = farBuf ? await loader.parseAsync(farBuf, dir) : null;
-    for (const scene of [near.scene, plain?.scene, far?.scene]) if (scene) { rootIntoHips(scene); carryBellyWithHips(scene); }
-    if (hd) { blurHipWeights(near.scene); addHipHalves(near.scene); }
+    const liveMeta = hdMetaBuf ? ((JSON.parse(new TextDecoder().decode(hdMetaBuf)) as { live?: TotlLiveMeta }).live ?? null) : null;
+    if (live && !liveMeta) throw new Error(`${file}-hd.json has no "live" numbers`);
+    const near = await loader.parseAsync(hdBuf, dir);
+    rootIntoHips(near.scene); carryBellyWithHips(near.scene);
+    blurHipWeights(near.scene); addHipHalves(near.scene);
     const mask = await pictureOf(maskBuf);
     // v0.3.112 HER SKIN'S DEPTH (GDM's hybrid: skinDepth.ts), on her body in every palette; the pore tile shared by all
     const skin = skinBuf ? await pictureOf(skinBuf, THREE.RGFormat) : null;
@@ -204,7 +202,7 @@ export class HumanLibrary {
       return set;
     };
 
-    const bootParts = { near: bootPieces(near.scene), mid: plain ? bootPieces(plain.scene) : null, far: far ? bootPieces(far.scene) : null };
+    const bootParts = { near: bootPieces(near.scene), mid: null, far: null };
     const bootMaterial = new THREE.MeshStandardMaterial({ vertexColors: true, metalness: 0.25, roughness: 0.42, name: 'boots' });
     const bootCache = new Map<string, THREE.BufferGeometry>();
     const boots = (model: 'near' | 'mid' | 'far', palette: HumanPalette | string) => {
@@ -217,7 +215,15 @@ export class HumanLibrary {
       return { geometry: g, material: bootMaterial };
     };
 
-    return { id, live: liveMeta, near: near.scene, mid: plain ? plain.scene : null, far: far ? far.scene : null, clips, clipBellies, bellies, pregnantBellies: [...pregKeys].sort((a, b) => a - b), ownAccent, hands, restLocal, restPosition, bytes, materials, boots };
+    // v0.3.123 its body's detail levels (the body mesh as loaded: its points, texture layout and shapes)
+    let detail: BodyDetail | null = null;
+    near.scene.traverse((o) => {
+      const m = o as THREE.SkinnedMesh;
+      if (!detail && m.isSkinnedMesh && (m.material as THREE.Material).name === 'body') {
+        try { detail = new BodyDetail(m, id === 'mary'); } catch (e) { console.warn('[detail] none for this body', e); }
+      }
+    });
+    return { id, live: liveMeta, detail, near: near.scene, mid: null, far: null, clips, clipBellies, bellies, pregnantBellies: [...pregKeys].sort((a, b) => a - b), ownAccent, hands, restLocal, restPosition, bytes, materials, boots };
   }
 }
 

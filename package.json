@@ -1,7 +1,7 @@
 {
   "name": "team-orange-vs-team-lettuce",
   "private": true,
-  "version": "0.3.122",
+  "version": "0.3.123",
   "type": "module",
   "scripts": {
     "dev": "vite",
@@ -11,6 +11,7 @@
     "typecheck": "tsc --noEmit && tsc --noEmit -p tsconfig.node.json"
   },
   "dependencies": {
+    "meshoptimizer": "^1.3.0",
     "three": "^0.185.1"
   },
   "devDependencies": {

@@ -111,6 +111,8 @@ export class HomeBody {
   exercise: { kind: string; phase: number; w: number } | null = null;
   /** squatting down (TOTL's own squat: HumanFrame `squat`) -- the exercise's squats */
   squat = false;
+  /** v0.3.123 the detail she is drawn at (percent; detail/detailDirector.ts, set by the Homestead each frame) */
+  detail = 100;
   /**
    * v0.3.122 HANDS IN THE SOIL (Joshua, 2026-12-15: "can her hands reach towards the beds vs stay on her legs"): working
    * a raised bed, crouched (`squat`), her hands go down to the soil at (x, z), the top `top` metres up, taking turns
@@ -292,6 +294,7 @@ export class HomeBody {
     const f: HumanFrame = {
       dt, x: px, y: pz, aim: totlFacing(aimYaw), shot: false, reload: null,
       pixelsPerMetre: this.firstPerson ? null : ppm,
+      detail: this.detail,
       cameraMetres: this.firstPerson ? 0 : d,
       ground: this.ground * U,
       vitals: this.vitals.reading,
