@@ -36,6 +36,7 @@ import { own, release } from './release';
 import { sound } from '../audio/sound';
 import { hearMatch, distanceLevel } from '../audio/matchSounds';
 import { routineStep } from '../sim/reloadTables';
+import { ArenaWorld } from './arenaWorld';
 
 const SCRATCH = new THREE.Vector3();
 const MUZZLE = new THREE.Vector3();
@@ -149,6 +150,24 @@ export class Battlefield {
     return aurora.pregnant ? { belly: aurora.belly } : h.on && hs.HAS_BELLY[me.character] && me.pregnant ? { belly: me.belly } : null;
   }
 
+  /** v0.3.123 the arena's sky and stadium, and the lights it sets */
+  readonly world = new ArenaWorld();
+  private skyLight!: THREE.HemisphereLight;
+  private sunLight!: THREE.DirectionalLight;
+  private flood!: THREE.AmbientLight;
+  /** v0.3.123 each frame: the sky, sun, moon and floodlights at the match's hour (x1); the sky only with the 3D camera */
+  private stepWorld(dt: number): void {
+    const m = this.match;
+    if (!m) return;
+    this.world.update(m.clock.hour, dt);
+    const L = this.world.light, room = CONFIG.room;
+    this.skyLight.color.copy(L.hemiSky); this.skyLight.groundColor.copy(L.hemiGround); this.skyLight.intensity = L.hemiIntensity;
+    this.sunLight.color.copy(L.sunColour); this.sunLight.intensity = L.sunIntensity;
+    this.sunLight.position.set(room.width / 2 + L.sunDir.x * 1500, L.sunDir.y * 1500, room.height / 2 + L.sunDir.z * 1500);
+    this.flood.intensity = L.flood;
+    this.world.skyMesh.visible = this.rig.camera instanceof THREE.PerspectiveCamera;
+  }
+
   constructor(readonly canvas: HTMLCanvasElement) {
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
     this.humans.renderer = this.renderer;   // v0.3.56: the live body compiles its (never drawn) materials with it
@@ -180,6 +199,12 @@ export class Battlefield {
     sun.position.set(-500, 1200, 400);
     this.scene.add(sun, sun.target);
     sun.target.position.set(room.width / 2, 0, room.height / 2);
+    // v0.3.123 the sky and the stadium (arenaWorld.ts): the sun by day, the moon by night at the match's hour, and the
+    //   floodlights' fill at night; the lights above are set from it each frame
+    this.skyLight = sky; this.sunLight = sun;
+    this.flood = new THREE.AmbientLight(0xe8f0ff, 0);
+    this.flood.layers.enableAll();
+    this.scene.add(this.flood, this.world.group, this.world.skyMesh);
 
     this.room = buildRoom();
     this.scene.add(this.room, this.territory.mesh, this.matchLayer, this.effects.group, this.equipmentView.group, this.tablesView.group, this.rings.mesh);
@@ -598,6 +623,7 @@ export class Battlefield {
     if (!this.match || !this.resize()) return;
     const t0 = performance.now();
     this.clock += dt;
+    this.stepWorld(dt);   // v0.3.123
 
     this.territory.sync();
     this.territory.setDetail(CONFIG.grid.tile * this.rig.scale);

@@ -76,6 +76,9 @@ export interface MatchOptions {
    * competitions"): your commander starts in that team's base, the opponent in the other. Default Orange (Test Battle).
    */
   side?: 'orange' | 'lettuce';
+  /** v0.3.123 the time of day the match starts at (0..24): a career's Homestead time; else the device's own time of day.
+   *  The sky and the arena's sun and moon follow the match's x1 clock from it. */
+  hour?: number;
 }
 
 /** v0.3.87 competitors a team */
@@ -205,8 +208,8 @@ export class Match {
    * v0.3.100 GDM's ONE GAME CLOCK (sim/gameClock.ts, GDM core/gameClock.ts as-is): her body's slow clocks (her gut, her
    * sleepiness) run on it through `gameHoursPerSecond`, set for everyone each step as GDM sets it each frame, starting at
    * 7:00. IN A MATCH AT x1 (the owner, 2026-12-13: "everything runs at normal x1 speed"): a game second a real second, not
-   * GDM's normal 6x -- her bladder rises a few percent over a battle, her food and water drain slowly. TOTL has no sky or
-   * day/night: only the vitals read it. The Developer menu's Sleep 8 hours moves it on (GDM `clock.skip`).
+   * GDM's normal 6x -- her bladder rises a few percent over a battle, her food and water drain slowly. v0.3.123: the arena's sky and
+   * its sun and moon follow it too (render/arenaWorld.ts), from MatchOptions.hour. The Developer menu's Sleep 8 hours moves it on (GDM `clock.skip`).
    */
   clock = new GameClock(7, MATCH_CLOCK_SPEED);
   /**
@@ -322,6 +325,7 @@ export class Match {
     this.difficulty = opts.difficulty || 'Normal';
     this.label = opts.label || 'QUICK / 1v1';
     this.timeLeft = this.duration;
+    { const now = new Date(); this.clock = new GameClock(opts.hour ?? now.getHours() + now.getMinutes() / 60 + now.getSeconds() / 3600, MATCH_CLOCK_SPEED); }
     this.rngState = { a: (opts.seed ?? ((Date.now() ^ (Math.random() * 0x7fffffff)) >>> 0)) >>> 0 };
     this.rand = () => rngNext(this.rngState);
     const defs: Record<string, WeaponStats> = {};

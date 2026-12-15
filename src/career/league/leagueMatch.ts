@@ -73,7 +73,9 @@ function enter(game: Game, slot: number, career: CareerSave): void {
   // the one played at home controlled first, on the career's own team (v0.3.120: a Lettuce career plays Lettuce)
   const pick = home?.played === 'john' ? 'sterling-nathan' : 'sterling-aurora';
   const team = home?.team ?? 'orange';
-  const opts = careerMatchOptions(pick, { id: matchId }, team);
+  // (v0.3.123 the match starts at the Homestead's time of day: the arena's sky goes on from there at x1)
+  const hour = home?.clock ? home.clock.secondOfDay / 3600 : undefined;
+  const opts = careerMatchOptions(pick, { id: matchId, hour }, team);
   let shown = false;
   const hook: CareerMatchHook = {
     slot, matchId,

@@ -1269,17 +1269,37 @@ export class Game {
       for (const ev of ['pointerup', 'pointercancel', 'lostpointercapture']) b.addEventListener(ev, () => { if (this.droneClimb === v) this.droneClimb = 0; });
     };
     hold('dp-up', 1); hold('dp-down', -1);
+    // v0.3.123 (Joshua: "don't use the player's controller for the drone"): the drone's own plain stick, no paces
+    const pad = document.getElementById('drone-stick'), knob = document.getElementById('drone-knob');
+    if (!pad || !knob) return;
+    let id = -1;
+    const move = (e: PointerEvent) => {
+      const r = pad.getBoundingClientRect(), rad = r.width / 2;
+      let x = (e.clientX - (r.left + rad)) / rad, y = (e.clientY - (r.top + rad)) / rad;
+      const l = Math.hypot(x, y);
+      if (l > 1) { x /= l; y /= l; }
+      this.droneStick.x = x; this.droneStick.y = y;
+      knob.style.translate = `${(x * rad * 0.62).toFixed(1)}px ${(y * rad * 0.62).toFixed(1)}px`;
+    };
+    const up = () => { id = -1; this.droneStick.x = this.droneStick.y = 0; knob.style.translate = ''; };
+    pad.addEventListener('pointerdown', e => { e.preventDefault(); e.stopPropagation(); id = e.pointerId; pad.setPointerCapture(id); move(e); });
+    pad.addEventListener('pointermove', e => { if (e.pointerId === id) { e.preventDefault(); e.stopPropagation(); move(e); } });
+    for (const ev of ['pointerup', 'pointercancel', 'lostpointercapture']) pad.addEventListener(ev, up);
   }
+  /** v0.3.123 the drone's own stick (x right, y down, -1..1) */
+  private readonly droneStick = { x: 0, y: 0 };
   /** Each frame: ▲ ▼ shown with the drone, and the stick / keys flying it. */
   private updateDrone(): void {
     const r = this.field.rig, on = this.droneOn;
     if (on !== this.droneShown) {
       this.droneShown = on;
       document.getElementById('drone-height')?.classList.toggle('hidden', !on);
+      document.getElementById('drone-stick')?.classList.toggle('hidden', !on);
       document.getElementById('arena-wrap')?.classList.toggle('drone-on', on);
       if (!on) this.droneClimb = 0;
     }
-    const j = this.movePush(), key = (c: string) => (this.input.isHeld(c) ? 1 : 0);
+    // (v0.3.123 its own stick and the keys, never the MOVE stick: that stays hers)
+    const k = this.input.keyMove(), j = { x: this.droneStick.x + k.x, y: this.droneStick.y + k.y }, key = (c: string) => (this.input.isHeld(c) ? 1 : 0);
     r.styleCam.droneInput.x = on ? clamp1(j.x) : 0;
     r.styleCam.droneInput.y = on ? clamp1(-j.y) : 0;
     r.droneClimb = on ? clamp1(this.droneClimb + key('u') - key('o')) : 0;

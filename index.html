@@ -1111,8 +1111,14 @@
   .drone-height.hidden { display: none }
   .drone-height button { width: 48px; height: 44px; border-radius: 12px; border: 1px solid #36c8ff99; background: rgba(8, 21, 35, .82); color: #e6f6ff; font-weight: 800; font-size: 16px; touch-action: none }
   .drone-height button:active { background: #0e6f93 }
-  .arena-wrap.drone-on[data-control] #joystick { visibility: visible }
-  .arena-wrap.drone-on[data-control=auto] .vitals-slot { display: none }   /* (v0.3.123 Joshua: no vitals card while the drone flies on Auto) */   /* (v0.3.123: over Auto's hidden stick too, so the drone flies in every mode) */
+  /* v0.3.123 (Joshua): the drone flies on its OWN plain stick (no paces), never her MOVE stick, which hides while it flies */
+  .arena-wrap.drone-on #joystick { visibility: hidden !important; pointer-events: none !important }
+  .drone-stick { position: absolute; left: 14px; bottom: 14px; z-index: 12; width: 132px; height: 132px; border-radius: 50%; border: 2px solid #36c8ffaa;
+    background: radial-gradient(circle, rgba(8, 21, 35, .55) 0 40%, rgba(8, 21, 35, .8) 41%); display: grid; place-items: center; touch-action: none; user-select: none; -webkit-user-select: none }
+  .drone-stick.hidden { display: none }
+  .drone-stick i { width: 54px; height: 54px; border-radius: 50%; background: #0e6f93; border: 2px solid #8fe6ff; box-shadow: 0 0 10px #38d9fa88; pointer-events: none }
+  /* v0.3.123 (Joshua): the vitals card only while you're actually controlling someone (not on Auto, not flying the drone), as on the farm */
+  .arena-wrap[data-control=auto] .vitals-slot, .arena-wrap.drone-on .vitals-slot { display: none }
   .arena-wrap.drone-on #fire, .arena-wrap.drone-on #crosshair { visibility: hidden !important; pointer-events: none !important }   /* (she can't aim while you fly it) */
 
   .cam-menu button.on { border-color: #ffd23a; color: #ffe89a }
@@ -3477,7 +3483,7 @@
    <div class="battle-meta"><span class="pill" id="battle-mission">DEMO / 1v1</span><span class="clock" id="timer">◷ 2:10</span><span class="pill" id="battle-mode">AUTO</span></div>
    <div class="battle-body">
     <div class="arena-wrap" id="arena-wrap"><canvas id="arena" class="arena" aria-label="Interactive mock territory arena"></canvas><canvas id="arena3d" class="arena3d" aria-label="Live 3D battlefield"></canvas><img class="arena-ref" src="assets/ui/arena-concept.webp" alt="Static arena art cropped from the approved design"><span class="arena-label" id="arena-label">MOCK BATTLE · NO AI</span>
-     <div class="map-tools"><button id="art-toggle" title="Toggle reference artwork">Art</button><button id="zoom-out" title="Zoom out" aria-label="Zoom out">－</button><button id="zoom" title="Zoom in" aria-label="Zoom in">＋</button><button id="fit" title="Fit arena">Fit</button><button id="follow-toggle" class="hidden" title="Follow your character again" aria-label="Follow your character">◎ Follow</button><button id="view-toggle" class="hidden" title="Switch top-down / tactical view">3D</button><button id="cam-toggle" class="hidden" title="Camera: tap for the next one, hold for the list">CAM</button><button id="dev-open" title="Developer menu" aria-label="Developer menu">🛠</button></div><div id="cam-menu" class="cam-menu hidden" role="menu" aria-label="Camera"></div><div id="crosshair" class="crosshair hidden" aria-hidden="true"></div><div class="watch-hint" aria-hidden="true">🎬 Tap to show the controls</div><div id="drone-height" class="drone-height hidden" aria-label="Drone height"><button type="button" id="dp-up" aria-label="Drone up">▲</button><button type="button" id="dp-down" aria-label="Drone down">▼</button></div>
+     <div class="map-tools"><button id="art-toggle" title="Toggle reference artwork">Art</button><button id="zoom-out" title="Zoom out" aria-label="Zoom out">－</button><button id="zoom" title="Zoom in" aria-label="Zoom in">＋</button><button id="fit" title="Fit arena">Fit</button><button id="follow-toggle" class="hidden" title="Follow your character again" aria-label="Follow your character">◎ Follow</button><button id="view-toggle" class="hidden" title="Switch top-down / tactical view">3D</button><button id="cam-toggle" class="hidden" title="Camera: tap for the next one, hold for the list">CAM</button><button id="dev-open" title="Developer menu" aria-label="Developer menu">🛠</button></div><div id="cam-menu" class="cam-menu hidden" role="menu" aria-label="Camera"></div><div id="crosshair" class="crosshair hidden" aria-hidden="true"></div><div class="watch-hint" aria-hidden="true">🎬 Tap to show the controls</div><div id="drone-stick" class="drone-stick hidden" aria-label="Fly the drone"><i id="drone-knob"></i></div><div id="drone-height" class="drone-height hidden" aria-label="Drone height"><button type="button" id="dp-up" aria-label="Drone up">▲</button><button type="button" id="dp-down" aria-label="Drone down">▼</button></div>
      <div class="controls" id="controls">
       <div class="joy" id="joystick" role="group" aria-label="Demo movement joystick">
        <div class="stick" id="stick"></div>
