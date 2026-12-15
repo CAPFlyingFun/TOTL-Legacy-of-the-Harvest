@@ -1,32 +1,34 @@
 /* =====================================================================
-   homestead/career/activityLog.css — THE CAREER'S ACTIVITY LOG (v0.3.122; activityLog.ts): upper left under the
-   objective, below the Homestead's notice line (18 % down) whichever is lower; open, the last three entries (a farm job's
-   with its bar while they work); folded, one small 🔔 chip with the latest line, tap to open.
+   homestead/career/activityLog.css — THE CAREER'S TASKS PANEL (v0.3.122; activityLog.ts), in Beyond Extinction's quest
+   tracker's way (styles.css `.be-sh-tracker`): one glass panel upper left, a small title, rows inside it -- a line, a
+   thin bar, a small status line; done ones green. In TOTL's HUD colours (cyan edges, gold for the goal).
    ===================================================================== */
-.al-log { position: absolute; left: max(8px, env(safe-area-inset-left)); top: max(calc(max(8px, env(safe-area-inset-top)) + 158px), calc(18% + 44px));
-  width: min(260px, calc(100% - 96px)); z-index: 4; pointer-events: none; }
+/* (the separate objective chip gives way to the panel, which shows the goal first) */
+.has-tasks .st-obj { display: none !important; }
+.al-log { position: absolute; left: max(8px, env(safe-area-inset-left)); top: calc(max(8px, env(safe-area-inset-top)) + 114px);
+  width: min(226px, calc(100% - 96px)); box-sizing: border-box; z-index: 4; padding: 7px 10px 8px; border-radius: 10px;
+  background: linear-gradient(180deg, rgba(10, 22, 36, .78), rgba(8, 16, 28, .68)); border: 1px solid rgba(105, 210, 231, .35);
+  box-shadow: 0 4px 14px rgba(0, 0, 0, .35); pointer-events: auto; touch-action: none; color: #e8f3ff; font-family: system-ui, sans-serif; }
 .al-log[hidden] { display: none; }
-@media (orientation: landscape) and (max-height: 600px) { .al-log { top: max(calc(max(8px, env(safe-area-inset-top)) + 150px), calc(18% + 44px)); width: 240px; } }
-.al-list { display: none; flex-direction: column; gap: 6px; }
-.al-log.is-open .al-list { display: flex; }
-.al-log.is-open .al-chip { display: none; }
-.al-chip { display: flex; align-items: center; gap: 6px; max-width: 100%; box-sizing: border-box; padding: 5px 10px; border-radius: 999px;
-  border: 1px solid rgba(94, 232, 200, .45); background: rgba(10, 20, 36, .82); color: #c9d6ea; pointer-events: auto; touch-action: none;
-  font: 600 11px/1.2 system-ui, sans-serif; text-align: left; }
-.al-chip-bell { flex: none; font-size: 12px; }
-.al-chip-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.al-row { display: flex; align-items: center; gap: 8px; padding: 6px 9px; border-radius: 11px; box-sizing: border-box;
-  background: rgba(10, 20, 36, 0.88); border: 1.5px solid rgba(94, 232, 200, .55); color: #eaf2ff;
-  box-shadow: 0 4px 12px rgba(0, 0, 0, .4); animation: al-in .25s ease-out; }
-.al-row[data-state="wait"] { border-color: rgba(201, 214, 234, .45); }
-.al-row[data-state="work"] { border-color: #ffc24a; }
-.al-row[data-state="done"] { border-color: #7ee07a; }
-.al-row[data-state="warn"] { border-color: rgba(255, 140, 110, .8); }
-.al-icon { flex: none; font-size: 20px; line-height: 1; }
-.al-row[data-state="done"] .al-icon { color: #7ee07a; font: 900 18px/1 system-ui, sans-serif; }
-.al-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
-.al-text b { font: italic 800 12px/1.15 'Exo 2', system-ui, sans-serif; color: #fff4dc; }
-.al-text span { font: 600 11px/1.2 system-ui, sans-serif; color: #c9d6ea; }
-.al-bar { display: block; height: 4px; margin-top: 3px; border-radius: 3px; background: rgba(255, 255, 255, .15); overflow: hidden; }
-.al-bar > i { display: block; height: 100%; width: 0; background: #ffc24a; transition: width .12s linear; }
-@keyframes al-in { from { opacity: 0; transform: translateX(-10px); } to { opacity: 1; transform: none; } }
+@media (orientation: landscape) and (max-height: 600px) { .al-log { top: calc(max(8px, env(safe-area-inset-top)) + 112px); width: 220px; } }
+.al-head { display: flex; align-items: center; justify-content: space-between; width: 100%; padding: 0; margin: 0 0 6px; border: 0; background: none;
+  color: #69d2e7; font: 800 10px/1 system-ui, sans-serif; letter-spacing: .22em; text-transform: uppercase; pointer-events: auto; }
+.al-log.is-folded .al-head { margin-bottom: 5px; }
+.al-fold { font-size: 10px; letter-spacing: 0; opacity: .8; }
+.al-list { display: flex; flex-direction: column; gap: 7px; }
+.al-row { animation: al-in .25s ease-out; }
+.al-line { display: flex; align-items: baseline; gap: 5px; font: 600 12px/1.25 system-ui, sans-serif; color: #e8f3ff; }
+.al-mark { flex: none; font-size: 12px; }
+.al-text { min-width: 0; }
+.al-row.is-goal .al-line { font: italic 800 12.5px/1.25 'Exo 2', system-ui, sans-serif; color: #fff4dc; }
+.al-row.is-goal .al-mark { color: #ffc24a; font-size: 10px; }
+.al-bar { height: 5px; margin-top: 3px; border-radius: 3px; background: rgba(120, 200, 255, .14); overflow: hidden; }
+.al-bar > i { display: block; height: 100%; width: 0; border-radius: 3px; background: linear-gradient(90deg, #3aa6c9, #69d2e7); transition: width .2s linear; }
+.al-row.is-goal .al-bar > i { background: linear-gradient(90deg, #d98b1e, #ffc24a); }
+.al-row[data-state="work"] .al-bar > i { background: linear-gradient(90deg, #d98b1e, #ffc24a); }
+.al-row[data-state="done"] .al-line { color: #9fe0b2; }
+.al-row[data-state="done"] .al-bar > i { background: linear-gradient(90deg, #3fae63, #7dffb0); }
+.al-row[data-state="warn"] .al-line { color: #ffb8a6; }
+.al-status { margin-top: 2px; font: 600 10px/1.25 system-ui, sans-serif; color: #8fb8d4; letter-spacing: .02em; }
+.al-row[data-state="done"] .al-status { color: #7fc99a; }
+@keyframes al-in { from { opacity: 0; } to { opacity: 1; } }

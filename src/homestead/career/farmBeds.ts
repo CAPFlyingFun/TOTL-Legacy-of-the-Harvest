@@ -403,11 +403,11 @@ const jobs = new Map<BedId, BedJob>();
 function logJobs(log: ActivityLog | undefined, now: number): void {
   if (!log) return;
   for (const [bedId, j] of jobs) {
-    const d = cropDef(j.crop), verb = j.kind === 'plant' ? `plant ${d.name.toLowerCase()}` : `harvest the ${d.name.toLowerCase()}`;
-    const title = j.who ? `${j.who} · ${j.bed}` : j.bed;
-    if (!j.who) log.set(`job:${bedId}`, { icon: d.icon, title, text: `Waiting for someone free to ${verb}`, state: 'wait', bar: null });
-    else if (!j.working) log.set(`job:${bedId}`, { icon: d.icon, title, text: `Heading out to ${verb}`, state: 'go', bar: null });
-    else log.set(`job:${bedId}`, { icon: d.icon, title, text: j.kind === 'plant' ? `Planting ${d.name.toLowerCase()}` : `Harvesting ${d.name.toLowerCase()}`, state: 'work', bar: Math.min(1, (now - j.workFrom) / 1000 / j.seconds) });
+    const d = cropDef(j.crop), what = j.kind === 'plant' ? `Plant ${d.name.toLowerCase()}` : `Harvest ${d.name.toLowerCase()}`;
+    const title = `${j.who ? `${j.who} · ` : ''}${j.bed} · ${what}`;
+    if (!j.who) log.set(`job:${bedId}`, { icon: d.icon, title, text: 'Waiting for someone free', state: 'wait', bar: 0 });
+    else if (!j.working) log.set(`job:${bedId}`, { icon: d.icon, title, text: 'Heading out', state: 'go', bar: 0 });
+    else { const k = Math.min(1, (now - j.workFrom) / 1000 / j.seconds); log.set(`job:${bedId}`, { icon: d.icon, title, text: `${j.kind === 'plant' ? 'Planting' : 'Harvesting'} · ${Math.round(k * 100)}%`, state: 'work', bar: k }); }
   }
 }
 
@@ -559,9 +559,9 @@ class BedCard {
   private doneBy = '';
 
   /** v0.3.122 a finished job's entry in the activity log (its own, moved on to done), or a notice (nobody sent: a test page) */
-  private told(bedId: BedId, place: string, icon: string, text: string): void {
-    if (this.ctx.log && this.ctx.farmJob) this.ctx.log.set(`job:${bedId}`, { icon: '✓', title: `${this.doneBy || 'Done'} · ${place}`, text: `${icon} ${text}`, state: 'done', bar: null });
-    else this.ctx.notice(`${icon} ${text}`, 2.4);
+  private told(bedId: BedId, place: string, icon: string, what: string, text: string): void {
+    if (this.ctx.log && this.ctx.farmJob) this.ctx.log.set(`job:${bedId}`, { icon, title: `${this.doneBy ? `${this.doneBy} · ` : ''}${place} · ${what}`, text: `Complete · ${text}`, state: 'done', bar: 1 });
+    else this.ctx.notice(`${icon} ${what}: ${text}`, 2.4);
   }
 
   private plant(place: BedPlace, crop: CropId): void {
@@ -575,7 +575,7 @@ class BedCard {
     const r = plant(this.ctx.economy, place.id, crop);
     if (r === 'ok') {
       const bed = bedOf(this.ctx.economy, place.id);
-      this.told(place.id, place.name, d.icon, `${d.name} planted · ready in ${growTime((bed.readyAt - bed.plantedAt) / 1000)}`);
+      this.told(place.id, place.name, d.icon, `Plant ${d.name.toLowerCase()}`, `ready in ${growTime((bed.readyAt - bed.plantedAt) / 1000)}`);
       storyTrigger({ type: 'planted', what: crop });
       this.ctx.saveNow();
     } else if (r === 'cash') this.ctx.notice(`Not enough cash for ${d.name} seeds (${money(d.seedCost)})`, 2);
@@ -596,7 +596,7 @@ class BedCard {
     if (!crop || !n) return;
     const d = cropDef(crop);
     this.onHarvested(rect, crop, n);
-    this.told(place.id, place.name, d.icon, `Harvested ${n} ${d.name} · into the stock`);
+    this.told(place.id, place.name, d.icon, `Harvest ${d.name.toLowerCase()}`, `${n} into the stock`);
     storyTrigger({ type: 'harvested', what: crop, amount: n });
     this.ctx.saveNow();
     this.update(Date.now());

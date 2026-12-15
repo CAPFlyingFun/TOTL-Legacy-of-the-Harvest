@@ -38,11 +38,21 @@ class StoryModule implements CareerModule {
   private checkIn = 0;
   private gridWas = false;
 
+  /** v0.3.122 the current objective, pinned first in the career's Tasks panel (activityLog.ts) */
+  private tellGoal(ctx: CareerContext): void {
+    const r = this.runner;
+    if (!r || !ctx.log) return;
+    const cur = r.current();
+    if (!cur) { ctx.log.goal(null); return; }
+    const v = r.view(cur);
+    ctx.log.goal({ title: cur.title, count: v.count, goal: v.goal, hint: cur.hint ?? '', done: false });
+  }
+
   open(ctx: CareerContext): void {
     const career = ctx.career.created;
     const progress = loadStory(ctx.slot, career, CHAPTER1);
     const runner = new StoryRunner(CHAPTER1, progress, {
-      changed: () => { saveStory(ctx.slot, career, runner.state); this.tracker?.update(); },
+      changed: () => { saveStory(ctx.slot, career, runner.state); this.tracker?.update(); this.tellGoal(ctx); },
       completed: (o) => { this.tracker?.flash(); ctx.notice(`✓ ${o.title}`, 2.2); },
     });
     this.runner = runner;
@@ -57,6 +67,7 @@ class StoryModule implements CareerModule {
     runner.start();
     saveStory(ctx.slot, career, runner.state);
     this.tracker.update();
+    this.tellGoal(ctx);
     if (import.meta.env?.DEV) (globalThis as unknown as { totlStory?: unknown }).totlStory = { runner, ui: this.ui, tracker: this.tracker };
   }
 
