@@ -26,6 +26,7 @@
    Saved on this device ('totl-characters-v1').
    ===================================================================== */
 import type { HumanId } from './library';
+import { onCareerScope, scopedKey, SCOPED_NAMES } from '../career/league/careerScope';
 
 export type CharacterId = 'sterling-nathan' | 'sterling-aurora' | 'gray-jerry' | 'gray-sue';
 export type BodyBase = 'male' | 'female';
@@ -65,6 +66,9 @@ export const PROFILE_DEFAULTS: Readonly<Record<CharacterId, CharacterProfile>> =
 };
 
 const KEY = 'totl-characters-v1';
+/** v0.3.119 the looks of the career being played are its own ('totl-career-<slot>-characters': career/league/careerScope.ts);
+ *  the menus and Test Battle keep the global key */
+const keyNow = (): string => scopedKey(KEY, SCOPED_NAMES.looks);
 const clampBelly = (v: unknown): number => Math.max(0, Math.min(200, Math.round(Number(v) || 0)));
 const isId = (v: unknown): v is CharacterId => typeof v === 'string' && (CHARACTER_IDS as readonly string[]).includes(v);
 
@@ -84,7 +88,7 @@ function clean(id: CharacterId, v: unknown): CharacterProfile {
 /** Every profile as saved (defaults for anything missing). */
 export function loadProfiles(): Record<CharacterId, CharacterProfile> {
   let raw: Record<string, unknown> = {};
-  try { const s = localStorage.getItem(KEY); if (s) raw = JSON.parse(s) as Record<string, unknown>; } catch { /* defaults */ }
+  try { const s = localStorage.getItem(keyNow()); if (s) raw = JSON.parse(s) as Record<string, unknown>; } catch { /* defaults */ }
   return Object.fromEntries(CHARACTER_IDS.map(id => [id, clean(id, raw[id])])) as Record<CharacterId, CharacterProfile>;
 }
 
@@ -98,8 +102,14 @@ export function onProfilesSaved(cb: (p: Record<CharacterId, CharacterProfile>) =
   return () => listeners.delete(cb);
 }
 
+// (v0.3.119 a career opened or left: everyone drawing the characters takes that career's looks, as after a save)
+onCareerScope(() => {
+  const p = loadProfiles();
+  for (const cb of [...listeners]) { try { cb(p); } catch (e) { console.error('[profiles]', e); } }
+});
+
 export function saveProfiles(p: Record<CharacterId, CharacterProfile>): void {
-  try { localStorage.setItem(KEY, JSON.stringify(p)); } catch { /* no storage */ }
+  try { localStorage.setItem(keyNow(), JSON.stringify(p)); } catch { /* no storage */ }
   for (const cb of [...listeners]) { try { cb(p); } catch (e) { console.error('[profiles]', e); } }
 }
 
