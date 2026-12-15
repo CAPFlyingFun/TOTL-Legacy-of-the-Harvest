@@ -42,6 +42,21 @@ import { PROFILE_DEFAULTS } from './characters/profiles';
 import type { Commander } from './sim/commander';
 const clamp1 = (v: number): number => Math.max(-1, Math.min(1, v));
 
+/**
+ * v0.3.119 A HARVEST LEAGUE MATCH (the career's competition: career/league/leagueMatch.ts, Trello C1.5). Set while one
+ * is played; its end belongs to the League: its prize is DOLLARS into the career's own economy (never Test Battle's ⬢),
+ * it never touches Test Battle's saved competition, and leaving it from the pause menu goes back home.
+ */
+export interface CareerMatchHook {
+  readonly slot: number;
+  /** the match's own id (MatchOptions.id): the hook answers for that match only */
+  readonly matchId: string;
+  /** the match ended (the shell's results already shown): the League pays its prize and adds its own results */
+  finished(m: Match, r: MatchResult): void;
+  /** left from the pause menu without an end: nothing paid, back home */
+  abandoned(): void;
+}
+
 const VIEW_KEY = 'tovl-view';
 /** v0.3.32: camera follow mode (auto / on / off). */
 /** v0.3.33: the remembered 3D camera turn / tilt / zoom. */
@@ -114,6 +129,8 @@ export class Game {
   private frameDt = 1 / 60;
   readonly hudEditor = new HudEditor({ ensureControls: () => this.ensureAmmoHud(), onClose: s => this.hudClosed(s) });
   private hudPreview = false;
+  /** v0.3.119 the Harvest League match being played (null: Test Battle and everything else, unchanged) */
+  private career: CareerMatchHook | null = null;
 
   constructor() {
     const canvas = document.getElementById('arena3d') as HTMLCanvasElement;
@@ -173,7 +190,7 @@ export class Game {
     let coinsWas = this.progress.state.coins;
     const syncWallet = () => {
       shell().updateProgress(s => { s.coins = this.progress.state.coins; });
-      if (this.progress.state.coins > coinsWas) sound.play('coins');   // v0.3.72: ⬢ earned
+      if (this.progress.state.coins > coinsWas && !this.progress.reloading) sound.play('coins');   // v0.3.72: ⬢ earned (v0.3.119: not a career's own ⬢ shown)
       coinsWas = this.progress.state.coins;
     };
     syncWallet(); this.progress.onChange(syncWallet);
@@ -220,6 +237,22 @@ export class Game {
       roles['lettuce-2'] = 'tower';
     }
     this.whenFilesReady(() => this.start({ duration: s.duration, difficulty: s.difficulty, mode: s.mode, format, cast, testLooks, roles, label: `QUICK / ${format}` }), `Test Battle · ${format}`, this.looksForCast(cast, testLooks), this.namesForCast(cast));
+  }
+
+  /**
+   * v0.3.119 A HARVEST LEAGUE MATCH STARTS (career/league/leagueMatch.ts): the career's options (career/rules.ts
+   * careerMatchOptions: 2v2, five minutes, the Sterlings against the Grays) through the same loading and pre-battle
+   * screens as every match; `hook` answers for its end. No saved-competition check and no bathroom gate: a career's
+   * Homestead looks after their needs, and a career match is never saved for Resume.
+   */
+  startCareerMatch(opts: MatchOptions, hook: CareerMatchHook): void {
+    if (starting()) return;
+    const cast = opts.cast ?? {};
+    this.whenFilesReady(() => { this.career = hook; this.start(opts); }, `Harvest League · ${opts.format ?? '2v2'}`, this.looksForCast(cast, false), this.namesForCast(cast));
+  }
+  /** v0.3.119 the League's hook, if `m` is its match */
+  private careerOf(m: Match | null): CareerMatchHook | null {
+    return m && this.career && this.career.matchId === m.id ? this.career : null;
   }
 
   /** v0.3.89 the looks a new match will have: its characters' own (Profile → My Characters), or the four test looks */
@@ -340,6 +373,7 @@ export class Game {
   saveNow(): void {
     const m = this.match;
     if (!m || this.hudPreview || m.phase !== 'running' || !this.isActive()) return;
+    if (this.careerOf(m)) return;   // (v0.3.119: a Harvest League match is never saved for Resume: it would come back as Test Battle's)
     saveMatch(m);
   }
 
@@ -404,21 +438,25 @@ export class Game {
   private finish(r: MatchResult): void {
     if (this.match) keepMatchVitals(this.match);   // v0.3.100 their vitals kept for their next match (ui/vitalsCarry.ts)
     this.placement.cancel(); this.equipPanel.close();
-    clearSavedMatch();   // v0.3.45: it's over — nothing to resume
+    const career = this.careerOf(this.match);   // v0.3.119 a Harvest League match: its end is the League's (below)
+    if (!career) clearSavedMatch();   // v0.3.45: it's over — nothing to resume (v0.3.119: a career match leaves Test Battle's alone)
     const title = r.winner === 'orange' ? 'Victory' : r.winner === 'lettuce' ? 'Defeat' : 'Draw';
     sound.loop('arena-crowd', false);
     sound.play(r.winner === 'lettuce' ? 'match-lose' : 'match-win');   // v0.3.72 (a draw gets the cheerful one)
     this.progress.inCompetition = false;
     // v0.3.26: competition reward, paid once and only for a completed match
-    const prize = CONFIG.rewards.prize, coins = this.progress.award(this.match!.id, r, prize);
+    const prize = CONFIG.rewards.prize, coins = career ? 0 : this.progress.award(this.match!.id, r, prize);
     const outcome = r.winner === 'orange' ? 'win' : r.winner === 'draw' ? 'draw' : 'loss';
     const note = r.reason !== 'time' && r.reason !== 'overtime' ? 'No reward: the competition ended early'
       : outcome === 'win' ? `Winner: 100% of the ⬢ ${prize.toLocaleString()} prize`
       : `${outcome === 'draw' ? 'Draw' : 'Participation'}: 10% + 10% of your ${r.orange.toFixed(1)}% territory`;
     const m = this.match!;
     shell().showResults({ title, orange: r.orange, lettuce: r.lettuce, reason: r.reason, names: this.namesForCast(Object.fromEntries(m.commanders.map(c => [c.id, c.characterId]))),
-      reward: { coins, outcome, prize, note, wallet: this.progress.state.coins } });
+      reward: career ? undefined : { coins, outcome, prize, note, wallet: this.progress.state.coins } });
     showBattleDetails(this.match!, r);   // v0.3.31: expandable detailed statistics
+    // v0.3.119 the Harvest League pays its dollars (once) and shows them, with the way home
+    //   (the hook is kept: a second end event for this match comes here again, and the League pays it once)
+    if (career) { try { career.finished(m, r); } catch (e) { console.error('[league]', e); } }
     shell().emit('engine-match-end', r);
     // v0.3.104 ITS 3D LET GO as it ends (the results screen draws none of it): its characters (the live body handed back
     //   to run in the background, the library's files kept), its HQs, tables and bars -- after this frame, which still
@@ -553,10 +591,14 @@ export class Game {
   end(reason: 'surrender' | 'dev' = 'surrender'): void { this.match?.end(reason); }
   /** Leave the battle without ending it. v0.3.45: a real match stays saved (resume it later); `keep = false` for the HUD preview. */
   abandon(keep = true): void {
+    // (v0.3.119 a Harvest League match left from the pause menu: not saved, nothing paid, the League takes it home)
+    const career = this.careerOf(this.match);
+    if (career) { keep = false; this.career = null; }
     if (keep) this.saveNow();
     this.placement.cancel(); this.equipPanel.close(); this.match = null; this.field.setMatch(null); this.progress.inCompetition = false;
     for (const b of this.breaths.values()) b.dispose();   // (v0.3.104 its breathing let go with it)
     this.breaths.clear();
+    if (career) { try { career.abandoned(); } catch (e) { console.error('[league]', e); } }
   }
   zoomIn(): void { this.field.rig.zoomCenter(CONFIG.camera.buttonStep); }
   zoomOut(): void { this.field.rig.zoomCenter(1 / CONFIG.camera.buttonStep); }

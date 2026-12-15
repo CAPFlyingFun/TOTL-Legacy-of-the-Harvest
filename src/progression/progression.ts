@@ -18,8 +18,13 @@
 
    Pure TypeScript + a storage adapter, so the rules are unit-tested without
    a browser. Saved in this browser under 'tovl-progress-v1'.
+
+   v0.3.119 EACH CAREER ITS OWN (Trello C1.5): while a career is played (career/league/careerScope.ts) the browser's
+   progress is read and written under 'totl-career-<slot>-progress' instead, and the game's one Progression reloads
+   when the career opens or is left. Test Battle keeps 'tovl-progress-v1' and its ⬢ rules exactly as before.
    ===================================================================== */
 import { CONFIG, WEAPON_DEFAULTS, STARTING_WEAPON } from '../sim/config';
+import { onCareerScope, scopedKey, SCOPED_NAMES } from '../career/league/careerScope';
 
 export type UpgradeId = 'paintAtk' | 'tileHp';
 
@@ -55,9 +60,11 @@ export const READY_UNITS: readonly string[] = ['rapidGunTurret', 'shieldWall', '
 export interface Storage { get(): string | null; set(v: string): void }
 
 const KEY = 'tovl-progress-v1';
+/** (v0.3.119 the global key, or the career's own while one is played) */
+const keyNow = (): string => scopedKey(KEY, SCOPED_NAMES.progress);
 const browserStorage: Storage = {
-  get: () => { try { return globalThis.localStorage?.getItem(KEY) ?? null; } catch { return null; } },
-  set: v => { try { globalThis.localStorage?.setItem(KEY, v); } catch { /* ignore */ } }
+  get: () => { try { return globalThis.localStorage?.getItem(keyNow()) ?? null; } catch { return null; } },
+  set: v => { try { globalThis.localStorage?.setItem(keyNow(), v); } catch { /* ignore */ } }
 };
 
 export function freshProgress(): Progress {
@@ -69,9 +76,20 @@ export class Progression {
   /** Set by the game while a competition is running: no purchases or equipment changes. */
   inCompetition = false;
   private listeners: (() => void)[] = [];
+  /** v0.3.119 true while the listeners hear a RELOAD (another career's upgrades shown), not a change made here */
+  reloading = false;
 
   constructor(private readonly store: Storage = browserStorage) {
     this.state = this.load();
+    // (v0.3.119 the browser's progress follows the career being played; a test's own store never does)
+    if (store === browserStorage) onCareerScope(() => this.reload());
+  }
+
+  /** v0.3.119 Read again from the store (a career opened or left): its listeners told, nothing written. */
+  reload(): void {
+    this.state = this.load();
+    this.reloading = true;
+    try { for (const fn of this.listeners) fn(); } finally { this.reloading = false; }
   }
 
   private load(): Progress {

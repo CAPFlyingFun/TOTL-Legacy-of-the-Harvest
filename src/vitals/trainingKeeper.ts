@@ -19,10 +19,16 @@
 // characters, 2026-11-25) start a character's training once, if nothing is saved for them yet; and on a test page the
 // address (`?fitness=`, `?endurance=`, `?recovery=`, `?strength=`) sets both characters' training for that visit,
 // which is then NOT saved (a test page never overwrites the real training).
+//
+// v0.3.119 EACH CAREER ITS OWN (Trello C1.5): while a career is played, a character's training is kept under
+// 'totl-career-<slot>-training.<name>' (career/league/careerScope.ts); the menus and Test Battle keep 'gdm.training.'.
+// When a career opens or is left, everything kept is written where it came from and let go, so the next attach reads
+// the right one.
 // ============================================================================
 
 import { DISCIPLINES, Training, TrainingCues, type Discipline, type TrainingSave } from './training';
 import type { HeroineVitals } from './heroineVitals';
+import { careerScope, onCareerScope, scopedKey, SCOPED_NAMES } from '../career/league/careerScope';
 
 /** Where a character's training is kept: this and their name in small letters ('gdm.training.mary', 'gdm.training.john'). */
 export const TRAINING_KEY = 'gdm.training.';
@@ -88,6 +94,8 @@ export class TrainingKeeper {
       addEventListener('pagehide', () => this.saveAll());
       document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') this.saveAll(); });
     } catch { /* not in a page */ }
+    // (v0.3.119 a career opened or left: each training written under the key it was read from, then let go)
+    onCareerScope(() => { this.saveAll(); this.kept.clear(); });
   }
 
   /**
@@ -98,12 +106,12 @@ export class TrainingKeeper {
     const who = trainedName(name);
     let kept = this.kept.get(who);
     if (!kept) {
-      const key = TRAINING_KEY + who.toLowerCase();
+      const key = scopedKey(TRAINING_KEY + who.toLowerCase(), SCOPED_NAMES.training + who.toLowerCase());
       const training = new Training(this.readSave(key));
       // (nothing saved for them yet: the old TEST TOOLS sliders' settings, if they were ever moved, start it; it is
       //  written at the first save, so from then on it is theirs and the old settings are not read for them again)
       const firstTime = readStore(key) === null;
-      if (firstTime) {
+      if (firstTime && !careerScope()) {   // (v0.3.119 a career's new training starts from the start, not the device's old sliders)
         for (const d of DISCIPLINES) {
           const old = Number(readStore(OLD_KEYS[d]));
           if (readStore(OLD_KEYS[d]) !== null && Number.isFinite(old)) training.setValue(d, Math.max(0, Math.min(100, old)) / 100);

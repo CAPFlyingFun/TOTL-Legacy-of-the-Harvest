@@ -1,0 +1,110 @@
+/* =====================================================================
+   career/league/league.ts — THE HARVEST LEAGUE'S RULES: THE PRIZE, PAID ONCE, AND THE STORY'S TRIGGERS KEPT FOR HOME
+   (v0.3.119, Chapter 1, Trello C1.5). Pure functions over a Storage-like store (tests pass an in-memory one).
+
+   THE PRIZE (Joshua, 00.04; economyConfig.ts careerPrize): the winner gets prize × (1 + its territory %), the loser
+   (and a draw) 10% of the prize × (1 + its territory %). It is paid in DOLLARS into the slot's own EconomyState, through
+   the one ledger, with the one-time key `match-<matchId>`: a second end event for the same match pays nothing. It is
+   never paid into Test Battle's ⬢ coins. As Test Battle's ⬢ (progression.ts `award`), only a COMPLETED competition
+   pays: one ended early (surrender, the developer's end) or left from the pause menu pays nothing.
+
+   THE STORY'S TRIGGERS: the Story module lives in the Homestead, which is closed while the match is played. So
+   'competition-finished' and 'returned-home' are kept for the slot (`totl-career-<slot>-league-pending`) and raised
+   by the League's Homestead module on the first frame after the Homestead opens again (homestead/career/leagueModule.ts),
+   when every career module, the Story's included, is listening. They belong to the career that queued them: a New
+   Game in the slot drops them.
+   ===================================================================== */
+import { ECONOMY, careerPrize } from '../economyConfig';
+import { credit, loadEconomy, saveEconomy, type EconomyStore } from '../economy';
+import type { StoryTrigger } from '../story/storyTypes';
+import { dollars } from './leagueConfig';
+
+/** What the end of a match tells the League (sim/match.ts MatchResult, the part it needs). */
+export interface LeagueResult {
+  reason: string;
+  winner: 'orange' | 'lettuce' | 'draw';
+  /** the career's side's final territory % (the player's side: Orange in the arena) */
+  orange: number;
+}
+
+export type LeagueOutcome = 'win' | 'loss' | 'draw';
+
+export interface LeaguePayout {
+  outcome: LeagueOutcome;
+  /** the career's side's territory %, 0..100 */
+  territory: number;
+  /** the dollars this match is worth (0: ended early) */
+  amount: number;
+  /** paid now (false: ended early, or already paid by an earlier end event) */
+  paid: boolean;
+  early: boolean;
+  /** the rule, in words, as the results show it */
+  rule: string;
+  /** the slot's balance after it */
+  balance: number;
+}
+
+/** Only a competition whose clock ran out (or its overtime) pays, as Test Battle's ⬢ (progression.ts award). */
+export const completed = (reason: string): boolean => reason === 'time' || reason === 'overtime';
+
+export const outcomeOf = (r: LeagueResult): LeagueOutcome => (r.winner === 'orange' ? 'win' : r.winner === 'draw' ? 'draw' : 'loss');
+
+/** The ledger's one-time key for a match's prize. */
+export const prizeKey = (matchId: string): string => `match-${matchId}`;
+
+/** The prize rule in words ("Winner: $1,000 × (1 + 80.0% territory)"). */
+export function prizeRule(outcome: LeagueOutcome, territory: number, early: boolean, prize: number, loserBase: number): string {
+  if (early) return 'No prize: the competition ended early';
+  const t = `(1 + ${territory.toFixed(1)}% territory)`;
+  if (outcome === 'win') return `Winner: ${dollars(prize)} × ${t}`;
+  return `${outcome === 'draw' ? 'Draw' : 'Runner-up'}: ${Math.round(loserBase * 100)}% of ${dollars(prize)} × ${t}`;
+}
+
+/**
+ * THE END OF A CAREER MATCH: its prize paid ONCE into the slot's economy (nothing for an early end) and saved.
+ * `prize` / `loserBase`: the event's (ECONOMY.competition by default, through careerPrize).
+ */
+export function payLeaguePrize(slot: number, career: string, matchId: string, r: LeagueResult,
+  opts: { prize?: number; loserBase?: number; store?: EconomyStore | null; now?: number } = {}): LeaguePayout {
+  const outcome = outcomeOf(r), territory = Math.max(0, Math.min(100, Number(r.orange) || 0));
+  const early = !completed(r.reason);
+  const prize = opts.prize ?? ECONOMY.competition.prize, loserBase = opts.loserBase ?? ECONOMY.competition.loserBase;
+  const amount = early ? 0 : careerPrize(outcome, territory, prize);
+  const econ = loadEconomy(slot, career, opts.store, opts.now);
+  let paid = false;
+  if (amount > 0) {
+    paid = credit(econ, amount, 'competition', { key: prizeKey(matchId), note: `🏆 Harvest League · ${outcome}`, at: opts.now });
+    if (paid) saveEconomy(slot, econ, opts.store);
+  }
+  return { outcome, territory, amount, paid, early, rule: prizeRule(outcome, territory, early, prize, loserBase), balance: econ.cash };
+}
+
+// ---- THE STORY'S TRIGGERS, KEPT FOR HOME ------------------------------------------------------------------------------
+
+type PendingStore = Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>;
+const deviceStore = (): PendingStore | null => { try { return globalThis.localStorage ?? null; } catch { return null; } };
+export const pendingKey = (slot: number): string => `totl-career-${slot}-league-pending`;
+
+interface Pending { career: string; triggers: StoryTrigger[] }
+
+function readPending(slot: number, store: PendingStore | null): Pending | null {
+  try {
+    const p = JSON.parse(store?.getItem(pendingKey(slot)) || 'null') as Pending | null;
+    return p && typeof p.career === 'string' && Array.isArray(p.triggers) ? p : null;
+  } catch { return null; }
+}
+
+/** Keep a trigger for the career's next Homestead visit. */
+export function queueTrigger(slot: number, career: string, t: StoryTrigger, store: PendingStore | null = deviceStore()): void {
+  const p = readPending(slot, store);
+  const triggers = p && p.career === career ? p.triggers : [];
+  triggers.push(t);
+  try { store?.setItem(pendingKey(slot), JSON.stringify({ career, triggers: triggers.slice(-20) })); } catch { /* (no storage) */ }
+}
+
+/** The career's kept triggers, in order, taken (each raised once); another career's are dropped. */
+export function takeTriggers(slot: number, career: string, store: PendingStore | null = deviceStore()): StoryTrigger[] {
+  const p = readPending(slot, store);
+  try { store?.removeItem(pendingKey(slot)); } catch { /* (no storage) */ }
+  return p && p.career === career ? p.triggers : [];
+}
