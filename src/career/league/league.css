@@ -31,6 +31,9 @@
 .lg-fact.lg-money b { color: #ffd166; }
 .lg-rule { margin: 0 0 10px; font-size: 12px; color: #c9d6ea; }
 .lg-rule b { color: #ffd98a; }
+.lg-balance { display: flex; justify-content: space-between; align-items: baseline; margin: 0 0 10px; padding-top: 8px;
+  border-top: 1px solid rgba(95, 240, 255, .2); font-size: 12px; color: #9aa6b8; }
+.lg-balance b { font: italic 900 16px/1 'Exo 2', system-ui, sans-serif; color: #8ce9ff; }
 .lg-actions { display: flex; gap: 8px; }
 .lg-actions button { flex: 1; min-height: 40px; border-radius: 9px; font: italic 800 13px/1 'Exo 2', system-ui, sans-serif; letter-spacing: .03em;
   border: 1px solid rgba(95, 240, 255, .5); background: #13263a; color: #eaf2ff; }
@@ -40,7 +43,7 @@
 .lg-closed { margin: 0 0 8px; color: #9aa6b8; font-size: 12px; }
 
 /* THE RESULTS SCREEN IN LEAGUE MODE (leagueMatch.ts): Test Battle's ⬢ panel and buttons hidden, the League's shown */
-#results.league-mode .result > .panel, #results.league-mode .result > .stack, #results.league-mode .head [data-go="home"] { display: none; }
+#results.league-mode .result > .panel:not(.result-details), #results.league-mode .result > .stack, #results.league-mode .head [data-go="home"] { display: none; }
 .league-result { margin-top: 12px; padding: 12px 14px; border-radius: 12px; text-align: left; position: relative;
   border: 1px solid rgba(95, 240, 255, .45); background: linear-gradient(160deg, rgba(10, 32, 52, .9), rgba(4, 14, 26, .92) 60%);
   box-shadow: 0 0 14px rgba(40, 180, 255, .25); }

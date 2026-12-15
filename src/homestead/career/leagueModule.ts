@@ -124,6 +124,10 @@ class LeagueModule implements CareerModule {
     rule.innerHTML = `Winner: <b>${dollars(ev.prize)} × (1 + territory %)</b>. Others: <b>${Math.round(ev.loserBase * 100)}%</b> of that. `
       + `At 80–20 the winner takes ${dollars(ev.prize * 1.8)}, the other side ${dollars(ev.prize * ev.loserBase * 1.2)}. A match ended early pays nothing.`;
     card.append(rule);
+    // (the farm's money now: what a prize adds to)
+    const bal = el('div', 'lg-balance');
+    bal.append(el('span', '', `${ctx.career.name} balance`), el('b', '', dollars(ctx.economy.cash)));
+    card.append(bal);
     if (!ev.available) card.append(el('p', 'lg-closed', 'No competition is open right now.'));
     const actions = el('div', 'lg-actions');
     const go = el('button', 'lg-enter', '▶ Enter');

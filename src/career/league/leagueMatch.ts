@@ -134,7 +134,9 @@ function showLeagueResults(slot: number, career: CareerSave, team: 'orange' | 'l
   home.type = 'button';
   home.onclick = () => { home.disabled = true; returnHome(slot, career); };
   panel.append(home);
-  box.append(panel);
+  // (under the score, above the detailed statistics)
+  const details = box.querySelector('#result-details');
+  if (details) details.before(panel); else box.append(panel);
   results.classList.add('league-mode');
   // (the results screen is already up: the shell showed it before the hook ran)
   if (shell().currentScreen() !== 'results') shell().navigate('results');
