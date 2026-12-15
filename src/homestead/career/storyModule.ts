@@ -65,9 +65,9 @@ class StoryModule implements CareerModule {
     if (!runner || !ui) return;
     ui.frame(dt);
     this.tracker?.frame(dt);
-    // (the next dialogue waiting, once none is showing)
+    // (the next dialogue waiting, once none is showing and the pause before it is over)
+    if (!ui.isOpen && this.wait > 0) this.wait -= dt;
     if (!ui.isOpen && runner.waiting) {
-      this.wait -= dt;
       if (this.wait <= 0) {
         const d = runner.nextDialogue();
         if (d) ui.play(d, (choice) => { this.wait = BETWEEN; runner.finishDialogue(d.id, choice); });
