@@ -190,7 +190,7 @@ describe("GDM's needs (v0.3.100)", () => {
   });
 
   it("GDM's game clock runs at x1 in a match and sets everyone's slow clocks; it and the needs come back with a saved match", () => {
-    const m = new Match({ bot: true, seed: 13 });
+    const m = new Match({ bot: true, seed: 13, hour: 7 });   // (v0.3.123: else it starts at the device's time of day)
     still(m);
     step(m, 10);
     expect(m.clock.speed).toBe(MATCH_CLOCK_SPEED);

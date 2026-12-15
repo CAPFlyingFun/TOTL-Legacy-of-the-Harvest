@@ -96,7 +96,8 @@ describe('v0.3.101 the owner\'s layout is the built-in default', () => {
   it('his joystick, FIRE, vitals card and OPEN SUPPLIES, and his card\'s options, in both orientations', () => {
     const d = defaultShare();
     for (const o of ['portrait', 'landscape'] as const) {
-      for (const id of OWNER_IDS) expect(d[o].controls[id], `${o} ${id}`).toEqual(OWNER_V1[o].controls[id]);
+      // (v0.3.123 Joshua: the view tools and CAM back up top; his card under them, shown only while he controls someone)
+      for (const id of OWNER_IDS) expect(d[o].controls[id], `${o} ${id}`).toEqual(o === 'portrait' && id === 'vitals' ? { ...OWNER_V1[o].controls[id], y: 0.07 } : OWNER_V1[o].controls[id]);
       expect(d[o].vitals).toEqual({ style: 'list', shown: 'all', units: 'both', hidden: [] });
     }
   });
@@ -108,9 +109,9 @@ describe('v0.3.101 the owner\'s layout is the built-in default', () => {
       const moved = (o === 'portrait' && ['maptools', 'cam', 'dev'].includes(id)) || (o === 'landscape' && id === 'maptools');
       expect(isNatural(o, id, d[o].controls[id]), `${o} ${id}`).toBe(!moved);
     }
-    // portrait: CAM and dev below his card (its top at 0.0071 of the arena), at the right edge
+    // portrait (v0.3.123): CAM and dev at the top, his card below them, at the right edge
     const p = d.portrait.controls;
-    expect(p.cam.y).toBeGreaterThan(0.2);
+    expect(p.cam.y).toBeLessThan(p.vitals.y);
     expect(p.dev.y).toBeCloseTo(p.cam.y, 4);
     expect(p.dev.x).toBeGreaterThan(0.9);
   });
