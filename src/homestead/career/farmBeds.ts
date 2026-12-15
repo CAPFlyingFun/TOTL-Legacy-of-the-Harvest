@@ -392,12 +392,12 @@ function onTap(b: HTMLElement, fn: () => void): void {
  */
 export interface BedJob { readonly kind: 'plant' | 'harvest'; readonly crop: CropId; who: string | null; working: boolean }
 /** GAME TUNING: how long the work at the bed takes (real seconds), once they are there */
-export const FARM_WORK = Object.freeze({ plantSeconds: 4, harvestSeconds: 5, standOff: 0.55 });
+export const FARM_WORK = Object.freeze({ plantSeconds: 4, harvestSeconds: 5, standOff: 0.42, reachIn: 0.12 });
 const jobs = new Map<BedId, BedJob>();
 
 /** Where someone stands to work a bed (its long side toward the house: the smaller z), and the soil they work at. */
 export function bedWorkSpot(place: BedPlace): { spot: { x: number; z: number }; at: { x: number; z: number } } {
-  return { spot: { x: place.x, z: place.z0 - FARM_WORK.standOff }, at: { x: place.x, z: place.z0 + 0.25 } };
+  return { spot: { x: place.x, z: place.z0 - FARM_WORK.standOff }, at: { x: place.x, z: place.z0 + FARM_WORK.reachIn } };
 }
 
 class BedCard {

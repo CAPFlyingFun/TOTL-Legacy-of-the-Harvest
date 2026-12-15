@@ -44,6 +44,8 @@ const EXERCISE = { routineSeconds: 24, changeSeconds: 0.8 } as const;
 const EATING = new Set(['eatMeal', 'snack', 'eatItem', 'drink']);
 /** A table's top (homesteadScene.ts TABLE_TOP), metres. */
 const TABLE_TOP = 0.76;
+/** v0.3.122 a raised bed's soil, metres over the ground (career/farmBeds.ts SOIL_TOP): her hands go down to it */
+const SOIL_HANDS_TOP = 0.39;
 /** GDM homeLife.ts LOOK_UP_FROM: from this far on the way up (0 at rest, 1 at their lips) they look ahead, not at it. */
 const LOOK_UP_FROM = 0.3;
 const between = (a: readonly [number, number]): number => a[0] + Math.random() * (a[1] - a[0]);
@@ -237,11 +239,30 @@ export class HomesteadLife {
 
   // ---- EXERCISE ----------------------------------------------------------------------------------------------------------
 
+  /** v0.3.122 her hands to the bed's soil while she works it, and back as she stands */
+  private stepSoil(dt: number, farming: boolean): void {
+    const b = this.body, step = this.mind.step, look = farming && step?.kind === 'work' ? step.look : null;
+    if (look) {
+      const what = step?.kind === 'work' ? step.what : '';
+      if (!b.soil) b.soil = { x: look.x, z: look.z, top: b.ground + SOIL_HANDS_TOP, w: 0, t: 0, lift: /harvest/i.test(what) ? 0.16 : 0 };
+      b.soil.x = look.x; b.soil.z = look.z;
+      // (in once she is down: the squat takes about half a second)
+      b.soil.t += dt;
+      if (b.soil.t > 0.4) b.soil.w = Math.min(1, b.soil.w + dt / 0.5);
+    } else if (b.soil) {
+      b.soil.w -= dt / 0.4;
+      b.soil.t += dt;
+      if (b.soil.w <= 0) b.soil = null;
+    }
+  }
+
   private stepExercise(dt: number): void {
     const b = this.body, on = this.mind.activity === 'exercise' && this.mind.step?.kind === 'work';
     this.exW = on ? Math.min(1, this.exW + dt / EXERCISE.changeSeconds) : Math.max(0, this.exW - dt / EXERCISE.changeSeconds);
-    // (v0.3.122 at a raised bed, planting or harvesting: crouched down to the soil -- TOTL's own squat)
+    // (v0.3.122 at a raised bed, planting or harvesting: crouched down to the soil -- TOTL's own squat -- and her hands
+    //  in it: homeBody.ts `soil`)
     const farming = this.mind.activity === 'farm' && this.mind.step?.kind === 'work';
+    this.stepSoil(dt, farming);
     if (this.exW <= 0) { b.exercise = null; b.squat = farming; this.exT = 0; return; }
     if (on) this.exT += dt;
     const late = b.female && b.bellyFront > 0.24;

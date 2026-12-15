@@ -65,6 +65,8 @@ const SEAT_TOPS: Readonly<Record<string, number>> = {
 export const LIE = { seconds: 2.5, holdSit: 4, upAfter: 3, hipsOver: { female: [0.14, 0.185], male: [0.165, 0.205] }, sideSeconds: 3 } as const;
 /** A hand reaching a chair's backrest: how long the reach takes, seconds. */
 const GRIP_SECONDS = 0.5;
+/** v0.3.122 how far she bends forward over a raised bed working its soil (radians) */
+const SOIL_LEAN = 30 * Math.PI / 180;
 
 /** The lie asked for each frame (HomeMindBody `lieSpot`): her hips at (x, z) on a top at y, her feet toward yaw, a side. */
 export interface LieSpot { x: number; y: number; z: number; yaw: number; side?: number; pillow?: boolean; incline?: number }
@@ -109,6 +111,13 @@ export class HomeBody {
   exercise: { kind: string; phase: number; w: number } | null = null;
   /** squatting down (TOTL's own squat: HumanFrame `squat`) -- the exercise's squats */
   squat = false;
+  /**
+   * v0.3.122 HANDS IN THE SOIL (Joshua, 2026-12-15: "can her hands reach towards the beds vs stay on her legs"): working
+   * a raised bed, crouched (`squat`), her hands go down to the soil at (x, z), the top `top` metres up, taking turns
+   * pressing in (planting) or pulling up (harvest, `lift`); `w` eases them there and back (homesteadLife.ts), `t` is the
+   * work's clock. Null: not at a bed.
+   */
+  soil: { x: number; z: number; top: number; w: number; t: number; lift: number } | null = null;
 
   // ---- sitting
   private sitAsk = 0;            // seconds of sitting still asked for (GDM `sitFor`)
@@ -315,6 +324,8 @@ export class HomeBody {
       const g = this.grips[h];
       if (g.w > 0 && g.rail) this.reachArm(body, h === 'left' ? 'L' : 'R', new THREE.Vector3(g.rail.at.x, g.rail.at.y + this.ground, g.rail.at.z).multiplyScalar(U), smooth(g.w));
     }
+    // 3a) v0.3.122 WORKING A BED: each hand down to the soil in front of her, in turn
+    if (this.soil && this.soil.w > 0 && sitW <= 0 && lieW <= 0) this.laySoilHands(body, this.soil);
     // 3b) HOME LIFE: the exercise's pose, a hand on its way to a point, the fingers round what it holds
     if (this.exercise && this.exercise.w > 0 && sitW <= 0 && lieW <= 0) this.layExercise(body, this.exercise);
     for (const side of ['L', 'R'] as const) {
@@ -383,6 +394,40 @@ export class HomeBody {
    * A HAND REACHES A POINT (world units): her upper arm and forearm turned so her wrist comes to it, her elbow out and
    * down (a two-bone reach, as TOTL's own `reachLeg`), blended in by `w`.
    */
+  /**
+   * v0.3.122 her hands at the bed: a little apart across the row in front of her, each dipping in turn (half a beat
+   * apart) -- pressing seeds in, or (harvest) reaching in and pulling up higher -- and creeping along the row a little.
+   */
+  private laySoilHands(body: HumanCharacter, s: NonNullable<HomeBody['soil']>): void {
+    const hips = body.bone('hips');
+    if (!hips) return;
+    const h = hips.getWorldPosition(new THREE.Vector3()).divideScalar(U);
+    // (the way to the soil, flat, and across it)
+    let fx = s.x - h.x, fz = s.z - h.z;
+    const l = Math.hypot(fx, fz) || 1; fx /= l; fz /= l;
+    // (her left, facing (fx, fz) with up +y: (fz, -fx))
+    const ax = fz, az = -fx;
+    const beat = 1.1, w = smooth(Math.min(1, s.w));
+    // (bent forward over the bed from her lower back, so her hands reach the soil past its edge)
+    const spine = body.bone('spine');
+    if (spine?.parent) {
+      spine.parent.updateWorldMatrix(true, false);
+      const lean = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(fz, 0, -fx), SOIL_LEAN * w);
+      const pw = spine.parent.getWorldQuaternion(new THREE.Quaternion()), bw = spine.getWorldQuaternion(new THREE.Quaternion());
+      spine.quaternion.copy(pw.invert().multiply(lean.multiply(bw)));
+      spine.updateMatrixWorld(true);
+    }
+    for (const side of ['L', 'R'] as const) {
+      // (her left hand on her left: across the row the way her left is)
+      const k = side === 'L' ? 1 : -1, ph = (s.t / beat + (side === 'L' ? 0 : 0.5)) % 1;
+      const dip = Math.sin(ph * Math.PI * 2) * 0.5 + 0.5;                  // 1 down at the soil, 0 up
+      const along = Math.sin((s.t / (beat * 4)) * Math.PI * 2) * 0.08;      // (creeping along the row)
+      const up = s.lift > 0 ? (1 - dip) * s.lift : (1 - dip) * 0.07;
+      const x = s.x + ax * (k * 0.14 + along), z = s.z + az * (k * 0.14 + along);
+      this.reachArm(body, side, new THREE.Vector3(x, s.top + 0.02 + up, z).multiplyScalar(U), w);
+    }
+  }
+
   private reachArm(body: HumanCharacter, side: 'L' | 'R', target: THREE.Vector3, w: number): void {
     const upper = body.bone(`upperArm_${side}`), lower = body.bone(`lowerArm_${side}`), hand = body.bone(`hand_${side}`);
     if (!upper || !lower || !hand) return;
