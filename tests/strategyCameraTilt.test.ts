@@ -27,6 +27,18 @@ describe('the Free camera tilts round the spot it looks at', () => {
     const spot = new THREE.Vector3(s.focus.x, 0, s.focus.y);
     expect(c.position.distanceTo(spot)).toBeLessThan(dist + 1);
   });
+  it('zoomed right in, tilting toward level swings it down round the spot instead of backing away (v0.3.117)', () => {
+    const s = new StrategyCamera(FREE_CAMERA);
+    const c = cam();
+    s.steer(1 / 60, c, 900, { ...none, pinch: -10 });   // (as close as it comes)
+    const dist = s.height / Math.sin(s.tilt);
+    expect(dist).toBeCloseTo(FREE_CAMERA.lowest, 3);
+    for (let f = 0; f < 20; f++) {
+      s.steer(1 / 60, c, 900, { ...none, tiltBy: -0.05 });
+      expect(s.height / Math.sin(s.tilt)).toBeCloseTo(dist, 3);
+    }
+    expect(s.tilt).toBeCloseTo(FREE_CAMERA.tiltLeast, 4);
+  });
   it('a pinch still zooms, and a drag still pans', () => {
     const s = new StrategyCamera(FREE_CAMERA);
     const c = cam();

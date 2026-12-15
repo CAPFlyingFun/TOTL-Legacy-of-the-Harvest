@@ -19,7 +19,7 @@ import * as THREE from 'three';
 
 /** GAME TUNING: the strategy view's limits and speeds. */
 export const STRATEGY = {
-  /** the lowest and highest the camera goes over the ground it looks at (metres) */
+  /** the closest the camera comes to the spot it looks at, and the highest it goes over it (metres) */
   lowest: 30,
   highest: 900,
   /** where it opens: 180 m up, looking 55 degrees down */
@@ -118,8 +118,12 @@ export class StrategyCamera {
     const pan = this.cfg.panSpeed * this.height * dt;
     this.focus.x += (input.moveX * rx + input.moveY * fx) * pan;
     this.focus.y += (input.moveX * rz + input.moveY * fz) * pan;
-    // PINCHED: the height, as a share of itself (each pinch the same feel near and far)
-    this.height = THREE.MathUtils.clamp(this.height * Math.exp(input.pinch * this.cfg.zoomStep), this.cfg.lowest, this.cfg.highest);
+    // PINCHED: its distance from the spot it looks at, as a share of itself (each pinch the same feel near and far);
+    // (v0.3.117 `lowest` is the CLOSEST it comes to that spot, not the lowest over it: held at a height, tilting toward
+    //  level when zoomed right in could not go lower and backed it away -- Joshua, "when zoomed in Free and I tilt down,
+    //  the camera keeps shifting backwards")
+    const near = THREE.MathUtils.clamp((this.height / Math.sin(this.tilt)) * Math.exp(input.pinch * this.cfg.zoomStep), this.cfg.lowest, this.cfg.highest / Math.sin(this.tilt));
+    this.height = near * Math.sin(this.tilt);
     // (TILTING ORBITS: the camera keeps its distance from the spot it looks at and swings round it -- its height is
     //  distance x sin(tilt), how far back it stands distance x cos(tilt). Kept at a fixed height, a lower tilt flew it
     //  away along the ground: 9 m up at 45 degrees stood 9 m back, at 10 degrees 51 m back -- "zooming backwards".)
@@ -130,7 +134,9 @@ export class StrategyCamera {
     // v0.3.113 TURNED AND TILTED BY TOUCH (one finger, or two twisted)
     if (input.turn) this.heading += input.turn;
     if (input.tiltBy) this.tilt = THREE.MathUtils.clamp(this.tilt + input.tiltBy, this.cfg.tiltLeast, this.cfg.tiltMost);
-    this.height = THREE.MathUtils.clamp(orbit * Math.sin(this.tilt), this.cfg.lowest, this.cfg.highest);
+    // (v0.3.117 no floor on its height here: near level and zoomed in it swings down round the spot, the ground's
+    //  clearance (`place`) keeping it out of the floor; only its ceiling, and never nearer than `lowest`)
+    this.height = Math.min(this.cfg.highest, Math.max(orbit, this.cfg.lowest) * Math.sin(this.tilt));
     // (kept over the map)
     const far = Math.hypot(this.focus.x, this.focus.y);
     if (far > this.cfg.reach) this.focus.multiplyScalar(this.cfg.reach / far);
