@@ -168,6 +168,19 @@ export class Mind {
   get asleep(): boolean { return this.needsNow.asleep; }
   /** seeing to a need: not to be bothered */
   get busy(): boolean { return this.running?.def.category === 'need'; }
+  /**
+   * v0.3.122 free to be given a job (a farm job: homesteadRun.ts): awake, and doing nothing, a pastime, or a need not
+   * urgent and not yet begun (still on the way to it: it is chosen again afterwards); never the toilet, an emergency,
+   * or a need half done (a meal being eaten, a shower running).
+   */
+  get canTakeJob(): boolean {
+    if (this.needsNow.asleep) return false;
+    const r = this.running;
+    if (!r) return true;
+    if (r.def.category !== 'need') return r.def.id !== 'farm';
+    if (r.choice.emergency || r.def.id === 'toilet' || r.def.id === 'farm') return false;
+    return !r.steps.slice(0, r.index + 1).some((st) => st.kind === 'work');
+  }
   /** talking with `other` now (or on the way to) */
   isTalkingWith(other: ActorId): boolean { return this.running?.def.id === 'talk' && this.running.choice.with === other; }
   /** the step running now, in words */

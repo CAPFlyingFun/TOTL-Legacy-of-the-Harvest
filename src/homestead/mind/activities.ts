@@ -54,6 +54,25 @@ export interface Choice {
   readonly asked?: boolean;
   /** what they will eat or drink (mind/food.ts): a meal's, a snack's or the player's pick */
   readonly item?: FoodItem;
+  /** v0.3.122 a farm job (Career): where to work, for how long, and what happens when it's done or dropped */
+  readonly task?: FarmTask;
+}
+
+/**
+ * v0.3.122 A FARM JOB (Joshua, 2026-12-15: "one of the characters should actually walk over to the planter and perform
+ * the requested task... Complete the planting or harvesting when the character performs the action"): the game's own
+ * work, given to a mind as an asked activity ('farm'). The mind walks there, works `seconds` (real), and calls `finish`
+ * -- or `dropped` if it is stopped first (an emergency, the player taking over).
+ */
+export interface FarmTask {
+  /** "Planting lettuce" (the card's line while they work) */
+  readonly what: string;
+  /** where they stand, and the point they work at (they face it, crouched) */
+  readonly spot: Vec2;
+  readonly at: Vec2;
+  readonly seconds: number;
+  finish(): void;
+  dropped(): void;
 }
 
 /** One step of a plan. */
@@ -969,10 +988,30 @@ const follow: ActivityDef = {
 export const ACTIVITY_SHORT: Readonly<Record<ActivityId, string>> = {
   toilet: 'toilet', waitTurn: 'wait', eatMeal: 'meal', snack: 'snack', drink: 'drink', sleep: 'sleep', nap: 'nap',
   rest: 'rest', washUp: 'wash', watchScreen: 'TV', read: 'read', lookOutside: 'window', wander: 'wander',
-  exercise: 'exercise', tidy: 'tidy', idle: 'idle', talk: 'talk', follow: 'follow', eatItem: 'eat', shower: 'shower', gear: 'belt',
+  exercise: 'exercise', tidy: 'tidy', idle: 'idle', talk: 'talk', follow: 'follow', eatItem: 'eat', shower: 'shower', gear: 'belt', farm: 'farm',
 };
 
-export const ACTIVITIES: readonly ActivityDef[] = [toilet, eatMeal, snack, drink, sleep, nap, rest, washUp, watchScreen, read, lookOutside, wander, exercise, tidy, idle, talk, follow, waitTurn, eatItem, shower, gear];
+/**
+ * v0.3.122 FARM WORK (Career): a raised bed planted or harvested, asked from its card (never chosen by the AI). A need,
+ * so only an emergency stops it half done; walking there is the game's own walking.
+ */
+const farm: ActivityDef = {
+  id: 'farm', label: 'Farm work', category: 'need',
+  evaluate() { return null; },
+  plan(_c, ch) {
+    const job = ch.task;
+    if (!job) return [];
+    const facing = Math.atan2(job.at.x - job.spot.x, job.at.z - job.spot.z);
+    let settled = false;
+    return [
+      { kind: 'go', to: job.spot, facing, what: 'going to the garden' },
+      { kind: 'work', what: job.what.toLowerCase(), realSeconds: job.seconds, restful: 0.35, enjoying: 0.3, look: job.at,
+        end: (_cc, finished) => { if (settled) return; settled = true; if (finished) job.finish(); else job.dropped(); } },
+    ];
+  },
+};
+
+export const ACTIVITIES: readonly ActivityDef[] = [toilet, eatMeal, snack, drink, sleep, nap, rest, washUp, watchScreen, read, lookOutside, wander, exercise, tidy, idle, talk, follow, waitTurn, eatItem, shower, gear, farm];
 export const ACTIVITY_BY_ID: Readonly<Record<ActivityId, ActivityDef>> = Object.fromEntries(ACTIVITIES.map((a) => [a.id, a])) as Record<ActivityId, ActivityDef>;
 
 /** "22:30" for an hour of the day. */

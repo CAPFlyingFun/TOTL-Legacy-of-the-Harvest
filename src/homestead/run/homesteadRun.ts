@@ -55,7 +55,7 @@ import { StrategyCamera, FREE_CAMERA } from '../camera/strategyCamera';
 import { ThoughtBubble } from '../ui/thoughtBubble';
 import { Mind, Society, MARY_PROFILE, JOHN_PROFILE, interactionsNear, nearestInteraction, offersOf, distanceToThing, type Interaction } from '../mind';
 import type { SmartObject } from '../mind/types';
-import { CharacterCards, PORTRAIT_CSS, type MeterKey } from '../ui/characterCards';
+import { CharacterCards, type MeterKey } from '../ui/characterCards';
 import { HomeWorld } from '../world/home/homeWorld';
 import { HomeMindBody } from '../world/home/homeMindBody';
 import { BODY_RADIUS, PEOPLE_APART, PLAYER_APART } from '../world/home/homeBlocks';
@@ -66,7 +66,7 @@ import { HomeLive } from './homeLive';
 import { LIVE_CHARACTER } from '../../render/humanUnits';
 import { HomesteadStage } from './stage';
 import { readHomestead, writeHomestead, type FarmTeam, type HomesteadSave } from './homesteadSave';
-import { CareerLink } from '../career/careerLink';
+import { CareerLink, type FarmJobAsk } from '../career/careerLink';
 
 const U = UNITS_PER_METRE;
 /** The world's glass, water and other see-through things are drawn on this layer, after the characters. */
@@ -107,8 +107,10 @@ const TAP_BODY_HALF = 0.3, TAP_REACH_PX = 28;
 const STEP_MOST = (() => { const v = Number(new URLSearchParams(location.search).get('hs_step')); return v > 0 && v <= 0.5 ? v : 0.1; })();
 
 /** One of the two at home: their body, their mind and their thoughts. */
-/** v0.3.120 each card's picture is drawn about this often (seconds), one picture a frame at most */
-const PORTRAIT_EVERY = 0.3;
+/** v0.3.120 each card's picture is drawn about this often (seconds), one picture a frame at most (v0.3.122: 12 a second, was 0.3 s) */
+const PORTRAIT_EVERY = 1 / 12;
+/** v0.3.122 the portrait models are drawn as if this far (metres): their light middle model, never the high-detail one */
+const PORTRAIT_LIGHT_METRES = 20;
 /** v0.3.120 how long a portrait's blink stays shut (seconds) */
 const PORTRAIT_BLINK = 0.14;
 
@@ -150,6 +152,15 @@ export class HomesteadRun {
   private clock = new GameClock(8, NORMAL_SPEED);
   /** v0.3.119 THE CAREER (money, crops, bots, story, League: homestead/career/careerLink.ts), made when a career opens */
   private careerLink: CareerLink | null = null;
+  /**
+   * v0.3.122 THE FARM'S JOBS (a bed planted or harvested, asked from its card: farmBeds.ts), in the order asked: each
+   * given to someone free; one that is stopped (an urgent need, the player taking over) goes back to wait for whoever is
+   * free next -- the other one, or the same one once done (ChatGPT's note, Joshua 2026-12-15: paused or reassigned,
+   * never lost). Nothing is charged or harvested until it is finished (farmBeds.ts).
+   */
+  private farmJobs: { ask: FarmJobAsk; worker: Person | null; arrived: boolean; since: number }[] = [];
+  /** (someone who just dropped a job, or couldn't get there: not given one again until then, performance.now ms) */
+  private farmRest = new Map<string, number>();
   // the people
   private people: Person[] = [];
   /** v0.3.103 Aurora's live body, borrowed from the one opened at launch (homeLive.ts); null when she isn't pregnant */
@@ -186,7 +197,15 @@ export class HomesteadRun {
   private cards: CharacterCards | null = null;
   private readonly selected = new Set<string>();
   private portraitClock = 0;
-  private readonly portraitStates = new Map<string, { next: number; blinkAt: number; blinkOpen: number; seed: number }>();
+  private readonly portraitStates = new Map<string, { next: number; blinkAt: number; blinkOpen: number; seed: number; drawnAt: number }>();
+  /** v0.3.122 each person's own portrait model, in its own small scene (lights of its own), and the target it is drawn into */
+  private readonly portraitModels = new Map<string, { ch: HumanCharacter; x: number; key: string; ready: boolean }>();
+  private portraitScene: THREE.Scene | null = null;
+  private portraitKey: THREE.DirectionalLight | null = null;
+  private portraitRT: THREE.WebGLRenderTarget | null = null;
+  /** v0.3.122 pictures read back and not yet landed (tests, the Developer readout) */
+  private portraitReads = 0;
+  private HumanCharacterClass: typeof import('../../characters/humanCharacter').HumanCharacter | null = null;
   private cardsIn = 0;
   /** (the first frames: everyone's picture taken behind the loading screen, their heads shown even in first person) */
   private portraitWarm = 0;
@@ -198,7 +217,7 @@ export class HomesteadRun {
   private levelsAt = 0;
   private readonly flips = new Map<string, boolean>();
   private seeThrough: 'auto' | 'roof' | 'cutaway' = 'auto';
-  private stats = { fps: 60, frames: 0, t: 0, draws: 0, tris: 0, frameMs: 0 };
+  private stats = { fps: 60, frames: 0, t: 0, draws: 0, tris: 0, frameMs: 0, portraitMs: 0 };
   private showReadout = false;
   private readonly onHidden = (): void => { if (document.hidden && this.open) this.save(); };
   /** their round shadows' one shape and look (let go on leaving) */
@@ -301,12 +320,19 @@ export class HomesteadRun {
     chars.environment = this.game.field.scene.environment;
     chars.environmentIntensity = 0.35;
     this.charScene = chars;
+    // v0.3.122 the portraits' own little scene: soft light from the front and above, the same reflections
+    { const ps = new THREE.Scene(), key = new THREE.DirectionalLight(0xffffff, 1.6);
+      key.position.set(0.6, 1.2, 2).multiplyScalar(10 * U);
+      ps.add(new THREE.HemisphereLight(0xdbe8ff, 0x2a3446, 1.6), key, key.target);
+      ps.environment = chars.environment; ps.environmentIntensity = 0.35;
+      this.portraitScene = ps; this.portraitKey = key; }
     await breathe();
 
     // THE STERLINGS: TOTL's own models (the arena's library: loaded once, shared)
     stage.setLoading('Nathan and Aurora…');
     const { HumanLibrary } = await import('../../characters/library');
     const { HumanCharacter } = await import('../../characters/humanCharacter');
+    this.HumanCharacterClass = HumanCharacter;
     const lib: HumanLibrary = (this.game.field.humans.library ??= new HumanLibrary(base));
     const profiles = loadProfiles();
     // (v0.3.103 the player family's woman is the live one, as in a match: drawn as the live version when pregnant)
@@ -446,6 +472,7 @@ export class HomesteadRun {
         camera: () => this.cam!.camera,
         notice: (text, seconds) => this.stage?.showNotice(text, seconds),
         saveNow: () => this.save(),
+        farmJob: (ask) => { if (!this.people.length) return false; this.farmJobs.push({ ask, worker: null, arrived: false, since: performance.now() }); this.assignFarmJobs(); return true; },
       });
       this.careerLink = link;
       await link.open();
@@ -464,6 +491,8 @@ export class HomesteadRun {
   /** Lets go of everything made for this visit (the characters' models stay in the arena's library). */
   private disposeAll(): void {
     this.live?.close(); this.live = null;   // (v0.3.103: her live body given back, never left borrowed)
+    for (const m of this.portraitModels.values()) { m.ch.root.removeFromParent(); m.ch.dispose(); }
+    this.portraitModels.clear(); this.portraitRT?.dispose(); this.portraitRT = null; this.portraitScene = null;
     for (const p of this.people) { p.bubble.hide(); p.life.dispose(); p.body.dispose(); }
     this.stage?.ui.querySelectorAll('.gd-thought').forEach((e) => e.remove());
     this.people = []; this.playing = null; this.world = null; this.society = null;
@@ -808,17 +837,64 @@ export class HomesteadRun {
   }
 
   /**
+   * v0.3.122 Each farm job waiting given to someone free (awake, not seeing to a need, not on another job), the nearest
+   * first; and each one's arrival told to its card (they're at the bed, working).
+   */
+  private assignFarmJobs(): void {
+    const now = performance.now();
+    for (const j of this.farmJobs) {
+      if (j.worker) {
+        if (!j.arrived && j.worker.mind.activity === 'farm' && j.worker.mind.step?.kind === 'work') { j.arrived = true; j.ask.arrived(); }
+        continue;
+      }
+      const taken = new Set(this.farmJobs.map((o) => o.worker).filter(Boolean));
+      const free = this.people
+        .filter((p) => !taken.has(p) && p.mind.canTakeJob && (this.farmRest.get(p.name) ?? 0) <= now)
+        .sort((a, b) => Math.hypot(a.body.motion.x - j.ask.spot.x, a.body.motion.z - j.ask.spot.z) - Math.hypot(b.body.motion.x - j.ask.spot.x, b.body.motion.z - j.ask.spot.z));
+      for (const p of free) {
+        if (p === this.playing && p.mind.asked) this.stopAsked();
+        const task = {
+          what: j.ask.what, spot: j.ask.spot, at: j.ask.at, seconds: j.ask.seconds,
+          finish: () => { this.farmJobs = this.farmJobs.filter((o) => o !== j); j.ask.finish(); },
+          dropped: () => {
+            // (stopped on the way or half done: back in the queue for whoever is free next; this one rests from it a while)
+            if (!this.farmJobs.includes(j)) return;
+            j.worker = null; j.arrived = false;
+            this.farmRest.set(p.name, performance.now() + 15000);
+            j.ask.assigned('');
+          },
+        };
+        if (p.mind.doNow({ word: 'FARM', activity: 'farm', task })) {
+          j.worker = p; j.arrived = false;
+          j.ask.assigned(p.name);
+          this.stage?.showNotice(`${p.name}: ${j.ask.what.toLowerCase()}`, 1.4);
+          break;
+        }
+        this.farmRest.set(p.name, now + 5000);   // (can't get there now: tried again shortly)
+      }
+    }
+  }
+
+  /**
    * A card's LIVE PICTURE (Joshua: "real little profile pictures ... that automatically update like the pre-battle
-   * loading game screen"): head and shoulders from in front, the others hidden, drawn into the canvas's bottom-left
-   * corner and copied into their card before the frame is drawn over it. Not while their head is hidden for the
-   * first-person camera (their last picture stays).
-   * v0.3.120 (Joshua, 2026-12-15) they look into the lens and idle on their own -- a slight sway, breathing, a blink
-   * now and then (`portraitPose`, laid on only for the picture and taken off again): at most one picture a frame, each
-   * person about every PORTRAIT_EVERY seconds, a blink drawn closed and opened again PORTRAIT_BLINK later.
+   * loading game screen"): head and shoulders from in front.
+   * v0.3.120 they look into the lens and idle on their own -- a slight sway, breathing, a blink now and then.
+   * v0.3.122 THEIR OWN PORTRAIT MODELS (Joshua, 2026-12-15: "the small profile pictures and UI seem to lag slightly...
+   *   use lightweight independent portrait models that share the character's appearance and assets without needing
+   *   another live CCBS instance"). v0.3.120 drew the person into a corner of the game's canvas and copied it out with
+   *   drawImage: on an iPhone that snapshots the WHOLE full-screen canvas and makes the page wait for the GPU, about six
+   *   times a second -- the stutter in the pictures and the late button taps. Now:
+   *     • each person has a second, light character (their middle model: the same files, textures and appearance, no
+   *       live body -- a pregnant Aurora's belly is her model's own shape keys) standing alone in a small portrait scene,
+   *       playing its own idle and `portraitPose` (looking into the lens, sway, breathing), never what they are doing;
+   *     • it is drawn into a small render target the card's size, read back WITHOUT waiting (readRenderTargetPixelsAsync:
+   *       the pixels land a frame or two later) and put into the card; a blink drawn over it as before;
+   *     • one picture a frame at most, each person about every PORTRAIT_EVERY seconds.
    */
   private portraitFrame(r: THREE.WebGLRenderer): void {
-    const cards = this.cards, chars = this.charScene;
-    if (!cards || !chars || !this.people.length) return;
+    const cards = this.cards;
+    if (!cards || !this.people.length || !this.HumanCharacterClass) return;
+    const t0 = performance.now();
     const dt = 1 / 60;
     this.portraitClock += dt;
     const now = this.portraitClock;
@@ -833,21 +909,27 @@ export class HomesteadRun {
         const due = Math.min(st.next, st.blinkOpen > 0 ? st.blinkOpen : Infinity, st.blinkAt);
         if (due < bestDue) { bestDue = due; best = p; }
       }
-      if (!best || bestDue > now) return;
+      if (!best || bestDue > now) { this.stats.portraitMs = this.stats.portraitMs * 0.95 + (performance.now() - t0) * 0.05; return; }
       list = [best];
     }
     for (const p of list) {
       const st = this.portraitState(p);
+      const since = Math.min(0.5, Math.max(dt, now - st.drawnAt));
+      st.drawnAt = now;
       st.next = now + PORTRAIT_EVERY;
       let shut = false;
       if (st.blinkOpen > 0 && now >= st.blinkOpen) st.blinkOpen = 0;                         // (eyes open again)
       else if (now >= st.blinkAt) { shut = true; st.blinkOpen = now + PORTRAIT_BLINK; st.blinkAt = now + 2.5 + Math.random() * 4; }
-      if (!warm && p.body.firstPerson) continue;
-      const face = cards.face(p.name), ch = p.body.ch;
-      const head = ch.headWorld(new THREE.Vector3());
-      if (!face || !head) continue;
-      // (in front of them, the way their body faces: their head turns to the lens, whatever it was doing)
-      const y = p.body.facing(), fx = Math.sin(y), fz = Math.cos(y);
+      const face = cards.face(p.name);
+      const model = this.portraitModel(p);
+      if (!face || !model || !model.ready) continue;
+      const ch = model.ch;
+      // (their own idle, on the spot, at real speed; then their face to the lens, breathing and swaying)
+      ch.update({ dt: since, x: model.x, y: 0, aim: 0, shot: false, reload: null, pixelsPerMetre: null, cameraMetres: PORTRAIT_LIGHT_METRES, ground: 0, unarmed: true, turnAtOnce: true });
+      const head = ch.headWorld(new THREE.Vector3()), eye = ch.eyeWorld(new THREE.Vector3());
+      if (!head) continue;
+      let fx = 0, fz = 1;
+      if (eye) { const ex = eye.x - head.x, ez = eye.z - head.z, l = Math.hypot(ex, ez); if (l > 0.5) { fx = ex / l; fz = ez / l; } }
       const target = head.clone().add(new THREE.Vector3(0, -0.08 * U, 0));
       const c = this.portraitCam;
       c.near = 0.05 * U; c.far = 6 * U; c.aspect = 1; c.updateProjectionMatrix();
@@ -855,50 +937,103 @@ export class HomesteadRun {
       c.lookAt(target);
       c.updateMatrixWorld();
       c.layers.set(0);
-      const undo = ch.portraitPose(c.position, now, st.seed);
-      const hidden: THREE.Object3D[] = [];
-      for (const o of this.people) if (o !== p && o.body.ch.root.visible) { o.body.ch.root.visible = false; hidden.push(o.body.ch.root); }
-      const pr = r.getPixelRatio(), size = r.getSize(new THREE.Vector2()), dev = Math.round(PORTRAIT_CSS * pr);
-      r.setScissorTest(true);
-      r.setViewport(0, 0, PORTRAIT_CSS, PORTRAIT_CSS);
-      r.setScissor(0, 0, PORTRAIT_CSS, PORTRAIT_CSS);
+      // (the key light from in front of them, up and to one side, wherever they face)
+      const key = this.portraitKey;
+      if (key) { key.position.set(c.position.x + fz * 0.6 * U, c.position.y + 1.2 * U, c.position.z - fx * 0.6 * U); key.target.position.copy(target); key.target.updateMatrixWorld(); }
+      ch.portraitPose(c.position, now, st.seed);
+      // (the irises on the picture now, for a blink drawn when its pixels land)
+      const eyes = shut ? this.irisesOnPicture(ch, face.canvas.width, face.canvas.height) : null;
+      const rt = this.portraitTarget(face.canvas.width, face.canvas.height);
+      const was = r.getRenderTarget();
+      r.setRenderTarget(rt);
       r.setClearColor(0x1d4361, 1);
       r.clear();
-      r.render(chars, c);
-      const canvas = r.domElement;
-      try { face.ctx.drawImage(canvas, 0, canvas.height - dev, dev, dev, 0, 0, face.canvas.width, face.canvas.height); } catch { /* (not drawable) */ }
-      if (shut) this.portraitBlink(ch, face);
-      r.setScissorTest(false);
-      r.setViewport(0, 0, size.x, size.y);
-      for (const h of hidden) h.visible = true;
-      undo();
+      r.render(this.portraitScene!, c);
+      r.setRenderTarget(was);
+      this.readPortrait(r, rt, face, eyes);
     }
+    this.stats.portraitMs = this.stats.portraitMs * 0.95 + (performance.now() - t0) * 0.05;
   }
+
+  /** v0.3.122 a person's portrait model (made, or made again when their look changed), standing apart in the portrait scene. */
+  private portraitModel(p: Person): { ch: HumanCharacter; x: number; ready: boolean } | null {
+    const src = p.body.ch, key = JSON.stringify(src.currentLook) + '|' + src.buildKey;
+    let m = this.portraitModels.get(p.name);
+    if (m && m.key === key) return m;
+    const lib = this.game.field.humans.library, HC = this.HumanCharacterClass;
+    const asset = lib?.get(p.body.actor, false);
+    if (!asset || !HC || !this.shadow) return m ?? null;
+    if (m) { m.ch.root.removeFromParent(); m.ch.dispose(); }
+    // (each one well apart from the others: nobody else in their picture)
+    const x = (this.portraitModels.size + (m ? 0 : 0)) * 40 * U;
+    const ch: HumanCharacter = new HC(asset, { ...src.currentLook }, this.shadow);
+    this.portraitScene!.add(ch.root);
+    const made = { ch, x: m?.x ?? x, key, ready: false };
+    // (drawn once its look is on -- colours, then its hairstyle's file: until then the card keeps its last picture)
+    void ch.dressing.then(() => { made.ready = true; }, () => { made.ready = true; });
+    this.portraitModels.set(p.name, made);
+    return made;
+  }
+
+  /** v0.3.122 the small target a picture is drawn into (the card's own size; one, reused) */
+  private portraitTarget(w: number, h: number): THREE.WebGLRenderTarget {
+    let t = this.portraitRT;
+    if (!t || t.width !== w || t.height !== h) {
+      t?.dispose();
+      t = new THREE.WebGLRenderTarget(w, h, { depthBuffer: true });
+      t.texture.colorSpace = THREE.SRGBColorSpace;
+      this.portraitRT = t;
+    }
+    return t;
+  }
+
+  /**
+   * v0.3.122 its pixels into the card WITHOUT the page waiting for them (WebGL 2: they land a frame or two later); rows
+   * turned the right way up, then the blink over them if one was due.
+   */
+  private readPortrait(r: THREE.WebGLRenderer, rt: THREE.WebGLRenderTarget, face: { canvas: HTMLCanvasElement; ctx: CanvasRenderingContext2D }, eyes: { x: number; y: number }[] | null): void {
+    const w = rt.width, h = rt.height, buf = new Uint8Array(w * h * 4);
+    const put = () => {
+      const img = face.ctx.createImageData(w, h), row = w * 4;
+      for (let y = 0; y < h; y++) img.data.set(buf.subarray((h - 1 - y) * row, (h - y) * row), y * row);
+      face.ctx.putImageData(img, 0, 0);
+      if (eyes) this.drawBlink(face, eyes);
+    };
+    if (r.capabilities.isWebGL2) {
+      this.portraitReads++;
+      r.readRenderTargetPixelsAsync(rt, 0, 0, w, h, buf).then(put, () => { /* (lost: the next picture comes soon) */ }).finally(() => { this.portraitReads--; });
+    } else { r.readRenderTargetPixels(rt, 0, 0, w, h, buf); put(); }
+  }
+
+  /** v0.3.122 each iris where the portrait camera puts it on the picture (null when not measured or turned away) */
+  private irisesOnPicture(ch: HumanCharacter, W: number, H: number): { x: number; y: number }[] | null {
+    const a = new THREE.Vector3(), b = new THREE.Vector3();
+    if (!ch.irisesWorld(a, b)) return null;
+    const cam = this.portraitCam;
+    const px = (v: THREE.Vector3) => { const q = v.clone().project(cam); return { x: (q.x + 1) * 0.5 * W, y: (1 - q.y) * 0.5 * H }; };
+    const pa = px(a), pb = px(b);
+    return Math.hypot(pa.x - pb.x, pa.y - pb.y) < 2 ? null : [pa, pb];
+  }
+
   /** v0.3.120 a person's portrait clock: when they are next drawn, when they next blink, their own wave offset */
-  private portraitState(p: Person): { next: number; blinkAt: number; blinkOpen: number; seed: number } {
+  private portraitState(p: Person): { next: number; blinkAt: number; blinkOpen: number; seed: number; drawnAt: number } {
     let st = this.portraitStates.get(p.name);
     if (!st) {
       const seed = this.portraitStates.size + 1;
-      st = { next: this.portraitClock + seed * 0.07, blinkAt: this.portraitClock + 1.5 + seed * 1.3, blinkOpen: 0, seed };
+      st = { next: this.portraitClock + seed * 0.03, blinkAt: this.portraitClock + 1.5 + seed * 1.3, blinkOpen: 0, seed, drawnAt: this.portraitClock };
       this.portraitStates.set(p.name, st);
     }
     return st;
   }
   /**
    * v0.3.120 a blink, drawn on the picture: each eye closed over by an eyelid the colour of the skin just under it,
-   * with a lash line (their eyes are painted on their skin, with no lids to move). Each iris is put on the picture by
-   * the portrait camera.
+   * with a lash line (their eyes are painted on their skin, with no lids to move).
    */
-  private portraitBlink(ch: HumanCharacter, face: { canvas: HTMLCanvasElement; ctx: CanvasRenderingContext2D }): void {
-    const a = new THREE.Vector3(), b = new THREE.Vector3();
-    if (!ch.irisesWorld(a, b)) return;
-    const W = face.canvas.width, H = face.canvas.height, ctx = face.ctx, cam = this.portraitCam;
-    const px = (v: THREE.Vector3) => { const q = v.clone().project(cam); return { x: (q.x + 1) * 0.5 * W, y: (1 - q.y) * 0.5 * H }; };
-    const pa = px(a), pb = px(b);
-    const gap = Math.hypot(pa.x - pb.x, pa.y - pb.y);
-    if (gap < 2) return;                                                  // (turned away: no eyes to close)
+  private drawBlink(face: { canvas: HTMLCanvasElement; ctx: CanvasRenderingContext2D }, eyes: { x: number; y: number }[]): void {
+    const H = face.canvas.height, ctx = face.ctx;
+    const [pa, pb] = eyes, gap = Math.hypot(pa.x - pb.x, pa.y - pb.y);
     const rx = gap * 0.32, ry = gap * 0.2;
-    for (const e of [pa, pb]) {
+    for (const e of eyes) {
       let fill = 'rgb(200,150,120)';
       try {
         const d = ctx.getImageData(Math.round(e.x), Math.min(H - 1, Math.round(e.y + ry * 2.2)), 1, 1).data;
@@ -1212,6 +1347,7 @@ export class HomesteadRun {
     const stage = this.stage!, cam = this.cam!, lab = this.lab!, farm = this.farm!, me = this.playing!, strategy = this.strategy!;
     const input = stage.takeInput();
     this.careerLink?.frame(dt);
+    if (this.farmJobs.length) this.assignFarmJobs();
     // v0.3.103 her live body stepped before she is drawn (the match's FPS safety net with it)
     this.live?.step(dt);
     // THE CLOCK AND THE SKY (GDM main.ts `stepSky`): the sun by day, the moon by night; Team Lettuce's compass turned

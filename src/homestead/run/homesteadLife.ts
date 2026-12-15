@@ -240,7 +240,9 @@ export class HomesteadLife {
   private stepExercise(dt: number): void {
     const b = this.body, on = this.mind.activity === 'exercise' && this.mind.step?.kind === 'work';
     this.exW = on ? Math.min(1, this.exW + dt / EXERCISE.changeSeconds) : Math.max(0, this.exW - dt / EXERCISE.changeSeconds);
-    if (this.exW <= 0) { b.exercise = null; b.squat = false; this.exT = 0; return; }
+    // (v0.3.122 at a raised bed, planting or harvesting: crouched down to the soil -- TOTL's own squat)
+    const farming = this.mind.activity === 'farm' && this.mind.step?.kind === 'work';
+    if (this.exW <= 0) { b.exercise = null; b.squat = farming; this.exT = 0; return; }
     if (on) this.exT += dt;
     const late = b.female && b.bellyFront > 0.24;
     const r = ROUTINES[Math.floor(this.exT / EXERCISE.routineSeconds) % ROUTINES.length];

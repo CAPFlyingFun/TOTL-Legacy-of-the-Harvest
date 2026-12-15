@@ -37,6 +37,8 @@ export interface Interaction {
   readonly panel?: 'fridge' | 'pantry';
   /** what was picked from that panel (an `eatItem`) */
   readonly item?: FoodItem;
+  /** v0.3.122 a farm job (Career: a bed planted or harvested) */
+  readonly task?: import('./activities').FarmTask;
 }
 
 /** One way of using a type of thing: its word, its activity, and when it is offered. */
@@ -158,6 +160,11 @@ export function askedChoice(c: MindContext, i: Interaction): Choice | null {
   if (i.activity === 'talk') {
     const other = c.others.find((o) => o.id === i.with);
     return other ? { activity: 'talk', score: 100, reason, with: other.id, spot: other.position, asked: true } : null;
+  }
+  // (v0.3.122 FARM WORK: to the bed, if the way there can be walked)
+  if (i.activity === 'farm' && i.task) {
+    if (c.world.travel(c.body.position(), i.task.spot) === null) return null;
+    return { activity: 'farm', score: 100, reason: `${reason}: ${i.task.what.toLowerCase()}`, spot: i.task.spot, task: i.task, asked: true };
   }
   // (v0.3.109 WALK HERE: a tap on the floor -- there and a look around, if the way there can be walked)
   if (i.activity === 'wander' && i.spot) {

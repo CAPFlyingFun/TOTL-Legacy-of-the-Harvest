@@ -573,6 +573,8 @@ export function homesteadLayout(): HomeLayout {
   return {
     id: 'homestead-revB', name: 'Homestead Lab (Revision B)', origin: HOMESTEAD_ORIGIN, size: { w: W, d: D },
     rooms, doors, walls, objects, spawns, standSpots, props, shapes,
+    // (v0.3.122 the lawn in front of the house out past the three raised beds: the farm's jobs are walked to)
+    yard: rect(-0.5, D, W + 0.5, 20.6),
   };
 }
 

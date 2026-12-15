@@ -35,7 +35,11 @@ export class HomeRoutes {
   private between: Float64Array = new Float64Array(0);
   private nextOn: Int32Array = new Int32Array(0);
 
+  /** v0.3.122 the yard (HomeLayout `yard`) as one more place, 'outside' (null: the house only) */
+  private readonly outside: Room | null;
+
   constructor(private readonly layout: HomeLayout) {
+    this.outside = layout.yard ? { id: 'outside', kind: 'hall', name: 'Outside', rect: layout.yard } : null;
     this.rebuild();
   }
 
@@ -54,10 +58,14 @@ export class HomeRoutes {
 
   /** The rooms a spot is in: one, or two on the line between them (a doorway's middle). */
   roomsAt(p: Vec2, slack = 0.03): Room[] {
-    return this.layout.rooms.filter((room) => {
+    const inside = this.layout.rooms.filter((room) => {
       const r = room.rect;
       return p.x >= r.x0 - slack && p.x <= r.x1 + slack && p.z >= r.z0 - slack && p.z <= r.z1 + slack;
     });
+    // (v0.3.122 out in the yard, in no room: 'outside')
+    const y = this.outside?.rect;
+    if (!inside.length && y && p.x >= y.x0 && p.x <= y.x1 && p.z >= y.z0 && p.z <= y.z1) return [this.outside!];
+    return inside;
   }
 
   /**
@@ -103,7 +111,9 @@ export class HomeRoutes {
 
   /** The doorways that can be used, and the shortest way between every two of them (Floyd-Warshall). */
   private rebuild(): void {
-    this.doors = this.layout.doors.filter((d) => !this.blocked.has(d.id) && d.rooms[0] !== 'outside' && d.rooms[1] !== 'outside');
+    // (v0.3.122 with a yard, the doors to the outside too -- but never one outside door to another across the yard: a
+    //  straight line between them could run through the house, so the yard is only ever where a way starts or ends)
+    this.doors = this.layout.doors.filter((d) => !this.blocked.has(d.id) && (this.outside !== null || (d.rooms[0] !== 'outside' && d.rooms[1] !== 'outside')));
     const n = this.doors.length;
     this.doorsOf = new Map();
     this.doors.forEach((d, i) => {
@@ -117,7 +127,7 @@ export class HomeRoutes {
     for (let i = 0; i < n; i++) {
       D[i * n + i] = 0; next[i * n + i] = i;
       for (let j = 0; j < n; j++) {
-        if (i === j || !this.doors[i].rooms.some((r) => this.doors[j].rooms.includes(r))) continue;
+        if (i === j || !this.doors[i].rooms.some((r) => r !== 'outside' && this.doors[j].rooms.includes(r))) continue;
         D[i * n + j] = dist(this.doors[i].at, this.doors[j].at);
         next[i * n + j] = j;
       }

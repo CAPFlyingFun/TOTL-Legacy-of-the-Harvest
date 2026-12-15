@@ -385,6 +385,21 @@ function onTap(b: HTMLElement, fn: () => void): void {
   b.addEventListener('click', (e) => { e.stopPropagation(); fn(); });
 }
 
+/**
+ * v0.3.122 A BED'S JOB ON ITS WAY (Joshua, 2026-12-15: "one of the characters should actually walk over to the planter and
+ * perform the requested task"): asked from the card, done by whoever the Homestead sends (CareerContext `farmJob`); the
+ * planting or harvest happens when they finish. One a bed; it lasts until done or dropped.
+ */
+export interface BedJob { readonly kind: 'plant' | 'harvest'; readonly crop: CropId; who: string | null; working: boolean }
+/** GAME TUNING: how long the work at the bed takes (real seconds), once they are there */
+export const FARM_WORK = Object.freeze({ plantSeconds: 4, harvestSeconds: 5, standOff: 0.55 });
+const jobs = new Map<BedId, BedJob>();
+
+/** Where someone stands to work a bed (its long side toward the house: the smaller z), and the soil they work at. */
+export function bedWorkSpot(place: BedPlace): { spot: { x: number; z: number }; at: { x: number; z: number } } {
+  return { spot: { x: place.x, z: place.z0 - FARM_WORK.standOff }, at: { x: place.x, z: place.z0 + 0.25 } };
+}
+
 class BedCard {
   readonly root: HTMLDivElement;
   private readonly title: HTMLElement;
@@ -429,7 +444,8 @@ class BedCard {
     if (!place) return;
     const eco = this.ctx.economy, bed = bedOf(eco, place.id), stage = stageOf(bed, now), bot = botFor(eco, place.id);
     const afford = CROPS.map((c) => (eco.cash >= cropDef(c).seedCost ? 1 : 0)).join('');
-    const key = `${stage}|${bed.crop}|${afford}|${bot?.id ?? ''}|${bed.autoCrop}|${eco.tutorialGrowUsed}`;
+    const job = jobs.get(place.id);
+    const key = `${stage}|${bed.crop}|${afford}|${bot?.id ?? ''}|${bed.autoCrop}|${eco.tutorialGrowUsed}|${job ? `${job.kind}${job.who}${job.working}` : ''}`;
     if (key !== this.drawn) { this.drawn = key; this.draw(place, eco, bed, stage, bot?.id ?? null); }
     if (this.bar && bed.crop && stage !== 'ready') {
       const g = growth(bed, now);
@@ -443,7 +459,21 @@ class BedCard {
     this.body.replaceChildren();
     this.bar = this.barText = null;
     this.root.dataset.stage = stage;
-    if (!bed.crop) {
+    const job = jobs.get(place.id);
+    if (job) {
+      // (v0.3.122 someone is on the way, or at work: no buttons until it's done)
+      const d = cropDef(job.crop), doing = job.kind === 'plant' ? `plant ${d.name.toLowerCase()}` : `harvest the ${d.name.toLowerCase()}`;
+      this.sub.textContent = job.working ? (job.kind === 'plant' ? 'Planting…' : 'Harvesting…') : 'On the way';
+      const row = el('div', 'fm-growing', this.body);
+      el('span', 'fm-crop-icon', row, d.icon);
+      const info = el('div', 'fm-growing-info', row);
+      el('b', '', info, job.who ? `${job.who} ${job.working ? (job.kind === 'plant' ? 'is planting' : 'is harvesting') : `is on the way to ${doing}`}` : `Waiting for someone free to ${doing}`);
+      if (bed.crop && stage !== 'ready') {
+        const track = el('div', 'fm-bar', info);
+        this.bar = el('i', '', track);
+        this.barText = el('span', 'fm-bar-text', info);
+      }
+    } else if (!bed.crop) {
       this.sub.textContent = 'Empty soil · choose a crop';
       const list = el('div', 'fm-crops', this.body);
       for (const id of CROPS) {
@@ -486,7 +516,35 @@ class BedCard {
     if (botId) this.botLine.textContent = `🤖 ${botId.replace('bot-', 'Bot ')} tends this bed · replants ${auto ? `${auto.icon} ${auto.name}` : '— plant one first'}`;
   }
 
+  /**
+   * v0.3.122 Send someone to do it (the Homestead's `farmJob`): it is done when they finish at the bed. Without one (a
+   * test page) it is done at once, as before.
+   */
+  private send(place: BedPlace, kind: 'plant' | 'harvest', crop: CropId, done: () => void): void {
+    if (!this.ctx.farmJob) { done(); return; }
+    if (jobs.has(place.id)) return;
+    const d = cropDef(crop), job: BedJob = { kind, crop, who: null, working: false };
+    jobs.set(place.id, job);
+    const where = bedWorkSpot(place);
+    const sent = this.ctx.farmJob({
+      bed: place.id, what: kind === 'plant' ? `Planting ${d.name.toLowerCase()}` : `Harvesting ${d.name.toLowerCase()}`,
+      spot: where.spot, at: where.at, seconds: kind === 'plant' ? FARM_WORK.plantSeconds : FARM_WORK.harvestSeconds,
+      assigned: (who) => { job.who = who; this.update(Date.now()); },
+      arrived: () => { job.working = true; this.update(Date.now()); },
+      finish: () => { jobs.delete(place.id); done(); this.update(Date.now()); },
+      dropped: (why) => { jobs.delete(place.id); this.ctx.notice(`${job.who ?? 'No one'} couldn't ${kind} ${place.name}${why ? ` (${why})` : ''}`, 2.2); this.update(Date.now()); },
+    });
+    if (!sent) { jobs.delete(place.id); this.ctx.notice(`No one can get to ${place.name} right now`, 2); }
+    this.update(Date.now());
+  }
+
   private plant(place: BedPlace, crop: CropId): void {
+    const d = cropDef(crop);
+    if (this.ctx.economy.cash < d.seedCost) { this.ctx.notice(`Not enough cash for ${d.name} seeds (${money(d.seedCost)})`, 2); return; }
+    this.send(place, 'plant', crop, () => this.plantNow(place, crop));
+  }
+
+  private plantNow(place: BedPlace, crop: CropId): void {
     const d = cropDef(crop);
     const r = plant(this.ctx.economy, place.id, crop);
     if (r === 'ok') {
@@ -498,10 +556,16 @@ class BedCard {
     this.update(Date.now());
   }
 
-  private harvest(place: BedPlace, from: HTMLElement): void {
+  private harvest(place: BedPlace, _from: HTMLElement): void {
     const crop = bedOf(this.ctx.economy, place.id).crop;
-    // (where the button is, before the card redraws without it)
-    const rect = from.getBoundingClientRect();
+    if (!crop) return;
+    this.send(place, 'harvest', crop, () => this.harvestNow(place));
+  }
+
+  private harvestNow(place: BedPlace): void {
+    const crop = bedOf(this.ctx.economy, place.id).crop;
+    // (the count flies up from the card if it's open, else from the middle of the screen)
+    const rect = !this.root.hidden ? this.root.getBoundingClientRect() : new DOMRect(innerWidth / 2 - 40, innerHeight * 0.55, 80, 30);
     const n = harvest(this.ctx.economy, place.id);
     if (!crop || !n) return;
     const d = cropDef(crop);
@@ -629,6 +693,7 @@ class FarmModule implements CareerModule {
     this.host?.removeEventListener('pointercancel', this.onCancel);
     this.host = null;
     this.card?.root.remove(); this.card = null;
+    jobs.clear();   // (v0.3.122 a job not finished is let go: nothing was charged for it)
     this.bots?.dispose(); this.bots = null;
     this.grid?.dispose(); this.grid = null;
     ctx.world.remove(this.group);

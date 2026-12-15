@@ -947,7 +947,9 @@ export async function createHomesteadScene(renderer: THREE.WebGLRenderer, base: 
   const walls = new HomeWalls(blocks, middle, layout.objects);
   const viewBlocks = blocks.filter((b) => b.view);
   const O = HOMESTEAD_ORIGIN;
-  const nav = new HomeNav(blocks, { x0: O.x - 0.5, z0: O.z - 0.5, x1: O.x + layout.size.w + 0.5, z1: O.z + layout.size.d + 0.5 }, BODY_RADIUS, layout.objects,
+  // (v0.3.122 the grid out over the yard too, to the raised beds: they and the fence are in it as props)
+  const yard = layout.yard;
+  const nav = new HomeNav(blocks, { x0: Math.min(O.x - 0.5, yard?.x0 ?? Infinity), z0: O.z - 0.5, x1: Math.max(O.x + layout.size.w + 0.5, yard?.x1 ?? -Infinity), z1: Math.max(O.z + layout.size.d + 0.5, yard?.z1 ?? -Infinity) }, BODY_RADIUS, layout.objects,
     { boxes: chairs.list.map((c) => c.navBlock), version: () => chairs.version });
   const starts: Record<ActorId, HomeStart> = {};
   for (const [who, p] of Object.entries(HOMESTEAD_ANCHORS.spawn)) starts[who] = { x: p.x, z: p.z, yaw: p.yaw };

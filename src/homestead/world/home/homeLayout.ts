@@ -136,6 +136,12 @@ export interface HomeLayout {
    * one box its `size` would make (homeBlocks.ts `layoutBlocks`); using it lets a body through all of them near its spot.
    */
   readonly shapes?: Readonly<Record<string, readonly FloorBox[]>>;
+  /**
+   * v0.3.122 THE YARD a body may walk out into (the Homestead: the lawn out to the raised beds, for the farm's jobs):
+   * the ways (homeRoutes.ts) treat it as one more place, 'outside', reached through the doors to the outside; the walk
+   * grid covers it too. Absent: the house only (the Fishers' home).
+   */
+  readonly yard?: Rect;
 }
 
 /** One room of a row in the list, and how wide it is. */

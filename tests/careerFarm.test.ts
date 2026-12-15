@@ -167,3 +167,24 @@ describe('farm grid: the sections in Chapter 1', () => {
     expect(sectionInfo(9, 9, 'orange', active)).toMatchObject({ state: 'owned', name: 'Scenic land', future: null });
   });
 });
+
+// v0.3.122 farm jobs are walked to: the Homestead's yard is a place the ways reach, through the doors to the outside
+import { HomeRoutes } from '../src/homestead/world/home/homeRoutes';
+import { homesteadLayout } from '../src/homestead/world/homestead/homesteadLayout';
+import { bedWorkSpot } from '../src/homestead/career/farmBeds';
+describe('v0.3.122 the yard: a way out to each bed', () => {
+  it('reaches every bed\'s work spot from inside the house, never one outside door to another', () => {
+    const layout = homesteadLayout(), routes = new HomeRoutes(layout);
+    const inside = layout.spawns[Object.keys(layout.spawns)[0]];
+    for (const p of bedPlaces()) {
+      const r = routes.route(inside, bedWorkSpot(p).spot);
+      expect(r).not.toBeNull();
+      expect(r!.length).toBeLessThan(40);
+    }
+    // (two rooms inside: still the same way as without a yard)
+    const plain = new HomeRoutes({ ...layout, yard: undefined });
+    const a = layout.rooms[0].rect, b = layout.rooms[layout.rooms.length - 1].rect;
+    const pa = { x: (a.x0 + a.x1) / 2, z: (a.z0 + a.z1) / 2 }, pb = { x: (b.x0 + b.x1) / 2, z: (b.z0 + b.z1) / 2 };
+    expect(routes.distance(pa, pb)).toBeCloseTo(plain.distance(pa, pb)!, 5);
+  });
+});

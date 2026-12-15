@@ -38,6 +38,24 @@ export interface CareerContext {
   notice(text: string, seconds?: number): void;
   /** save the slot now (the Homestead and the economy) */
   saveNow(): void;
+  /**
+   * v0.3.122 a farm job for the family: someone free walks to `spot`, works `seconds` facing `at`, and `finish` runs (or
+   * `dropped`). False when no one can be sent at all. Absent: no one to send (jobs are done at once).
+   */
+  farmJob?(job: FarmJobAsk): boolean;
+}
+
+/** v0.3.122 a job at a bed, as the farm asks it of the Homestead */
+export interface FarmJobAsk {
+  readonly bed: string;
+  readonly what: string;
+  readonly spot: { x: number; z: number };
+  readonly at: { x: number; z: number };
+  readonly seconds: number;
+  assigned(who: string): void;
+  arrived(): void;
+  finish(): void;
+  dropped(why: string): void;
 }
 
 export interface CareerModule {

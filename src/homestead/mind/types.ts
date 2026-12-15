@@ -84,7 +84,9 @@ export type ActivityId =
   // (home life: a shower, in the morning or the evening, or after exercise; their belt and guns on or off at the nightstand)
   | 'shower' | 'gear'
   // (the player's own pick from the fridge or the pantry: mind/interact.ts; never chosen by the AI)
-  | 'eatItem';
+  | 'eatItem'
+  // (v0.3.122 Career: planting or harvesting a raised bed, asked from its card: homestead/career/farmBeds.ts; never chosen by the AI)
+  | 'farm';
 
 /** HOW A BODY IS POSED to use something: standing at it, sitting on it, lying in it, or sleeping sitting up (CCBS's doze). */
 export type Motion = 'stand' | 'sit' | 'lie' | 'doze';
