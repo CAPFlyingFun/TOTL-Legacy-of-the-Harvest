@@ -1,0 +1,104 @@
+/* =====================================================================
+   story.css — THE STORY'S HUD (v0.3.119, Chapter 1; career/story/dialogueUi.ts and objectiveTracker.ts), in the
+   Homestead's sci-fi look (homestead.css: dark glass, cyan neon edges and corner brackets, Exo 2 italic, orange for
+   what matters). Everything sits in the Homestead's `.hs-ui` layer.
+   ===================================================================== */
+
+/* ---- THE DIALOGUE: a veil that takes every touch while it is open, the panel bottom-centre ---- */
+.st-veil { position: absolute; inset: 0; z-index: 40; pointer-events: auto; touch-action: none;
+  background: linear-gradient(180deg, rgba(2, 8, 16, 0) 45%, rgba(2, 8, 16, .55) 100%); }
+.st-veil[hidden] { display: none; }
+.st-dlg { position: absolute; left: 50%; transform: translateX(-50%); box-sizing: border-box;
+  bottom: calc(max(8px, env(safe-area-inset-bottom)) + 14px); width: min(560px, calc(100% - 24px));
+  padding: 12px 14px 14px; border-radius: 12px; color: #eaf2ff;
+  border: 1px solid rgba(95, 240, 255, .5);
+  background: linear-gradient(160deg, rgba(10, 32, 52, .94), rgba(4, 14, 26, .95) 60%),
+    repeating-linear-gradient(0deg, rgba(140, 233, 255, .045) 0 1px, transparent 1px 3px);
+  box-shadow: 0 0 18px rgba(40, 180, 255, .32), inset 0 0 14px rgba(40, 180, 255, .12), 0 8px 24px rgba(0, 0, 0, .5); }
+.st-dlg::before, .st-dlg::after { content: ''; position: absolute; width: 14px; height: 14px; pointer-events: none;
+  border-color: #8ce9ff; border-style: solid; }
+.st-dlg::before { left: -1px; top: -1px; border-width: 2px 0 0 2px; border-top-left-radius: 12px; }
+.st-dlg::after { right: -1px; bottom: -1px; border-width: 0 2px 2px 0; border-bottom-right-radius: 12px; }
+.st-dlg[data-kind='arch'] { border-color: rgba(255, 170, 60, .7); box-shadow: 0 0 18px rgba(255, 150, 40, .3), inset 0 0 14px rgba(255, 150, 40, .1), 0 8px 24px rgba(0, 0, 0, .5); }
+.st-dlg[data-kind='arch']::before, .st-dlg[data-kind='arch']::after { border-color: #ffc24a; }
+
+/* the speaker: portrait (or initial badge) and name, on one row above the words */
+.st-dlg-who { display: flex; align-items: center; gap: 10px; min-height: 30px; margin: 0 70px 6px 0; }
+.st-dlg-face, .st-dlg-badge { flex: none; width: 46px; height: 46px; margin-top: -26px; border-radius: 9px; box-sizing: border-box;
+  background: radial-gradient(circle at 50% 35%, #1f5d86, #0a1a2c);
+  box-shadow: 0 0 0 1px rgba(95, 240, 255, .7), 0 0 10px rgba(40, 180, 255, .45); }
+.st-dlg-face { display: none; }
+.st-dlg.has-face .st-dlg-face { display: block; }
+.st-dlg.has-face .st-dlg-badge { display: none; }
+.st-dlg-badge { display: grid; place-items: center; font: italic 800 22px/1 'Exo 2', system-ui, sans-serif; color: #8ce9ff;
+  text-shadow: 0 0 8px rgba(80, 220, 255, .7); }
+.st-dlg[data-kind='arch'] .st-dlg-badge { color: #ffc24a; font-size: 15px; letter-spacing: .02em;
+  background: radial-gradient(circle at 50% 35%, #5a3a12, #1a1008); box-shadow: 0 0 0 1px rgba(255, 194, 74, .8), 0 0 10px rgba(255, 150, 40, .5); }
+.st-dlg[data-kind='narrator'] .st-dlg-who { display: none; }
+.st-dlg-name { font: italic 800 15px/1.1 'Exo 2', system-ui, sans-serif; letter-spacing: .05em; text-transform: uppercase;
+  color: #ffc24a; text-shadow: 0 0 8px rgba(255, 170, 40, .55); }
+.st-dlg-name[hidden] { display: none; }
+
+/* the words, typing on */
+.st-dlg-text { min-height: 3.9em; font: 600 16px/1.32 system-ui, sans-serif; color: #f4f8ff; overflow-wrap: anywhere;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, .6); }
+.st-dlg[data-kind='narrator'] .st-dlg-text { font-style: italic; color: #bfefff; text-align: center; padding-top: 4px; }
+.st-dlg-more { position: absolute; right: 14px; bottom: 6px; font-size: 11px; color: #8ce9ff; opacity: 0; }
+.st-dlg-more.is-on { opacity: 1; animation: st-more 1s ease-in-out infinite; }
+@keyframes st-more { 50% { transform: translateY(3px); opacity: .5; } }
+
+.st-dlg-skip { position: absolute; right: 10px; top: 8px; padding: 5px 10px; border-radius: 7px; pointer-events: auto; touch-action: none;
+  border: 1px solid rgba(95, 240, 255, .5); background: rgba(4, 20, 34, .9); color: #8ce9ff;
+  font: italic 800 11px/1 'Exo 2', system-ui, sans-serif; letter-spacing: .05em; }
+
+/* the choices (after the last line) */
+.st-dlg-choices { display: none; flex-direction: column; gap: 7px; margin-top: 8px; }
+.st-dlg.is-picking .st-dlg-choices { display: flex; }
+.st-dlg-choice { min-height: 42px; padding: 9px 14px; border-radius: 9px; text-align: left; pointer-events: auto; touch-action: none;
+  border: 1px solid rgba(255, 194, 74, .85); background: rgba(40, 28, 8, .88); color: #fff4dc;
+  font: italic 800 14px/1.2 'Exo 2', system-ui, sans-serif; letter-spacing: .03em; box-shadow: 0 0 8px rgba(255, 170, 40, .25); }
+.st-dlg-choice::before { content: '▸ '; color: #ffc24a; }
+
+/* landscape on a phone: narrower, so the bottom corners' controls show round it */
+@media (orientation: landscape) and (max-height: 520px) {
+  .st-dlg { width: min(520px, max(360px, calc(100% - 470px))); padding: 9px 12px 11px; }
+  .st-dlg-text { min-height: 2.7em; font-size: 15px; }
+}
+
+/* ---- THE OBJECTIVE CHIP: upper left under the character cards (move it with these two variables) ---- */
+.st-obj { --st-obj-left: max(8px, env(safe-area-inset-left)); --st-obj-top: calc(max(8px, env(safe-area-inset-top)) + 114px);
+  position: absolute; left: var(--st-obj-left); top: var(--st-obj-top); z-index: 20; pointer-events: auto; touch-action: none;
+  max-width: min(300px, calc(100% - 80px)); }
+@media (orientation: landscape) and (max-height: 520px) {
+  .st-obj { --st-obj-top: calc(max(8px, env(safe-area-inset-top)) + 112px); max-width: 280px; }
+}
+.st-obj[hidden] { display: none; }
+/* (a card's 📊 Stats panel opens just there: the chip steps aside while it shows) */
+.hs-ui:has(.hs-stats:not([hidden])) .st-obj { display: none; }
+.st-obj-chip { display: flex; align-items: center; gap: 7px; max-width: 100%; box-sizing: border-box; padding: 6px 10px; border-radius: 8px;
+  pointer-events: auto; touch-action: none; color: #f4f8ff; border: 1px solid rgba(95, 240, 255, .5);
+  background: linear-gradient(160deg, rgba(10, 32, 52, .86), rgba(4, 14, 26, .88) 60%);
+  box-shadow: 0 0 10px rgba(40, 180, 255, .25), inset 0 0 8px rgba(40, 180, 255, .1);
+  font: italic 800 12px/1.15 'Exo 2', system-ui, sans-serif; letter-spacing: .02em; text-align: left; }
+.st-obj-mark { color: #ffc24a; font-size: 10px; text-shadow: 0 0 6px rgba(255, 170, 40, .7); }
+.st-obj-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.st-obj-count { flex: none; color: #8ce9ff; font: italic 800 12px/1 'Exo 2', system-ui, sans-serif; }
+.st-obj.is-open .st-obj-chip, .st-obj.is-flash .st-obj-chip { border-color: rgba(255, 194, 74, .9); box-shadow: 0 0 14px rgba(255, 170, 40, .5); }
+.st-obj.is-complete .st-obj-count { color: #9ae955; }
+
+.st-obj-list { margin-top: 6px; padding: 8px 10px 9px; border-radius: 10px; box-sizing: border-box; width: min(300px, calc(100vw - 24px));
+  max-height: calc(100vh - 190px); overflow-y: auto; touch-action: pan-y;
+  border: 1px solid rgba(95, 240, 255, .5); background: rgba(4, 14, 26, .93); box-shadow: 0 0 14px rgba(40, 180, 255, .3); }
+.st-obj-list[hidden] { display: none; }
+.st-obj-head { font: italic 800 11px/1.2 'Exo 2', system-ui, sans-serif; letter-spacing: .08em; text-transform: uppercase;
+  color: #ffc24a; padding-bottom: 6px; margin-bottom: 4px; border-bottom: 1px solid rgba(95, 240, 255, .22); }
+.st-obj-row { padding: 5px 0; }
+.st-obj-row-top { display: flex; align-items: center; gap: 7px; font: italic 800 12.5px/1.2 'Exo 2', system-ui, sans-serif; color: #eaf2ff; }
+.st-obj-row-title { flex: 1; min-width: 0; }
+.st-obj-tick { flex: none; width: 14px; text-align: center; color: #ffc24a; font-size: 10px; }
+.st-obj-row.is-done .st-obj-row-top { color: #8aa0b8; }
+.st-obj-row.is-done .st-obj-row-title { text-decoration: line-through; text-decoration-color: rgba(138, 160, 184, .6); }
+.st-obj-row.is-done .st-obj-tick { color: #9ae955; font-size: 12px; }
+.st-obj-row.is-done .st-obj-count { color: #6f8399; }
+.st-obj-row.is-current .st-obj-row-top { color: #fff; }
+.st-obj-hint { margin: 3px 0 0 21px; font: 600 11.5px/1.3 system-ui, sans-serif; color: #a9c4dc; }
