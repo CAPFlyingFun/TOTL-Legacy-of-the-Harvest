@@ -250,9 +250,11 @@ export class ArenaWorld {
         glow.white.box(x, h + h2, z, 14, 160, 14, yaw);
       }
     }
-    // (a ground ring out to the skyline, so nothing floats over nothing)
-    const ground = new THREE.Mesh(new THREE.RingGeometry(Math.hypot(W, H) * 0.55 + 200, S.spireFar * 1.4, 48, 1).rotateX(-Math.PI / 2), this.mat(new THREE.MeshStandardMaterial({ color: 0x0e1824, roughness: 0.95, metalness: 0.05 })));
-    ground.position.set(W / 2, -3, H / 2);
+    // (the ground: one solid piece under everything out past the skyline, just below the room's floor -- v0.3.123
+    //  Joshua: "is the sky coming through the floor of the stands?" it was: a ring with a hole left the gap between the
+    //  room and the first tier open to the sky)
+    const ground = new THREE.Mesh(new THREE.CircleGeometry(S.spireFar * 1.4, 48).rotateX(-Math.PI / 2), this.mat(new THREE.MeshStandardMaterial({ color: 0x0e1824, roughness: 0.95, metalness: 0.05 })));
+    ground.position.set(W / 2, -6, H / 2);
     ground.name = 'stadium-ground';
     this.group.add(ground);
 
