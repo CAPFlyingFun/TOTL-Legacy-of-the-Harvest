@@ -5,8 +5,9 @@
    What it adds to the Homestead (career/ui/):
      • the MONEY CHIP (moneyHud.ts): the cash always shown, counting up and down on the economy's 'cash' events;
        tapping it opens…
-     • the FARM OFFICE (farmOffice.ts): MARKET (sell the harvested stock), BOT DOCK (the bots, their beds' replant crop,
-       buy the next bot, the +$/h rate), LEDGER (the money's last lines);
+     • the FARM OFFICE (farmOffice.ts): MARKET (sell the harvested stock), BUILD (place a planter), PLANTERS (Manual /
+       Auto Bot and crop policy each, Auto all / Manual all), BOTS (the shared workforce, buy the next bot, the +$/h
+       rate), LEDGER (the money's last lines);
      • the OFFLINE CARD (offlineCard.ts), once, when the career opened with bot harvests from the time away.
    It is the one place the player's money actions happen (career/economy.ts sell / buyBot, a bed's autoCrop), so it
    raises their STORY TRIGGERS ('sold', 'bot-bought', 'offline-collected') — only for what the player does while
@@ -15,7 +16,9 @@
    ===================================================================== */
 import '../../career/ui/careerUi.css';
 import { ECONOMY, type CropId } from '../../career/economyConfig';
-import { bedOf, botFor, buyBot, onEconomy, saveEconomy, sell, setAutoCrop, type BedId } from '../../career/economy';
+import { buyBot, onEconomy, saveEconomy, sell, setManage, setManageAll, setPolicy, type BedId, type CropPolicy, type Manage } from '../../career/economy';
+import type { PlanterSize } from '../../career/economyConfig';
+import { FARM_BUILD_EVENT } from './farmBeds';
 import { storyTrigger } from '../../career/story/storyTypes';
 import { MoneyHud } from '../../career/ui/moneyHud';
 import { FarmOffice } from '../../career/ui/farmOffice';
@@ -45,13 +48,17 @@ class EconomyModule implements CareerModule {
       sell: (crop) => this.sell(ctx, [crop]),
       sellAll: () => this.sell(ctx, Object.keys(ECONOMY.crops) as CropId[]),
       buyBot: () => this.buyBot(ctx),
-      setAutoCrop: (bed, crop) => this.setAutoCrop(ctx, bed, crop),
+      // (v0.3.124 the farm places it: build mode, charged when placed)
+      build: (size: PlanterSize) => dispatchEvent(new CustomEvent(FARM_BUILD_EVENT, { detail: { size } })),
+      setManage: (id: BedId, m: Manage) => { setManage(ctx.economy, id, m); this.changed(ctx); },
+      setManageAll: (m: Manage, ids: BedId[]) => { setManageAll(ctx.economy, m, ids); this.changed(ctx); },
+      setPolicy: (id: BedId, p: CropPolicy) => { setPolicy(ctx.economy, id, p); this.changed(ctx); },
     });
     this.hud = new MoneyHud(ctx.ui, s.cash, () => this.office?.open());
     // (the economy's events: the chip counts, the open office redraws, every change saved a moment later)
     this.stop = onEconomy((e) => {
       if (e.type === 'cash') this.hud?.setCash(s.cash);
-      if (e.type === 'bots' || e.type === 'bed') this.rateT = RATE_EVERY;
+      if (e.type === 'bots' || e.type === 'bed' || e.type === 'planters') this.rateT = RATE_EVERY;
       this.office?.refresh();
       this.saveSoon(ctx);
     });
@@ -110,16 +117,15 @@ class EconomyModule implements CareerModule {
     const bot = buyBot(ctx.economy);
     if (!bot) { ctx.notice('Not enough money for the next bot yet', 2); return; }
     storyTrigger({ type: 'bot-bought', what: bot.id });
-    const unpicked = bot.beds.some((id) => !bedOf(ctx.economy, id).autoCrop);
-    ctx.notice(unpicked ? `${botName(bot.id)} bought: pick its crops` : `${botName(bot.id)} is at work!`, 2.4);
+    const auto = ctx.economy.planters.some((p) => p.manage === 'auto');
+    ctx.notice(auto ? `${botName(bot.id)} is at work!` : `${botName(bot.id)} bought: set planters to Auto Bot`, 2.4);
     this.saveSoon(ctx);
   }
 
-  /** The crop a bot replants in a bed (the economy has no event for this: saved straight away). */
-  private setAutoCrop(ctx: CareerContext, bed: BedId, crop: CropId): void {
-    if (!botFor(ctx.economy, bed)) return;
-    setAutoCrop(ctx.economy, bed, crop);   // (the contract's setter: the beds hear it)
+  /** v0.3.124 a planter's management or crop policy changed: the rate worked out again, saved, the story told. */
+  private changed(ctx: CareerContext): void {
     this.rateT = RATE_EVERY;
+    if (ctx.economy.planters.some((p) => p.manage === 'auto')) storyTrigger({ type: 'auto-set' });
     this.saveSoon(ctx);
   }
 

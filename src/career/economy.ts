@@ -2,6 +2,15 @@
    career/economy.ts — THE CAREER'S FARM ECONOMY: ITS STATE, ITS ONE LEDGER, ITS PRODUCTION AND OFFLINE CATCH-UP
    (v0.3.119, Chapter 1 "A New Beginning"; the shared contract every career agent builds on — Trello 00.04).
 
+   v0.3.124 (Trello 03.10, BUILDABLE PLANTERS AND A SHARED WORKFORCE): the beds are now PLANTERS the player buys and
+   places (any number, three sizes, each with its own place, turn, crop policy and Manual / Auto Bot management), and the
+   bots are a SHARED WORKFORCE: no bot owns a planter; each free bot takes the most useful job among the Auto Bot
+   planters (an unclaimed harvest first, the nearest, a seeded random tie-break), flies there, works it and is free
+   again; up to a crew per planter (by size) work one job together, which only makes the job quicker: one harvest, one
+   sale, one charge for seeds, whoever helped. Work, flights and money are all in `advance`, the one simulation, so the
+   time away and the time played earn exactly alike. A version-1 save (three beds, bots given beds) is migrated once:
+   three free Medium planters where the beds were, their crops and growth kept, the beds a bot tended set to Auto Bot.
+
    ONE STATE A CAREER SLOT, kept beside the slot's other saves under `totl-career-<slot>-economy` (career/saves.ts keeps
    the slot's name and calendar, homestead/run/homesteadSave.ts its Homestead): the money, the ledger, the beds, the
    harvested stock, the bots and the time it was last simulated to.
@@ -18,28 +27,62 @@
    Pure functions over the state (tests pass one in), plus `loadEconomy` / `saveEconomy` for localStorage, every read and
    write in try/catch (a private window or a full disk never throws into the game).
    ===================================================================== */
-import { ECONOMY, botEfficiency, botPrice, cropDef, type CropId } from './economyConfig';
+import { ECONOMY, botEfficiency, botPrice, cropDef, cropIn, planterDef, type CropId, type PlanterSize } from './economyConfig';
 
-export type BedId = (typeof ECONOMY.beds)[number];
+/** A planter's id: 'planter-N' (v0.3.124), or 'bed-1/2/3' for the starter beds an older career kept. */
+export type BedId = string;
+/** v0.3.124 what a planter's Auto Bot plants next: a crop, or a new random (affordable) one each time */
+export type CropPolicy = CropId | 'random';
+/** v0.3.124 who looks after a planter: only the family (manual), or the bots too (auto) */
+export type Manage = 'manual' | 'auto';
 
-export interface BedState {
+export interface PlanterState {
   id: BedId;
+  /** v0.3.124 its size (economyConfig.ts ECONOMY.planters) */
+  size: PlanterSize;
+  /** v0.3.124 where it stands (world metres, its middle) and its turn (radians round the up axis; 0: its length along x) */
+  x: number;
+  z: number;
+  yaw: number;
+  /** v0.3.124 what was paid for it (selling pays back ECONOMY.planterRefund of it; a kept starter bed: 0) */
+  paid: number;
   /** what grows in it now (null: empty) */
   crop: CropId | null;
   /** when it was planted and when it is ready (ms since 1970: Date.now()'s) */
   plantedAt: number;
   readyAt: number;
-  /** the crop a bot plants here when it replants (the player's choice; the last crop planted by default) */
-  autoCrop: CropId | null;
+  /** v0.3.124 what an Auto Bot plants here next (the player's choice; never changes what is growing) */
+  policy: CropPolicy;
+  /** v0.3.124 Manual (the family only) or Auto Bot (any bot may plant and harvest it; the family still can) */
+  manage: Manage;
 }
+/** (the name the beds had before v0.3.124: the same thing) */
+export type BedState = PlanterState;
 
 export interface BotState {
   /** 'bot-1'... in the order bought */
   id: string;
   /** experience from its work (economyConfig.ts botEfficiency) */
   xp: number;
-  /** the beds it tends */
-  beds: BedId[];
+  /** v0.3.124 where it last set off from and where it is going (world metres), and when it left and arrives (ms) */
+  fromX: number; fromZ: number;
+  toX: number; toZ: number;
+  leftAt: number; arriveAt: number;
+  /** v0.3.124 the job it is on (null: free: at its dock, or on its way there) */
+  job: string | null;
+}
+
+/** v0.3.124 a job on a planter, shared by the bots on it (one harvest and sale, or one planting) */
+export interface WorkJob {
+  id: string;
+  planter: BedId;
+  kind: 'harvest' | 'plant';
+  /** the crop harvested, or the one being planted (chosen when the job was made: Random picks then) */
+  crop: CropId;
+  /** work left (seconds at 100% efficiency) */
+  work: number;
+  /** the bots on it, in the order they joined */
+  bots: string[];
 }
 
 export interface LedgerLine {
@@ -47,24 +90,43 @@ export interface LedgerLine {
   at: number;
   /** + in, − out */
   amount: number;
-  /** what for: 'sale', 'seeds', 'bot', 'competition', 'offline', 'dev'... */
+  /** what for: 'sale', 'seeds', 'bot', 'planter', 'competition', 'offline', 'dev'... */
   reason: string;
   /** a short note shown in the ledger ('20 🥬 Lettuce', 'Bot 1'...) */
   note?: string;
 }
 
 export interface EconomyState {
-  version: 1;
+  version: 2;
   /** the career's `created` (career/saves.ts): a New Game in the same slot starts afresh */
   career: string;
   cash: number;
   ledger: LedgerLine[];
   /** one-time keys already paid (newest last) */
   paid: string[];
-  beds: BedState[];
+  /** v0.3.124 the farm's planters, in the order bought */
+  planters: PlanterState[];
   /** harvested by hand and not yet sold */
   stock: Record<CropId, number>;
   bots: BotState[];
+  /** v0.3.124 the bots' jobs in hand */
+  jobs: WorkJob[];
+  /** v0.3.124 the next planter's and job's numbers */
+  nextPlanter: number;
+  nextJob: number;
+  /** v0.3.124 the saved random state (Random crops, ties between equal jobs): the same choices after a reload or offline */
+  rng: number;
+  /** v0.3.124 planters the family is working on right now (no bot starts a job there); not kept between visits */
+  holds: BedId[];
+  /** v0.3.124 Auto planters a bot could not plant for want of money: tried again after the next sale */
+  waitCash: BedId[];
+  /**
+   * v0.3.124 something changed that free bots should think again about (the player's own action: a bot bought, a planter
+   * placed, moved, sold or set, money in): they look for work at the next simulated moment. Otherwise they only do so
+   * when something happens in the simulation itself -- so half-second steps of play and one jump for the time away make
+   * exactly the same choices.
+   */
+  rethink: boolean;
   /** the time production was last simulated to (ms) */
   simAt: number;
   /** the tutorial's short first growth is used once */
@@ -76,27 +138,58 @@ export interface EconomyState {
 /** What a stretch of simulated time did (shown by the offline card and the HUD). */
 export interface ProductionReport {
   seconds: number;
-  harvests: { bed: BedId; crop: CropId; count: number; dollars: number; byBot: boolean }[];
+  harvests: { bed: BedId; crop: CropId; count: number; dollars: number; byBot: boolean; bots?: string[] }[];
   seedsBought: number;
   net: number;
 }
 
 // ---- THE STATE --------------------------------------------------------------------------------------------------------
 
+/** v0.3.124 the bots' docks: where a free bot rests (world metres; set by the farm from the Homestead's layout) */
+let dockAt: (i: number) => { x: number; z: number } = (i) => ({ x: -1 + i * 0.9, z: 8 });
+export function setDocks(fn: (i: number) => { x: number; z: number }): void { dockAt = fn; }
+export const dockOf = (i: number): { x: number; z: number } => dockAt(i);
+
+/** v0.3.124 where the starter beds stood (world metres, their middles; set by the farm from the Homestead's layout) */
+let starterAt: (i: number) => { x: number; z: number } = (i) => ({ x: 3 + i * 5, z: 16 });
+export function setStarterBeds(fn: (i: number) => { x: number; z: number }): void { starterAt = fn; }
+
 export function newEconomy(career: string, now: number = Date.now()): EconomyState {
   return {
-    version: 1,
+    version: 2,
     career,
     cash: ECONOMY.startCash,
     ledger: [{ at: now, amount: ECONOMY.startCash, reason: 'start', note: 'Starting balance' }],
     paid: [],
-    beds: ECONOMY.beds.map((id) => ({ id, crop: null, plantedAt: 0, readyAt: 0, autoCrop: null })),
+    planters: [],
     stock: { lettuce: 0, carrots: 0, tomatoes: 0 },
     bots: [],
+    jobs: [],
+    nextPlanter: 1,
+    nextJob: 1,
+    rng: hashSeed(career),
+    holds: [],
+    waitCash: [],
+    rethink: true,
     simAt: now,
     tutorialGrowUsed: false,
     totals: { earned: 0, spent: 0, harvested: 0, botHarvests: 0 },
   };
+}
+
+function hashSeed(s: string): number {
+  let h = 2166136261 >>> 0;
+  for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619) >>> 0; }
+  return h || 1;
+}
+
+/** The saved random state's next number, 0..1 (mulberry32: the same sequence after any reload). */
+function rand(state: EconomyState): number {
+  state.rng = (state.rng + 0x6d2b79f5) >>> 0;
+  let t = state.rng;
+  t = Math.imul(t ^ (t >>> 15), t | 1);
+  t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+  return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
 }
 
 export type EconomyStore = Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>;
@@ -105,24 +198,78 @@ export const economyKey = (slot: number): string => `totl-career-${slot}-economy
 /** the career slot played last: the only one that earns offline */
 export const ACTIVE_CAREER_KEY = 'totl-career-active';
 
+/** A bot as bought: resting at its dock. */
+function newBot(id: string, i: number, at: number): BotState {
+  const d = dockOf(i);
+  return { id, xp: 0, fromX: d.x, fromZ: d.z, toX: d.x, toZ: d.z, leftAt: at, arriveAt: at, job: null };
+}
+
+/**
+ * v0.3.124 A VERSION-1 SAVE MIGRATED (Trello 03.10 §4): its three beds kept as free Medium planters where the beds stood
+ * (their crops, planting and ready times as they were: the growth fraction kept exactly), each bed a bot tended set to
+ * Auto Bot with the crop it replanted (none chosen: lettuce), the rest Manual; the bots kept (their experience), at
+ * their docks, free. Money, ledger, stock and totals untouched; nothing charged.
+ */
+function migrateV1(s: Record<string, unknown>, career: string, now: number): EconomyState {
+  const fresh = newEconomy(career, now);
+  const oldBeds = (Array.isArray(s.beds) ? s.beds : []) as { id?: string; crop?: CropId | null; plantedAt?: number; readyAt?: number; autoCrop?: CropId | null }[];
+  const oldBots = (Array.isArray(s.bots) ? s.bots : []) as { id?: string; xp?: number; beds?: string[] }[];
+  const tended = new Set(oldBots.flatMap((b) => (Array.isArray(b.beds) ? b.beds : [])));
+  const planters: PlanterState[] = ECONOMY.beds.map((id, i) => {
+    const b = oldBeds.find((x) => x.id === id) ?? {};
+    const p = starterAt(i);
+    const crop = b.crop && b.crop in ECONOMY.crops ? b.crop : null;
+    return {
+      id, size: 'medium', x: p.x, z: p.z, yaw: 0, paid: 0,
+      crop, plantedAt: crop ? Number(b.plantedAt) || 0 : 0, readyAt: crop ? Number(b.readyAt) || 0 : 0,
+      policy: b.autoCrop && b.autoCrop in ECONOMY.crops ? b.autoCrop : 'lettuce',
+      manage: tended.has(id) ? 'auto' : 'manual',
+    };
+  });
+  const at = Number.isFinite(s.simAt) ? Number(s.simAt) : now;
+  return {
+    ...fresh,
+    cash: Number(s.cash),
+    ledger: Array.isArray(s.ledger) ? (s.ledger as LedgerLine[]) : fresh.ledger,
+    paid: Array.isArray(s.paid) ? (s.paid as string[]) : [],
+    planters,
+    stock: { ...fresh.stock, ...(s.stock as Record<CropId, number> | undefined) },
+    bots: oldBots.map((b, i) => ({ ...newBot(String(b.id ?? `bot-${i + 1}`), i, at), xp: Number(b.xp) || 0 })),
+    nextPlanter: 1,
+    simAt: at,
+    tutorialGrowUsed: !!s.tutorialGrowUsed,
+    totals: { ...fresh.totals, ...(s.totals as EconomyState['totals'] | undefined) },
+  };
+}
+
 /** The slot's economy, or a new one (no save yet, unreadable, or another career in the slot). */
 export function loadEconomy(slot: number, career: string, store: EconomyStore | null = storeOf(), now: number = Date.now()): EconomyState {
   try {
     const raw = store?.getItem(economyKey(slot));
     if (raw) {
-      const s = JSON.parse(raw) as Partial<EconomyState>;
-      if (s && s.version === 1 && s.career === career && Number.isFinite(s.cash)) {
-        const fresh = newEconomy(career, now);
-        return {
-          ...fresh, ...s,
-          beds: fresh.beds.map((b) => ({ ...b, ...(s.beds ?? []).find((x) => x.id === b.id) })),
-          stock: { ...fresh.stock, ...s.stock },
-          totals: { ...fresh.totals, ...s.totals },
-          ledger: Array.isArray(s.ledger) ? s.ledger : fresh.ledger,
-          paid: Array.isArray(s.paid) ? s.paid : [],
-          bots: Array.isArray(s.bots) ? s.bots : [],
-          simAt: Number.isFinite(s.simAt) ? Number(s.simAt) : now,
-        } as EconomyState;
+      const s = JSON.parse(raw) as Record<string, unknown>;
+      if (s && s.career === career && Number.isFinite(s.cash)) {
+        if (s.version === 1) return migrateV1(s, career, now);
+        if (s.version === 2) {
+          const fresh = newEconomy(career, now), t = s as unknown as Partial<EconomyState>;
+          return {
+            ...fresh, ...t,
+            planters: Array.isArray(t.planters) ? t.planters.map((p) => ({ ...p })) : [],
+            stock: { ...fresh.stock, ...t.stock },
+            totals: { ...fresh.totals, ...t.totals },
+            ledger: Array.isArray(t.ledger) ? t.ledger : fresh.ledger,
+            paid: Array.isArray(t.paid) ? t.paid : [],
+            bots: Array.isArray(t.bots) ? t.bots : [],
+            jobs: Array.isArray(t.jobs) ? t.jobs : [],
+            holds: [],
+            waitCash: Array.isArray(t.waitCash) ? t.waitCash : [],
+            rethink: true,
+            nextPlanter: Number.isFinite(t.nextPlanter) ? Number(t.nextPlanter) : 1,
+            nextJob: Number.isFinite(t.nextJob) ? Number(t.nextJob) : 1,
+            rng: Number.isFinite(t.rng) ? Number(t.rng) >>> 0 : fresh.rng,
+            simAt: Number.isFinite(t.simAt) ? Number(t.simAt) : now,
+          } as EconomyState;
+        }
       }
     }
   } catch { /* (a damaged save: a new one) */ }
@@ -130,7 +277,7 @@ export function loadEconomy(slot: number, career: string, store: EconomyStore | 
 }
 
 export function saveEconomy(slot: number, state: EconomyState, store: EconomyStore | null = storeOf()): boolean {
-  try { store?.setItem(economyKey(slot), JSON.stringify(state)); return !!store; } catch { return false; }
+  try { store?.setItem(economyKey(slot), JSON.stringify({ ...state, holds: [] })); return !!store; } catch { return false; }
 }
 
 export function clearEconomy(slot: number, store: EconomyStore | null = storeOf()): void {
@@ -158,6 +305,8 @@ export function credit(state: EconomyState, amount: number, reason: string, opts
   if (opts.key) { if (wasPaid(state, opts.key)) return false; markPaid(state, opts.key); }
   state.cash = round2(state.cash + amount);
   state.totals.earned = round2(state.totals.earned + amount);
+  if (state.waitCash.length) state.waitCash = [];
+  state.rethink = true;
   line(state, round2(amount), reason, opts.note, opts.at ?? Date.now());
   emit({ type: 'cash' });
   return true;
@@ -176,37 +325,125 @@ export function debit(state: EconomyState, amount: number, reason: string, opts:
 
 const round2 = (n: number): number => Math.round(n * 100) / 100;
 
+// ---- THE PLANTERS: bought, placed, moved, turned, sold ----------------------------------------------------------------
+
+export const planterOf = (state: EconomyState, id: BedId): PlanterState | undefined => state.planters.find((b) => b.id === id);
+/** (the older name) */
+export const bedOf = (state: EconomyState, id: BedId): PlanterState => planterOf(state, id)!;
+/** A planter's crop as it grows there (its size's seed cost, yield and growth). */
+export const cropFor = (p: Pick<PlanterState, 'size'>, crop: CropId) => cropIn(crop, p.size);
+
+/** v0.3.124 Buy and place a planter (charged only now, when it is placed). Null: not enough money, or too many. */
+export function buyPlanter(state: EconomyState, size: PlanterSize, x: number, z: number, yaw: number, now: number = Date.now()): PlanterState | null {
+  state.rethink = true;
+  const def = planterDef(size);
+  if (state.planters.length >= ECONOMY.maxPlanters) return null;
+  const id = `planter-${state.nextPlanter}`;
+  if (!debit(state, def.price, 'planter', { note: `${def.name} planter`, key: `buy-${id}`, at: now })) return null;
+  state.nextPlanter++;
+  const p: PlanterState = { id, size, x, z, yaw, paid: def.price, crop: null, plantedAt: 0, readyAt: 0, policy: lastPolicy(state), manage: 'manual' };
+  state.planters.push(p);
+  emit({ type: 'planters' });
+  return p;
+}
+/** (a new planter's crop policy: the last one bought's, so a row of them is quick to set up) */
+const lastPolicy = (state: EconomyState): CropPolicy => state.planters[state.planters.length - 1]?.policy ?? 'lettuce';
+
+/** v0.3.124 Move and/or turn a planter (free; its crop and growth kept exactly). */
+export function movePlanter(state: EconomyState, id: BedId, x: number, z: number, yaw: number): boolean {
+  state.rethink = true;
+  const p = planterOf(state, id);
+  if (!p) return false;
+  Object.assign(p, { x, z, yaw });
+  emit({ type: 'planters' });
+  return true;
+}
+
+/** v0.3.124 What selling a planter pays back. */
+export const planterRefund = (p: Pick<PlanterState, 'paid'>): number => round2(p.paid * ECONOMY.planterRefund);
+
+/** v0.3.124 Sell a planter: ECONOMY.planterRefund of what was paid back, its crop (if any) lost, any bot job on it let go (nothing charged for it). */
+export function sellPlanter(state: EconomyState, id: BedId, now: number = Date.now()): number | null {
+  state.rethink = true;
+  const i = state.planters.findIndex((b) => b.id === id);
+  if (i < 0) return null;
+  const p = state.planters[i], back = planterRefund(p);
+  for (const j of state.jobs.filter((j) => j.planter === id)) dropJob(state, j, now);
+  state.planters.splice(i, 1);
+  state.holds = state.holds.filter((h) => h !== id);
+  if (back > 0) credit(state, back, 'planter', { note: `Sold ${planterDef(p.size).name.toLowerCase()} planter`, key: `sell-${id}`, at: now });
+  emit({ type: 'planters' });
+  return back;
+}
+
+/** v0.3.124 A planter's crop policy (what an Auto Bot plants next; never touches what is growing). */
+export function setPolicy(state: EconomyState, id: BedId, policy: CropPolicy): void {
+  state.rethink = true;
+  const p = planterOf(state, id);
+  if (!p || p.policy === policy) return;
+  p.policy = policy;
+  emit({ type: 'bed', bed: id });
+}
+
+/** v0.3.124 A planter's management (Manual / Auto Bot); a bot job already on it finishes. */
+export function setManage(state: EconomyState, id: BedId, manage: Manage): void {
+  state.rethink = true;
+  const p = planterOf(state, id);
+  if (!p || p.manage === manage) return;
+  p.manage = manage;
+  emit({ type: 'bed', bed: id });
+}
+
+/** v0.3.124 Every planter (or those `ids`) set to one management at once (Auto All / Manual All). */
+export function setManageAll(state: EconomyState, manage: Manage, ids?: readonly BedId[]): number {
+  state.rethink = true;
+  let n = 0;
+  for (const p of state.planters) if ((!ids || ids.includes(p.id)) && p.manage !== manage) { p.manage = manage; n++; }
+  if (n) emit({ type: 'planters' });
+  return n;
+}
+
+/** v0.3.124 The family is working a planter (no bot starts a job there until `release`). False: a bot job is already on it. */
+export function hold(state: EconomyState, id: BedId): boolean {
+  if (state.jobs.some((j) => j.planter === id)) return false;
+  if (!state.holds.includes(id)) state.holds.push(id);
+  return true;
+}
+export function release(state: EconomyState, id: BedId): void { state.holds = state.holds.filter((h) => h !== id); state.rethink = true; }
+/** v0.3.124 the bot job on a planter now, if any */
+export const jobOn = (state: EconomyState, id: BedId): WorkJob | undefined => state.jobs.find((j) => j.planter === id);
+
 // ---- THE PLAYER'S ACTIONS ---------------------------------------------------------------------------------------------
 
-export const bedOf = (state: EconomyState, id: BedId): BedState => state.beds.find((b) => b.id === id)!;
-export const botFor = (state: EconomyState, bed: BedId): BotState | null => state.bots.find((b) => b.beds.includes(bed)) ?? null;
-
 /** Ready to harvest? */
-export const isReady = (bed: BedState, now: number = Date.now()): boolean => bed.crop !== null && now >= bed.readyAt;
+export const isReady = (bed: Pick<PlanterState, 'crop' | 'readyAt'>, now: number = Date.now()): boolean => bed.crop !== null && now >= bed.readyAt;
 /** 0..1 grown. */
-export function growth(bed: BedState, now: number = Date.now()): number {
+export function growth(bed: Pick<PlanterState, 'crop' | 'readyAt' | 'plantedAt'>, now: number = Date.now()): number {
   if (!bed.crop) return 0;
   const span = bed.readyAt - bed.plantedAt;
   return span <= 0 ? 1 : Math.max(0, Math.min(1, (now - bed.plantedAt) / span));
 }
 
-/** Plant an empty bed by hand (seeds paid). 'tutorial': the career's first planting grows in the tutorial's time. */
+/** Plant an empty planter by hand (seeds paid). The career's first planting grows in the tutorial's time. */
 export function plant(state: EconomyState, bedId: BedId, crop: CropId, now: number = Date.now()): 'ok' | 'busy' | 'cash' {
-  const bed = bedOf(state, bedId), def = cropDef(crop);
-  if (bed.crop) return 'busy';
+  state.rethink = true;
+  const bed = planterOf(state, bedId);
+  if (!bed || bed.crop) return 'busy';
+  const def = cropFor(bed, crop);
   if (!debit(state, def.seedCost, 'seeds', { note: `${def.icon} ${def.name} seeds`, at: now })) return 'cash';
   let grow = def.growSeconds;
   if (!state.tutorialGrowUsed) { grow = Math.min(grow, ECONOMY.tutorial.firstGrowSeconds); state.tutorialGrowUsed = true; }
-  Object.assign(bed, { crop, plantedAt: now, readyAt: now + grow * 1000, autoCrop: crop });
+  Object.assign(bed, { crop, plantedAt: now, readyAt: now + grow * 1000 });
   emit({ type: 'bed', bed: bedId });
   return 'ok';
 }
 
-/** Harvest a ready bed by hand into the stock (sold later at the market). Returns how many came in (0: not ready). */
+/** Harvest a ready planter by hand into the stock (sold later at the market). Returns how many came in (0: not ready). */
 export function harvest(state: EconomyState, bedId: BedId, now: number = Date.now()): number {
-  const bed = bedOf(state, bedId);
-  if (!bed.crop || now < bed.readyAt) return 0;
-  const def = cropDef(bed.crop);
+  state.rethink = true;
+  const bed = planterOf(state, bedId);
+  if (!bed || !bed.crop || now < bed.readyAt) return 0;
+  const def = cropFor(bed, bed.crop);
   state.stock[bed.crop] += def.yield;
   state.totals.harvested += def.yield;
   Object.assign(bed, { crop: null, plantedAt: 0, readyAt: 0 });
@@ -218,83 +455,134 @@ export function harvest(state: EconomyState, bedId: BedId, now: number = Date.no
 export function sell(state: EconomyState, crop: CropId, count: number = state.stock[crop], now: number = Date.now()): number {
   const n = Math.max(0, Math.min(Math.floor(count), state.stock[crop]));
   if (!n) return 0;
-  const def = cropDef(crop), dollars = n * def.price;
+  const def = cropDef(crop), dollars = round2(n * def.price);
   state.stock[crop] -= n;
   credit(state, dollars, 'sale', { note: `${n} ${def.icon} ${def.name}`, at: now });
   return dollars;
 }
 
-/** v0.3.119 The crop a bot replants in a bed (the player's pick; the Farm Office and the bed card): told to every part. */
-export function setAutoCrop(state: EconomyState, bedId: BedId, crop: CropId | null): void {
-  const bed = bedOf(state, bedId);
-  if (bed.autoCrop === crop) return;
-  bed.autoCrop = crop;
-  emit({ type: 'bed', bed: bedId });
-}
+/** (before v0.3.124: the crop a bot replants in a bed: now the planter's policy) */
+export function setAutoCrop(state: EconomyState, bedId: BedId, crop: CropId | null): void { if (crop) setPolicy(state, bedId, crop); }
 
 /** The price of the next bot, or null when all eight are bought. */
 export const nextBotPrice = (state: EconomyState): number | null => botPrice(state.bots.length + 1);
 
-/** Buy the next bot; it tends the starter beds no bot tends yet (up to ECONOMY.bots.bedsEach). */
+/** Buy the next bot; it joins the shared workforce at its dock (v0.3.124: no planter of its own). */
 export function buyBot(state: EconomyState, now: number = Date.now()): BotState | null {
+  state.rethink = true;
   const price = nextBotPrice(state);
   const id = `bot-${state.bots.length + 1}`;
   if (price === null || !debit(state, price, 'bot', { note: `Farming Bot ${state.bots.length + 1}`, key: `buy-${id}`, at: now })) return null;
-  const free = state.beds.filter((b) => !botFor(state, b.id)).slice(0, ECONOMY.bots.bedsEach).map((b) => b.id);
-  const bot: BotState = { id, xp: 0, beds: free };
+  const bot = newBot(id, state.bots.length, Math.max(now, state.simAt));
   state.bots.push(bot);
   emit({ type: 'bots' });
   return bot;
 }
 
-// ---- PRODUCTION: one simulation, live and offline ---------------------------------------------------------------------
+// ---- THE SHARED WORKFORCE: one simulation, live and offline -----------------------------------------------------------
+
+/** A job's whole work (seconds at 100% efficiency) on a planter of a size. */
+export function jobWork(kind: 'harvest' | 'plant', size: PlanterSize): number {
+  const w = ECONOMY.bots.work;
+  return (kind === 'harvest' ? w.harvestSeconds : w.plantSeconds) * planterDef(size).capacity;
+}
+
+/** Where a bot is at time t (on its way: between where it left and where it goes). */
+export function botAt(b: BotState, t: number): { x: number; z: number } {
+  if (t >= b.arriveAt || b.arriveAt <= b.leftAt) return { x: b.toX, z: b.toZ };
+  const k = Math.max(0, (t - b.leftAt) / (b.arriveAt - b.leftAt));
+  return { x: b.fromX + (b.toX - b.fromX) * k, z: b.fromZ + (b.toZ - b.fromZ) * k };
+}
+
+/** Send a bot from where it is at t to (x, z). */
+function fly(b: BotState, t: number, x: number, z: number): void {
+  const p = botAt(b, t), d = Math.hypot(x - p.x, z - p.z);
+  Object.assign(b, { fromX: p.x, fromZ: p.z, toX: x, toZ: z, leftAt: t, arriveAt: t + (d / ECONOMY.bots.work.speed) * 1000 });
+}
+
+/** A job given up (its planter sold): its bots free, nothing charged or paid. */
+function dropJob(state: EconomyState, j: WorkJob, t: number): void {
+  state.jobs = state.jobs.filter((o) => o !== j);
+  state.bots.forEach((b, i) => { if (b.job === j.id) { b.job = null; const d = dockOf(i); fly(b, t, d.x, d.z); } });
+}
+
+/** Seeds already promised to plantings in hand (so no two jobs count on the same dollars). */
+const promised = (state: EconomyState): number => state.jobs.reduce((a, j) => a + (j.kind === 'plant' ? cropFor(planterOf(state, j.planter)!, j.crop).seedCost : 0), 0);
+
+/** The crop an Auto Bot would plant in a planter now with `cash` to spend (Random: one affordable crop, from the saved random state). */
+function pickCrop(state: EconomyState, p: PlanterState, cash: number, draw: boolean): CropId | null {
+  const can = (c: CropId) => cash + 1e-9 >= cropFor(p, c).seedCost;
+  if (p.policy !== 'random') return can(p.policy) ? p.policy : null;
+  const ok = (Object.keys(ECONOMY.crops) as CropId[]).filter(can);
+  if (!ok.length) return null;
+  return draw ? ok[Math.min(ok.length - 1, Math.floor(rand(state) * ok.length))] : ok[0];
+}
 
 /**
- * Simulate the bots' work from `state.simAt` to `to` (ms), in time order: a ready bed a bot tends is harvested and its
- * crop sold `turnaroundSeconds / efficiency` after it is ready, then replanted with its `autoCrop` (seeds paid; left
- * empty if there is not the money), growing for growSeconds / efficiency. An empty bed a bot tends is planted at once.
- * Beds tended by hand only grow (their timers are time itself): nothing to simulate. Returns what happened.
+ * THE BOTS' WORK from `state.simAt` to `to` (ms), in time order, the same code live and for the time away:
+ *   • a FREE bot takes the best job going among the Auto Bot planters no one in the family is working: a new harvest
+ *     (a ready crop) or a new planting (an empty planter whose crop it can afford, seeds already promised counted) first,
+ *     else helping a job under way that is short of its crew (by size) and would really finish sooner for it; nearer is
+ *     better, a harvest before a planting, ties swayed by the saved random state. It flies there (ECONOMY.bots.work.speed);
+ *   • a job's work is done at the summed efficiency of the bots there; when it is done: a HARVEST is sold at once
+ *     (credited once, whoever helped; each bot on it gains experience) and the planter is empty; a PLANTING pays its
+ *     seeds then (not enough money any more: left empty, tried again after the next sale) and the crop starts growing
+ *     for its own growth time (bots never speed growth);
+ *   • a bot with nothing to do flies back to its dock.
+ * Hand-tended planters just grow (their timers are time itself). Returns what happened.
  */
 export function advance(state: EconomyState, to: number): ProductionReport {
   const report: ProductionReport = { seconds: Math.max(0, (to - state.simAt) / 1000), harvests: [], seedsBought: 0, net: 0 };
   if (to <= state.simAt) return report;
   const before = state.cash;
   let t = state.simAt;
-  // (beds a bot could not replant for want of money: tried again after the next sale)
-  const stuck = new Set<BedId>();
-  // (each pass takes the bot-tended bed whose next job comes first, until none falls before `to`)
-  for (let guard = 0; guard < 100000; guard++) {
-    let next: { bed: BedState; bot: BotState; at: number; job: 'plant' | 'harvest' } | null = null;
-    for (const bed of state.beds) {
-      const bot = botFor(state, bed.id);
-      if (!bot) continue;
-      const eff = botEfficiency(bot.xp);
-      const job = bed.crop ? 'harvest' : 'plant';
-      if (job === 'plant' && (!bed.autoCrop || stuck.has(bed.id))) continue;
-      const at = job === 'harvest' ? bed.readyAt + (ECONOMY.bots.turnaroundSeconds / eff) * 1000 : t;
-      if (at <= to && (!next || at < next.at)) next = { bed, bot, at: Math.max(at, t), job };
+  const effOf = new Map<string, number>();
+  const eff = (b: BotState): number => { let e = effOf.get(b.id); if (e === undefined) { e = botEfficiency(b.xp); effOf.set(b.id, e); } return e; };
+  const botsOn = (j: WorkJob) => state.bots.filter((b) => b.job === j.id);
+  const rate = (j: WorkJob, at: number) => botsOn(j).reduce((a, b) => a + (b.arriveAt <= at ? eff(b) : 0), 0);
+  for (let guard = 0; guard < 200000; guard++) {
+    // 1. FREE BOTS TAKE JOBS (in the order bought): after something happened, or the player changed something
+    if (state.rethink && state.bots.some((b) => !b.job)) assign(state, t, eff);
+    state.rethink = false;
+    // (a free bot with nothing to take goes back to its dock)
+    state.bots.forEach((b, i) => { if (!b.job) { const d = dockOf(i); if (b.toX !== d.x || b.toZ !== d.z) fly(b, t, d.x, d.z); } });
+    // 2. THE NEXT THING THAT HAPPENS: a bot arriving, a job done, a crop coming ready
+    let next = Infinity;
+    for (const b of state.bots) if (b.job && b.arriveAt > t) next = Math.min(next, b.arriveAt);
+    for (const j of state.jobs) { const r = rate(j, t); if (r > 0) next = Math.min(next, t + (j.work / r) * 1000); }
+    if (state.bots.length) for (const p of state.planters) if (p.manage === 'auto' && p.crop && p.readyAt > t) next = Math.min(next, p.readyAt);
+    if (!(next <= to)) {
+      // (nothing more happens before `to`: the work done up to it still counts)
+      for (const j of state.jobs) { const r = rate(j, t); if (r > 0) j.work = Math.max(0, j.work - (r * (to - t)) / 1000); }
+      break;
     }
-    if (!next) break;
-    t = next.at;
-    const { bed, bot } = next;
-    if (next.job === 'harvest') {
-      const crop = bed.crop!, def = cropDef(crop), dollars = def.yield * def.price;
-      Object.assign(bed, { crop: null, plantedAt: 0, readyAt: 0 });
-      credit(state, dollars, 'sale', { note: `🤖 ${def.yield} ${def.icon} ${def.name}`, at: t });
-      state.totals.harvested += def.yield;
-      state.totals.botHarvests += 1;
-      bot.xp += ECONOMY.bots.xp.perHarvest;
-      report.harvests.push({ bed: bed.id, crop, count: def.yield, dollars, byBot: true });
-      stuck.clear();
-    }
-    // (planting: straight after a harvest, or an empty bed a bot was given)
-    const crop = bed.autoCrop;
-    if (crop) {
-      const def = cropDef(crop), eff = botEfficiency(bot.xp);
-      if (debit(state, def.seedCost, 'seeds', { note: `🤖 ${def.icon} ${def.name} seeds`, at: t })) {
-        Object.assign(bed, { crop, plantedAt: t, readyAt: t + (def.growSeconds / eff) * 1000 });
-        report.seedsBought += def.seedCost;
-      } else stuck.add(bed.id);   // (no money for seeds: left empty until there is)
+    // 3. ON TO IT: the work done meanwhile, then what is finished
+    for (const j of state.jobs) { const r = rate(j, t); if (r > 0) j.work = Math.max(0, j.work - (r * (next - t)) / 1000); }
+    t = next;
+    state.rethink = true;
+    for (const j of [...state.jobs]) {
+      if (j.work > 1e-6) continue;
+      const p = planterOf(state, j.planter), crew = botsOn(j);
+      state.jobs = state.jobs.filter((o) => o !== j);
+      for (const b of crew) b.job = null;
+      if (!p) continue;
+      if (j.kind === 'harvest' && p.crop) {
+        const def = cropFor(p, p.crop), dollars = round2(def.yield * def.price);
+        Object.assign(p, { crop: null, plantedAt: 0, readyAt: 0 });
+        credit(state, dollars, 'sale', { note: `🤖 ${def.yield} ${def.icon} ${def.name}`, at: t });
+        state.totals.harvested += def.yield;
+        state.totals.botHarvests += 1;
+        for (const b of crew) { b.xp += ECONOMY.bots.xp.perHarvest; effOf.delete(b.id); }
+        report.harvests.push({ bed: p.id, crop: def.id, count: def.yield, dollars, byBot: true, bots: crew.map((b) => b.id) });
+        emit({ type: 'bed', bed: p.id });
+      } else if (j.kind === 'plant' && !p.crop) {
+        const def = cropFor(p, j.crop);
+        if (debit(state, def.seedCost, 'seeds', { note: `🤖 ${def.icon} ${def.name} seeds`, at: t })) {
+          Object.assign(p, { crop: j.crop, plantedAt: t, readyAt: t + def.growSeconds * 1000 });
+          report.seedsBought += def.seedCost;
+          emit({ type: 'bed', bed: p.id });
+        } else if (!state.waitCash.includes(p.id)) state.waitCash.push(p.id);
+      }
     }
   }
   state.simAt = to;
@@ -303,10 +591,69 @@ export function advance(state: EconomyState, to: number): ProductionReport {
   return report;
 }
 
+/** A tie-break number 0..1 from a seed, a bot, a planter and a moment (the same every time it is asked). */
+function tie(seed: number, bot: number, planter: string, t: number): number {
+  let h = (seed ^ Math.imul(bot + 1, 0x9e3779b1)) >>> 0;
+  for (let k = 0; k < planter.length; k++) h = Math.imul(h ^ planter.charCodeAt(k), 16777619) >>> 0;
+  h = Math.imul(h ^ (Math.floor(t) >>> 0), 2246822519) >>> 0;
+  h ^= h >>> 13; h = Math.imul(h, 3266489917) >>> 0; h ^= h >>> 16;
+  return (h >>> 0) / 4294967296;
+}
+
+/** Free bots take jobs at time t (see `advance`). */
+function assign(state: EconomyState, t: number, eff: (b: BotState) => number): void {
+  const W = ECONOMY.bots.work;
+  state.bots.forEach((b, i) => {
+    if (b.job) return;
+    const at = botAt(b, t);
+    let best: { score: number; planter: PlanterState; join: WorkJob | null; kind: 'harvest' | 'plant' } | null = null;
+    const consider = (score: number, planter: PlanterState, join: WorkJob | null, kind: 'harvest' | 'plant'): void => {
+      // (the tie-break: from the saved random state, this bot, this planter and this moment, without using it up -- so
+      //  asking again at the same moment, as the half-second steps of play do, always gives the same answer)
+      score += tie(state.rng, i, planter.id, t) * W.jitter;
+      if (!best || score < best.score) best = { score, planter, join, kind };
+    };
+    const cash = state.cash - promised(state);
+    for (const p of state.planters) {
+      if (p.manage !== 'auto' || state.holds.includes(p.id)) continue;
+      const travel = Math.hypot(p.x - at.x, p.z - at.z) / W.speed;
+      const job = state.jobs.find((j) => j.planter === p.id);
+      if (job) {
+        // (helping: only short of its crew, and only if it would really finish sooner)
+        const crew = state.bots.filter((o) => o.job === job.id);
+        if (crew.length >= W.crew[p.size]) continue;
+        const r = crew.reduce((a, o) => a + eff(o), 0) || 1e-9;
+        const left = job.work / r, arrive = travel;
+        if (left <= arrive + 2) continue;
+        // (a join is worth less than a job no one has: after every new job near enough)
+        consider(1000 + travel + (left > 60 ? 0 : 30), p, job, job.kind);
+        continue;
+      }
+      if (p.crop && p.readyAt <= t) consider(travel, p, null, 'harvest');
+      else if (!p.crop && !state.waitCash.includes(p.id) && pickCrop(state, p, cash, false)) consider(travel + 15, p, null, 'plant');
+    }
+    if (!best) return;
+    const pick = best as { planter: PlanterState; join: WorkJob | null; kind: 'harvest' | 'plant' };
+    let job = pick.join;
+    if (!job) {
+      const crop = pick.kind === 'harvest' ? pick.planter.crop! : pickCrop(state, pick.planter, state.cash - promised(state), true);
+      if (!crop) return;
+      job = { id: `job-${state.nextJob++}`, planter: pick.planter.id, kind: pick.kind, crop, work: jobWork(pick.kind, pick.planter.size), bots: [] };
+      state.jobs.push(job);
+    }
+    job.bots.push(b.id);
+    b.job = job.id;
+    // (to its place along the planter: each of the crew a little apart)
+    fly(b, t, pick.planter.x, pick.planter.z);
+    void i;
+  });
+}
+
 /** Move every timer on by `ms` (time that must not count: past the offline cap, or while another career was played). */
 export function pauseFor(state: EconomyState, ms: number): void {
   if (!(ms > 0)) return;
-  for (const b of state.beds) if (b.crop) { b.plantedAt += ms; b.readyAt += ms; }
+  for (const b of state.planters) if (b.crop) { b.plantedAt += ms; b.readyAt += ms; }
+  for (const b of state.bots) { b.leftAt += ms; b.arriveAt += ms; }
   state.simAt += ms;
 }
 
@@ -343,6 +690,7 @@ export function leave(slot: number, state: EconomyState, now: number = Date.now(
 export type EconomyEvent =
   | { type: 'bed'; bed: BedId }
   | { type: 'bots' }
+  | { type: 'planters' }
   | { type: 'production'; report: ProductionReport }
   | { type: 'offline'; report: ProductionReport }
   | { type: 'cash' };

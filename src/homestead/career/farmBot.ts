@@ -1,16 +1,15 @@
 /* =====================================================================
    homestead/career/farmBot.ts — THE FARMING BOTS IN THE PLOT (v0.3.119, Chapter 1; Trello C1.2 Farm Gameplay).
 
-   Each bot the career owns (EconomyState.bots) is drawn in the plot: a compact hovering utility bot with a dock spot
-   by the beds. It SHOWS the work the economy's simulation does; it NEVER does it (economy.ts `advance` harvests, sells
-   and replants, every half second, live and offline alike):
-     • a bed it tends coming ready (90 % grown, or ready and waiting its turnaround): it hovers over, faces the bed and
-       scans along it (a cyan beam sweeping the plants), waiting there;
-     • the economy's 'production' event (a harvest it brought in): it does the harvest — a faster sweep, its arm out, a
-       green flash — then goes back to its dock or on to the next bed;
-     • otherwise now and then it looks over one of its growing beds, then docks again.
-   It moves along the corridor between the beds (never through a bed's frame) and walks through nobody: no collisions
-   (it is not in the walls or the walk grid), and the characters are never blocked by it.
+   Each bot the career owns (EconomyState.bots) is drawn in the plot: a compact hovering utility bot. v0.3.124 (Trello
+   03.10, the shared workforce): it SHOWS exactly what the economy's simulation has it doing (economy.ts `advance`, live
+   and offline alike), never deciding anything itself:
+     • on its way (its flight in the economy: from, to, when it left and arrives): it rises over the planters and flies
+       there, facing its way;
+     • at a job: it hovers over its planter at its own place along it (a crew shares the length), scanning the plants
+       (a cyan beam sweeping them; harvesting: faster, its arm out, a green flash);
+     • free: back at its dock (planterLayout.ts dockSpot), bobbing.
+   It is not in the walls or the walk grid: the characters are never blocked by it.
 
    ITS LOOK is a PLACEHOLDER behind one function, `makeFarmBotPlaceholder()` (HD Retro Sci-Fi: a rounded cream shell,
    graphite base and visor, neon cyan and orange accents), so the Environment agent's final `makeFarmBot` can replace it
@@ -20,8 +19,9 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import type { CareerContext } from './careerLink';
-import { bedOf, growth, isReady, type BedId, type BotState, type ProductionReport } from '../../career/economy';
+import { botAt, type BotState, type ProductionReport } from '../../career/economy';
 import type { BedPlace } from './farmBeds';
+import { axes } from './planterLayout';
 
 // ---- THE MODEL (a placeholder: makeFarmBot replaces it later) -----------------------------------------------------------
 
@@ -157,147 +157,39 @@ export function makeFarmBotPlaceholder(): FarmBotModel {
   };
 }
 
-// ---- WHERE THEY GO (pure: tests) ------------------------------------------------------------------------------------------
+// ---- WHERE THEY ARE (pure: tests) -----------------------------------------------------------------------------------------
 
-/** GAME TUNING: a bot goes to a bed it tends once the crop is this far grown (and waits there, scanning, until harvested). */
-export const GO_AT = 0.9;
-/** GAME TUNING: how far from a bed's long side a bot hovers to work it (metres). */
-export const WORK_OFF = 0.45;
-/** GAME TUNING: how fast a bot hovers (m/s) and turns (rad/s). */
-export const BOT_SPEED = 1.3, BOT_TURN = 5;
-/** GAME TUNING: how long the harvest animation and an idle look-over take (seconds); a look-over every so often. */
-export const HARVEST_SECONDS = 2.6, LOOK_SECONDS = 3.5, LOOK_EVERY = [22, 40] as const;
+/** GAME TUNING (metres): a working bot's root over the ground (over the tallest crops), and its cruising height between jobs. */
+export const WORK_Y = 0.85, CRUISE_Y = 1.25;
+/** GAME TUNING: how fast it turns (rad/s) and eases up or down (1/s); a harvest's green flash (seconds). */
+export const BOT_TURN = 5, BOT_CLIMB = 4, FLASH_SECONDS = 2.4;
 
-/** The corridor the bots move along: between the first two beds (bed-1 north, bed-2 south of it, PLOT.beds). */
-export function corridorZ(places: readonly BedPlace[]): number {
-  const a = places[0], b = places[1];
-  return a && b ? (Math.min(a.z1, b.z1) + Math.max(a.z0, b.z0)) / 2 : (a?.z ?? 0) + 1;
-}
-
-/** Where a bot hovers to work a bed: beside its long side toward the corridor, its x along the bed. */
-export function workSpot(p: BedPlace, corridor: number, along = 0.5): { x: number; z: number; faceZ: number } {
-  const z = p.z < corridor ? p.z1 + WORK_OFF : p.z0 - WORK_OFF;
-  return { x: p.x0 + 0.4 + (p.w - 0.8) * along, z, faceZ: p.z };
-}
-
-/** The dock spots by the beds (one a bot, in the order bought): each side of the path, in the corridor's lane. */
-export function dockSpot(i: number, places: readonly BedPlace[]): { x: number; z: number } {
-  const c = corridorZ(places);
-  // (just west and east of the path, between the beds' inner ends and the path's bollards)
-  const west = Math.max(...places.filter((p) => p.x < 0).map((p) => p.x1), -3) + 1.1;
-  const east = Math.min(...places.filter((p) => p.x > 0).map((p) => p.x0), 3) - 1.1;
-  const rows = [0, 0.9, -0.9, 1.8];
-  return { x: i % 2 ? east : west, z: c + rows[Math.floor(i / 2) % rows.length] };
-}
-
-/** What a bot should do now with its beds (no harvest queued): go to the readiest bed coming ready, or none. */
-export function bedToWatch(beds: readonly { id: BedId; crop: unknown; g: number; ready: boolean }[]): BedId | null {
-  let best: { id: BedId; g: number } | null = null;
-  for (const b of beds) {
-    if (!b.crop) continue;
-    const g = b.ready ? 2 : b.g;
-    if (g >= GO_AT && (!best || g > best.g)) best = { id: b.id, g };
-  }
-  return best?.id ?? null;
+/** A crew member's place along a planter (planter-local x): the length shared out among the crew. */
+export function crewSlot(index: number, crew: number, w: number): number {
+  const n = Math.max(1, crew);
+  return -w / 2 + ((index + 0.5) / n) * w;
 }
 
 // ---- THE BOTS IN THE PLOT ---------------------------------------------------------------------------------------------------
 
-type Doing = 'dock' | 'go' | 'watch' | 'harvest' | 'look';
-
 class BotActor {
   readonly model: FarmBotModel;
   readonly beam: THREE.Mesh;
-  x: number; z: number; yaw = Math.PI;
-  doing: Doing = 'dock';
-  /** where it is going: its waypoints (along the corridor), then what it does there */
-  private route: { x: number; z: number }[] = [];
-  private then: Doing = 'dock';
-  bed: BedPlace | null = null;
-  /** seconds into what it is doing */
+  x = 0; z = 0; y = 0; yaw = Math.PI;
+  /** what it was shown doing last frame */
+  doing: 'dock' | 'fly' | 'work' = 'dock';
+  place: BedPlace | null = null;
+  kind: 'harvest' | 'plant' | null = null;
+  flash = 0;
   t = 0;
-  harvests: BedId[] = [];
-  nextLook: number;
-  private flash = 0;
 
-  constructor(readonly id: string, public dock: { x: number; z: number }, beamGeo: THREE.BufferGeometry, beamMat: THREE.Material, seed: number) {
+  constructor(readonly id: string, beamGeo: THREE.BufferGeometry, beamMat: THREE.Material) {
     this.model = makeFarmBotPlaceholder();
     this.model.root.name = `farm ${id}`;
-    this.x = dock.x; this.z = dock.z;
     this.beam = new THREE.Mesh(beamGeo, beamMat);
     this.beam.visible = false;
     this.beam.renderOrder = 5;
     this.beam.name = `${id} scan beam`;
-    this.nextLook = LOOK_EVERY[0] * 0.5 + (seed % 7);
-  }
-
-  /** Go somewhere along the corridor, then do `then` there. */
-  goTo(to: { x: number; z: number }, corridor: number, then: Doing, bed: BedPlace | null): void {
-    this.route = [];
-    if (Math.abs(this.z - corridor) > 0.05) this.route.push({ x: this.x, z: corridor });
-    this.route.push({ x: to.x, z: corridor }, { x: to.x, z: to.z });
-    this.then = then; this.bed = bed; this.doing = 'go'; this.t = 0;
-  }
-
-  /** One frame: moved, turned, bobbed, its arm and beam as it is doing. */
-  step(dt: number, time: number): void {
-    const m = this.model;
-    let faceYaw = this.yaw;
-    if (this.doing === 'go') {
-      const w = this.route[0];
-      if (!w) { this.doing = this.then; this.t = 0; }
-      else {
-        const dx = w.x - this.x, dz = w.z - this.z, d = Math.hypot(dx, dz), stepLen = BOT_SPEED * dt;
-        if (d <= stepLen) { this.x = w.x; this.z = w.z; this.route.shift(); }
-        else { this.x += (dx / d) * stepLen; this.z += (dz / d) * stepLen; }
-        if (d > 0.02) faceYaw = Math.atan2(dx, dz);
-      }
-    } else {
-      this.t += dt;
-      // (at a bed: facing it; docked: facing north, up the path to the house)
-      faceYaw = this.bed && this.doing !== 'dock' ? Math.atan2(0, this.bed.z - this.z) : Math.PI;
-    }
-    // (turned toward where it goes or what it works, smoothly)
-    let turn = faceYaw - this.yaw;
-    while (turn > Math.PI) turn -= 2 * Math.PI;
-    while (turn < -Math.PI) turn += 2 * Math.PI;
-    this.yaw += Math.sign(turn) * Math.min(Math.abs(turn), BOT_TURN * dt);
-    // WORKING: sliding along the bed while the beam sweeps it (the harvest faster, the arm out)
-    const working = this.doing === 'watch' || this.doing === 'harvest' || this.doing === 'look';
-    let slide = 0;
-    if (working && this.bed) {
-      const speed = this.doing === 'harvest' ? 2.4 : 0.9;
-      slide = Math.sin(this.t * speed) * (this.bed.w / 2 - 0.5);
-    }
-    const wx = this.x + slide;
-    m.root.position.set(wx, 0, this.z);
-    m.root.rotation.y = this.yaw;
-    m.body.position.y = BOT_HOVER + Math.sin(time * 2.6 + this.x) * 0.025;
-    m.body.rotation.z = this.doing === 'go' ? 0 : Math.sin(time * 1.3) * 0.04;
-    m.body.rotation.x = this.doing === 'go' ? 0.12 : working ? 0.1 : 0;
-    const armOut = this.doing === 'harvest' ? 1 : this.doing === 'watch' || this.doing === 'look' ? 0.35 : 0;
-    m.arm.rotation.x += ((armOut ? -0.9 * armOut + Math.sin(this.t * 7) * 0.25 * armOut : 0.9) - m.arm.rotation.x) * Math.min(1, dt * 8);
-    const pulse = 1 + Math.sin(time * 9) * 0.12 + (this.doing === 'go' ? 0.25 : 0);
-    m.thruster.scale.set(pulse, 1, pulse);
-    // THE BEAM: from its emitter to a point on the bed's plants, sweeping across
-    this.beam.visible = working && !!this.bed;
-    if (this.beam.visible && this.bed) {
-      m.root.updateMatrixWorld(true);
-      const from = new THREE.Vector3();
-      m.emitter.getWorldPosition(from);
-      const to = new THREE.Vector3(wx + Math.sin(this.t * 3.1) * 0.25, 0.45, this.bed.z + Math.sin(this.t * 1.7) * (this.bed.d / 2 - 0.15));
-      this.beam.position.copy(from);
-      this.beam.lookAt(to);
-      this.beam.scale.set(this.doing === 'harvest' ? 1.4 : 1, this.doing === 'harvest' ? 1.4 : 1, from.distanceTo(to));
-      (this.beam.material as THREE.MeshBasicMaterial).color.setHex(this.flash > 0 ? 0x9dff6a : 0x5ff5e6);
-    }
-    if (this.doing === 'harvest') this.flash = (this.t % 0.9) < 0.25 ? 1 : 0;
-    else this.flash = 0;
-  }
-
-  /** Done with what it is doing at a bed (a harvest's time, a look-over's)? */
-  done(): boolean {
-    return (this.doing === 'harvest' && this.t >= HARVEST_SECONDS) || (this.doing === 'look' && this.t >= LOOK_SECONDS);
   }
 
   dispose(): void {
@@ -306,18 +198,17 @@ class BotActor {
   }
 }
 
-/** Every bot the career owns, in the plot. */
+/** Every bot the career owns, in the plot, shown as the economy has it. */
 export class FarmBots {
   private readonly group = new THREE.Group();
   private readonly actors = new Map<string, BotActor>();
-  private readonly corridor: number;
   private readonly beamGeo: THREE.ConeGeometry;
   private readonly beamMat: THREE.MeshBasicMaterial;
+  private places: readonly BedPlace[] = [];
   private time = 0;
 
-  constructor(private readonly ctx: CareerContext, private readonly places: readonly BedPlace[]) {
+  constructor(private readonly ctx: CareerContext) {
     this.group.name = 'career farm bots';
-    this.corridor = corridorZ(places);
     // (the scan beam: a thin cone, its tip at the emitter, 1 m long down +z: scaled to its length and pointed each frame)
     this.beamGeo = new THREE.ConeGeometry(0.09, 1, 14, 1, true);
     this.beamGeo.rotateX(-Math.PI / 2);
@@ -327,26 +218,26 @@ export class FarmBots {
     this.sync();
   }
 
+  /** The planters as they stand now (the farm tells it whenever they change). */
+  setPlaces(places: readonly BedPlace[]): void { this.places = places; }
+
   /** The bots drawn as the economy has them (one each, in the order bought). */
   sync(): void {
     const eco = this.ctx.economy;
-    eco.bots.forEach((b, i) => {
-      if (this.actors.has(b.id)) return;
-      const a = new BotActor(b.id, dockSpot(i, this.places), this.beamGeo, this.beamMat, i * 5 + 3);
+    for (const b of eco.bots) {
+      if (this.actors.has(b.id)) continue;
+      const a = new BotActor(b.id, this.beamGeo, this.beamMat);
+      const p = botAt(b, Date.now());
+      a.x = p.x; a.z = p.z;
       this.actors.set(b.id, a);
       this.group.add(a.model.root, a.beam);
-    });
+    }
     for (const [id, a] of this.actors) if (!eco.bots.some((b) => b.id === id)) { a.dispose(); this.actors.delete(id); }
   }
 
-  /** The economy's production: each harvest a bot brought in, shown by that bot at that bed. */
+  /** The economy's production: each bot that helped a harvest shows it with a green flash. */
   production(report: ProductionReport): void {
-    for (const h of report.harvests) {
-      if (!h.byBot) continue;
-      const bot = this.ctx.economy.bots.find((b) => b.beds.includes(h.bed));
-      const a = bot && this.actors.get(bot.id);
-      if (a && !a.harvests.includes(h.bed)) a.harvests.push(h.bed);
-    }
+    for (const h of report.harvests) for (const id of h.bots ?? []) { const a = this.actors.get(id); if (a) a.flash = FLASH_SECONDS; }
   }
 
   frame(dt: number, now: number): void {
@@ -354,55 +245,77 @@ export class FarmBots {
     const eco = this.ctx.economy;
     for (const b of eco.bots) {
       const a = this.actors.get(b.id);
-      if (!a) continue;
-      this.decide(a, b, now, dt);
-      a.step(dt, this.time);
+      if (a) this.show(a, b, now, dt);
     }
   }
 
-  /** What a bot does next: a harvest queued first, then a bed coming ready, a look-over now and then, else its dock. */
-  private decide(a: BotActor, bot: BotState, now: number, dt: number): void {
-    if (a.doing === 'go') return;
-    const busy = a.doing === 'harvest' || a.doing === 'look';
-    if (busy && !a.done()) return;
-    const place = (id: BedId): BedPlace => this.places.find((p) => p.id === id)!;
-    // (a harvest just finished: that bed's job done)
-    if (a.doing === 'harvest' && a.bed) a.harvests = a.harvests.filter((id) => id !== a.bed!.id);
-    // 1. a harvest the economy did: show it at that bed
-    const job = a.harvests[0];
-    if (job) {
-      const p = place(job);
-      if (a.bed?.id === job && a.doing !== 'dock') { a.doing = 'harvest'; a.t = 0; return; }
-      const s = workSpot(p, this.corridor);
-      a.goTo(s, this.corridor, 'harvest', p);
-      return;
-    }
-    // 2. a bed it tends coming ready: go and watch it (waiting there until its harvest comes)
-    const watch = bedToWatch(bot.beds.map((id) => { const bed = bedOf(this.ctx.economy, id); return { id, crop: bed.crop, g: growth(bed, now), ready: isReady(bed, now) }; }));
-    if (watch) {
-      if (a.bed?.id === watch && (a.doing === 'watch')) return;
-      a.goTo(workSpot(place(watch), this.corridor), this.corridor, 'watch', place(watch));
-      return;
-    }
-    // 3. now and then a look over a growing bed
-    a.nextLook -= dt;
-    const growing = bot.beds.filter((id) => bedOf(this.ctx.economy, id).crop);
-    if (a.doing === 'dock' && a.nextLook <= 0 && growing.length) {
-      a.nextLook = LOOK_EVERY[0] + ((now / 1000) % (LOOK_EVERY[1] - LOOK_EVERY[0]));
-      const p = place(growing[Math.floor((now / 1000) % growing.length)]);
-      a.goTo(workSpot(p, this.corridor, 0.3 + ((now / 7000) % 0.4)), this.corridor, 'look', p);
-      return;
-    }
-    // 4. home to its dock
-    if (a.doing !== 'dock' || Math.hypot(a.x - a.dock.x, a.z - a.dock.z) > 0.05) {
-      if (a.doing === 'dock' && !a.bed) return;
-      a.goTo(a.dock, this.corridor, 'dock', null);
+  /** One bot, where and as the economy has it now. */
+  private show(a: BotActor, b: BotState, now: number, dt: number): void {
+    const eco = this.ctx.economy, m = a.model;
+    const job = b.job ? eco.jobs.find((j) => j.id === b.job) : undefined;
+    const place = job ? this.places.find((p) => p.id === job.planter) ?? null : null;
+    const flying = now < b.arriveAt;
+    let tx: number, tz: number, ty: number, face: number | null = null;
+    const at = botAt(b, now);
+    if (place && job) {
+      // (its own place along the planter: the crew shares the length; on the way, eased toward it from the planter's middle)
+      const crew = eco.bots.filter((o) => o.job === job.id), i = Math.max(0, crew.indexOf(b));
+      const ax = axes(place.yaw), along = crewSlot(i, crew.length, place.w - 0.4);
+      const k = flying ? Math.max(0, Math.min(1, (now - b.leftAt) / Math.max(1, b.arriveAt - b.leftAt))) : 1;
+      tx = at.x + ax.ux * along * k; tz = at.z + ax.uz * along * k;
+      a.place = place; a.kind = job.kind;
+      if (!flying) face = place.yaw + Math.PI / 2;
+    } else { tx = at.x; tz = at.z; a.place = null; a.kind = null; }
+    // (height: cruising between places, working over its planter, resting at its dock)
+    const span = Math.hypot(b.toX - b.fromX, b.toZ - b.fromZ);
+    if (flying && span > 1.2) ty = CRUISE_Y;
+    else ty = place ? WORK_Y : 0;
+    a.doing = flying ? 'fly' : place ? 'work' : 'dock';
+    const dx = tx - a.x, dz = tz - a.z;
+    if (Math.hypot(dx, dz) > 0.01 && a.doing !== 'work') face = Math.atan2(dx, dz);
+    a.x = tx; a.z = tz;
+    a.y += (ty - a.y) * Math.min(1, dt * BOT_CLIMB);
+    if (face === null) face = a.doing === 'dock' ? Math.PI : a.yaw;
+    let turn = face - a.yaw;
+    while (turn > Math.PI) turn -= 2 * Math.PI;
+    while (turn < -Math.PI) turn += 2 * Math.PI;
+    a.yaw += Math.sign(turn) * Math.min(Math.abs(turn), BOT_TURN * dt);
+    a.t += dt;
+    a.flash = Math.max(0, a.flash - dt);
+    const working = a.doing === 'work' && !!a.place;
+    const harvesting = working && a.kind === 'harvest';
+    // (working: a little slide along its share of the planter as the beam sweeps)
+    const slide = working && a.place ? Math.sin(a.t * (harvesting ? 2.4 : 1.2)) * 0.25 : 0;
+    const sx = working && a.place ? axes(a.place.yaw).ux * slide : 0, sz = working && a.place ? axes(a.place.yaw).uz * slide : 0;
+    m.root.position.set(a.x + sx, a.y, a.z + sz);
+    m.root.rotation.y = a.yaw;
+    m.body.position.y = BOT_HOVER + Math.sin(this.time * 2.6 + a.x) * 0.025;
+    m.body.rotation.z = a.doing === 'fly' ? 0 : Math.sin(this.time * 1.3) * 0.04;
+    m.body.rotation.x = a.doing === 'fly' ? 0.12 : working ? 0.35 : 0;
+    const armOut = harvesting ? 1 : working ? 0.45 : 0;
+    m.arm.rotation.x += ((armOut ? -0.9 * armOut + Math.sin(a.t * 7) * 0.25 * armOut : 0.9) - m.arm.rotation.x) * Math.min(1, dt * 8);
+    const pulse = 1 + Math.sin(this.time * 9) * 0.12 + (a.doing === 'fly' ? 0.25 : 0);
+    m.thruster.scale.set(pulse, 1, pulse);
+    // THE BEAM: from its emitter down onto the plants under it, sweeping
+    a.beam.visible = working || a.flash > 0;
+    if (a.beam.visible) {
+      m.root.updateMatrixWorld(true);
+      const from = new THREE.Vector3();
+      m.emitter.getWorldPosition(from);
+      const p = a.place, ax = p ? axes(p.yaw) : { vx: 0, vz: 1 };
+      const across = p ? Math.sin(a.t * 1.7) * (p.d / 2 - 0.15) : 0;
+      const to = new THREE.Vector3(a.x + sx + ax.vx * across + Math.sin(a.t * 3.1) * 0.15, 0.45, a.z + sz + ax.vz * across);
+      a.beam.position.copy(from);
+      a.beam.lookAt(to);
+      const wide = harvesting || a.flash > 0 ? 1.4 : 1;
+      a.beam.scale.set(wide, wide, from.distanceTo(to));
+      (a.beam.material as THREE.MeshBasicMaterial).color.setHex(a.flash > 0 && (a.flash % 0.6) < 0.3 ? 0x9dff6a : 0x5ff5e6);
     }
   }
 
   /** For the browser check and the lead: each bot's place and what it is doing. */
-  debug(): { id: string; x: number; z: number; doing: string; bed: string | null }[] {
-    return [...this.actors.values()].map((a) => ({ id: a.id, x: a.x, z: a.z, doing: a.doing, bed: a.bed?.id ?? null }));
+  debug(): { id: string; x: number; z: number; y: number; doing: string; bed: string | null }[] {
+    return [...this.actors.values()].map((a) => ({ id: a.id, x: +a.x.toFixed(2), z: +a.z.toFixed(2), y: +a.y.toFixed(2), doing: a.doing, bed: a.place?.id ?? null }));
   }
 
   dispose(): void {

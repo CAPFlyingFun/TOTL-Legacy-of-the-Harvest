@@ -7,14 +7,14 @@
      • shows the waiting dialogues one after another in the dialogue panel (career/story/dialogueUi.ts), the first a
        moment after the Homestead opens (the loading screen gone, the cards' pictures drawn);
      • keeps the objective chip (career/story/objectiveTracker.ts) up to date;
-     • twice a second, raises each open objective to what the farm already shows (chapter1.ts `chapter1Already`: three
-       beds already planted when "Plant all three beds" opens), and raises 'grid-opened' when the strategy (🗺️) view
-       is opened.
+     • twice a second, raises each open objective to what the farm already shows (chapter1.ts `chapter1Already`:
+       planters already owned when "Grow your farm" opens), and raises 'grid-opened' when the strategy (🗺️) view is
+       opened; v0.3.124 an older career's progress kept (chapter1.ts `keepOlderStory`).
    The runner counts only between open and close (`playing`): nothing moves the story while the career is not played,
    and offline catch-up raises no triggers.
    ===================================================================== */
 import type { CareerContext, CareerModule } from './careerLink';
-import { CHAPTER1, chapter1Already } from '../../career/story/chapter1';
+import { CHAPTER1, chapter1Already, keepOlderStory } from '../../career/story/chapter1';
 import { StoryRunner, listenStory, loadStory, saveStory } from '../../career/story/storyRunner';
 import { DialogueUi, type SpeakerLook } from '../../career/story/dialogueUi';
 import { ObjectiveTracker } from '../../career/story/objectiveTracker';
@@ -51,6 +51,8 @@ class StoryModule implements CareerModule {
   open(ctx: CareerContext): void {
     const career = ctx.career.created;
     const progress = loadStory(ctx.slot, career, CHAPTER1);
+    // (v0.3.124 an older career: the new steps before what it already did are done, their dialogues never played)
+    keepOlderStory(progress);
     const runner = new StoryRunner(CHAPTER1, progress, {
       changed: () => { saveStory(ctx.slot, career, runner.state); this.tracker?.update(); this.tellGoal(ctx); },
       completed: (o) => { this.tracker?.flash(); ctx.notice(`✓ ${o.title}`, 2.2); },

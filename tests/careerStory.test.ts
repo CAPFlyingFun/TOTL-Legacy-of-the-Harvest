@@ -1,9 +1,9 @@
 // v0.3.119 Chapter 1's story runner (career/story/storyRunner.ts) and its content (career/story/chapter1.ts).
 import { describe, it, expect } from 'vitest';
 import { StoryRunner, listenStory, loadStory, saveStory, newProgress, storyKey, type StoryStore } from '../src/career/story/storyRunner';
-import { CHAPTER1, chapter1Already } from '../src/career/story/chapter1';
+import { CHAPTER1, chapter1Already, keepOlderStory, GROW_TO } from '../src/career/story/chapter1';
 import { STORY_EVENT, type Chapter, type StoryTrigger, type StoryTriggerType } from '../src/career/story/storyTypes';
-import { newEconomy, plant, harvest, sell, buyBot } from '../src/career/economy';
+import { newEconomy, plant, harvest, sell, buyBot, buyPlanter, setManage } from '../src/career/economy';
 import { ECONOMY } from '../src/career/economyConfig';
 
 const memory = (): StoryStore & { data: Record<string, string> } => {
@@ -45,7 +45,7 @@ describe('Chapter 1 content', () => {
       for (const l of d.lines) { expect(l.text.length).toBeLessThanOrEqual(110); expect(l.text).not.toMatch(/pregnan|baby/i); }
     }
     expect(CHAPTER1.objectives.map((o) => o.goal.trigger)).toEqual(
-      ['planted', 'harvested', 'sold', 'planted', 'bot-bought', 'grid-opened', 'competition-entered']);
+      ['planter-bought', 'planted', 'harvested', 'sold', 'bot-bought', 'auto-set', 'planter-bought', 'grid-opened', 'competition-entered']);
   });
 
   it('its numbers come from ECONOMY', () => {
@@ -67,18 +67,21 @@ describe('the story runner', () => {
     r.finishDialogue('opening', 1);
     expect(r.hasFlag('ch1-curious')).toBe(true);
     expect(r.nextDialogue()?.id).toBe('opening-beds');         // (the choice's follow-up, next)
-    expect(r.current()?.id).toBe('plant-first');
+    expect(r.current()?.id).toBe('planter-first');
     r.finishDialogue('opening-beds');
     // (started again: the opening is not played twice)
     r.start();
     expect(r.waiting).toBe(0);
   });
 
-  it('the whole tutorial from a fake trigger sequence', () => {
+  it('the whole tutorial from a fake trigger sequence (v0.3.124: a planter first)', () => {
     const done: string[] = [];
     const r = new StoryRunner(CHAPTER1, newProgress(CHAPTER1), { completed: (o) => done.push(o.id) });
     r.playing = true; r.start(); readAll(r);
-    expect(r.current()?.title).toBe('Plant your first bed');
+    expect(r.current()?.title).toBe('Build your first planter');
+    r.trigger(t('planted', 'lettuce'));                         // (nothing to plant in yet: not this one's)
+    r.trigger(t('planter-bought', 'medium'));
+    expect(readAll(r)).toEqual(['planter-placed']);
     r.trigger(t('planted', 'lettuce'));
     expect(readAll(r)).toEqual(['planted']);
     expect(r.current()?.id).toBe('harvest-first');
@@ -88,33 +91,34 @@ describe('the story runner', () => {
     r.trigger(t('harvested', 'lettuce'));
     r.trigger(t('sold', 'lettuce'));
     expect(readAll(r)).toEqual(['harvested', 'sold']);
-    r.trigger(t('planted', 'lettuce'));
-    r.trigger(t('planted', 'tomatoes'));
-    expect(r.view(r.current()!)).toMatchObject({ count: 2, goal: 3 });
-    r.trigger(t('planted', 'carrots'));
     r.trigger(t('bot-bought'));
+    r.trigger(t('auto-set'));
+    expect(readAll(r)).toEqual(['bot-bought', 'auto-set']);
+    r.trigger(t('planter-bought', 'small'));
+    expect(r.view(r.current()!)).toMatchObject({ count: 1, goal: GROW_TO });
+    r.trigger(t('planter-bought', 'large')); r.trigger(t('planter-bought', 'small'));
     r.trigger(t('grid-opened'));
-    expect(readAll(r)).toEqual(['planted-all', 'bot-bought', 'grid-opened']);
+    expect(readAll(r)).toEqual(['farm-grown', 'grid-opened']);
     expect(r.current()?.id).toBe('league');
     expect(r.finished).toBe(false);
     r.trigger(t('competition-entered'));
     expect(r.finished).toBe(true);
-    expect(done).toEqual(['plant-first', 'harvest-first', 'sell-first', 'plant-all', 'bot-first', 'grid', 'league']);
+    expect(done).toEqual(['planter-first', 'plant-first', 'harvest-first', 'sell-first', 'bot-first', 'auto-first', 'grow-farm', 'grid', 'league']);
   });
 
   it('no double counting: one trigger once per objective, never past the goal, none for a locked objective', () => {
     const r = begun();
-    r.trigger(t('planted', 'lettuce'));
-    // ('plant-all' wants plantings too, but it was not open: it starts at 0)
-    r.trigger(t('harvested')); r.trigger(t('sold'));
-    expect(r.view(r.objective('plant-all')!).count).toBe(0);
-    r.trigger(t('planted'));
-    expect(r.state.progress['plant-all']).toBe(1);
+    r.trigger(t('planter-bought'));
+    // ('grow-farm' wants planters too, but it was not open: it starts at 0)
+    expect(r.view(r.objective('grow-farm')!).count).toBe(0);
+    r.trigger(t('planted')); r.trigger(t('harvested')); r.trigger(t('sold')); r.trigger(t('bot-bought')); r.trigger(t('auto-set'));
+    r.trigger(t('planter-bought'));
+    expect(r.state.progress['grow-farm']).toBe(1);
     // (a done objective is not counted again)
-    expect(r.state.progress['plant-first']).toBe(1);
-    r.trigger(t('planted')); r.trigger(t('planted')); r.trigger(t('planted'));
-    expect(r.state.progress['plant-all']).toBe(3);
-    expect(r.state.done.filter((d) => d === 'plant-all')).toHaveLength(1);
+    expect(r.state.progress['planter-first']).toBe(1);
+    for (let i = 0; i < 5; i++) r.trigger(t('planter-bought'));
+    expect(r.state.progress['grow-farm']).toBe(GROW_TO);
+    expect(r.state.done.filter((d) => d === 'grow-farm')).toHaveLength(1);
   });
 
   it('a goal with `what` counts only that', () => {
@@ -135,8 +139,8 @@ describe('the story runner', () => {
     const r = begun();
     r.playing = false;
     expect(r.trigger(t('planted'))).toBe(false);
-    expect(r.atLeast('plant-first', 1)).toBe(false);
-    expect(r.state.progress['plant-first'] ?? 0).toBe(0);
+    expect(r.atLeast('planter-first', 1)).toBe(false);
+    expect(r.state.progress['planter-first'] ?? 0).toBe(0);
   });
 
   it('listens to the STORY_EVENT on its target, and stops', () => {
@@ -144,33 +148,47 @@ describe('the story runner', () => {
     const r = begun();
     const stop = listenStory(r, target);
     const raise = (d: StoryTrigger) => target.dispatchEvent(Object.assign(new Event(STORY_EVENT), { detail: d }));
-    raise(t('planted', 'carrots'));
-    expect(r.isDone('plant-first')).toBe(true);
+    raise(t('planter-bought', 'medium'));
+    expect(r.isDone('planter-first')).toBe(true);
     stop();
-    raise(t('harvested'));
-    expect(r.isDone('harvest-first')).toBe(false);
+    raise(t('planted'));
+    expect(r.isDone('plant-first')).toBe(false);
   });
 
-  it('atLeast: what the farm already shows (three beds planted before "plant all three" opened)', () => {
+  it('atLeast: what the farm already shows (planters owned before "Grow your farm" opened)', () => {
     const e = newEconomy('c', 0);
     const r = begun();
-    plant(e, 'bed-1', 'lettuce', 0); r.trigger(t('planted'));
-    plant(e, 'bed-2', 'carrots', 0); plant(e, 'bed-3', 'tomatoes', 0);   // (planted before their objective opened)
-    harvest(e, 'bed-1', 60_000); r.trigger(t('harvested'));
+    const p1 = buyPlanter(e, 'medium', 0, 12, 0, 0)!; r.trigger(t('planter-bought'));
+    plant(e, p1.id, 'lettuce', 0); r.trigger(t('planted'));
+    buyPlanter(e, 'small', 6, 12, 0, 0); buyPlanter(e, 'small', -6, 12, 0, 0);   // (bought before their objective opened)
+    harvest(e, p1.id, 60_000); r.trigger(t('harvested'));
     sell(e, 'lettuce', undefined, 60_000); r.trigger(t('sold'));
-    expect(r.current()?.id).toBe('plant-all');
-    plant(e, 'bed-1', 'lettuce', 61_000); r.trigger(t('planted'));
-    const already = chapter1Already(e);
-    expect(already['plant-all']).toBe(3);
-    for (const o of r.open()) if (already[o.id]) r.atLeast(o.id, already[o.id]);
-    expect(r.isDone('plant-all')).toBe(true);
-    // (a bot bought: the next one too)
     e.cash = 5000; buyBot(e, 62_000);
-    const a2 = chapter1Already(e);
-    for (const o of r.open()) if (a2[o.id]) r.atLeast(o.id, a2[o.id]);
+    setManage(e, p1.id, 'auto');
+    const already = chapter1Already(e);
+    expect(already['grow-farm']).toBe(3);
+    for (let k = 0; k < 4; k++) for (const o of r.open()) if (already[o.id]) r.atLeast(o.id, already[o.id]);
     expect(r.isDone('bot-first')).toBe(true);
+    expect(r.isDone('auto-first')).toBe(true);
+    expect(r.isDone('grow-farm')).toBe(true);
     // (atLeast never lowers)
     expect(r.atLeast('grid', 0)).toBe(false);
+  });
+
+  it('v0.3.124 an older career keeps its story: the new steps before what it did are done, their dialogues never played', () => {
+    const old = { ...newProgress(CHAPTER1), done: ['plant-first', 'harvest-first', 'sell-first', 'plant-all', 'bot-first', 'grid'], seen: ['opening', 'planted', 'harvested', 'sold', 'planted-all', 'bot-bought', 'grid-opened'] };
+    expect(keepOlderStory(old)).toBe(true);
+    for (const id of ['planter-first', 'auto-first', 'grow-farm']) expect(old.done).toContain(id);
+    const r = new StoryRunner(CHAPTER1, old);
+    r.playing = true; r.start();
+    expect(r.waiting).toBe(0);
+    expect(r.current()?.id).toBe('league');
+    // (an older career still before its bot: only the first planter's step is done for it)
+    const early = { ...newProgress(CHAPTER1), done: ['plant-first', 'harvest-first'], seen: ['opening', 'planted', 'harvested'] };
+    keepOlderStory(early);
+    expect(early.done).toContain('planter-first');
+    expect(early.done).not.toContain('auto-first');
+    expect(keepOlderStory(early)).toBe(false);
   });
 });
 
@@ -178,14 +196,14 @@ describe('story saves', () => {
   it('per slot, kept apart', () => {
     const store = memory();
     const a = begun(loadStory(1, 'career-a', CHAPTER1, store));
-    a.trigger(t('planted'));
+    a.trigger(t('planter-bought'));
     saveStory(1, 'career-a', a.state, store);
     expect(Object.keys(store.data)).toEqual([storyKey(1)]);
     expect(storyKey(1)).toBe('totl-career-1-story');
     const b = loadStory(2, 'career-b', CHAPTER1, store);
     expect(b.done).toEqual([]);
     expect(b.seen).toEqual([]);
-    expect(loadStory(1, 'career-a', CHAPTER1, store).done).toEqual(['plant-first']);
+    expect(loadStory(1, 'career-a', CHAPTER1, store).done).toEqual(['planter-first']);
   });
 
   it('a New Game in the slot (another `created`) starts fresh', () => {
@@ -207,25 +225,23 @@ describe('story saves', () => {
   it('resumes mid-chapter: counts kept, an unseen `then` dialogue replayed, the opening not', () => {
     const store = memory();
     const r = begun();
-    r.trigger(t('planted')); readAll(r);
-    r.trigger(t('harvested'));              // ('harvested' dialogue queued, the game shut before it was read)
-    r.trigger(t('sold'));
-    readAll(r);                             // (read 'harvested' and 'sold'...)
-    r.trigger(t('planted'));                // (plant-all 1/3)
-    r.trigger(t('planted'));                // (2/3)
+    for (const k of ['planter-bought', 'planted', 'harvested', 'sold', 'bot-bought', 'auto-set'] as const) r.trigger(t(k));
+    readAll(r);
+    r.trigger(t('planter-bought'));         // (grow-farm 1/3)
+    r.trigger(t('planter-bought'));         // (2/3)
     saveStory(1, 'c', r.state, store);
     const back = new StoryRunner(CHAPTER1, loadStory(1, 'c', CHAPTER1, store));
     back.playing = true; back.start();
     expect(back.waiting).toBe(0);
-    expect(back.current()?.id).toBe('plant-all');
+    expect(back.current()?.id).toBe('grow-farm');
     expect(back.view(back.current()!).count).toBe(2);
-    back.trigger(t('planted'));
-    expect(back.isDone('plant-all')).toBe(true);
-    // (shut before the 'planted-all' dialogue was read: it comes again on the next start)
+    back.trigger(t('planter-bought'));
+    expect(back.isDone('grow-farm')).toBe(true);
+    // (shut before the 'farm-grown' dialogue was read: it comes again on the next start)
     saveStory(1, 'c', back.state, store);
     const again = new StoryRunner(CHAPTER1, loadStory(1, 'c', CHAPTER1, store));
     again.playing = true; again.start();
-    expect(again.nextDialogue()?.id).toBe('planted-all');
-    expect(again.current()?.id).toBe('bot-first');
+    expect(again.nextDialogue()?.id).toBe('farm-grown');
+    expect(again.current()?.id).toBe('grid');
   });
 });

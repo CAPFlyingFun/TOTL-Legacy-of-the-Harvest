@@ -13,7 +13,9 @@
    ===================================================================== */
 import type * as THREE from 'three';
 import type { CareerSave } from '../../career/saves';
-import { catchUp, loadEconomy, saveEconomy, advance, type EconomyState, type ProductionReport } from '../../career/economy';
+import { catchUp, loadEconomy, saveEconomy, advance, setDocks, setStarterBeds, type EconomyState, type ProductionReport } from '../../career/economy';
+import { dockSpot } from './planterLayout';
+import { PLOT, at } from '../world/homestead/homesteadLayout';
 import { ActivityLog } from './activityLog';
 import './activityLog.css';
 
@@ -77,6 +79,11 @@ const MODULES: (() => Promise<CareerModule>)[] = [
   () => import('./leagueModule').then((m) => m.leagueModule),
   () => import('./storyModule').then((m) => m.storyModule),
 ];
+
+// v0.3.124 the economy's places in this Homestead: the bots' docks, and where an older career's three beds stood (its
+//   migration keeps them there as Medium planters) -- set before any economy is loaded
+setDocks(dockSpot);
+setStarterBeds((i) => { const [x0, z0, x1, z1] = PLOT.beds[i]; const c = at((x0 + x1) / 2, (z0 + z1) / 2); return { x: c.x, z: c.z }; });
 
 /** How often the bots' production is simulated while playing (seconds). */
 const SIM_EVERY = 0.5;

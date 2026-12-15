@@ -552,7 +552,8 @@ export function homesteadLayout(): HomeLayout {
     const c = at((x0 + x1) / 2, (z0 + z1) / 2);
     props.push({ cx: c.x, cz: c.z, w: Math.max(0.12, Math.abs(x1 - x0)), d: Math.max(0.12, Math.abs(z1 - z0)), facing: SOUTH, name: 'fence' });
   }
-  for (const [x0, z0, x1, z1] of P.beds) props.push(boxOf({ x0, x1, z0, z1 }, SOUTH, 'raised bed'));
+  // (v0.3.124 no raised beds: the career's planters are placed by the player and are in the way as the farm sets them:
+  //  planterObstacles.ts; PLOT.beds stays only as where an older career's three beds stood)
   for (const [x, z] of P.trees) { const c = at(x, z); props.push({ cx: c.x, cz: c.z, w: 0.36, d: 0.36, facing: SOUTH, name: 'orange tree' }); }
   for (const [x, z] of PLANTS) { const c = at(x, z); props.push({ cx: c.x, cz: c.z, w: 0.4, d: 0.4, facing: SOUTH, name: 'potted plant' }); }
 
@@ -573,8 +574,9 @@ export function homesteadLayout(): HomeLayout {
   return {
     id: 'homestead-revB', name: 'Homestead Lab (Revision B)', origin: HOMESTEAD_ORIGIN, size: { w: W, d: D },
     rooms, doors, walls, objects, spawns, standSpots, props, shapes,
-    // (v0.3.122 the lawn in front of the house out past the three raised beds: the farm's jobs are walked to)
-    yard: rect(-0.5, D, W + 0.5, 20.6),
+    // (v0.3.122 the lawn in front of the house out past the three raised beds: the farm's jobs are walked to;
+    //  v0.3.124 the whole residential plot inside its fence: planters can stand anywhere in it)
+    yard: rect(P.x0 + 0.4, P.z0 + 0.4, P.x1 - 0.4, P.z1 - 0.4),
   };
 }
 

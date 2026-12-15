@@ -21,7 +21,8 @@ import type { CareerContext } from './careerLink';
 import { FARM, RESERVOIR, heightAt, reservoirDepth, sectionAt, sectionBox, sectionLabel, zoneOf, type Faction, type ZoneCode } from '../world/farm/farmLayout';
 import { cropDef } from '../../career/economyConfig';
 import { storyTrigger } from '../../career/story/storyTypes';
-import type { BedPlace } from './farmBeds';
+import { placeArea } from './planterLayout';
+import { bedName } from '../../career/ui/format';
 
 // ---- PURE (tests/careerFarm.test.ts) ----------------------------------------------------------------------------------------
 
@@ -34,7 +35,7 @@ export const LOCKED_ZONES: readonly ZoneCode[] = ['O', 'L', 'G', 'E'];
 export const sectionKey = (column: number, row: number): string => `${column},${row}`;
 
 /** The sections the starter beds stand in (any corner of a bed: the beds may straddle a line). */
-export function activeSections(places: readonly Pick<BedPlace, 'x0' | 'z0' | 'x1' | 'z1'>[]): Set<string> {
+export function activeSections(places: readonly { x0: number; z0: number; x1: number; z1: number }[]): Set<string> {
   const out = new Set<string>();
   for (const p of places) {
     for (const [x, z] of [[p.x0, p.z0], [p.x1, p.z0], [p.x0, p.z1], [p.x1, p.z1]] as const) {
@@ -141,8 +142,9 @@ export class FarmGrid {
   /** the section whose card is open (column, row), or null */
   private shown: { column: number; row: number } | null = null;
 
-  constructor(private readonly ctx: CareerContext, places: readonly BedPlace[]) {
-    this.active = activeSections(places);
+  constructor(private readonly ctx: CareerContext) {
+    // (v0.3.124 the active sections: those the residential plot's planting area is in -- planters may stand anywhere in it)
+    this.active = activeSections([placeArea()]);
     this.group.name = 'career farm grid';
     this.group.visible = false;
     // THE OUTLINES: every section's inset rectangle, draped (10 m steps) over the scenic hills, one merged mesh
@@ -259,9 +261,11 @@ export class FarmGrid {
     el('div', `fm-sec-state is-${info.state}`, this.cardBody, info.stateText);
     if (info.future) el('div', 'fm-sec-future', this.cardBody, info.future);
     if (info.state === 'active') {
-      // (what the starter beds hold now)
-      const beds = this.ctx.economy.beds.map((b, i) => `Bed ${i + 1}: ${b.crop ? `${cropDef(b.crop).icon} ${cropDef(b.crop).name}` : 'empty'}`);
-      el('div', 'fm-sec-detail', this.cardBody, beds.join(' · '));
+      // (v0.3.124 what the planters in this section hold now)
+      const box = sectionBox(column, row);
+      const here = this.ctx.economy.planters.filter((b) => b.x >= box.x0 && b.x < box.x1 && b.z >= box.z0 && b.z < box.z1);
+      const beds = here.slice(0, 6).map((b) => `${bedName(b.id)}: ${b.crop ? `${cropDef(b.crop).icon} ${cropDef(b.crop).name}` : 'empty'}`);
+      el('div', 'fm-sec-detail', this.cardBody, here.length ? `${beds.join(' · ')}${here.length > 6 ? ` · +${here.length - 6} more` : ''}` : 'No planters here yet: build them from the Farm Office.');
     }
     this.card.hidden = false;
     // (the tapped section lit up)

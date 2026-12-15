@@ -4,7 +4,8 @@
    Money, times, bot names and levels, and the bots' income rate, worked out without the page (tests call them
    directly). The money HUD, the Farm Office and the offline card all use these, so they always agree.
    ===================================================================== */
-import { ECONOMY, botEfficiency, cropDef, xpToLevel, type CropId } from '../economyConfig';
+import { ECONOMY, botEfficiency, cropDef, cropIn, xpToLevel, type CropId } from '../economyConfig';
+import { jobWork } from '../economy';
 import type { EconomyState, LedgerLine, ProductionReport } from '../economy';
 
 /** "$1,240" (cents only when there are some: "$1,240.50"). Negative: "-$20". */
@@ -43,10 +44,11 @@ export function botName(id: string): string {
   return n ? `Farming Bot ${n}` : 'Farming Bot';
 }
 
-/** "bed-2" → "Bed 2". */
+/** "bed-2" → "Bed 2" (a starter bed an older career kept); v0.3.124 "planter-7" → "Planter 7". */
 export function bedName(id: string): string {
   const n = /(\d+)$/.exec(id)?.[1];
-  return n ? `Bed ${n}` : 'Bed';
+  const kind = id.startsWith('planter') ? 'Planter' : 'Bed';
+  return n ? `${kind} ${n}` : kind;
 }
 
 /** A bot's level from its experience (economyConfig.ts xpToLevel): its level (0 = new), XP into it, XP the level needs. */
@@ -59,23 +61,28 @@ export function botLevel(xp: number): BotLevel {
 }
 
 /**
- * THE BOTS' STEADY INCOME, dollars an hour: each bed a bot tends, replanting its chosen crop, earns
- * (yield × price − seeds) every (growSeconds + turnaroundSeconds) ÷ efficiency. A bed with no crop chosen earns nothing.
- * (Deterministic, as the simulation is: right from the moment a bot is bought, no measuring window to wait for.)
+ * THE BOTS' STEADY INCOME, dollars an hour (v0.3.124, the shared workforce): each Auto Bot planter, replanting its crop
+ * (Random: the three crops' average), earns (yield × price − seeds) every (its growth + its jobs' work ÷ the crew's
+ * average efficiency + a flight); if those jobs need more work than the bots have hours, all of it is scaled down to what
+ * they can do. No bots, or no Auto Bot planter: nothing. (Deterministic: right from the moment a bot is bought.)
  */
-export function botRatePerHour(state: Pick<EconomyState, 'bots' | 'beds'>): number {
-  let rate = 0;
-  for (const bot of state.bots) {
-    const eff = botEfficiency(bot.xp);
-    for (const bedId of bot.beds) {
-      const bed = state.beds.find((b) => b.id === bedId);
-      const crop = bed?.autoCrop;
-      if (!crop) continue;
-      const def = cropDef(crop);
-      const cycle = (def.growSeconds + ECONOMY.bots.turnaroundSeconds) / eff;
-      rate += ((def.yield * def.price - def.seedCost) * 3600) / cycle;
+export function botRatePerHour(state: Pick<EconomyState, 'bots' | 'planters'>): number {
+  if (!state.bots.length) return 0;
+  const effs = state.bots.map((b) => botEfficiency(b.xp));
+  const eff = effs.reduce((a, e) => a + e, 0) / effs.length, capacity = effs.reduce((a, e) => a + e, 0);
+  const FLIGHT = 6;
+  let rate = 0, busy = 0;
+  for (const p of state.planters) {
+    if (p.manage !== 'auto') continue;
+    const crops = p.policy === 'random' ? (Object.keys(ECONOMY.crops) as CropId[]) : [p.policy];
+    for (const c of crops) {
+      const def = cropIn(c, p.size), work = jobWork('harvest', p.size) + jobWork('plant', p.size);
+      const cycle = def.growSeconds + work / eff + 2 * FLIGHT;
+      rate += (((def.yield * def.price - def.seedCost) * 3600) / cycle) / crops.length;
+      busy += (work / cycle) / crops.length;
     }
   }
+  if (busy > capacity) rate *= capacity / busy;
   return Math.round(rate * 100) / 100;
 }
 

@@ -68,6 +68,8 @@ export interface Chapter {
 /** THE TRIGGERS the game raises (the farm, the economy, the League). */
 export type StoryTriggerType =
   | 'career-opened'
+  | 'planter-bought'
+  | 'auto-set'
   | 'planted'
   | 'harvested'
   | 'sold'

@@ -57,6 +57,7 @@
 // each sliding door (two or three draws each), the chairs (three instanced draws) and the toilet (GDM's model). About
 // 55-60 thousand triangles. Measured: see the test report (docs/reference/homestead-revB/TEST_REPORT.md).
 // ============================================================================
+import { PLANTER_POOL } from './planterObstacles';
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
@@ -944,13 +945,15 @@ export async function createHomesteadScene(renderer: THREE.WebGLRenderer, base: 
     }
   }
   const middle: Vec2 = at(8, 5);
+  // (v0.3.124 the career's planters: a fixed pool of boxes, solid while in use, set by the farm as they come and go)
+  blocks.push(...PLANTER_POOL.boxes);
   const walls = new HomeWalls(blocks, middle, layout.objects);
   const viewBlocks = blocks.filter((b) => b.view);
   const O = HOMESTEAD_ORIGIN;
   // (v0.3.122 the grid out over the yard too, to the raised beds: they and the fence are in it as props)
   const yard = layout.yard;
-  const nav = new HomeNav(blocks, { x0: Math.min(O.x - 0.5, yard?.x0 ?? Infinity), z0: O.z - 0.5, x1: Math.max(O.x + layout.size.w + 0.5, yard?.x1 ?? -Infinity), z1: Math.max(O.z + layout.size.d + 0.5, yard?.z1 ?? -Infinity) }, BODY_RADIUS, layout.objects,
-    { boxes: chairs.list.map((c) => c.navBlock), version: () => chairs.version });
+  const nav = new HomeNav(blocks, { x0: Math.min(O.x - 0.5, yard?.x0 ?? Infinity), z0: Math.min(O.z - 0.5, yard?.z0 ?? Infinity), x1: Math.max(O.x + layout.size.w + 0.5, yard?.x1 ?? -Infinity), z1: Math.max(O.z + layout.size.d + 0.5, yard?.z1 ?? -Infinity) }, BODY_RADIUS, layout.objects,
+    { boxes: [...chairs.list.map((c) => c.navBlock), ...PLANTER_POOL.nav], version: () => chairs.version * 1000003 + PLANTER_POOL.version });
   const starts: Record<ActorId, HomeStart> = {};
   for (const [who, p] of Object.entries(HOMESTEAD_ANCHORS.spawn)) starts[who] = { x: p.x, z: p.z, yaw: p.yaw };
 
@@ -1116,23 +1119,7 @@ export async function createHomesteadScene(renderer: THREE.WebGLRenderer, base: 
     // (the south side either side of its open gate: the house's path out to the farm road)
     fence(P.x0, P.z0, P.x1, P.z0); fence(P.x1, P.z0, P.x1, P.z1); fence(P.x1, P.z1, P.gate[1], P.z1); fence(P.gate[0], P.z1, P.x0, P.z1); fence(P.x0, P.z1, P.x0, P.z0);
     for (const x of [P.gate[0], P.gate[1]]) { const c = at(x, P.z1); b.box('champagne_brushed', 0.18, 1.6, 0.18, c.x, 0.8, c.z, undefined, 0.04); b.box('neon_orange', 0.19, 0.07, 0.19, c.x, 1.62, c.z); }
-    // THE RAISED BEDS: graphite frames with an orange line, soil, rows of lettuce
-    const leafy = seeded(11);
-    for (const [x0, z0, x1, z1] of P.beds) {
-      const c = at((x0 + x1) / 2, (z0 + z1) / 2), w = x1 - x0, d = z1 - z0;
-      b.box('graphite_brushed', w, 0.45, 0.06, c.x, 0.225, c.z - d / 2 + 0.03); b.box('graphite_brushed', w, 0.45, 0.06, c.x, 0.225, c.z + d / 2 - 0.03);
-      b.box('graphite_brushed', 0.06, 0.45, d, c.x - w / 2 + 0.03, 0.225, c.z); b.box('graphite_brushed', 0.06, 0.45, d, c.x + w / 2 - 0.03, 0.225, c.z);
-      for (const s of [-1, 1]) b.box('neon_orange', w - 0.1, 0.025, 0.008, c.x, 0.33, c.z + s * (d / 2 + 0.004));
-      b.box('soil', w - 0.1, 0.04, d - 0.1, c.x, 0.37, c.z);
-      for (let row = 0; row < 2; row++) {
-        for (let k = 0; k < Math.round(w / 0.5); k++) {
-          const g = new THREE.IcosahedronGeometry(0.15 + leafy() * 0.05, 0);
-          g.scale(1, 0.6, 1);
-          g.translate(c.x - w / 2 + 0.3 + k * 0.5 + (leafy() - 0.5) * 0.06, 0.46, c.z - d / 4 + row * (d / 2));
-          b.add('leaf', g, undefined, 'box');
-        }
-      }
-    }
+    // (v0.3.124 no raised beds of its own: the career's planters are bought and placed, drawn by the farm: farmBeds.ts)
     // THE ORANGE TREES: trunks, round canopies, oranges
     const fruit = seeded(23);
     for (const [x, z, h] of P.trees) {

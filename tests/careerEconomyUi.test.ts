@@ -2,8 +2,17 @@
 import { describe, it, expect } from 'vitest';
 import { money, signedMoney, duration, botName, bedName, botLevel, botRatePerHour, lastHourBotNet, harvestsByCrop, wasCapped, stockValue, isBotLine } from '../src/career/ui/format';
 import { newEconomy, buyBot, advance, plant, harvest, sell, type ProductionReport } from '../src/career/economy';
-import { ECONOMY, cropDef, xpToLevel } from '../src/career/economyConfig';
+import { ECONOMY, cropIn, xpToLevel } from '../src/career/economyConfig';
 
+import { buyPlanter, setManageAll, setManage, type EconomyState } from '../src/career/economy';
+import { PLOT, at } from '../src/homestead/world/homestead/homesteadLayout';
+/** (v0.3.124) the three starter beds' places as Medium planters, given free (cash put back) */
+function starter(s: EconomyState): EconomyState {
+  const cash = s.cash, ledger = s.ledger.length, spent = s.totals.spent;
+  for (const [x0, z0, x1, z1] of PLOT.beds) { const c = at((x0 + x1) / 2, (z0 + z1) / 2); s.cash += 125; buyPlanter(s, 'medium', c.x, c.z, 0, s.simAt); }
+  s.cash = cash; s.ledger.length = ledger; s.totals.spent = spent;
+  return s;
+}
 const T0 = Date.UTC(2026, 11, 15, 12);
 const HOUR = 3_600_000;
 
@@ -60,22 +69,22 @@ describe('the bots\' income rate', () => {
     expect(botRatePerHour(s)).toBe(0);
   });
 
-  it('worked out from the beds\' cycles at the bot\'s efficiency', () => {
-    const s = newEconomy('c', T0);
+  it('worked out from the Auto planters\' cycles at the bots\' efficiency (v0.3.124: growth its own, work ÷ efficiency)', () => {
+    const s = starter(newEconomy('c', T0));
     buyBot(s, T0);
-    s.beds[0].autoCrop = 'lettuce';
-    const d = cropDef('lettuce');
-    const cycle = (d.growSeconds + ECONOMY.bots.turnaroundSeconds) / ECONOMY.bots.efficiency.start;
+    setManage(s, 'planter-1', 'auto');
+    const d = cropIn('lettuce', 'medium');
+    const cycle = d.growSeconds + (ECONOMY.bots.work.harvestSeconds + ECONOMY.bots.work.plantSeconds) / ECONOMY.bots.efficiency.start + 12;
     expect(botRatePerHour(s)).toBeCloseTo(((d.yield * d.price - d.seedCost) * 3600) / cycle, 1);
-    s.beds[1].autoCrop = 'tomatoes';
+    setManage(s, 'planter-2', 'auto');
     expect(botRatePerHour(s)).toBeGreaterThan(((d.yield * d.price - d.seedCost) * 3600) / cycle);
   });
 
   it('agrees with the simulation over a long run (within the first cycle\'s start-up)', () => {
-    const s = newEconomy('c', T0);
+    const s = starter(newEconomy('c', T0));
     s.tutorialGrowUsed = true;
     buyBot(s, T0);
-    for (const b of s.beds) b.autoCrop = 'lettuce';
+    setManageAll(s, 'auto');
     const predicted = botRatePerHour(s);
     const r = advance(s, T0 + 6 * HOUR);
     // (the bots learn as they go, so the real run earns a little more than the starting rate)
@@ -84,14 +93,14 @@ describe('the bots\' income rate', () => {
   });
 
   it('the last hour, from the bots\' own ledger lines only', () => {
-    const s = newEconomy('c', T0);
+    const s = starter(newEconomy('c', T0));
     s.tutorialGrowUsed = true;
     // (a hand sale: not the bots')
-    plant(s, 'bed-1', 'lettuce', T0);
-    harvest(s, 'bed-1', T0 + HOUR);
+    plant(s, 'planter-1', 'lettuce', T0);
+    harvest(s, 'planter-1', T0 + HOUR);
     sell(s, 'lettuce', undefined, T0 + HOUR);
     buyBot(s, T0 + HOUR);
-    for (const b of s.beds) b.autoCrop = 'lettuce';
+    setManageAll(s, 'auto');
     advance(s, T0 + 3 * HOUR);
     const now = T0 + 3 * HOUR;
     const expected = s.ledger.filter((l) => l.at > now - HOUR && isBotLine(l)).reduce((a, l) => a + l.amount, 0);

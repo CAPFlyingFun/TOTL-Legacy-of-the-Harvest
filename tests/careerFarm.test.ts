@@ -1,48 +1,56 @@
 // v0.3.119 C1.2 Farm Gameplay: the pure helpers behind the beds, the bots and the strategy grid.
 import { describe, it, expect } from 'vitest';
-import { newEconomy, plant, harvest } from '../src/career/economy';
-import { ECONOMY } from '../src/career/economyConfig';
+import { newEconomy, plant, harvest, buyPlanter, type EconomyState } from '../src/career/economy';
+import { ECONOMY, cropIn } from '../src/career/economyConfig';
 import { stageOf, bedPlaces, nearestBed, money, growTime, timeLeft, cropMoney, plantSlots, STAGE_FROM, SOIL_TOP, growStep, GROW_STEPS } from '../src/homestead/career/farmBeds';
-import { corridorZ, workSpot, dockSpot, bedToWatch, GO_AT } from '../src/homestead/career/farmBot';
+import { crewSlot } from '../src/homestead/career/farmBot';
+import { placeArea, dockSpot, canPlace } from '../src/homestead/career/planterLayout';
 import { activeSections, sectionState, sectionInfo, teamLabel, sectionKey, LOCKED_ZONES } from '../src/homestead/career/farmGrid';
 import { FARM, zoneOf } from '../src/homestead/world/farm/farmLayout';
 import { PLOT, at } from '../src/homestead/world/homestead/homesteadLayout';
 
 const T0 = Date.UTC(2026, 11, 15, 12);
+/** (v0.3.124) the three starter beds' places as Medium planters, given free (cash put back): planter-1/2/3 */
+function starter(s: EconomyState = newEconomy('c', T0)): EconomyState {
+  const cash = s.cash, ledger = s.ledger.length, spent = s.totals.spent;
+  for (const [x0, z0, x1, z1] of PLOT.beds) { const c = at((x0 + x1) / 2, (z0 + z1) / 2); s.cash += 125; buyPlanter(s, 'medium', c.x, c.z, 0, s.simAt); }
+  s.cash = cash; s.ledger.length = ledger; s.totals.spent = spent;
+  return s;
+}
 
 describe('farm beds: stages', () => {
   it('empty, then seedlings, young, full and ready from the economy growth', () => {
-    const s = newEconomy('c', T0);
-    s.tutorialGrowUsed = true;   // (the crop's own time: lettuce 10 min)
-    const bed = s.beds[0];
+    const s = starter();
+    s.tutorialGrowUsed = true;   // (the crop's own time: lettuce 8 min in a Medium planter)
+    const bed = s.planters[0];
     expect(stageOf(bed, T0)).toBe('empty');
-    plant(s, 'bed-1', 'lettuce', T0);
+    plant(s, 'planter-1', 'lettuce', T0);
     const span = bed.readyAt - bed.plantedAt;
-    expect(span).toBe(ECONOMY.crops.lettuce.growSeconds * 1000);
+    expect(span).toBe(cropIn('lettuce', 'medium').growSeconds * 1000);
     expect(stageOf(bed, T0)).toBe('seedling');
     expect(stageOf(bed, T0 + span * (STAGE_FROM.young - 0.01))).toBe('seedling');
     expect(stageOf(bed, T0 + span * STAGE_FROM.young)).toBe('young');
     expect(stageOf(bed, T0 + span * STAGE_FROM.full)).toBe('full');
     expect(stageOf(bed, T0 + span - 1)).toBe('full');
     expect(stageOf(bed, T0 + span)).toBe('ready');
-    harvest(s, 'bed-1', T0 + span);
+    harvest(s, 'planter-1', T0 + span);
     expect(stageOf(bed, T0 + span)).toBe('empty');
   });
 
   it('the tutorial planting goes through every stage in its short time', () => {
-    const s = newEconomy('c', T0);
-    plant(s, 'bed-2', 'tomatoes', T0);
+    const s = starter();
+    plant(s, 'planter-2', 'tomatoes', T0);
     const ms = ECONOMY.tutorial.firstGrowSeconds * 1000;
-    expect(stageOf(s.beds[1], T0 + ms * 0.5)).toBe('young');
-    expect(stageOf(s.beds[1], T0 + ms)).toBe('ready');
+    expect(stageOf(s.planters[1], T0 + ms * 0.5)).toBe('young');
+    expect(stageOf(s.planters[1], T0 + ms)).toBe('ready');
   });
 
   it('v0.3.120 grows gradually: a step every 1/GROW_STEPS of its saved growth, ready last, empty after harvest', () => {
-    const s = newEconomy('c', T0);
+    const s = starter();
     s.tutorialGrowUsed = true;
-    const bed = s.beds[0];
+    const bed = s.planters[0];
     expect(growStep(bed, T0)).toBe(-1);
-    plant(s, 'bed-1', 'carrots', T0);
+    plant(s, 'planter-1', 'carrots', T0);
     const span = bed.readyAt - bed.plantedAt;
     let last = -1;
     for (let k = 0; k < GROW_STEPS; k++) {
@@ -54,15 +62,15 @@ describe('farm beds: stages', () => {
     expect(growStep(bed, T0 + span)).toBe(GROW_STEPS);
     // (offline: the saved times alone say how far on it is, hours later too)
     expect(growStep(bed, T0 + span * 5)).toBe(GROW_STEPS);
-    harvest(s, 'bed-1', T0 + span);
+    harvest(s, 'planter-1', T0 + span);
     expect(growStep(bed, T0 + span)).toBe(-1);
   });
 });
 
-describe('farm beds: the three beds in the world', () => {
-  it('bed-1/2/3 are PLOT.beds in order, at the blueprint place', () => {
-    const p = bedPlaces();
-    expect(p.map((b) => b.id)).toEqual([...ECONOMY.beds]);
+describe('v0.3.124 farm planters in the world', () => {
+  it('a planter stands where it was placed, its size\'s length and width, named Planter N', () => {
+    const p = bedPlaces(starter());
+    expect(p.map((b) => b.id)).toEqual(['planter-1', 'planter-2', 'planter-3']);
     PLOT.beds.forEach(([x0, z0, x1, z1], i) => {
       const c = at((x0 + x1) / 2, (z0 + z1) / 2);
       expect(p[i].x).toBeCloseTo(c.x);
@@ -70,33 +78,31 @@ describe('farm beds: the three beds in the world', () => {
       expect(p[i].w).toBeCloseTo(x1 - x0);
       expect(p[i].d).toBeCloseTo(z1 - z0);
     });
-    expect(p.map((b) => b.name)).toEqual(['Bed 1', 'Bed 2', 'Bed 3']);
+    expect(p.map((b) => b.name)).toEqual(['Planter 1', 'Planter 2', 'Planter 3']);
     expect(SOIL_TOP).toBeCloseTo(0.39);
   });
 
-  it('the card opens by the nearest bed within 2.5 m of its middle', () => {
-    const p = bedPlaces();
-    expect(nearestBed(p, { x: p[0].x, z: p[0].z + 1.2 })?.id).toBe('bed-1');
-    expect(nearestBed(p, { x: p[2].x + 2.4, z: p[2].z })?.id).toBe('bed-3');
+  it('the card opens by the nearest planter within 1.3 m of its frame (a long Large one too)', () => {
+    const s = starter();
+    const p = bedPlaces(s);
+    expect(nearestBed(p, { x: p[0].x, z: p[0].z - 0.6 - 1.2 })?.id).toBe('planter-1');
+    expect(nearestBed(p, { x: p[2].x + 2 + 1.2, z: p[2].z })?.id).toBe('planter-3');
     expect(nearestBed(p, { x: 0, z: 0 })).toBeNull();
     // (walking down the path to the gate opens no card)
     for (let z = 8; z < 20; z += 0.5) expect(nearestBed(p, { x: 0, z })).toBeNull();
   });
 
-  it('plants stand between the decorative lettuce rows, inside the soil', () => {
-    const p = bedPlaces()[0];
-    for (const crop of ['lettuce', 'carrots', 'tomatoes'] as const) {
-      const slots = plantSlots(crop, p.w, p.d);
-      expect(slots.length).toBeGreaterThan(0);
-      for (const s of slots) {
-        expect(Math.abs(s.x)).toBeLessThan(p.w / 2 - 0.2);
-        expect(Math.abs(s.z)).toBeLessThan(p.d / 2 - 0.1);
-        // (the decorative heads are every 0.5 m from 0.3 m in: ours a quarter metre off them)
-        const k = (s.x + p.w / 2 - 0.3) / 0.5;
-        expect(Math.abs(k - Math.round(k))).toBeCloseTo(0.5);
+  it('plants stand in the soil of every size', () => {
+    for (const size of ['small', 'medium', 'large'] as const) {
+      const { w, d } = ECONOMY.planters[size];
+      for (const crop of ['lettuce', 'carrots', 'tomatoes'] as const) {
+        const slots = plantSlots(crop, w, d);
+        expect(slots.length).toBeGreaterThan(0);
+        for (const q of slots) { expect(Math.abs(q.x)).toBeLessThan(w / 2 - 0.2); expect(Math.abs(q.z)).toBeLessThan(d / 2 - 0.1); }
       }
+      expect(plantSlots('tomatoes', w, d).length).toBeLessThan(plantSlots('lettuce', w, d).length);
     }
-    expect(plantSlots('tomatoes', p.w, p.d).length).toBeLessThan(plantSlots('lettuce', p.w, p.d).length);
+    expect(plantSlots('lettuce', 6, 1.5).length).toBeGreaterThan(plantSlots('lettuce', 2, 1.2).length);
   });
 });
 
@@ -114,32 +120,33 @@ describe('farm beds: what the card shows', () => {
     expect(cropMoney('lettuce')).toEqual({ sale: 60, profit: 40 });
     expect(cropMoney('carrots')).toEqual({ sale: 100, profit: 70 });
     expect(cropMoney('tomatoes')).toEqual({ sale: 180, profit: 130 });
+    // (v0.3.124 by planter size: Small half, Large 1.875× seeds and 38 / 75 / 56 items)
+    expect(cropMoney('lettuce', 'small')).toEqual({ sale: 30, profit: 20 });
+    expect(cropMoney('lettuce', 'large')).toEqual({ sale: 114, profit: 76.5 });
+    expect(cropMoney('tomatoes', 'large')).toEqual({ sale: 336, profit: 242.25 });
   });
 });
 
-describe('farm bots: where they go', () => {
-  it('work spots and docks stay out of every bed', () => {
-    const p = bedPlaces(), c = corridorZ(p);
-    const inBed = (x: number, z: number): boolean => p.some((b) => x > b.x0 - 0.25 && x < b.x1 + 0.25 && z > b.z0 - 0.25 && z < b.z1 + 0.25);
-    expect(c).toBeGreaterThan(p[0].z1);
-    expect(c).toBeLessThan(p[1].z0);
-    for (const b of p) for (const a of [0, 0.5, 1]) { const s = workSpot(b, c, a); expect(inBed(s.x, s.z)).toBe(false); }
-    for (let i = 0; i < 8; i++) { const d = dockSpot(i, p); expect(inBed(d.x, d.z)).toBe(false); expect(Math.abs(d.x)).toBeGreaterThan(1.2); }
-    // (the corridor itself is clear of the beds all along)
-    for (let x = -8; x <= 8; x += 0.25) expect(inBed(x, c)).toBe(false);
+describe('v0.3.124 farm bots: where they are', () => {
+  it('a crew shares a planter\'s length, each at its own place', () => {
+    expect(crewSlot(0, 1, 4)).toBe(0);
+    expect([crewSlot(0, 2, 4), crewSlot(1, 2, 4)]).toEqual([-1, 1]);
+    expect([0, 1, 2].map((i) => crewSlot(i, 3, 6))).toEqual([-2, 0, 2]);
   });
-
-  it('a bot watches the readiest bed once it is nearly grown', () => {
-    expect(bedToWatch([{ id: 'bed-1', crop: 'lettuce', g: 0.5, ready: false }])).toBeNull();
-    expect(bedToWatch([{ id: 'bed-1', crop: 'lettuce', g: GO_AT, ready: false }, { id: 'bed-2', crop: 'carrots', g: 1, ready: true }])).toBe('bed-2');
-    expect(bedToWatch([{ id: 'bed-1', crop: null, g: 1, ready: false }])).toBeNull();
+  it('the docks are in the plot, and no planter may be placed on them', () => {
+    const a = placeArea();
+    for (let i = 0; i < 8; i++) {
+      const d = dockSpot(i);
+      expect(d.x).toBeGreaterThan(a.x0); expect(d.x).toBeLessThan(a.x1); expect(d.z).toBeGreaterThan(a.z0); expect(d.z).toBeLessThan(a.z1);
+      expect(canPlace('small', d.x, d.z, 0, [])).not.toBe('ok');
+    }
   });
 });
 
 describe('farm grid: the sections in Chapter 1', () => {
-  const active = activeSections(bedPlaces());
+  const active = activeSections([placeArea()]);
 
-  it('the starter beds\' sections are active; the agricultural land locked; the rest owned', () => {
+  it('the residential plot\'s sections are active; the agricultural land locked; the rest owned', () => {
     expect(active.size).toBeGreaterThan(0);
     for (const k of active) { const [c, r] = k.split(',').map(Number); expect(zoneOf(c, r)).toBe('H'); }
     let locked = 0, owned = 0;
@@ -172,11 +179,11 @@ describe('farm grid: the sections in Chapter 1', () => {
 import { HomeRoutes } from '../src/homestead/world/home/homeRoutes';
 import { homesteadLayout } from '../src/homestead/world/homestead/homesteadLayout';
 import { bedWorkSpot } from '../src/homestead/career/farmBeds';
-describe('v0.3.122 the yard: a way out to each bed', () => {
-  it('reaches every bed\'s work spot from inside the house, never one outside door to another', () => {
+describe('v0.3.122 the yard: a way out to each planter', () => {
+  it('reaches every planter\'s work spot from inside the house, never one outside door to another', () => {
     const layout = homesteadLayout(), routes = new HomeRoutes(layout);
     const inside = layout.spawns[Object.keys(layout.spawns)[0]];
-    for (const p of bedPlaces()) {
+    for (const p of bedPlaces(starter())) {
       const r = routes.route(inside, bedWorkSpot(p).spot);
       expect(r).not.toBeNull();
       expect(r!.length).toBeLessThan(40);
