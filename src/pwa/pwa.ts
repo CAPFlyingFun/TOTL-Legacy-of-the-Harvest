@@ -11,12 +11,18 @@
      update found then installs behind it with no prompt and no flash.
      Found later → we ask, as before. Update now / Settings → the 3 s
      "Updating…" screen, then the new version.
+   • v0.3.121 the startup loading sequence (boot.ts) asks `bootCheck` first
+     (at most 5 s) and `finalCheck` last, while the checker keeps working
+     in the background; an update in during it installs at black and the
+     new version loads again from the start. INSTALL_KEY stops a loop: a
+     version that didn't take after one reload isn't installed again
+     automatically this session (the usual prompt offers it).
    Nothing here runs in `npm run dev`.
    ===================================================================== */
 import { registerSW } from 'virtual:pwa-register';
 import { VERSION } from '../sim/config';
 import { shell } from '../shell/shellApi';
-import { startSplash, splashResult, splashCanUpdate, splashInstall, showUpdating } from './splash';
+import { startSplash, splashCanUpdate, splashInstall, showUpdating, updateWaiting, whenSplashDone } from './splash';
 
 let registration: ServiceWorkerRegistration | undefined;
 let updateSW: ((reload?: boolean) => Promise<void>) | null = null;
@@ -32,13 +38,40 @@ function promptUpdate(): void {
   });
 }
 
+/** v0.3.121 sessionStorage: the version a startup install went to (a reload that didn't bring it in isn't repeated) */
+const INSTALL_KEY = 'totl-boot-install';
+/** v0.3.121 this session already tried to install at startup and it didn't take: no more automatic installs */
+let noAutoInstall = false;
+/** v0.3.121 what the server said it has (null: not known yet, or offline) */
+let serverVersion: string | null = null;
+/** v0.3.121 a download of a newer version was asked for (registration.update) */
+let downloading = false;
+const readyWaiters = new Set<() => void>();
+
+/** v0.3.121 at startup: install the downloaded version behind the loading screen, once (no loops) */
+function bootInstall(): void {
+  if (noAutoInstall) { promptLater(); return; }
+  splashInstall(() => {
+    try { sessionStorage.setItem(INSTALL_KEY, serverVersion ?? 'new'); } catch { /* (no storage: no guard) */ }
+    updateSW?.(true);
+  });
+}
+/** (an update that couldn't install at startup: offered by the usual prompt once the menu is up) */
+function promptLater(): void { setStatus('Update downloaded and ready.'); whenSplashDone(() => promptUpdate()); }
+
 /** The 3 s "Updating…" screen, then switch to the new version (the page reloads). */
 function installNow(): void { showUpdating(() => { updateSW?.(true); }); }
 
 export function setupPwa(): void {
   setupPanel();
+  // v0.3.121 came back from a startup install: did it take? (if not, don't try again this session)
+  try {
+    const want = sessionStorage.getItem(INSTALL_KEY);
+    sessionStorage.removeItem(INSTALL_KEY);
+    if (want !== null && want !== VERSION && want !== 'new') noAutoInstall = true;
+  } catch { /* no storage */ }
   startSplash();
-  if (import.meta.env.DEV || !('serviceWorker' in navigator)) { splashResult('latest'); return; }
+  if (import.meta.env.DEV || !('serviceWorker' in navigator)) return;
 
   navigator.storage?.persist?.().catch(() => {});
 
@@ -47,12 +80,13 @@ export function setupPwa(): void {
     onNeedRefresh() {
       updateReady = true;
       setStatus('Update downloaded and ready.');
-      if (splashCanUpdate()) splashInstall(() => { updateSW?.(true); });   // launch: no prompt, no flash
+      for (const w of [...readyWaiters]) w();
+      if (splashCanUpdate()) bootInstall();   // launch: no prompt, no flash
       else if (manualCheck) installNow();
       else promptUpdate();
     },
     onOfflineReady() { shell().toast('Ready to play offline ✓'); },
-    onRegisteredSW(_url, reg) { registration = reg; launchCheck(); }
+    onRegisteredSW(_url, reg) { registration = reg; registered?.(); }
   });
 
   const autoCheck = async () => {
@@ -63,13 +97,65 @@ export function setupPwa(): void {
   setInterval(autoCheck, 30 * 60 * 1000);
 }
 
-/** v0.3.37: the launch splash's check — newer on the server? download it behind the splash. */
-async function launchCheck(): Promise<void> {
-  if (!splashCanUpdate()) return;
-  const v = await latestVersion();
-  if (!v || v === VERSION) { splashResult('latest'); return; }   // up to date, or offline
-  splashResult('downloading');
-  try { await registration?.update(); } catch { /* the splash times out; the prompt comes later */ }
+let registered: (() => void) | null = null;
+/** The service worker registered (null: not in this build, or not yet after `ms`). */
+function whenRegistered(ms: number): Promise<boolean> {
+  if (registration) return Promise.resolve(true);
+  if (import.meta.env.DEV || !('serviceWorker' in navigator)) return Promise.resolve(false);
+  return new Promise((ok) => {
+    const t = setTimeout(() => { registered = null; ok(!!registration); }, ms);
+    registered = () => { clearTimeout(t); registered = null; ok(true); };
+  });
+}
+
+/** Ask the server for the newest version and, if it's newer, start downloading it (the checker works on in the background). */
+async function lookAndFetch(ms: number): Promise<'latest' | 'newer' | 'offline'> {
+  const v = await latestVersion(ms);
+  if (v) serverVersion = v;
+  if (!v) return 'offline';
+  if (v === VERSION) return 'latest';
+  if (!downloading && registration) {
+    downloading = true;
+    registration.update().catch(() => { downloading = false; });   // (the files arrive in the background: onNeedRefresh)
+  }
+  return 'newer';
+}
+
+/**
+ * v0.3.121 STARTUP STEP 1 (Joshua: "Wait a maximum of 5 seconds for the initial check before continuing"): what the
+ * server has, the download of a newer one started (and left running while the game loads). 'ready' when it is in.
+ */
+export async function bootCheck(ms = 5000): Promise<'latest' | 'newer' | 'offline' | 'ready' | 'off'> {
+  const t0 = performance.now();
+  if (!(await whenRegistered(ms))) return import.meta.env.DEV || !('serviceWorker' in navigator) ? 'off' : 'offline';
+  if (updateWaiting()) return 'ready';
+  if (noAutoInstall) return 'latest';
+  const r = await lookAndFetch(Math.max(500, ms - (performance.now() - t0)));
+  return updateWaiting() ? 'ready' : r;
+}
+
+/**
+ * v0.3.121 STARTUP STEP 4 (Joshua: "Check once more before entering the main menu"): asked again; a newer version that is
+ * downloading is waited for (at most `ms`) so it installs before the menu instead of being found just after it.
+ * `onWait(seconds)` while it waits.
+ */
+export async function finalCheck(ms = 12000, onWait?: (s: number) => void): Promise<'latest' | 'offline' | 'ready' | 'timeout' | 'off'> {
+  if (import.meta.env.DEV || !('serviceWorker' in navigator)) return 'off';
+  if (!registration && !(await whenRegistered(2000))) return 'offline';
+  if (updateWaiting()) return 'ready';
+  if (noAutoInstall) return 'latest';
+  const r = await lookAndFetch(4000);
+  if (updateWaiting()) return 'ready';
+  if (r !== 'newer') return r;
+  // (downloading: wait for it to be in, a while at most -- then on to the menu; the prompt offers it when it lands)
+  const t0 = performance.now();
+  return new Promise((ok) => {
+    const tick = setInterval(() => onWait?.((performance.now() - t0) / 1000), 250);
+    const done = (v: 'ready' | 'timeout') => { clearInterval(tick); clearTimeout(t); readyWaiters.delete(w); ok(v); };
+    const w = () => done('ready');
+    const t = setTimeout(() => done(updateWaiting() ? 'ready' : 'timeout'), ms);
+    readyWaiters.add(w);
+  });
 }
 
 /** Manual "Check for updates": reports what happened in the panel. */
@@ -90,12 +176,13 @@ export async function checkForUpdates(): Promise<void> {
   setTimeout(() => { if (!updateReady) setStatus(`v${v} is still downloading… it will install when ready.`); }, 8000);
 }
 
-/** Version of the newest build on the server (null when offline). */
-async function latestVersion(): Promise<string | null> {
+/** Version of the newest build on the server (null when offline, or no answer within `ms` -- v0.3.121). */
+async function latestVersion(ms = 8000): Promise<string | null> {
+  const stop = new AbortController(), t = setTimeout(() => stop.abort(), ms);
   try {
-    const r = await fetch(`version.json?t=${Date.now()}`, { cache: 'no-store' });
+    const r = await fetch(`version.json?t=${Date.now()}`, { cache: 'no-store', signal: stop.signal });
     return r.ok ? (await r.json()).version : null;
-  } catch { return null; }
+  } catch { return null; } finally { clearTimeout(t); }
 }
 
 /* ---------- Settings → Profile → App updates panel ---------- */

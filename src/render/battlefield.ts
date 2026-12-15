@@ -124,19 +124,36 @@ export class Battlefield {
     this.rig.changed = true;
   }
 
+  /**
+   * v0.3.121 THE SHARED LIVE BODY, OPENED AT STARTUP (Joshua: "Initialize the shared live CCBS body... Wait until the live
+   * model is fully initialized and ready, not just downloaded"): opened when she will be live (the player family's woman,
+   * Aurora, pregnant -- or a pregnant player look in matches), as v0.3.78 did 1.5 s after launch; resolves true once her
+   * Character Builder room has her body and outfit in and the cloth settled (ccbsRoom.ts, PocketForge's ready), false when
+   * no live body is wanted or it could not open. Kept running between matches afterwards (liveSession.ts).
+   */
+  async warmLive(onStage?: (stage: string) => void): Promise<boolean> {
+    try {
+      const want = await this.liveWant();
+      if (!want) return false;
+      const ls = await import('../characters/live/liveSession');
+      await ls.warmLiveBody(this.renderer, want.belly, true, onStage);
+      return true;
+    } catch { return false; }   // (a match opens it again)
+  }
+  /** v0.3.121 will a live body be opened at startup (and at which belly), or null */
+  async liveWant(): Promise<{ belly: number } | null> {
+    const [hs, pr] = await Promise.all([import('../characters/humanSettings'), import('../characters/profiles')]);
+    const h = hs.loadHumanSettings(), me = h.player;
+    // (v0.3.103: the live one is the player family's woman, Aurora, in matches and the Homestead alike)
+    const aurora = pr.loadProfiles()['sterling-aurora'].appearance;
+    return aurora.pregnant ? { belly: aurora.belly } : h.on && hs.HAS_BELLY[me.character] && me.pregnant ? { belly: me.belly } : null;
+  }
+
   constructor(readonly canvas: HTMLCanvasElement) {
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
     this.humans.renderer = this.renderer;   // v0.3.56: the live body compiles its (never drawn) materials with it
-    // v0.3.78 (Joshua): her live body opened at launch (when you play a pregnant woman), kept for every match
-    setTimeout(() => {
-      void Promise.all([import('../characters/humanSettings'), import('../characters/live/liveSession'), import('../characters/profiles')]).then(([hs, ls, pr]) => {
-        const h = hs.loadHumanSettings(), me = h.player;
-        // (v0.3.103: the live one is the player family's woman, Aurora, in matches and the Homestead alike)
-        const aurora = pr.loadProfiles()['sterling-aurora'].appearance;
-        if (aurora.pregnant) return ls.warmLiveBody(this.renderer, aurora.belly, true);
-        if (h.on && hs.HAS_BELLY[me.character] && me.pregnant) return ls.warmLiveBody(this.renderer, me.belly, true);
-      }).catch(() => { /* (the match opens it) */ });
-    }, 1500);
+    // v0.3.78 (Joshua): her live body opened at launch (when you play a pregnant woman), kept for every match --
+    //   v0.3.121 by the startup loading sequence (pwa/boot.ts warmLive below), which waits until she is ready
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.setClearColor(0x081523);
     this.overlay = new CombatOverlay(canvas.parentElement ?? document.body, canvas);

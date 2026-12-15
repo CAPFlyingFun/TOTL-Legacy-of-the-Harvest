@@ -10,6 +10,7 @@ import { Game } from './game';
 import { DevMenu } from './dev/devMenu';
 import { auditCoplanar } from './render/construct';
 import { setupPwa } from './pwa/pwa';
+import { runBoot } from './pwa/boot';
 import { sound, setupSound } from './audio/sound';
 import { shell } from './shell/shellApi';
 import { whenSplashDone } from './pwa/splash';
@@ -63,10 +64,10 @@ bindHomestead(game);   // (GDM agent, 2026-12-13: New Game / Continue open the H
 }   // v0.3.31: Settings → Controls → equipment automation
 const dev = new DevMenu(game);
 game.setDevOpener(() => dev.open());
-game.loadAssets();
 new UpgradesPanel(game.progress);   // v0.3.26: real permanent upgrades on the Upgrades screen
 watchScreen();   // v0.3.65: the device's screen size, kept up to date for every full-screen layer
 setupPwa();
+void runBoot(game);   // v0.3.121 the startup loading sequence: updates, characters (the live body until ready), assets, a final check (pwa/boot.ts)
 setupSound(() => shell().getSettings() as { sfx?: unknown; music?: unknown });   // v0.3.72 the ElevenLabs sounds (audio/sound.ts)
 // v0.3.45: a competition you left mid-match? Ask once the splash has faded into the menu.
 whenSplashDone(() => { if (shell().currentScreen() === 'home') game.offerResume(); });
