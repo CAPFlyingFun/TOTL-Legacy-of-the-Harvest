@@ -1317,8 +1317,15 @@ export class HomesteadRun {
     // THE HOMESTEAD SEEN THROUGH (GDM v0.2.207): third person, what is between the camera and them faint, the roof faded
     const seen = cam.mode === 'third' && !aerial && this.seeThrough !== 'roof';
     lab.setOverhead(aerial ? (this.seeThrough === 'roof' ? 'roof' : 'cutaway') : this.seeThrough);
-    const headEye = me.body.ch.headWorld(this.v1) ? this.v1.divideScalar(U) : feet.clone().setY(body.ground + 1.6);
-    lab.view(camera, { x: body.motion.x, z: body.motion.z }, { on: seen, fromAbove: aerial, eye: headEye, feetY: body.ground, dt });
+    if (free.on) {
+      // (v0.3.118 THE FREE CAMERA SEES THROUGH TOO -- Joshua: "the walls ended up not being see through": tilted low, the
+      //  walls between it and the spot it looks at drawn faint, as third person does for the one played)
+      const spot = this.v1.set(free.focus.x, body.ground + 1.2, free.focus.y);
+      lab.view(camera, { x: free.focus.x, z: free.focus.y }, { on: this.seeThrough !== 'roof', fromAbove: true, eye: spot, feetY: body.ground, dt });
+    } else {
+      const headEye = me.body.ch.headWorld(this.v1) ? this.v1.divideScalar(U) : feet.clone().setY(body.ground + 1.6);
+      lab.view(camera, { x: body.motion.x, z: body.motion.z }, { on: seen, fromAbove: aerial, eye: headEye, feetY: body.ground, dt });
+    }
     farm.update(camera, strategy.on, dt);
     // the key light over them, toward the sun or moon (the characters' too, in units)
     const kd = this.env.keyDir;
