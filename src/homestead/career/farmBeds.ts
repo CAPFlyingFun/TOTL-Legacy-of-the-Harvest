@@ -26,6 +26,7 @@ import type { CareerContext, CareerModule } from './careerLink';
 import { ECONOMY, cropDef, type CropId } from '../../career/economyConfig';
 import { bedOf, botFor, growth, harvest, isReady, onEconomy, plant, type BedId, type BedState, type EconomyState } from '../../career/economy';
 import { storyTrigger } from '../../career/story/storyTypes';
+import type { ActivityLog } from './activityLog';
 import { PLOT, at } from '../world/homestead/homesteadLayout';
 import { FarmBots } from './farmBot';
 import { FarmGrid } from './farmGrid';
@@ -394,55 +395,20 @@ export interface BedJob { readonly kind: 'plant' | 'harvest'; readonly crop: Cro
 /** GAME TUNING: how long the work at the bed takes (real seconds), once they are there */
 export const FARM_WORK = Object.freeze({ plantSeconds: 4, harvestSeconds: 5, standOff: 0.42, reachIn: 0.12 });
 const jobs = new Map<BedId, BedJob>();
-/** v0.3.122 jobs just done, shown a moment in the task cards ("✓ Lettuce planted · ready in 45s"), then gone */
-const doneJobs: { icon: string; who: string; text: string; until: number }[] = [];
-const DONE_SHOWN_MS = 3500;
-
 /**
- * v0.3.122 THE FARM'S TASK CARDS (Joshua, 2026-12-15: "add/move like a task cards or notification popup"): one small card
- * a job, upper left under the objective -- who, which bed, and where it's at: waiting for someone free, heading out,
- * then planting or harvesting with its bar; done, a tick and the result a moment. In place of the notices that said
- * "planting" while they were still walking.
+ * v0.3.122 THE FARM'S JOBS IN THE CAREER'S ACTIVITY LOG (activityLog.ts; Joshua: "a task, notification log that shows the
+ * last 3 things and it would combine your two separate task notifications"): each job ONE entry, by its bed, moving on in
+ * place -- waiting for someone free, heading out, planting or harvesting (its bar), then done with its result.
  */
-class TaskCards {
-  readonly root: HTMLDivElement;
-  private drawn = '';
-  constructor(ui: HTMLElement) {
-    this.root = el('div', 'fm-tasks');
-    this.root.setAttribute('aria-live', 'polite');
-    ui.appendChild(this.root);
+function logJobs(log: ActivityLog | undefined, now: number): void {
+  if (!log) return;
+  for (const [bedId, j] of jobs) {
+    const d = cropDef(j.crop), verb = j.kind === 'plant' ? `plant ${d.name.toLowerCase()}` : `harvest the ${d.name.toLowerCase()}`;
+    const title = j.who ? `${j.who} · ${j.bed}` : j.bed;
+    if (!j.who) log.set(`job:${bedId}`, { icon: d.icon, title, text: `Waiting for someone free to ${verb}`, state: 'wait', bar: null });
+    else if (!j.working) log.set(`job:${bedId}`, { icon: d.icon, title, text: `Heading out to ${verb}`, state: 'go', bar: null });
+    else log.set(`job:${bedId}`, { icon: d.icon, title, text: j.kind === 'plant' ? `Planting ${d.name.toLowerCase()}` : `Harvesting ${d.name.toLowerCase()}`, state: 'work', bar: Math.min(1, (now - j.workFrom) / 1000 / j.seconds) });
   }
-  update(now: number): void {
-    while (doneJobs.length && doneJobs[0].until <= now) doneJobs.shift();
-    const rows: { icon: string; who: string; text: string; state: string; bar: number | null }[] = [];
-    for (const j of jobs.values()) {
-      const d = cropDef(j.crop), verb = j.kind === 'plant' ? `plant ${d.name.toLowerCase()}` : `harvest the ${d.name.toLowerCase()}`;
-      if (!j.who) rows.push({ icon: d.icon, who: j.bed, text: `Waiting for someone free to ${verb}`, state: 'wait', bar: null });
-      else if (!j.working) rows.push({ icon: d.icon, who: `${j.who} · ${j.bed}`, text: `Heading out to ${verb}`, state: 'go', bar: null });
-      else rows.push({ icon: d.icon, who: `${j.who} · ${j.bed}`, text: j.kind === 'plant' ? `Planting ${d.name.toLowerCase()}` : `Harvesting ${d.name.toLowerCase()}`, state: 'work', bar: Math.min(1, (now - j.workFrom) / 1000 / j.seconds) });
-    }
-    for (const d of doneJobs) rows.push({ icon: d.icon, who: d.who, text: d.text, state: 'done', bar: null });
-    const key = rows.map((r) => `${r.icon}|${r.who}|${r.text}|${r.state}`).join('/');
-    if (key !== this.drawn) {
-      this.drawn = key;
-      this.root.replaceChildren();
-      for (const r of rows) {
-        const c = el('div', 'fm-task', this.root);
-        c.dataset.state = r.state;
-        el('span', 'fm-task-icon', c, r.state === 'done' ? '✓' : r.icon);
-        const t = el('div', 'fm-task-text', c);
-        el('b', '', t, r.who);
-        el('span', '', t, r.text);
-        if (r.state === 'work') el('i', 'fm-task-bar', t).appendChild(el('i', ''));
-      }
-    }
-    // (the bars every call)
-    const bars = this.root.querySelectorAll<HTMLElement>('.fm-task-bar > i');
-    let k = 0;
-    for (const r of rows) if (r.state === 'work' && bars[k]) bars[k++].style.width = `${Math.round((r.bar ?? 0) * 100)}%`;
-    this.root.hidden = rows.length === 0;
-  }
-  dispose(): void { this.root.remove(); }
 }
 
 /** Where someone stands to work a bed (its long side toward the house: the smaller z), and the soil they work at. */
@@ -592,9 +558,9 @@ class BedCard {
   /** (who finished the job being completed now, for its task card) */
   private doneBy = '';
 
-  /** v0.3.122 a finished job's line in the task cards a moment (or a notice, if nobody was sent: a test page) */
-  private told(icon: string, text: string): void {
-    if (this.ctx.farmJob) doneJobs.push({ icon, who: this.doneBy || 'Done', text, until: Date.now() + DONE_SHOWN_MS });
+  /** v0.3.122 a finished job's entry in the activity log (its own, moved on to done), or a notice (nobody sent: a test page) */
+  private told(bedId: BedId, place: string, icon: string, text: string): void {
+    if (this.ctx.log && this.ctx.farmJob) this.ctx.log.set(`job:${bedId}`, { icon: '✓', title: `${this.doneBy || 'Done'} · ${place}`, text: `${icon} ${text}`, state: 'done', bar: null });
     else this.ctx.notice(`${icon} ${text}`, 2.4);
   }
 
@@ -609,7 +575,7 @@ class BedCard {
     const r = plant(this.ctx.economy, place.id, crop);
     if (r === 'ok') {
       const bed = bedOf(this.ctx.economy, place.id);
-      this.told(d.icon, `${d.name} planted in ${place.name} · ready in ${growTime((bed.readyAt - bed.plantedAt) / 1000)}`);
+      this.told(place.id, place.name, d.icon, `${d.name} planted · ready in ${growTime((bed.readyAt - bed.plantedAt) / 1000)}`);
       storyTrigger({ type: 'planted', what: crop });
       this.ctx.saveNow();
     } else if (r === 'cash') this.ctx.notice(`Not enough cash for ${d.name} seeds (${money(d.seedCost)})`, 2);
@@ -630,7 +596,7 @@ class BedCard {
     if (!crop || !n) return;
     const d = cropDef(crop);
     this.onHarvested(rect, crop, n);
-    this.told(d.icon, `Harvested ${n} ${d.icon} ${d.name} · into the stock`);
+    this.told(place.id, place.name, d.icon, `Harvested ${n} ${d.name} · into the stock`);
     storyTrigger({ type: 'harvested', what: crop, amount: n });
     this.ctx.saveNow();
     this.update(Date.now());
@@ -668,7 +634,6 @@ class FarmModule implements CareerModule {
   private views: BedView[] = [];
   private readonly group = new THREE.Group();
   private card: BedCard | null = null;
-  private tasks: TaskCards | null = null;
   private tasksT = 0;
   private bots: FarmBots | null = null;
   private grid: FarmGrid | null = null;
@@ -703,7 +668,6 @@ class FarmModule implements CareerModule {
     }
     ctx.world.add(this.group);
     this.refreshBeds();
-    this.tasks = new TaskCards(ctx.ui);
     this.card = new BedCard(ctx, () => this.closeCard(), (from, crop, n) => flyCount(ctx.ui, from, `+${n} ${cropDef(crop).icon}`));
     this.bots = new FarmBots(ctx, this.places);
     this.grid = new FarmGrid(ctx, this.places);
@@ -744,9 +708,9 @@ class FarmModule implements CareerModule {
     else if (!want && card.bed) card.close();
     this.cardT += dt;
     if (card.bed && this.cardT >= CARD_EVERY) { this.cardT = 0; card.update(now); }
-    // (v0.3.122 the task cards: their bars about 8 times a second, their rows when a job moves on)
+    // (v0.3.122 the jobs in the activity log: their bars about 8 times a second, their lines when a job moves on)
     this.tasksT += dt;
-    if (this.tasks && this.tasksT >= 0.12) { this.tasksT = 0; this.tasks.update(now); }
+    if (this.tasksT >= 0.12) { this.tasksT = 0; logJobs(ctx.log, now); }
     this.bots?.frame(dt, now);
     this.grid?.frame(dt);
   }
@@ -759,8 +723,7 @@ class FarmModule implements CareerModule {
     this.host?.removeEventListener('pointercancel', this.onCancel);
     this.host = null;
     this.card?.root.remove(); this.card = null;
-    jobs.clear(); doneJobs.length = 0;   // (v0.3.122 a job not finished is let go: nothing was charged for it)
-    this.tasks?.dispose(); this.tasks = null;
+    jobs.clear();   // (v0.3.122 a job not finished is let go: nothing was charged for it)
     this.bots?.dispose(); this.bots = null;
     this.grid?.dispose(); this.grid = null;
     ctx.world.remove(this.group);

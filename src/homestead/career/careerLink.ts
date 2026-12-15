@@ -14,6 +14,8 @@
 import type * as THREE from 'three';
 import type { CareerSave } from '../../career/saves';
 import { catchUp, loadEconomy, saveEconomy, advance, type EconomyState, type ProductionReport } from '../../career/economy';
+import { ActivityLog } from './activityLog';
+import './activityLog.css';
 
 /** What a module may use of the Homestead (read only; its own UI goes in `ui`, its own meshes in `world`). */
 export interface CareerContext {
@@ -34,8 +36,10 @@ export interface CareerContext {
   strategyOn(): boolean;
   /** the camera drawing the world (metres) */
   camera(): THREE.Camera;
-  /** a short notice at the top of the screen */
+  /** a short message: v0.3.122 an entry in the career's activity log (activityLog.ts), not a pop-up line */
   notice(text: string, seconds?: number): void;
+  /** v0.3.122 the career's activity log: an entry that moves on in place (a farm job), by its id */
+  readonly log?: ActivityLog;
   /** save the slot now (the Homestead and the economy) */
   saveNow(): void;
   /**
@@ -82,6 +86,8 @@ export class CareerLink {
   private modules: CareerModule[] = [];
   private ctx: CareerContext;
   private simT = 0;
+  private logT = 0;
+  private readonly log: ActivityLog;
 
   constructor(slot: number, career: CareerSave, host: Omit<CareerContext, 'slot' | 'career' | 'economy' | 'offline'>) {
     const now = Date.now();
@@ -89,7 +95,10 @@ export class CareerLink {
     // (the time away caught up once, before anything is shown; only the career played last earns)
     const offline = catchUp(slot, this.economy, now);
     saveEconomy(slot, this.economy);
-    this.ctx = { slot, career, economy: this.economy, offline, ...host };
+    // (v0.3.122 one log for everything the career says: its notices come here too)
+    this.log = new ActivityLog(host.ui);
+    const log = this.log;
+    this.ctx = { slot, career, economy: this.economy, offline, ...host, log, notice: (text) => log.note(text, /^(not enough|no one|can't|couldn't)/i.test(text) ? 'warn' : 'note') };
   }
 
   async open(): Promise<void> {
@@ -108,6 +117,8 @@ export class CareerLink {
     for (const m of this.modules) {
       try { m.frame(dt, this.ctx); } catch (e) { console.error(`[career] ${m.id}`, e); }
     }
+    this.logT += dt;
+    if (this.logT >= 0.12) { this.logT = 0; this.log.draw(Date.now()); }
   }
 
   save(): void {
@@ -120,5 +131,6 @@ export class CareerLink {
     for (const m of this.modules.splice(0)) {
       try { m.close(this.ctx); } catch (e) { console.error(`[career] ${m.id} close`, e); }
     }
+    this.log.dispose();
   }
 }
