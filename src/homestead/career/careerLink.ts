@@ -51,6 +51,7 @@ export interface CareerModule {
 const MODULES: (() => Promise<CareerModule>)[] = [
   // e.g. () => import('./farmBeds').then((m) => m.farmBeds),
   () => import('./economyModule').then((m) => m.economyModule),
+  () => import('./farmBeds').then((m) => m.farm),   // v0.3.119 C1.2 the farm: beds, bots, strategy grid
 ];
 
 /** How often the bots' production is simulated while playing (seconds). */

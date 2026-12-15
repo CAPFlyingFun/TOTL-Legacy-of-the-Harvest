@@ -1,0 +1,68 @@
+/* =====================================================================
+   homestead/career/farm.css — THE FARM'S CARDS (v0.3.119, Chapter 1; Trello C1.2): the bed card and the strategy
+   grid's section card, in the Homestead's HUD look (homestead.css: dark glass, cyan edges, orange for what to do).
+   Bottom middle, clear of both bottom corners (the MOVE stick left, the prompt right): in portrait above them, held on
+   its side between them.
+   ===================================================================== */
+.fm-card { position: absolute; left: 50%; transform: translateX(-50%); bottom: calc(max(8px, env(safe-area-inset-bottom)) + 236px);
+  width: min(360px, calc(100% - 32px)); box-sizing: border-box; padding: 8px 10px 10px; border-radius: 14px; pointer-events: auto;
+  touch-action: none; background: rgba(10, 20, 36, 0.9); border: 2px solid rgba(94, 232, 200, 0.6); color: #eaf2ff;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, .5), inset 0 0 18px rgba(94, 232, 200, .08); font-family: system-ui, sans-serif; z-index: 5; }
+.fm-card[hidden] { display: none; }
+.fm-card[data-stage="ready"] { border-color: #ffc24a; box-shadow: 0 6px 20px rgba(0, 0, 0, .5), 0 0 14px rgba(255, 194, 74, .45); }
+@media (orientation: landscape) and (max-height: 600px) {
+  .fm-card { bottom: calc(max(6px, env(safe-area-inset-bottom)) + 4px); width: min(380px, calc(100% - 480px)); min-width: 300px; }
+}
+.fm-card-head { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; }
+.fm-card-title { font: 900 14px/1.1 system-ui, sans-serif; letter-spacing: .06em; text-transform: uppercase; color: #9ff5e0; white-space: nowrap; }
+.fm-card-sub { flex: 1; min-width: 0; font: 700 11px/1.2 system-ui, sans-serif; color: #c9d6ea; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.fm-x { flex: none; width: 28px; height: 28px; padding: 0; border-radius: 8px; border: 1px solid rgba(94, 232, 200, .5);
+  background: rgba(16, 26, 46, .9); color: #eaf2ff; font-size: 18px; line-height: 1; pointer-events: auto; }
+
+/* THE CROP CHOICE: three side by side */
+.fm-crops { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
+.fm-crop { display: flex; flex-direction: column; align-items: center; gap: 1px; padding: 6px 4px 7px; border-radius: 10px;
+  border: 1px solid rgba(94, 232, 200, .45); background: rgba(20, 34, 56, .92); color: #eaf2ff; font: 600 11px/1.25 system-ui, sans-serif; }
+.fm-crop:not(:disabled):active { border-color: #ffc24a; background: rgba(60, 44, 16, .9); }
+.fm-crop:disabled { opacity: .45; }
+.fm-crop-icon { font-size: 24px; line-height: 1.1; }
+.fm-crop-name { font: 900 12px/1.2 system-ui, sans-serif; color: #fff4dc; margin-bottom: 2px; }
+.fm-crop-row { color: #c9d6ea; white-space: nowrap; }
+.fm-crop-profit { margin-top: 3px; padding: 2px 8px; border-radius: 999px; border: 1px solid #ffc24a; color: #ffd98a; font-weight: 900; }
+.fm-short { color: #ff9a8a; }
+.fm-note { margin-top: 6px; font: 600 11px/1.3 system-ui, sans-serif; color: #9fe8d8; text-align: center; }
+
+/* GROWING AND READY */
+.fm-growing { display: flex; align-items: center; gap: 10px; }
+.fm-growing .fm-crop-icon { font-size: 30px; }
+.fm-growing-info { flex: 1; display: grid; gap: 4px; font: 800 13px/1.2 system-ui, sans-serif; }
+.fm-bar { position: relative; height: 9px; border-radius: 999px; background: rgba(255, 255, 255, .1); border: 1px solid rgba(94, 232, 200, .4); overflow: hidden; }
+.fm-bar > i { position: absolute; left: 0; top: 0; bottom: 0; width: 0; border-radius: 999px;
+  background: linear-gradient(90deg, #3fd8a0, #9ae955); box-shadow: 0 0 8px rgba(154, 233, 85, .6); transition: width .25s linear; }
+.fm-bar-text { font: 700 11px/1.2 system-ui, sans-serif; color: #c9d6ea; }
+.fm-ready { font: 800 12px/1.25 system-ui, sans-serif; color: #ffd98a; }
+.fm-harvest { display: block; width: 100%; margin-top: 8px; min-height: 42px; border-radius: 11px; border: 2px solid #ffc24a;
+  background: linear-gradient(180deg, rgba(90, 62, 14, .95), rgba(52, 34, 8, .95)); color: #fff4dc; font: 900 15px/1 system-ui, sans-serif;
+  letter-spacing: .05em; box-shadow: 0 0 12px rgba(255, 194, 74, .45); animation: fm-ready 1.6s ease-in-out infinite; }
+@keyframes fm-ready { 50% { box-shadow: 0 0 20px rgba(255, 194, 74, .75); } }
+.fm-bot-line { margin-top: 7px; padding-top: 6px; border-top: 1px solid rgba(94, 232, 200, .25); font: 700 11px/1.3 system-ui, sans-serif; color: #9ff5e0; }
+.fm-bot-line[hidden] { display: none; }
+
+/* THE HARVEST'S COUNT, FLYING INTO THE STOCK */
+.fm-fly { position: absolute; z-index: 40; pointer-events: none; padding: 4px 10px; border-radius: 999px; transform: translate(-50%, 0);
+  background: rgba(16, 26, 46, .9); border: 1px solid #9ae955; color: #e9ffd4; font: 900 16px/1 system-ui, sans-serif;
+  box-shadow: 0 0 12px rgba(154, 233, 85, .55); white-space: nowrap; }
+
+/* THE SECTION CARD (the strategy grid) */
+.fm-section .fm-chip { flex: 1; font: 900 10px/1 system-ui, sans-serif; letter-spacing: .08em; color: #c9d6ea; }
+.fm-section[data-state="active"] .fm-chip { color: #5ff5e6; }
+.fm-section[data-state="locked"] { border-color: rgba(255, 180, 58, .8); }
+.fm-section[data-state="locked"] .fm-chip { color: #ffc45a; }
+.fm-sec-name { display: block; font: 900 15px/1.2 system-ui, sans-serif; color: #fff4dc; }
+.fm-sec-detail { margin-top: 2px; font: 600 12px/1.3 system-ui, sans-serif; color: #c9d6ea; }
+.fm-sec-state { margin-top: 6px; font: 800 12px/1.3 system-ui, sans-serif; }
+.fm-sec-state.is-active { color: #5ff5e6; }
+.fm-sec-state.is-locked { color: #ffc45a; }
+.fm-sec-state.is-owned { color: #9fe8d8; }
+.fm-sec-future { margin-top: 4px; padding: 5px 8px; border-radius: 8px; background: rgba(255, 180, 58, .1); border: 1px solid rgba(255, 180, 58, .45);
+  font: 700 12px/1.3 system-ui, sans-serif; color: #ffd98a; }
