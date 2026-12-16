@@ -16,7 +16,7 @@ import { GameClock } from './gameClock';
 /** v0.3.100 the match's game clock speed: x1, a game second each real second (GDM's normal is 6x: gameClock.ts NORMAL_SPEED) */
 export const MATCH_CLOCK_SPEED = 1;
 import type { Terrain } from './bodyNeeds';
-import type { Weapon } from './weapon';
+import { Weapon as WeaponCls, type Weapon } from './weapon';
 import { advanceProjectile, traceShot, walkCells, cellAt, type Impact, type Projectile, type TeamStats } from './combat';
 import { segmentHitsShape, reach } from './hitShapes';
 import { Tower, towerFrame, shaftSolid, TOWER_LOCAL, roomFloor, tripLength, type Role } from './tower';
@@ -79,6 +79,13 @@ export interface MatchOptions {
   /** v0.3.123 the time of day the match starts at (0..24): a career's Homestead time; else the device's own time of day.
    *  The sky and the arena's sun and moon follow the match's x1 clock from it. */
   hour?: number;
+  /**
+   * v0.3.130 EACH COMPETITOR'S OWN MARKER (career equipment, Trello 03.12), by roster place ('orange-1'...): its type, its
+   * upgraded magazine (and reload time, if an upgrade changes it) and its condition (hundredths of a point, 10000 =
+   * 100 %). Places not listed keep their team's loadout handheld at 100 % (the Grays, Test Battle). Fire rate, range,
+   * splash and every other stat stay the type's own.
+   */
+  personal?: Record<string, { handheld: string; magazine?: number; reloadTime?: number; conditionBp?: number }>;
 }
 
 /** v0.3.87 competitors a team */
@@ -90,6 +97,8 @@ export interface MatchResult {
   orangeTiles: number; lettuceTiles: number;
   orange: number; lettuce: number; neutral: number;
   elapsed: number;
+  /** v0.3.130 shots each competitor fired with her own handheld (by roster place): a marker fired is a marker USED */
+  handheldShots?: Record<string, number>;
 }
 
 /** Things that happened this step, for sounds / effects. Renderer drains them. */
@@ -425,6 +434,17 @@ export class Match {
     // v0.3.89 who plays each place (their names and looks come from their character profiles)
     for (const c of this.commanders) c.characterId = opts.cast?.[c.id] ?? '';
     for (const c of this.commanders) c.vitals = new HeroineVitals(vitalsBodyOf(c.characterId));   // v0.3.99 her own body's vitals
+    // v0.3.130 each competitor's own marker (career): its type and upgraded magazine in a table of her own, its condition
+    for (const c of this.commanders) {
+      const own = opts.personal?.[c.id];
+      if (!own || !this.defs[own.handheld]) continue;
+      const stats: WeaponStats = { ...this.defs[own.handheld] };
+      if (Number.isFinite(own.magazine) && own.magazine! > 0) stats.magazine = Math.floor(own.magazine!);
+      if (Number.isFinite(own.reloadTime) && own.reloadTime! > 0) stats.reloadTime = own.reloadTime!;
+      c.weapon = new WeaponCls(own.handheld, { ...this.defs, [own.handheld]: stats });
+      c.weapon.needsTable = true;
+      c.conditionBp = Math.max(0, Math.min(10000, Math.round(own.conditionBp ?? 10000)));
+    }
     this.testLooks = !!opts.testLooks;
     // v0.3.93 ROLES: a Tower Operator starts in its seat up in the tower (no ride before the match)
     for (const c of this.commanders) { const r = opts.roles?.[c.id]; if (r === 'tower') { c.role = 'tower'; this.seatNow(c); } }
@@ -725,11 +745,32 @@ export class Match {
   shotAtk(team: TeamId, w: WeaponStats): number { return Math.max(0, w.atk + this.stats[team].atk - 1); }
 
   /**
+   * v0.3.130 A WORN MARKER'S SHOT: its effective ATK × its condition, given out in whole units — the fraction left over
+   * is carried to her next shot. Over many shots exactly in proportion (97.25 %: about one shot in 36 one unit weaker,
+   * which at ATK 1 paints nothing; 50 %: every other shot), and every tile still takes whole HP, so slight wear never
+   * makes a 1-HP tile need two shots. Integer arithmetic (hundredths of a point): no drift.
+   */
+  wornAtk(c: Commander, atk: number): number {
+    c.atkCarry += atk * c.conditionBp;
+    const whole = Math.floor(c.atkCarry / 10000);
+    c.atkCarry -= whole * 10000;
+    return whole;
+  }
+
+  /**
    * Fire one shot of any weapon for a team. `src` = uid of the equipment
    * firing (0 = a character). `land` = a lobbed shell's distance to its aim point.
    */
   spawnShot(team: TeamId, x: number, y: number, dx: number, dy: number, w: WeaponStats = this.defs[STARTING_WEAPON], src = 0, land = 0, by = -1): void {
-    const atk = this.shotAtk(team, w), len = Math.hypot(dx, dy) || 1;
+    let atk = this.shotAtk(team, w);
+    const len = Math.hypot(dx, dy) || 1;
+    // v0.3.130 her own handheld (not the tower's launcher, not a unit): counted, and its condition applied as WHOLE paint
+    //   units with the fraction carried to her next shot (Commander.atkCarry) — 100 % is exactly the old behaviour
+    const shooter = src === 0 && by >= 0 && w.category === 'handheld' ? this.commanders[by] : undefined;
+    if (shooter) {
+      shooter.handheldShots++;
+      if (shooter.conditionBp < 10000) atk = this.wornAtk(shooter, atk);
+    }
     dx /= len; dy /= len;
     const lob = !!w.lob;
     this.projectiles.push({
@@ -1092,7 +1133,8 @@ export class Match {
       : o > l ? 'orange' : l > o ? 'lettuce' : 'draw';
     this.result = {
       reason, winner,
-      orangeTiles: o, lettuceTiles: l, ...this.percents(), elapsed: this.elapsed
+      orangeTiles: o, lettuceTiles: l, ...this.percents(), elapsed: this.elapsed,
+      handheldShots: Object.fromEntries(this.commanders.map((c) => [c.id, c.handheldShots])),
     };
     for (const fn of this.endListeners) fn(this.result);
   }

@@ -31,6 +31,10 @@ import { ECONOMY } from '../../career/economyConfig';
 import { CURRENCY, EXCHANGE_OPS, exchange, exchangeMax, exchangeOpen, exchangeQuote, transact, type Currency, type ExchangeOp, type Leg } from '../../career/economy';
 import { storyTrigger as raise } from '../../career/story/storyTypes';
 import { LOADOUT_UNITS, READY_UNITS, effectiveAtk, sharedProgression, type UpgradeId } from '../../progression/progression';
+import { STERLINGS, firstName, loadProfiles, type CharacterId } from '../../characters/profiles';
+import { equipmentOf, markerName } from '../../career/equipment/equipmentShop';
+import { cleaningLeft, conditionAt, copyOf, holderOf, isCleaning, matchLoadout, stopCleaning, usable, choose } from '../../career/equipment/equipment';
+import { conditionText } from '../../career/equipment/equipmentConfig';
 
 type El = <K extends keyof HTMLElementTagNameMap>(tag: K, cls?: string, text?: string) => HTMLElementTagNameMap[K];
 
@@ -75,7 +79,11 @@ class LeagueModule implements CareerModule {
       for (const t of takeTriggers(ctx.slot, ctx.career.created)) storyTrigger(t);
     }
     if ((this.placeT -= dt) <= 0) { this.placeT = 0.5; this.place(ctx); }
+    // (v0.3.130 a marker being cleaned: its countdown on the event card, once a second)
+    if (this.card && this.tab === 'event' && this.cleaningShown && (this.tickT -= dt) <= 0) { this.tickT = 1; this.redraw(ctx); }
   }
+  private cleaningShown = false;
+  private tickT = 1;
 
   close(): void {
     this.button?.remove(); this.button = null;
@@ -172,9 +180,10 @@ class LeagueModule implements CareerModule {
     bal.append(el('span', '', `${ctx.career.name} balance`), el('b', '', dollars(ctx.economy.cash)));
     card.append(bal);
     if (!ev.available) card.append(el('p', 'lg-closed', 'No competition is open right now.'));
+    const blocked = this.markers(ctx, card, el);
     const actions = el('div', 'lg-actions');
     const go = el('button', 'lg-enter', '▶ Enter');
-    go.type = 'button'; go.disabled = !ev.available;
+    go.type = 'button'; go.disabled = !ev.available || blocked;
     tap(go, () => this.enter(ctx));
     const no = el('button', '', 'Not now');
     no.type = 'button';
@@ -195,6 +204,53 @@ class LeagueModule implements CareerModule {
     ctx.ui.appendChild(this.card);
     this.placeCard(ctx);
     this.card.scrollTop = keep;
+  }
+
+  /**
+   * v0.3.130 THE MARKERS (Trello 03.12): what Aurora and Nathan will carry, its condition, and — when a chosen marker is
+   * being cleaned — the way on: carry another usable one, or stop cleaning (keeping what it restored). Returns true while
+   * someone would carry nothing (then ▶ Enter waits for "Stop cleaning"; it never needs a purchase).
+   */
+  private markers(ctx: CareerContext, card: HTMLDivElement, el: El): boolean {
+    const now = Date.now(), e = equipmentOf(ctx.economy, now), names = loadProfiles();
+    const cast = [...STERLINGS].sort((a) => (a === 'sterling-aurora' ? -1 : 1)) as CharacterId[];
+    const carried = matchLoadout(e, cast, now);
+    const box = el('div', 'lg-markers');
+    box.append(el('div', 'lg-markers-h', '🎯 Markers'));
+    let blocked = false;
+    this.cleaningShown = false;
+    for (const who of cast) {
+      const name = names[who] ? firstName(names[who]) : who;
+      const chosen = copyOf(e, e.loadout[who]), take = carried[who];
+      const row = el('div', 'lg-up'), info = el('div', 'lg-up-info');
+      const cond = (c: NonNullable<typeof take>): string => (e.workshopOpen ? ` · ${conditionText(conditionAt(c, now))}` : '');
+      info.append(el('b', '', `${name} · ${take ? markerName(take.type) + cond(take) : 'no marker free'}`));
+      if (chosen && isCleaning(chosen, now)) {
+        this.cleaningShown = true;
+        const left = Math.ceil(cleaningLeft(chosen, now) / 1000);
+        info.append(el('small', '', `🧽 ${markerName(chosen.type)} is cleaning: ${conditionText(conditionAt(chosen, now))}, ${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')} left`
+          + (take ? ` — carrying ${take.id === chosen.id ? 'it' : 'another ' + markerName(take.type)} instead` : '')));
+        const stop = el('button', 'lg-buy-btn', 'Stop cleaning'); stop.type = 'button';
+        stop.title = 'Keeps everything it has restored so far';
+        tap(stop, () => { stopCleaning(e, chosen.id, Date.now()); ctx.saveNow(); ctx.notice(`🧽 ${name}'s ${markerName(chosen.type)}: cleaning stopped at ${conditionText(chosen.condition)}`, 2); this.redraw(ctx); });
+        const b = el('div', 'lg-buy'); b.append(stop); row.append(info, b);
+      } else {
+        // (another usable copy nobody else carries: offered as a swap)
+        const others = e.copies.filter((c) => c.id !== take?.id && usable(e, c, now) && (holderOf(e, c.id) === null || holderOf(e, c.id) === who) && !Object.values(carried).some((t) => t?.id === c.id));
+        row.append(info);
+        if (others.length) {
+          const next = others[0];
+          const sw = el('button', 'lg-buy-btn', `Use ${markerName(next.type)}`); sw.type = 'button';
+          tap(sw, () => { if (choose(e, who, next.id, Date.now()) === 'ok') { ctx.saveNow(); this.redraw(ctx); } });
+          const b = el('div', 'lg-buy'); b.append(sw); row.append(b);
+        }
+      }
+      if (!take) blocked = true;
+      box.append(row);
+    }
+    if (blocked) box.append(el('p', 'lg-closed', 'Stop a cleaning to play now (it keeps what it has restored).'));
+    card.append(box);
+    return blocked;
   }
 
   /** v0.3.126 the career's four balances */

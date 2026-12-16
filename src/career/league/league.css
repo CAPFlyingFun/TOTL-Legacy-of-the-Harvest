@@ -115,3 +115,12 @@
   .lg-card .lg-title { margin-bottom: 2px; }
   .lg-ex-step, .lg-ex-input { min-height: 34px; }
 }
+
+/* v0.3.130 the markers each Sterling carries (Trello 03.12) */
+.lg-markers { margin: 0 0 10px; }
+.lg-markers-h { font: italic 800 12px/1 'Exo 2', system-ui, sans-serif; letter-spacing: .06em; text-transform: uppercase; color: #8ce9ff; margin-bottom: 2px; }
+/* v0.3.130 the workshop's card (homestead/career/workshopModule.ts): centred, scrolling when long */
+.lg-card.ws-card { left: 50%; top: 50%; transform: translate(-50%, -50%); width: min(380px, calc(100% - 24px)); max-height: calc(100% - 24px); overflow-y: auto; touch-action: pan-y; }
+.ws-copy { padding-left: 12px; }
+.ws-copy .lg-buy { flex-direction: row; flex-wrap: wrap; justify-content: flex-end; max-width: 55%; }
+.hs-workshop[hidden] { display: none; }

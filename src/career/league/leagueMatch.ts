@@ -28,6 +28,10 @@ import { readHomestead } from '../../homestead/run/homesteadSave';
 import { clearCareerScope, migrateCareerScopes, setCareerScope } from './careerScope';
 import { payLeaguePrize, queueTrigger, type LeaguePayout } from './league';
 import { LEAGUE, dollars } from './leagueConfig';
+import { loadEconomy, saveEconomy } from '../economy';
+import { equipmentOf } from '../equipment/equipmentShop';
+import { afterMatch, personalForMatch, type PlaceCopies } from '../equipment/equipmentMatch';
+import { completed } from './league';
 
 /** The event the League's Homestead module sends to enter the standard competition. */
 export const LEAGUE_ENTER = 'totl:league-enter';
@@ -75,13 +79,32 @@ function enter(game: Game, slot: number, career: CareerSave): void {
   const team = home?.team ?? 'orange';
   // (v0.3.123 the match starts at the Homestead's time of day: the arena's sky goes on from there at x1)
   const hour = home?.clock ? home.clock.secondOfDay / 3600 : undefined;
-  const opts = careerMatchOptions(pick, { id: matchId, hour }, team);
-  let shown = false;
+  const base = careerMatchOptions(pick, { id: matchId, hour }, team);
+  // (v0.3.130 Trello 03.12: each Sterling carries their own marker copy, its upgrades and condition; the Grays at 100 %)
+  let copies: PlaceCopies = {};
+  let opts = base;
+  try {
+    const econ = loadEconomy(slot, career.created);
+    const own = personalForMatch(equipmentOf(econ), base.cast ?? {}, Date.now());
+    copies = own.copies;
+    opts = { ...base, personal: own.personal };
+    saveEconomy(slot, econ);   // (the starters given to an older career are kept)
+  } catch { /* (no equipment: the team's handheld, as before) */ }
+  let shown = false, equipDone = false;
   const hook: CareerMatchHook = {
     slot, matchId,
     finished: (m: Match, r: MatchResult) => {
       // (paid once whatever happens: the ledger's one-time key; the panel and the Story's trigger once too)
       const payout = payLeaguePrize(slot, career.created, m.id, r, { side: team });
+      // (v0.3.130 the markers used are worn once, from the second completed match on; the first opens the workshop)
+      if (!equipDone) {
+        equipDone = true;
+        try {
+          const econ = loadEconomy(slot, career.created);
+          afterMatch(equipmentOf(econ), m.id, r, copies, completed(r.reason), Date.now());
+          saveEconomy(slot, econ);
+        } catch { /* (no storage) */ }
+      }
       if (shown) return;
       shown = true;
       queueTrigger(slot, career.created, { type: 'competition-finished', what: payout.outcome, amount: payout.amount });

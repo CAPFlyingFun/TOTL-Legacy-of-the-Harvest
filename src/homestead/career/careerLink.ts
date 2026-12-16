@@ -79,6 +79,7 @@ const MODULES: (() => Promise<CareerModule>)[] = [
   () => import('./farmBeds').then((m) => m.farm),   // v0.3.119 C1.2 the farm: beds, bots, strategy grid
   () => import('./leagueModule').then((m) => m.leagueModule),
   () => import('./storyModule').then((m) => m.storyModule),
+  () => import('./workshopModule').then((m) => m.workshopModule),   // v0.3.130 Trello 03.12 the A.R.C.H. Workshop
 ];
 
 // v0.3.124 the economy's places in this Homestead: the bots' docks, and where an older career's three beds stood (its

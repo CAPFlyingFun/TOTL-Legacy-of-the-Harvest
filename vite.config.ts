@@ -187,5 +187,5 @@ export default defineConfig({
       }
     })
   ],
-  test: { environment: 'node', setupFiles: ['tests/setup.ts'] }
+  test: { environment: 'node', setupFiles: ['tests/setup.ts'], exclude: ['**/node_modules/**', '**/dist/**', '.claude/**'] }
 } as any);

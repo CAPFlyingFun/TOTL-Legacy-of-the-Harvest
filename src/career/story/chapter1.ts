@@ -21,6 +21,7 @@
 import { ECONOMY, botPrice, cropDef, cropIn } from '../economyConfig';
 import type { EconomyState } from '../economy';
 import type { Chapter } from './storyTypes';
+import { EQUIPMENT } from '../equipment/equipmentConfig';
 
 const NATHAN = 'sterling-nathan', AURORA = 'sterling-aurora', ARCH = 'arch', NARRATOR = 'narrator';
 
@@ -36,6 +37,7 @@ const firstBot = money(botPrice(1) ?? 600);
 const startPct = `${Math.round(ECONOMY.bots.efficiency.start * 100)}%`;
 const shards = ECONOMY.currencies.shardsPerMatch.toLocaleString('en-US'), tokensPer = ECONOMY.currencies.tokensPerTerritoryPoint;
 const feePct = `${Math.round(ECONOMY.exchange.fee * 100)}%`, crystal = money(ECONOMY.exchange.crystalValue);
+const wearPts = (EQUIPMENT.condition.wearPerBattle / 100).toString(), floorPct = `${EQUIPMENT.condition.floor / 100}%`;
 
 export const CHAPTER1: Chapter = {
   id: 'ch1-new-beginning',
@@ -156,6 +158,17 @@ export const CHAPTER1: Chapter = {
         { speaker: NATHAN, text: 'Shards for our ATK and HP upgrades, Tokens for more unit slots.' },
         { speaker: AURORA, text: 'All in the 🏆 League card. And the prize money goes to the farm, as always.', mood: 'happy' },
         { speaker: ARCH, text: 'League farms may now use the A.R.C.H. Exchange. Open EXCHANGE in the League card.' },
+        { speaker: ARCH, text: 'One more thing, Sterlings: the key to your farm\'s workshop is yours. It is empty, for now.' },
+      ],
+    },
+    'workshop-opened': {
+      id: 'workshop-opened',
+      lines: [
+        { speaker: NATHAN, text: 'So this is the workshop. Room for machines at the front...' },
+        { speaker: AURORA, text: '...and a whole training hall at the back. We could practise in here!', mood: 'happy' },
+        { speaker: ARCH, text: `Markers wear a little in every League match: ${wearPts} points each, never below ${floorPct}.` },
+        { speaker: ARCH, text: `Rack them in a berth and they clean themselves for free: ${wearPts} points a minute, even while you're away.` },
+        { speaker: NATHAN, text: 'Racks, a terminal, training stations... we\'ll build it up as the money comes in.' },
       ],
     },
     'exchange-seen': {
@@ -223,6 +236,11 @@ export const CHAPTER1: Chapter = {
       id: 'exchange', title: 'Visit the A.R.C.H. Exchange',
       hint: 'Open 🏆 LEAGUE, then EXCHANGE.',
       goal: { trigger: 'exchange-opened' }, after: ['league-paid'], then: 'exchange-seen',
+    },
+    {
+      id: 'workshop', title: 'Open the A.R.C.H. Workshop',
+      hint: 'Your key is ready. Walk in through the big door of the workshop.',
+      goal: { trigger: 'workshop-entered' }, after: ['exchange'], then: 'workshop-opened',
     },
   ],
 };

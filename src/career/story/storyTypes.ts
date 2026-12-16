@@ -82,7 +82,9 @@ export type StoryTriggerType =
   /** v0.3.126 a completed League match paid (cash, Shards, Tokens) */
   | 'league-paid'
   /** v0.3.126 the A.R.C.H. Exchange opened (the 🏆 League card's EXCHANGE tab) */
-  | 'exchange-opened';
+  | 'exchange-opened'
+  /** v0.3.130 someone walked into the open A.R.C.H. Workshop (Trello 03.12) */
+  | 'workshop-entered';
 
 export interface StoryTrigger {
   type: StoryTriggerType;

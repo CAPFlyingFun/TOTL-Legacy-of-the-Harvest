@@ -45,7 +45,7 @@ describe('Chapter 1 content', () => {
       for (const l of d.lines) { expect(l.text.length).toBeLessThanOrEqual(110); expect(l.text).not.toMatch(/pregnan|baby/i); }
     }
     expect(CHAPTER1.objectives.map((o) => o.goal.trigger)).toEqual(
-      ['planter-bought', 'planted', 'harvested', 'sold', 'bot-bought', 'auto-set', 'planter-bought', 'grid-opened', 'competition-entered', 'league-paid', 'exchange-opened']);
+      ['planter-bought', 'planted', 'harvested', 'sold', 'bot-bought', 'auto-set', 'planter-bought', 'grid-opened', 'competition-entered', 'league-paid', 'exchange-opened', 'workshop-entered']);
   });
 
   it('its numbers come from ECONOMY', () => {
@@ -110,8 +110,12 @@ describe('the story runner', () => {
     expect(r.finished).toBe(false);
     r.trigger(t('exchange-opened'));
     expect(readAll(r)).toEqual(['exchange-seen']);
+    // (v0.3.130 Trello 03.12: then the workshop, its key handed over with the first finished match)
+    expect(r.finished).toBe(false);
+    r.trigger(t('workshop-entered'));
+    expect(readAll(r)).toEqual(['workshop-opened']);
     expect(r.finished).toBe(true);
-    expect(done).toEqual(['planter-first', 'plant-first', 'harvest-first', 'sell-first', 'bot-first', 'auto-first', 'grow-farm', 'grid', 'league', 'league-paid', 'exchange']);
+    expect(done).toEqual(['planter-first', 'plant-first', 'harvest-first', 'sell-first', 'bot-first', 'auto-first', 'grow-farm', 'grid', 'league', 'league-paid', 'exchange', 'workshop']);
   });
 
   it('no double counting: one trigger once per objective, never past the goal, none for a locked objective', () => {

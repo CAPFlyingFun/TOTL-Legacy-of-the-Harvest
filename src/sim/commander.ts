@@ -51,7 +51,17 @@ export class Commander {
    * from the character; everyone starts with the Rapid Gun): magazine, fire
    * interval and reload (weapon.ts).
    */
-  readonly weapon: Weapon;
+  weapon: Weapon;
+  /**
+   * v0.3.130 HER OWN MARKER'S CONDITION (career equipment, Trello 03.12): its paint power is multiplied by this, in
+   * hundredths of a percentage point (10000 = 100 %: exactly as before). `atkCarry` keeps the fraction left over, so a worn
+   * marker paints at its full power and now and then fires a weaker (or non-painting) shot: on average exactly in
+   * proportion, never a 1-HP tile needing two shots because of rounding (match.ts spawnShot).
+   */
+  conditionBp = 10000;
+  atkCarry = 5000;
+  /** v0.3.130 shots fired with her own handheld this match (a marker counts as USED for wear when > 0) */
+  handheldShots = 0;
   /**
    * v0.3.75 THE RELOAD TABLE: 'going' (Auto, to `at`), 'using' (`t` seconds into the drain-and-fill routine at `at`).
    * `hint`: the nearest of its team's tables while its gun is low (the player's 🍊 / 🥬 marker and floor arrows).
