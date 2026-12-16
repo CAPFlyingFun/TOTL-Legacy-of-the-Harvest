@@ -303,3 +303,64 @@ describe('v0.3.130 Mini Paint training (first proposal)', () => {
     expect(Object.keys(recordsOf(wholeEquipment(JSON.parse(JSON.stringify(e)))))).toEqual(['precision|rapidGun']);
   });
 });
+
+import { Practice } from '../src/career/equipment/practice';
+describe('v0.3.130 a practice attempt (the arena\'s own paint rules)', () => {
+  const mk = (type: 'rapidGun' | 'paintLauncher', conditionBp = 10000) => ({ type, magazine: WEAPONS[type].magazine, level: 1, conditionBp, paintAtkLevel: 1 });
+  it('precision: 10 targets, 30 shots, aimed shots paint them', () => {
+    const p = new Practice('precision', mk('rapidGun')); p.start();
+    for (const t of p.targets) { p.step(1); p.fire(0, 0, t.x, t.z); }
+    expect(p.hits).toBe(10);
+    expect(p.finished).toBe(true);
+    expect(p.result()).toMatchObject({ course: 'precision', hits: 10 });
+  });
+  it('precision: the fire interval and the 30-shot limit hold', () => {
+    const p = new Practice('precision', mk('rapidGun')); p.start();
+    expect(p.fire(0, 0, 1, 0)).toBeTruthy();
+    expect(p.fire(0, 0, 1, 0)).toBeNull();   // too soon
+    for (let i = 0; i < 40; i++) { p.step(1); p.fire(0, 0, 1, 0); }
+    expect(p.shots).toBe(30);
+    expect(p.finished).toBe(true);
+    expect(p.hits).toBe(0);
+  });
+  it('coverage: the Rapid Gun paints one tile a shot along a row; the pad is done at par', () => {
+    const p = new Practice('coverage', mk('rapidGun')); p.start();
+    const T = 14 / 36.5;
+    for (let r = 0; r < 6; r++) for (let c = 0; c < 6; c++) {
+      // from the pad's west edge, along its row, at the tile's centre: each shot paints the next fresh tile
+      p.step(1); p.fire(-3 * T - 2, (r - 2.5) * T, 1, 0);
+    }
+    expect(p.padLeft).toBe(0);
+    expect(p.shots).toBe(36);
+    expect(p.result().shots).toBe(p.par);
+  });
+  it('coverage: the Paint Launcher\'s splash covers the pad in a handful of shots', () => {
+    const p = new Practice('coverage', mk('paintLauncher')); p.start();
+    const T = 14 / 36.5;
+    for (const [x, z] of [[-1, -1], [2, -1], [-1, 2], [2, 2]] as const) { p.step(5); if (!p.ammo) { p.startRefill(); p.step(5); } p.fire((x - 0.5) * T, z * T - 3, 0, 1); }
+    expect(p.padLeft).toBeLessThan(36);
+  });
+  it('an empty magazine refills at the stand in the table routine time', () => {
+    const p = new Practice('coverage', mk('paintLauncher')); p.start();
+    for (let i = 0; i < 4; i++) { p.step(2); p.fire(0, -3, 0, 1); }
+    expect(p.ammo).toBe(0);
+    expect(p.canFire()).toBe(false);
+    p.startRefill(); p.step(1);
+    expect(p.canFire()).toBe(false);
+    p.step(4);
+    expect(p.ammo).toBe(4);
+  });
+  it('timed run: gates in order, missed targets counted', () => {
+    const p = new Practice('timedRun', mk('rapidGun'), { gates: [{ x: 0, z: -5 }, { x: 0, z: -10 }], targets: [{ x: 2, z: -5 }, { x: -2, z: -8 }] });
+    p.start(); p.step(3); p.moveTo(0, -10); expect(p.gatesPassed).toBe(0);
+    p.moveTo(0, -5); p.fire(0, -5, 2, 0); p.step(4); p.moveTo(0.5, -10);
+    expect(p.finished).toBe(true);
+    expect(p.result()).toMatchObject({ missed: 1, seconds: 7 });
+  });
+  it('a worn marker paints in proportion, whole units only', () => {
+    const p = new Practice('precision', mk('rapidGun', 5000)); p.start();
+    let painted = 0;
+    for (let i = 0; i < 10; i++) { p.step(1); const r = p.fire(0, 0, p.targets[i].x, p.targets[i].z); if (r && r.target >= 0) painted++; }
+    expect(painted).toBe(5);
+  });
+});
