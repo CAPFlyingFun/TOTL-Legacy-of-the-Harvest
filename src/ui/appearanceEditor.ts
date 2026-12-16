@@ -12,11 +12,12 @@
    v0.3.127 OUTFIT (Trello 02.05-C): every outfit of GDM's clothing library for the character's body, each with its
    preview, name and size. Only the previews ship: ⬇ downloads an outfit and keeps it on the device (it then plays
    offline), 🗑 lets it go again. Tapping a downloaded outfit (or "Own suit") wears it, live, like the hair; tapping one
-   not downloaded shows it larger, front and back, with ⬇ Download & wear.
+   not downloaded shows it larger, front and back, with ⬇ Download & wear. v0.3.128: every download is worn as soon as
+   it is in (⬇ too), and "Own suit" shows the body's own suit.
    ===================================================================== */
 import { loadProfiles, setAppearance, STERLINGS, type CharacterId } from '../characters/profiles';
 import {
-  downloadOutfit, mainPreview, outfitStates, outfitsFor, previewUrl, removeOutfit, sizeText, type OutfitEntry, type OutfitState,
+  CLOTHING_DIR, downloadOutfit, mainPreview, outfitStates, outfitsFor, previewUrl, removeOutfit, sizeText, type OutfitEntry, type OutfitState,
 } from '../characters/outfits/outfitCatalog';
 import {
   BODY_SHAPES, BROW_COLOURS, BROWS_FROM_HAIR, EYE_COLOURS, HAIR_COLOUR_CHOICES, HEIGHT_RANGE, OWN, SKIN_TONES, WIDTH_RANGE,
@@ -138,6 +139,8 @@ export function mountAppearanceEditor(host: HTMLElement, changed: (id: Character
   // ---- v0.3.127 the outfits (kept between redraws: their pictures are not loaded again) ----
   const outfitBoxes = new Map<'female' | 'male', { el: HTMLElement; update(): void }>();
   const outfitNames = new Map<string, string>();
+  /** the library's outfit that IS each body's own suit as exported (its picture for the "Own suit" card) */
+  const OWN_SUIT = { female: 'Female/ARCH-Research-Suit-M1', male: 'Male/Black-Suit-Any-Colour' } as const;
   const busy = new Map<string, number>();   // (an outfit downloading: its share done)
   let lastNote = '';
   /** Wear an outfit (null: the body's own suit) on the character shown. */
@@ -157,7 +160,13 @@ export function mountAppearanceEditor(host: HTMLElement, changed: (id: Character
     let list: readonly OutfitEntry[] = [], states = new Map<string, OutfitState>();
     const cards = new Map<string, { card: HTMLElement; btn: HTMLButtonElement; bar: HTMLElement; img: HTMLImageElement | null }>();
     const own = document.createElement('button'); own.type = 'button'; own.className = 'ae-fit';
-    own.innerHTML = '<div class="ae-own">🧥</div><div class="ae-fit-t">Own suit<small>As exported</small></div>';
+    // (v0.3.128 her own suit pictured: it is the library's M1 for her, his black suit for him -- in the team's colours in play)
+    const ownPic = document.createElement('img');
+    ownPic.loading = 'lazy'; ownPic.decoding = 'async'; ownPic.alt = 'Own suit';
+    ownPic.src = `${CLOTHING_DIR()}${OWN_SUIT[body]}/previews/worn-front.jpg`;
+    const ownT = document.createElement('div'); ownT.className = 'ae-fit-t'; ownT.textContent = 'Own suit';
+    const ownS = document.createElement('small'); ownS.textContent = 'As exported · team colours'; ownT.appendChild(ownS);
+    own.append(ownPic, ownT);
     own.addEventListener('click', () => wear(null));
     el.appendChild(own);
     const update = (): void => {
@@ -235,7 +244,8 @@ export function mountAppearanceEditor(host: HTMLElement, changed: (id: Character
           e.stopPropagation();
           const st = states.get(o.folder);
           if (busy.has(o.folder)) return;
-          if (st === 'missing') void download(o, false); else if (st === 'kept') void remove(o);
+          // (v0.3.128 a download is worn as soon as it is in: no going back to the list to put it on)
+          if (st === 'missing') void download(o, true); else if (st === 'kept') void remove(o);
         });
         // (a downloaded outfit: worn; one not downloaded yet: shown larger, front and back, to download or pass)
         card.addEventListener('click', () => { if (busy.has(o.folder)) return; if ((states.get(o.folder) ?? 'missing') === 'missing') look(o); else wear(o.folder); });
