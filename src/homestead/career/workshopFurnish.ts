@@ -7,24 +7,11 @@
    draws it; this file only says what to draw, and only when it changed.
    ===================================================================== */
 import { isCleaning, type EquipmentState } from '../../career/equipment/equipment';
-import type { MarkerType } from '../../career/equipment/equipmentConfig';
+import { setWorkshopFurnishing, type WorkshopFurnishing } from '../world/farm/workshopInterior';
 
-export interface WorkshopFurnishing {
-  open: boolean;
-  terminal: boolean;
-  berths: number;
-  racked: { berth: number; type: MarkerType; cleaning: boolean }[];
-  stations: { precision: boolean; coverage: boolean; timedRun: boolean };
-  course: boolean;
-}
-
-type Apply = (f: WorkshopFurnishing) => void;
-let apply: Apply | null = null;
 let last = '';
-let lastF: WorkshopFurnishing | null = null;
-
-/** The interior registers how it draws (once the farm is built). */
-export function onWorkshopFurnish(fn: Apply | null): void { apply = fn; last = ''; if (fn && lastF) fn(lastF); }
+/** A new Homestead (its workshop drawn empty again): the next sync draws everything. */
+export function resetWorkshopSync(): void { last = ''; }
 
 /** What the workshop should show for this equipment now. */
 export function furnishingOf(e: EquipmentState, now: number = Date.now()): WorkshopFurnishing {
@@ -41,7 +28,6 @@ export function furnishingOf(e: EquipmentState, now: number = Date.now()): Works
 /** Bring the workshop's look up to date (cheap when nothing changed). */
 export function syncWorkshop(e: EquipmentState, now: number = Date.now()): WorkshopFurnishing {
   const f = furnishingOf(e, now), key = JSON.stringify(f);
-  lastF = f;
-  if (key !== last && apply) { last = key; apply(f); }
+  if (key !== last) { last = key; setWorkshopFurnishing(f); }
   return f;
 }

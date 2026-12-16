@@ -124,3 +124,9 @@
 .ws-copy { padding-left: 12px; }
 .ws-copy .lg-buy { flex-direction: row; flex-wrap: wrap; justify-content: flex-end; max-width: 55%; }
 .hs-workshop[hidden] { display: none; }
+/* v0.3.130 Mini Paint practice: its HUD (top middle) and the layer that takes the taps (under the HUD's buttons) */
+.lg-card.ws-practice-hud { left: 50%; top: 8px; transform: translateX(-50%); width: min(340px, calc(100% - 24px)); padding: 8px 10px; }
+.ws-practice-hud .lg-facts { margin-bottom: 6px; }
+.ws-practice-touch { position: absolute; inset: 0; z-index: 1; pointer-events: auto; touch-action: none; }
+/* v0.3.130 a long League card (the markers added) scrolls instead of running off a landscape phone */
+.lg-card { max-height: calc(100% - 16px); overflow-y: auto; }

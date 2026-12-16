@@ -493,6 +493,25 @@ export class HomesteadRun {
         notice: (text, seconds) => this.stage?.showNotice(text, seconds),
         saveNow: () => this.save(),
         farmJob: (ask) => { if (!this.people.length) return false; this.farmJobs.push({ ask, worker: null, arrived: false, since: performance.now() }); this.assignFarmJobs(); return true; },
+        // (v0.3.130 Mini Paint practice: the one played armed, in the outfit chosen for it, and back)
+        practiceBody: (on) => {
+          const b = this.playing?.body;
+          if (!b) return;
+          const ch = b.ch, look = ch.currentLook, a = look.appearance;
+          if (on) {
+            if (this.auto) this.setAuto(false);   // (practice is played by hand)
+            // (turned toward the station, the camera with her)
+            if (on.face !== undefined) { b.yaw = on.face; if (this.cam) this.cam.yaw = on.face; }
+            b.practice = { aimYaw: b.yaw, shot: false };
+            ch.setLook({ weapon: on.weapon, place: on.place, ...(a ? { appearance: { ...a } } : {}) });
+          } else {
+            b.practice = null;
+            ch.setLook({ weapon: 'rapidGun', place: 'home', ...(a ? { appearance: { ...a } } : {}) });
+          }
+        },
+        practiceAim: (yaw, shot) => { const b = this.playing?.body; if (b?.practice) { b.practice.aimYaw = yaw; if (shot) b.practice.shot = true; b.yaw = yaw; } },
+        playerYaw: () => this.playing?.body.yaw ?? 0,
+        playerId: () => this.playing?.id ?? null,
       });
       this.careerLink = link;
       await link.open();

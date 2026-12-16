@@ -50,6 +50,16 @@ export interface CareerContext {
    * `dropped`). False when no one can be sent at all. Absent: no one to send (jobs are done at once).
    */
   farmJob?(job: FarmJobAsk): boolean;
+  /**
+   * v0.3.130 MINI PAINT PRACTICE (trainingModule.ts): the one played draws `weapon` in the chosen outfit (place 'home':
+   * casual, 'combat': her competition suit), aims and fires; `null` puts it away and gives her home outfit back.
+   */
+  practiceBody?(on: { weapon: string; place: 'home' | 'combat'; face?: number } | null): void;
+  practiceAim?(yaw: number, shot: boolean): void;
+  /** where the one played faces (GDM yaw: 0 toward +z) */
+  playerYaw?(): number;
+  /** who the one played is */
+  playerId?(): string | null;
 }
 
 /** v0.3.122 a job at a bed, as the farm asks it of the Homestead */
@@ -80,6 +90,7 @@ const MODULES: (() => Promise<CareerModule>)[] = [
   () => import('./leagueModule').then((m) => m.leagueModule),
   () => import('./storyModule').then((m) => m.storyModule),
   () => import('./workshopModule').then((m) => m.workshopModule),   // v0.3.130 Trello 03.12 the A.R.C.H. Workshop
+  () => import('./trainingModule').then((m) => m.trainingModule),   // v0.3.130 Trello 03.12 Mini Paint practice
 ];
 
 // v0.3.124 the economy's places in this Homestead: the bots' docks, and where an older career's three beds stood (its

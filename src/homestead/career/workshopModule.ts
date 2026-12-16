@@ -16,7 +16,7 @@ import '../../career/league/league.css';
 import type { CareerContext, CareerModule } from './careerLink';
 import { storyTrigger } from '../../career/story/storyTypes';
 import { CURRENCY } from '../../career/economy';
-import { WORKSHOP } from '../world/farm/farmLayout';
+import { insideWorkshop } from '../world/farm/workshopInterior';
 import { STERLINGS, firstName, loadProfiles, type CharacterId } from '../../characters/profiles';
 import { WEAPONS } from '../../sim/config';
 import { EQUIPMENT, MARKER_TYPES, STATION_IDS, conditionText, type StationId } from '../../career/equipment/equipmentConfig';
@@ -25,7 +25,7 @@ import {
   nextUpgradePrice, rack, startCleaning, statsAt, stopCleaning, type EquipmentState, type MarkerCopy,
 } from '../../career/equipment/equipment';
 import { buyFacility, buyMarker, buyUpgrade, equipmentOf, facilityPrice, markerName, type Facility } from '../../career/equipment/equipmentShop';
-import { syncWorkshop } from './workshopFurnish';
+import { resetWorkshopSync, syncWorkshop } from './workshopFurnish';
 
 type El = <K extends keyof HTMLElementTagNameMap>(tag: K, cls?: string, text?: string) => HTMLElementTagNameMap[K];
 const el: El = (tag, cls = '', text = '') => { const e = document.createElement(tag); if (cls) e.className = cls; if (text) e.textContent = text; return e; };
@@ -36,7 +36,7 @@ const STATION_NAMES: Record<StationId, string> = { precision: 'Precision Range',
 const mmss = (ms: number): string => { const s = Math.ceil(ms / 1000); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; };
 
 /** Is (x, z) inside the workshop's walls? */
-export const inWorkshop = (p: { x: number; z: number }): boolean => Math.abs(p.x - WORKSHOP.x) < WORKSHOP.w / 2 - 0.2 && Math.abs(p.z - WORKSHOP.z) < WORKSHOP.d / 2 - 0.2;
+export const inWorkshop = (p: { x: number; z: number }): boolean => insideWorkshop(p.x, p.z);
 
 class WorkshopModule implements CareerModule {
   readonly id = 'workshop';
@@ -57,6 +57,7 @@ class WorkshopModule implements CareerModule {
     b.hidden = true;
     tap(b, () => this.toggle(ctx));
     ctx.ui.appendChild(b);
+    resetWorkshopSync();
     syncWorkshop(equipmentOf(ctx.economy));
   }
 

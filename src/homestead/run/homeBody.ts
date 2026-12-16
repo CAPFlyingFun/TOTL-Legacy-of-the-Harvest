@@ -94,6 +94,11 @@ export class HomeBody {
   asleep = false;
   /** the way their mind holds them square now (homeMindBody.ts `holdYaw`): the seat's way as they sit down */
   holdHint: number | null = null;
+  /**
+   * v0.3.130 MINI PAINT PRACTICE (homestead/career/trainingModule.ts, Trello 03.12): her marker drawn, aimed this way (GDM
+   * yaw), `shot` for one frame when she fires. Null: unarmed, as always at home.
+   */
+  practice: { aimYaw: number; shot: boolean } | null = null;
 
   // ---- HOME LIFE (homesteadLife.ts sets these each frame; laid on in `after`) ----
   /**
@@ -292,13 +297,13 @@ export class HomeBody {
     this.ch.lookDownDeg = this.lookDown;
     const thighsW = sitW * (1 - lieW);
     const f: HumanFrame = {
-      dt, x: px, y: pz, aim: totlFacing(aimYaw), shot: false, reload: null,
+      dt, x: px, y: pz, aim: totlFacing(this.practice && !seated ? this.practice.aimYaw : aimYaw), shot: !!this.practice?.shot, reload: null,
       pixelsPerMetre: this.firstPerson ? null : ppm,
       detail: this.detail,
       cameraMetres: this.firstPerson ? 0 : d,
       ground: this.ground * U,
       vitals: this.vitals.reading,
-      unarmed: true,
+      unarmed: !this.practice || seated,
       turnAtOnce: true,
       turn: this.turn ? { look: this.turn.look === null ? null : totlFacing(this.turn.look), hold: this.turn.hold === null ? null : totlFacing(this.turn.hold), grip: this.turn.grip } : null,
       squat: this.squat && !seated,
@@ -308,6 +313,7 @@ export class HomeBody {
     };
     if (!this.thighsKnown) { this.thighL.set(px, (this.sitTop + 0.15) * U, pz); this.thighR.copy(this.thighL); }
     this.ch.update(f);
+    if (this.practice) this.practice.shot = false;
   }
 
   /** Laid on last each frame (HumanFrame `after`): moved back onto the seat, lying, hands on rails; her thighs measured. */
