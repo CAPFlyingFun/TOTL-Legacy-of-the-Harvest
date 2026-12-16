@@ -5,7 +5,8 @@
    THE PRIZE (Joshua, 00.04; economyConfig.ts careerPrize): the winner gets prize × (1 + its territory %), the loser
    (and a draw) 10% of the prize × (1 + its territory %). It is paid in DOLLARS into the slot's own EconomyState, through
    the one ledger, with the one-time key `match-<matchId>`: a second end event for the same match pays nothing. It is
-   never paid into Test Battle's ⬢ coins. As Test Battle's ⬢ (progression.ts `award`), only a COMPLETED competition
+   never paid into Test Battle's ⬢ coins. v0.3.126 (Trello 03.11): with it, in the same one-time transaction, 1,000 ⬢ Shards
+   (win or lose) and 10 🎟 Tokens per territory point of the career's side (ECONOMY.currencies). As Test Battle's ⬢ (progression.ts `award`), only a COMPLETED competition
    pays: one ended early (surrender, the developer's end) or left from the pause menu pays nothing.
 
    THE STORY'S TRIGGERS: the Story module lives in the Homestead, which is closed while the match is played. So
@@ -15,7 +16,8 @@
    Game in the slot drops them.
    ===================================================================== */
 import { ECONOMY, careerPrize } from '../economyConfig';
-import { credit, loadEconomy, saveEconomy, type EconomyStore } from '../economy';
+import { loadEconomy, saveEconomy, transact, type EconomyStore, type Leg } from '../economy';
+import { matchReward } from '../../progression/progression';
 import type { StoryTrigger } from '../story/storyTypes';
 import { dollars } from './leagueConfig';
 
@@ -44,7 +46,13 @@ export interface LeaguePayout {
   rule: string;
   /** the slot's balance after it */
   balance: number;
+  /** v0.3.126 ⬢ Shards and 🎟 Tokens this match is worth (0: ended early) */
+  shards: number;
+  tokens: number;
 }
+
+/** v0.3.126 a completed match's Shards (win or lose) and Tokens (so many per territory point of the career's side) */
+export const matchCurrencies = (territory: number): { shards: number; tokens: number } => matchReward(territory);
 
 /** Only a competition whose clock ran out (or its overtime) pays, as Test Battle's ⬢ (progression.ts award). */
 export const completed = (reason: string): boolean => reason === 'time' || reason === 'overtime';
@@ -76,13 +84,19 @@ export function payLeaguePrize(slot: number, career: string, matchId: string, r:
   const early = !completed(r.reason);
   const prize = opts.prize ?? ECONOMY.competition.prize, loserBase = opts.loserBase ?? ECONOMY.competition.loserBase;
   const amount = early ? 0 : careerPrize(outcome, territory, prize);
+  const { shards, tokens } = early ? { shards: 0, tokens: 0 } : matchCurrencies(territory);
   const econ = loadEconomy(slot, career, opts.store, opts.now);
   let paid = false;
-  if (amount > 0) {
-    paid = credit(econ, amount, 'competition', { key: prizeKey(matchId), note: `🏆 Harvest League · ${outcome}`, at: opts.now });
-    if (paid) saveEconomy(slot, econ, opts.store);
+  if (!early) {
+    // (v0.3.126 the cash prize, the Shards and the Tokens: one transaction, one key, paid once)
+    const legs: Leg[] = [];
+    if (amount > 0) legs.push({ currency: 'cash', amount });
+    if (shards > 0) legs.push({ currency: 'shards', amount: shards });
+    if (tokens > 0) legs.push({ currency: 'tokens', amount: tokens });
+    paid = transact(econ, legs, 'competition', { key: prizeKey(matchId), note: `🏆 Harvest League · ${outcome}`, at: opts.now }) !== null;
+    if (paid) { econ.totals.competitions++; saveEconomy(slot, econ, opts.store); }
   }
-  return { outcome, territory, amount, paid, early, rule: prizeRule(outcome, territory, early, prize, loserBase), balance: econ.cash };
+  return { outcome, territory, amount, paid, early, rule: prizeRule(outcome, territory, early, prize, loserBase), balance: econ.cash, shards, tokens };
 }
 
 // ---- THE STORY'S TRIGGERS, KEPT FOR HOME ------------------------------------------------------------------------------

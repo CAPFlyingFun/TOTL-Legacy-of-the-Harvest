@@ -275,7 +275,7 @@ describe('v0.3.124 an older career migrated', () => {
     };
     store.setItem(economyKey(3), JSON.stringify(v1));
     const s = loadEconomy(3, 'old', store, T0);
-    expect(s.version).toBe(2);
+    expect(s.version).toBe(3);
     expect(s.cash).toBe(1234.5);
     expect(s.planters.map((p) => [p.id, p.size, p.paid, p.crop, p.manage, p.policy])).toEqual([
       ['bed-1', 'medium', 0, 'carrots', 'auto', 'carrots'],

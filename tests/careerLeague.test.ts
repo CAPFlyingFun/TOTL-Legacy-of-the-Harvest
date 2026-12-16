@@ -61,7 +61,11 @@ describe('Harvest League: the prize', () => {
     const e = loadEconomy(1, CAREER, store);
     expect(e.cash).toBe(2800);
     expect(e.paid).toContain(prizeKey('m1'));
-    expect(e.ledger.filter((l) => l.reason === 'competition')).toHaveLength(1);
+    // (v0.3.126 one transaction: the cash, 1,000 ⬢ Shards and 800 🎟 Tokens, the same id on each line)
+    const lines = e.ledger.filter((l) => l.reason === 'competition');
+    expect(lines.map((l) => [l.currency ?? 'cash', l.amount])).toEqual([['cash', 1800], ['shards', 1000], ['tokens', 800]]);
+    expect(new Set(lines.map((l) => l.txn)).size).toBe(1);
+    expect([e.shards, e.tokens, e.totals.competitions]).toEqual([1000, 800, 1]);
   });
   it('pays the other side 10% × (1 + its territory); a draw the same rule', () => {
     expect(payLeaguePrize(2, CAREER, 'm2', { reason: 'time', winner: 'lettuce', orange: 20 }, { store }).amount).toBe(120);
@@ -128,11 +132,12 @@ describe('Career isolation: each career its own saves', () => {
     clearCareerScope();
     expect(p.state.coins).toBe(5000);
     expect(p.state.levels.paintAtk).toBe(3);
-    // Test Battle's ⬢ rules exactly as before
-    expect(p.award('tb-1', { reason: 'time', winner: 'orange', orange: 60 }, 1000)).toBe(1000);
-    expect(p.award('tb-1', { reason: 'time', winner: 'orange', orange: 60 }, 1000)).toBe(0);
-    expect(p.award('tb-2', { reason: 'surrender', winner: 'orange', orange: 60 }, 1000)).toBe(0);
+    // Test Battle's own wallet (v0.3.126: ⬢ Shards and 🎟 Tokens, once per completed match)
+    expect(p.award('tb-1', { reason: 'time', winner: 'orange', orange: 60 })).toEqual({ shards: 1000, tokens: 600 });
+    expect(p.award('tb-1', { reason: 'time', winner: 'orange', orange: 60 })).toEqual({ shards: 0, tokens: 0 });
+    expect(p.award('tb-2', { reason: 'surrender', winner: 'orange', orange: 60 })).toEqual({ shards: 0, tokens: 0 });
     expect(JSON.parse(store.getItem('tovl-progress-v1')!).coins).toBe(6000);
+    expect(JSON.parse(store.getItem('tovl-progress-v1')!).tokens).toBe(600);
   });
 
   it('a test Progression with its own store never follows the scope', () => {

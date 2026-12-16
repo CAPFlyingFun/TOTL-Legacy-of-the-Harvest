@@ -21,6 +21,13 @@ export function signedMoney(n: number): string {
   return `${n < 0 ? '−' : '+'}${money(Math.abs(n))}`;
 }
 
+/** v0.3.126 a ledger line's amount in its own currency: "+$60", "+1,000 ⬢", "−54 🎟", "+1 💎". */
+export function signedAmount(l: Pick<LedgerLine, 'amount' | 'currency'>): string {
+  if (!l.currency || l.currency === 'cash') return signedMoney(l.amount);
+  const icon = l.currency === 'shards' ? '⬢' : l.currency === 'tokens' ? '🎟' : '💎';
+  return `${l.amount < 0 ? '−' : '+'}${Math.abs(l.amount).toLocaleString('en-US')} ${icon}`;
+}
+
 /** A length of time: "45s", "12m", "4h", "9h 12m". */
 export function duration(seconds: number): string {
   const s = Math.max(0, Math.round(seconds));

@@ -78,7 +78,11 @@ export type StoryTriggerType =
   | 'competition-entered'
   | 'competition-finished'
   | 'returned-home'
-  | 'grid-opened';
+  | 'grid-opened'
+  /** v0.3.126 a completed League match paid (cash, Shards, Tokens) */
+  | 'league-paid'
+  /** v0.3.126 the A.R.C.H. Exchange opened (the 🏆 League card's EXCHANGE tab) */
+  | 'exchange-opened';
 
 export interface StoryTrigger {
   type: StoryTriggerType;

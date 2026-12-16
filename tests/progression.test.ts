@@ -31,11 +31,16 @@ describe('competition rewards (v0.3.26)', () => {
   });
   it('paid once per completed competition, never for an early end', () => {
     const p = new Progression(mem());
-    expect(p.award('a', { reason: 'time', winner: 'orange', orange: 65 }, 1000)).toBe(1000);
-    expect(p.award('a', { reason: 'time', winner: 'orange', orange: 65 }, 1000)).toBe(0);   // same match again
-    expect(p.award('b', { reason: 'surrender', winner: 'lettuce', orange: 40 }, 1000)).toBe(0);
-    expect(p.award('c', { reason: 'time', winner: 'lettuce', orange: 35 }, 1000)).toBe(135);
-    expect(p.state.coins).toBe(1135);
+    // (v0.3.126 Trello 03.11: 1,000 ⬢ Shards win or lose, 10 🎟 Tokens per territory point of the side played)
+    expect(p.award('a', { reason: 'time', winner: 'orange', orange: 65 })).toEqual({ shards: 1000, tokens: 650 });
+    expect(p.award('a', { reason: 'time', winner: 'orange', orange: 65 })).toEqual({ shards: 0, tokens: 0 });   // same match again
+    expect(p.award('b', { reason: 'surrender', winner: 'lettuce', orange: 40 })).toEqual({ shards: 0, tokens: 0 });
+    expect(p.award('c', { reason: 'time', winner: 'lettuce', orange: 35 })).toEqual({ shards: 1000, tokens: 350 });
+    // (played as Lettuce: its own territory, either outcome)
+    expect(p.award('d', { reason: 'time', winner: 'lettuce', orange: 35, lettuce: 65 }, 'lettuce')).toEqual({ shards: 1000, tokens: 650 });
+    expect(p.award('e', { reason: 'overtime', winner: 'orange', orange: 57.4, lettuce: 42.6 }, 'lettuce')).toEqual({ shards: 1000, tokens: 426 });
+    expect(p.state.coins).toBe(4000);
+    expect(p.state.tokens).toBe(650 + 350 + 650 + 426);
   });
 });
 

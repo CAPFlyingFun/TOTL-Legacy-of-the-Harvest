@@ -17,7 +17,7 @@
    ===================================================================== */
 import { ECONOMY, cropDef, cropIn, planterDef, type CropId, type PlanterSize } from '../economyConfig';
 import { botAt, growth, isReady, nextBotPrice, type BedId, type CropPolicy, type EconomyState, type Manage, type PlanterState } from '../economy';
-import { bedName, botLevel, botName, botRatePerHour, clockTime, duration, lastHourBotNet, money, signedMoney, stockValue } from './format';
+import { bedName, botLevel, botName, botRatePerHour, clockTime, duration, lastHourBotNet, money, signedMoney, signedAmount, stockValue } from './format';
 
 export type OfficeTab = 'market' | 'build' | 'planters' | 'bots' | 'ledger';
 export type PlanterFilter = 'all' | 'auto' | 'manual' | 'ready' | 'empty';
@@ -282,7 +282,7 @@ export class FarmOffice {
     return `<div class="cu-ledger">${lines.map((l) => `<div class="cu-line">
       <time>${clockTime(l.at, now)}</time>
       <span>${esc(l.note ?? l.reason)}</span>
-      <b class="${l.amount >= 0 ? 'is-in' : 'is-out'}">${signedMoney(l.amount)}</b>
+      <b class="${l.amount >= 0 ? 'is-in' : 'is-out'}">${signedAmount(l)}</b>
     </div>`).join('')}</div>`;
   }
 

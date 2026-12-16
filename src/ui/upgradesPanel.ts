@@ -11,6 +11,7 @@
    LOADOUT — tap a unit to put it in a free slot or take it out. The units in
    your slots are the cards you get in battle.
    ===================================================================== */
+import { ECONOMY } from '../career/economyConfig';
 import { CONFIG, WEAPON_DEFAULTS } from '../sim/config';
 import { effectiveAtk, LOADOUT_UNITS, READY_UNITS, type Progression, type UpgradeId } from '../progression/progression';
 
@@ -51,7 +52,7 @@ export class UpgradesPanel {
     return `<div class="perm-row">
         <div class="perm-info"><strong>Unit Slots</strong><span class="perm-lv">${st.unitSlots} / ${max}</span>
           <div class="perm-pips" aria-hidden="true">${pips}</div><small>How many unit cards you bring into a battle. Choose them in your loadout below.</small></div>
-        <button class="${why ? '' : 'primary'}" data-buy-slot ${why ? 'disabled' : ''}>${cost === null ? 'All unlocked' : why && why !== 'Not enough ⬢' ? esc(why) : `Unlock slot ${st.unitSlots + 1} · ⬢ ${cost.toLocaleString()}`}</button>
+        <button class="${why ? '' : 'primary'}" data-buy-slot ${why ? 'disabled' : ''}>${cost === null ? 'All unlocked' : why && why !== 'Not enough 🎟' ? esc(why) : `Unlock slot ${st.unitSlots + 1} · 🎟 ${cost.toLocaleString()}`}</button>
       </div>`;
   }
 
@@ -63,7 +64,7 @@ export class UpgradesPanel {
       if (k) return `<button class="lo-slot filled" data-lo="${k}" title="Tap to take out"><img src="${UNIT_IMG[k]}" alt=""><span>${esc(W[k]?.short ?? k)}</span></button>`;
       if (i < st.unitSlots) return `<div class="lo-slot empty"><b>＋</b><span>Empty</span></div>`;
       const price = CONFIG.unitSlots.costs[i - CONFIG.unitSlots.start];
-      return `<div class="lo-slot locked"><b>🔒</b><span>${price ? '⬢ ' + price.toLocaleString() : 'Locked'}</span></div>`;
+      return `<div class="lo-slot locked"><b>🔒</b><span>${price ? '🎟 ' + price.toLocaleString() : 'Locked'}</span></div>`;
     }).join('');
     const units = LOADOUT_UNITS.map(k => {
       const inIt = st.loadout.includes(k), why = p.loadoutBlocker(k), ready = READY_UNITS.includes(k);
@@ -95,7 +96,7 @@ export class UpgradesPanel {
     };
     const atkNow = effectiveAtk(st.handheld, st.levels.paintAtk);
     this.el.innerHTML = `
-      <div class="row between perm-head"><h2>Permanent upgrades</h2><span class="perm-wallet">⬢ ${st.coins.toLocaleString()}</span></div>
+      <div class="row between perm-head"><h2>Permanent upgrades</h2><span class="perm-wallet" title="Shards · Tokens">⬢ ${st.coins.toLocaleString()} · 🎟 ${st.tokens.toLocaleString()}</span></div>
       ${row('paintAtk', `Every painting weapon: base ATK + ${st.levels.paintAtk - 1}. Your ${hand?.name ?? 'weapon'} hits with ATK ${atkNow}.`)}
       ${row('tileHp', `Your tiles start with ${st.levels.tileHp} HP, and every tile you capture gets ${st.levels.tileHp} HP.`)}
       ${this.slotRow()}
@@ -103,6 +104,6 @@ export class UpgradesPanel {
       <div class="row between perm-equip"><span>Equipped handheld</span><strong>${esc(hand?.name ?? st.handheld)}</strong></div>
       <p class="perm-note">${p.inCompetition
         ? '🔒 A competition is running: upgrades are locked until it ends.'
-        : `Win ⬢ in competitions (winner: the full prize; the other side: 10% + 10% of its territory) and buy upgrades between them. What you start a competition with is what you finish with.`}</p>`;
+        : `Every completed competition pays ⬢ ${ECONOMY.currencies.shardsPerMatch.toLocaleString()} Shards, win or lose, and 🎟 ${ECONOMY.currencies.tokensPerTerritoryPoint} Tokens per territory point you hold. Shards buy ATK and HP; Tokens unlock unit slots. What you start a competition with is what you finish with.`}</p>`;
   }
 }

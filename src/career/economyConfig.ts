@@ -124,13 +124,22 @@ export const ECONOMY = {
   },
 
   /**
-   * v0.3.125 A CAREER'S BATTLE UPGRADES (Joshua: "both" currencies): each level and unit slot can be bought with ⬢ won in
-   * League matches or with the farm's dollars, at its ⬢ price × `dollarsPerCoin`; League matches pay ⬢ by Test Battle's
-   * rule (progression.ts rewardFor) on top of their dollar prize.
+   * v0.3.126 THE FOUR CURRENCIES (Trello 03.11, approved Dec 15 2026). 💵 Cash: the farm's (above). ⬢ Shards: a flat
+   * amount for every completed eligible League match, win or lose (battle upgrades: Global Paint ATK / Tile HP).
+   * 🎟 Tokens: so many per point of the team's own territory % (unit slots). 💎 Crystals: from the A.R.C.H. Exchange only.
+   * Test Battle uses the same Shard / Token rewards and prices with balances of its own (progression.ts).
    */
-  battleUpgrades: { dollarsPerCoin: 1 },
+  currencies: { shardsPerMatch: 1000, tokensPerTerritoryPoint: 10 },
 
-  /** how many ledger lines and one-time keys a career keeps (oldest dropped) */
+  /**
+   * v0.3.126 THE A.R.C.H. EXCHANGE (Trello 03.11): one Crystal is worth `crystalValue` (dollars, or Shards and Tokens
+   * together, half each when refined); every exchange pays the A.R.C.H. fee on top (buying, refining) or has it withheld
+   * (cashing out, breaking down). No limits, no cooldowns. With 100 and 8%: refine 54 ⬢ + 54 🎟 → 1 💎; buy $108 → 1 💎;
+   * cash out 1 💎 → $92; break down 1 💎 → 92 ⬢ or 92 🎟. Batches are exact multiples.
+   */
+  exchange: { crystalValue: 100, fee: 0.08 },
+
+  /** how many ledger lines and one-time keys a career keeps (oldest dropped) */  /** how many ledger lines and one-time keys a career keeps (oldest dropped) */
   ledgerKeep: 200,
   paidKeysKeep: 500,
 } as const;

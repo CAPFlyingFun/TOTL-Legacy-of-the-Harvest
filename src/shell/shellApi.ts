@@ -4,13 +4,16 @@ import type { Snapshot } from '../sim/match';
 
 export interface ShellProgress {
   gems: number; coins: number; xp: number;
+  /** v0.3.126 Test Battle's 🎟 Tokens */
+  tokens?: number;
   levels: Record<string, number>;
   unlocks?: Record<string, boolean>;
   settings: Record<string, unknown>;
 }
 
 /** v0.3.26: the competition reward shown on the Battle Report. */
-export interface ShellReward { coins: number; outcome: 'win' | 'loss' | 'draw'; prize: number; note: string; wallet: number }
+/** (v0.3.126 `coins`/`wallet`: ⬢ Shards; `tokens`/`walletTokens`: 🎟 Tokens) */
+export interface ShellReward { coins: number; tokens: number; outcome: 'win' | 'loss' | 'draw'; note: string; wallet: number; walletTokens: number }
 
 export interface ShellApi {
   navigate(page: string): void;

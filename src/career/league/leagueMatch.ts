@@ -28,7 +28,6 @@ import { readHomestead } from '../../homestead/run/homesteadSave';
 import { clearCareerScope, migrateCareerScopes, setCareerScope } from './careerScope';
 import { payLeaguePrize, queueTrigger, type LeaguePayout } from './league';
 import { LEAGUE, dollars } from './leagueConfig';
-import { rewardFor, sharedProgression } from '../../progression/progression';
 
 /** The event the League's Homestead module sends to enter the standard competition. */
 export const LEAGUE_ENTER = 'totl:league-enter';
@@ -83,12 +82,11 @@ function enter(game: Game, slot: number, career: CareerSave): void {
     finished: (m: Match, r: MatchResult) => {
       // (paid once whatever happens: the ledger's one-time key; the panel and the Story's trigger once too)
       const payout = payLeaguePrize(slot, career.created, m.id, r, { side: team });
-      // (v0.3.125 ⬢ too, by Test Battle's rule, into this career's own upgrades wallet: once a match)
-      const coins = payout.early ? 0 : sharedProgression()?.awardCoins(`league-${m.id}`, rewardFor(payout.outcome, payout.territory)) ?? 0;
       if (shown) return;
       shown = true;
       queueTrigger(slot, career.created, { type: 'competition-finished', what: payout.outcome, amount: payout.amount });
-      showLeagueResults(slot, career, team, payout, coins);
+      if (payout.paid) queueTrigger(slot, career.created, { type: 'league-paid', what: payout.outcome, amount: payout.shards });
+      showLeagueResults(slot, career, team, payout);
     },
     abandoned: () => {
       // (the shell goes to the main menu straight after this: home is opened after it)
@@ -115,7 +113,7 @@ function setResultsMode(on: boolean): void {
   if (!on) results.querySelector('.league-result')?.remove();
 }
 
-function showLeagueResults(slot: number, career: CareerSave, team: 'orange' | 'lettuce', p: LeaguePayout, coins = 0): void {
+function showLeagueResults(slot: number, career: CareerSave, team: 'orange' | 'lettuce', p: LeaguePayout): void {
   const results = document.getElementById('results'), box = results?.querySelector('.result');
   if (!results || !box) return;
   results.querySelector('.league-result')?.remove();
@@ -133,8 +131,9 @@ function showLeagueResults(slot: number, career: CareerSave, team: 'orange' | 'l
     return r;
   };
   panel.append(row('Prize', p.amount > 0 ? `+${dollars(p.amount)}` : dollars(0), 'league-prize'));
-  // (v0.3.125 the upgrades' ⬢, spent from the 🏆 League card at home)
-  if (coins > 0) panel.append(row('Upgrade coins', `+⬢ ${coins.toLocaleString()}`, 'league-prize'));
+  // (v0.3.126 Trello 03.11: ⬢ Shards for every completed match, 🎟 Tokens for the territory held; spent from the 🏆 League card)
+  if (p.shards > 0) panel.append(row('⬢ Shards', `+${p.shards.toLocaleString()}`, 'league-prize'));
+  if (p.tokens > 0) panel.append(row('🎟 Tokens', `+${p.tokens.toLocaleString()}`, 'league-prize'));
   panel.append(el('p', 'league-rule', p.rule));
   panel.append(row(`${career.name} balance`, dollars(p.balance), 'league-balance'));
   const home = el('button', 'primary green league-home', '🏡 Return home');

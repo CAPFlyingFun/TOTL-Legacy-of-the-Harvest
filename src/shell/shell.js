@@ -116,6 +116,7 @@
    function profile() {
     $('#gems').textContent = fmt(save.gems);
     $('#coins').textContent = fmt(save.coins);
+    { const t = $('#tokens'); if (t) t.textContent = fmt(save.tokens ?? 0); }
     $('#profile-level').textContent = `Lv. ${Math.floor(save.xp/100)+1} · Commander`;
     $('#xp-fill').style.width = `${save.xp%100}%`;
    }
@@ -1081,13 +1082,13 @@
      names
     }) {
      save.xp += 40;
-     if (reward) save.coins = reward.wallet; // v0.3.26: real ⬢ coins (paid by the engine)
+     if (reward) { save.coins = reward.wallet; save.tokens = reward.walletTokens ?? 0; } // v0.3.26: real ⬢ (v0.3.126 Shards and 🎟 Tokens, paid by the engine)
      persist();
      profile();
      // v0.3.26: competition reward instead of the demo credits
-     $('#result-reward').textContent = reward ? `+${fmt(reward.coins)} ⬢` : '—';
+     $('#result-reward').textContent = reward ? `+${fmt(reward.coins)} ⬢ · +${fmt(reward.tokens ?? 0)} 🎟` : '—';
      $('#result-reward-note').textContent = reward ? reward.note : '';
-     $('#result-wallet').textContent = reward ? `${fmt(reward.wallet)} ⬢` : '—';
+     $('#result-wallet').textContent = reward ? `${fmt(reward.wallet)} ⬢ · ${fmt(reward.walletTokens ?? 0)} 🎟` : '—';
      $('#result-title').textContent = reason === 'time' ? title : title + (reason === 'overtime' ? ' · overtime' : reason === 'surrender' ? ' · ended early' : ' · dev end');
      $('#result-score').textContent = `${Number(orange).toFixed(1)}% – ${Number(lettuce).toFixed(1)}%`;
      // v0.3.89 who played, from the character profiles

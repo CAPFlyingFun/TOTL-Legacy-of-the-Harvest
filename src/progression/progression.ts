@@ -22,15 +22,24 @@
    v0.3.119 EACH CAREER ITS OWN (Trello C1.5): while a career is played (career/league/careerScope.ts) the browser's
    progress is read and written under 'totl-career-<slot>-progress' instead, and the game's one Progression reloads
    when the career opens or is left. Test Battle keeps 'tovl-progress-v1' and its ⬢ rules exactly as before.
+
+   v0.3.126 THE FOUR CURRENCIES (Trello 03.11): `coins` are ⬢ SHARDS (an old save's ⬢ are its Shards, 1 : 1) and `tokens`
+   are 🎟 TOKENS (0 in an old save). A completed match pays 1,000 Shards, win or lose, and 10 Tokens per territory point
+   of the side played (either faction; ECONOMY.currencies). Upgrades cost Shards (300 … 2,900), unit slots Tokens
+   (1,200 / 2,000 / 5,000). This is Test Battle's own wallet; a career's battle upgrades are paid from the career's wallet
+   (the 🏆 League card, `buyWith` / `buySlotWith`) and its old ⬢ were moved into that wallet (economy.ts toV3).
    ===================================================================== */
 import { CONFIG, WEAPON_DEFAULTS, STARTING_WEAPON } from '../sim/config';
+import { ECONOMY } from '../career/economyConfig';
 import { onCareerScope, scopedKey, SCOPED_NAMES } from '../career/league/careerScope';
 
 export type UpgradeId = 'paintAtk' | 'tileHp';
 
 export interface Progress {
-  /** ⬢ coins to spend on upgrades. */
+  /** ⬢ Shards to spend on upgrades (v0.3.126: the old ⬢ coins, 1 : 1). */
   coins: number;
+  /** v0.3.126 🎟 Tokens to spend on unit slots. */
+  tokens: number;
   levels: Record<UpgradeId, number>;
   /** Equipped handheld weapon id (equipment database). */
   handheld: string;
@@ -68,7 +77,7 @@ const browserStorage: Storage = {
 };
 
 export function freshProgress(): Progress {
-  return { coins: 0, levels: { paintAtk: 1, tileHp: 1 }, handheld: STARTING_WEAPON, rewarded: [], unitSlots: CONFIG.unitSlots.start, loadout: [...CONFIG.unitSlots.defaultLoadout] };
+  return { coins: 0, tokens: 0, levels: { paintAtk: 1, tileHp: 1 }, handheld: STARTING_WEAPON, rewarded: [], unitSlots: CONFIG.unitSlots.start, loadout: [...CONFIG.unitSlots.defaultLoadout] };
 }
 
 export class Progression {
@@ -103,6 +112,7 @@ export class Progression {
       const slots = Math.max(CONFIG.unitSlots.start, Math.min(CONFIG.unitSlots.max, Math.floor(Number(s.unitSlots) || CONFIG.unitSlots.start)));
       return {
         coins: Math.max(0, Math.floor(Number(s.coins) || 0)),
+        tokens: Math.max(0, Math.floor(Number(s.tokens) || 0)),
         levels: { paintAtk: lv(s.levels?.paintAtk, 'paintAtk'), tileHp: lv(s.levels?.tileHp, 'tileHp') },
         handheld: hand,
         rewarded: Array.isArray(s.rewarded) ? s.rewarded.filter((x: unknown) => typeof x === 'string').slice(-50) : [],
@@ -152,7 +162,7 @@ export class Progression {
 
   /* ---------------- v0.3.43 unit slots + loadout ---------------- */
 
-  /** ⬢ price of the next unit slot, or null when all are owned. */
+  /** 🎟 price of the next unit slot (v0.3.126 Tokens), or null when all are owned. */
   nextSlotCost(): number | null {
     const i = this.state.unitSlots - CONFIG.unitSlots.start;
     return this.state.unitSlots >= CONFIG.unitSlots.max ? null : CONFIG.unitSlots.costs[i] ?? null;
@@ -162,12 +172,12 @@ export class Progression {
     const cost = this.nextSlotCost();
     if (cost === null) return 'All slots unlocked';
     if (this.inCompetition) return 'Locked during a competition';
-    if (this.state.coins < cost) return 'Not enough ⬢';
+    if (this.state.tokens < cost) return 'Not enough 🎟';
     return null;
   }
   buySlot(): boolean {
     if (this.slotBlocker()) return false;
-    this.state.coins -= this.nextSlotCost()!;
+    this.state.tokens -= this.nextSlotCost()!;
     this.state.unitSlots++;
     this.save();
     return true;
@@ -204,21 +214,23 @@ export class Progression {
   }
 
   /**
-   * Pay the reward for a finished competition, once. Returns the coins paid
-   * (0 if it ended early or was already paid).
+   * Pay the reward for a finished competition, once (v0.3.126): ⬢ Shards and 🎟 Tokens for the side played (`side`,
+   * either faction). Nothing for an early end or a match already paid.
    */
-  award(matchId: string, result: { reason: string; winner: 'orange' | 'lettuce' | 'draw'; orange: number }, prize = CONFIG.rewards.prize): number {
-    if ((result.reason !== 'time' && result.reason !== 'overtime') || this.state.rewarded.includes(matchId)) return 0;
-    const coins = rewardFor(result.winner === 'orange' ? 'win' : result.winner === 'draw' ? 'draw' : 'loss', result.orange, prize);
-    this.state.coins += coins;
+  award(matchId: string, result: { reason: string; winner: 'orange' | 'lettuce' | 'draw'; orange: number; lettuce?: number }, side: 'orange' | 'lettuce' = 'orange'): { shards: number; tokens: number } {
+    if ((result.reason !== 'time' && result.reason !== 'overtime') || this.state.rewarded.includes(matchId)) return { shards: 0, tokens: 0 };
+    const territory = side === 'lettuce' ? (result.lettuce ?? 100 - result.orange) : result.orange;
+    const r = matchReward(territory);
+    this.state.coins += r.shards;
+    this.state.tokens += r.tokens;
     this.state.rewarded = [...this.state.rewarded, matchId].slice(-50);
     this.save();
-    return coins;
+    return r;
   }
 
   /* ---------------- v0.3.125 a career's upgrades, between League matches (the 🏆 League card) ---------------- */
 
-  /** v0.3.125 Buy the next level paid another way (the farm's dollars): `pay(cost in ⬢)` takes the money, false if it can't. */
+  /** v0.3.125 Buy the next level paid another way (v0.3.126: the career wallet's Shards): `pay(cost)` takes it, false if it can't. */
   buyWith(id: UpgradeId, pay: (coinCost: number) => boolean): boolean {
     const cost = this.nextCost(id);
     if (cost === null || this.inCompetition || !pay(cost)) return false;
@@ -227,7 +239,7 @@ export class Progression {
     return true;
   }
 
-  /** v0.3.125 The next unit slot paid another way (the farm's dollars), as `buyWith`. */
+  /** v0.3.125 The next unit slot paid another way (v0.3.126: the career wallet's Tokens), as `buyWith`. */
   buySlotWith(pay: (coinCost: number) => boolean): boolean {
     const cost = this.nextSlotCost();
     if (cost === null || this.inCompetition || !pay(cost)) return false;
@@ -236,17 +248,10 @@ export class Progression {
     return true;
   }
 
-  /** v0.3.125 ⬢ paid once for a key (a Harvest League match's id: never twice). Returns the coins paid. */
-  awardCoins(key: string, coins: number): number {
-    if (!(coins > 0) || this.state.rewarded.includes(key)) return 0;
-    this.state.coins += Math.round(coins);
-    this.state.rewarded = [...this.state.rewarded, key].slice(-50);
-    this.save();
-    return Math.round(coins);
-  }
-
   /* ---------------- developer tools ---------------- */
   devAddCoins(n: number): void { this.state.coins = Math.max(0, this.state.coins + n); this.save(); }
+  /** v0.3.126 dev: 🎟 Tokens */
+  devAddTokens(n: number): void { this.state.tokens = Math.max(0, this.state.tokens + n); this.save(); }
   devSetLevel(id: UpgradeId, lv: number): void {
     this.state.levels[id] = Math.max(1, Math.min(CONFIG.upgrades[id].max, Math.floor(lv))); this.save();
   }
@@ -259,8 +264,14 @@ export class Progression {
   }
 }
 
+/** v0.3.126 a completed match's reward (Trello 03.11): Shards win or lose, Tokens by the side's territory. */
+export function matchReward(territoryPct: number): { shards: number; tokens: number } {
+  const c = ECONOMY.currencies, t = Math.max(0, Math.min(100, Number(territoryPct) || 0));
+  return { shards: c.shardsPerMatch, tokens: Math.round(t * c.tokensPerTerritoryPoint) };
+}
+
 /**
- * Competition reward in ⬢ for one side.
+ * (before v0.3.126) Competition reward in ⬢ for one side.
  *   win  → 100% of the prize
  *   loss → 10% participation + 10% of your final territory share
  *          (35% territory of a 1,000 prize → 100 + 35 = 135)

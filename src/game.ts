@@ -190,7 +190,7 @@ export class Game {
     // v0.3.26: the wallet on the home screen shows your real ⬢ coins
     let coinsWas = this.progress.state.coins;
     const syncWallet = () => {
-      shell().updateProgress(s => { s.coins = this.progress.state.coins; });
+      shell().updateProgress(s => { s.coins = this.progress.state.coins; s.tokens = this.progress.state.tokens; });
       if (this.progress.state.coins > coinsWas && !this.progress.reloading) sound.play('coins');   // v0.3.72: ⬢ earned (v0.3.119: not a career's own ⬢ shown)
       coinsWas = this.progress.state.coins;
     };
@@ -450,14 +450,14 @@ export class Game {
     sound.play(r.winner !== yours && r.winner !== 'draw' ? 'match-lose' : 'match-win');   // v0.3.72 (a draw gets the cheerful one)
     this.progress.inCompetition = false;
     // v0.3.26: competition reward, paid once and only for a completed match
-    const prize = CONFIG.rewards.prize, coins = career ? 0 : this.progress.award(this.match!.id, r, prize);
+    //   (v0.3.126 Trello 03.11: ⬢ Shards win or lose and 🎟 Tokens for your side's territory)
+    const paid = career ? { shards: 0, tokens: 0 } : this.progress.award(this.match!.id, r, yours);
     const outcome = r.winner === yours ? 'win' : r.winner === 'draw' ? 'draw' : 'loss';
     const note = r.reason !== 'time' && r.reason !== 'overtime' ? 'No reward: the competition ended early'
-      : outcome === 'win' ? `Winner: 100% of the ⬢ ${prize.toLocaleString()} prize`
-      : `${outcome === 'draw' ? 'Draw' : 'Participation'}: 10% + 10% of your ${r[yours].toFixed(1)}% territory`;
+      : `⬢ ${paid.shards.toLocaleString()} Shards for the match · 🎟 10 Tokens × your ${r[yours].toFixed(1)}% territory`;
     const m = this.match!;
     shell().showResults({ title, orange: r.orange, lettuce: r.lettuce, reason: r.reason, names: this.namesForCast(Object.fromEntries(m.commanders.map(c => [c.id, c.characterId]))),
-      reward: career ? undefined : { coins, outcome, prize, note, wallet: this.progress.state.coins } });
+      reward: career ? undefined : { coins: paid.shards, tokens: paid.tokens, outcome, note, wallet: this.progress.state.coins, walletTokens: this.progress.state.tokens } });
     showBattleDetails(this.match!, r);   // v0.3.31: expandable detailed statistics
     // v0.3.119 the Harvest League pays its dollars (once) and shows them, with the way home
     //   (the hook is kept: a second end event for this match comes here again, and the League pays it once)

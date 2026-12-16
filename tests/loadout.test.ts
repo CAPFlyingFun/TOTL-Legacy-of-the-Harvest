@@ -20,23 +20,26 @@ describe('unit slots (v0.3.43)', () => {
     expect(p.state.coins).toBe(504);
   });
 
-  it('the 3rd, 4th and 5th slots cost ⬢1,200, ⬢2,000 and ⬢5,000', () => {
+  it('the 3rd, 4th and 5th slots cost 🎟1,200, 🎟2,000 and 🎟5,000 (v0.3.126 Tokens)', () => {
     const p = new Progression(mem());
     p.devAddCoins(10_000);
+    p.devAddTokens(10_000);
     expect(p.nextSlotCost()).toBe(1200); expect(p.buySlot()).toBe(true);
     expect(p.nextSlotCost()).toBe(2000); expect(p.buySlot()).toBe(true);
     expect(p.nextSlotCost()).toBe(5000); expect(p.buySlot()).toBe(true);
     expect(p.state.unitSlots).toBe(5);
-    expect(p.state.coins).toBe(10_000 - 8200);
+    expect(p.state.tokens).toBe(10_000 - 8200);
+    expect(p.state.coins).toBe(10_000);
     expect(p.nextSlotCost()).toBeNull();
     expect(p.buySlot()).toBe(false);
   });
 
-  it('not enough ⬢, or a competition running: no purchase', () => {
+  it('not enough 🎟, or a competition running: no purchase', () => {
     const p = new Progression(mem());
-    p.devAddCoins(1199);
-    expect(p.slotBlocker()).toBe('Not enough ⬢');
-    p.devAddCoins(1);
+    p.devAddCoins(5000);
+    p.devAddTokens(1199);
+    expect(p.slotBlocker()).toBe('Not enough 🎟');
+    p.devAddTokens(1);
     p.inCompetition = true;
     expect(p.buySlot()).toBe(false);
   });

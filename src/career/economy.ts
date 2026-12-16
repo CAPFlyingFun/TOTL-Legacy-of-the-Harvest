@@ -11,6 +11,13 @@
    time away and the time played earn exactly alike. A version-1 save (three beds, bots given beds) is migrated once:
    three free Medium planters where the beds were, their crops and growth kept, the beds a bot tended set to Auto Bot.
 
+   v0.3.126 (Trello 03.11, THE FOUR CURRENCIES): the career's one wallet holds 💵 Cash (dollars, kept to the exact cent:
+   every amount moves as whole cents, and the save keeps `cashCents`), ⬢ Shards, 🎟 Tokens and 💎 Crystals (whole
+   numbers). Money moves only through `transact`: one or more legs (currency ± amount) checked first and then applied
+   all together, one transaction id on each of its ledger lines, a one-time key when it must never happen twice. The
+   A.R.C.H. Exchange (`exchange`) is five recipes over it, each with its fee shown before it is confirmed. A version-2
+   save is migrated once: its dollars exact, its career's old ⬢ (the scoped Progression's coins) moved 1 : 1 to Shards.
+
    ONE STATE A CAREER SLOT, kept beside the slot's other saves under `totl-career-<slot>-economy` (career/saves.ts keeps
    the slot's name and calendar, homestead/run/homesteadSave.ts its Homestead): the money, the ledger, the beds, the
    harvested stock, the bots and the time it was last simulated to.
@@ -28,6 +35,15 @@
    write in try/catch (a private window or a full disk never throws into the game).
    ===================================================================== */
 import { ECONOMY, botEfficiency, botPrice, cropDef, cropIn, planterDef, type CropId, type PlanterSize } from './economyConfig';
+
+/** v0.3.126 the four currencies (Trello 03.11) */
+export type Currency = 'cash' | 'shards' | 'tokens' | 'crystals';
+export const CURRENCY = {
+  cash: { icon: '💵', name: 'Cash' },
+  shards: { icon: '⬢', name: 'Shards' },
+  tokens: { icon: '🎟', name: 'Tokens' },
+  crystals: { icon: '💎', name: 'Crystals' },
+} as const satisfies Record<Currency, { icon: string; name: string }>;
 
 /** A planter's id: 'planter-N' (v0.3.124), or 'bed-1/2/3' for the starter beds an older career kept. */
 export type BedId = string;
@@ -94,10 +110,20 @@ export interface LedgerLine {
   reason: string;
   /** a short note shown in the ledger ('20 🥬 Lettuce', 'Bot 1'...) */
   note?: string;
+  /** v0.3.126 which currency (none: Cash) */
+  currency?: Currency;
+  /** v0.3.126 the transaction it belongs to (every leg of one transaction has the same id) */
+  txn?: string;
 }
 
 export interface EconomyState {
-  version: 2;
+  version: 3;
+  /** v0.3.126 the other three currencies (whole numbers; Cash is `cash`) */
+  shards: number;
+  tokens: number;
+  crystals: number;
+  /** v0.3.126 the next transaction's number */
+  nextTxn: number;
   /** the career's `created` (career/saves.ts): a New Game in the same slot starts afresh */
   career: string;
   cash: number;
@@ -131,8 +157,8 @@ export interface EconomyState {
   simAt: number;
   /** the tutorial's short first growth is used once */
   tutorialGrowUsed: boolean;
-  /** lifetime totals */
-  totals: { earned: number; spent: number; harvested: number; botHarvests: number };
+  /** lifetime totals (v0.3.126 `competitions`: completed League matches paid) */
+  totals: { earned: number; spent: number; harvested: number; botHarvests: number; competitions: number };
 }
 
 /** What a stretch of simulated time did (shown by the offline card and the HUD). */
@@ -156,9 +182,10 @@ export function setStarterBeds(fn: (i: number) => { x: number; z: number }): voi
 
 export function newEconomy(career: string, now: number = Date.now()): EconomyState {
   return {
-    version: 2,
+    version: 3,
     career,
     cash: ECONOMY.startCash,
+    shards: 0, tokens: 0, crystals: 0, nextTxn: 1,
     ledger: [{ at: now, amount: ECONOMY.startCash, reason: 'start', note: 'Starting balance' }],
     paid: [],
     planters: [],
@@ -173,7 +200,7 @@ export function newEconomy(career: string, now: number = Date.now()): EconomySta
     rethink: true,
     simAt: now,
     tutorialGrowUsed: false,
-    totals: { earned: 0, spent: 0, harvested: 0, botHarvests: 0 },
+    totals: { earned: 0, spent: 0, harvested: 0, botHarvests: 0, competitions: 0 },
   };
 }
 
@@ -249,10 +276,10 @@ export function loadEconomy(slot: number, career: string, store: EconomyStore | 
     if (raw) {
       const s = JSON.parse(raw) as Record<string, unknown>;
       if (s && s.career === career && Number.isFinite(s.cash)) {
-        if (s.version === 1) return migrateV1(s, career, now);
-        if (s.version === 2) {
-          const fresh = newEconomy(career, now), t = s as unknown as Partial<EconomyState>;
-          return {
+        if (s.version === 1) return toV3(migrateV1(s, career, now) as unknown as Record<string, unknown>, slot, store);
+        if (s.version === 2 || s.version === 3) {
+          const fresh = newEconomy(career, now), t = s as unknown as Partial<EconomyState> & { cashCents?: number };
+          const e = {
             ...fresh, ...t,
             planters: Array.isArray(t.planters) ? t.planters.map((p) => ({ ...p })) : [],
             stock: { ...fresh.stock, ...t.stock },
@@ -269,6 +296,9 @@ export function loadEconomy(slot: number, career: string, store: EconomyStore | 
             rng: Number.isFinite(t.rng) ? Number(t.rng) >>> 0 : fresh.rng,
             simAt: Number.isFinite(t.simAt) ? Number(t.simAt) : now,
           } as EconomyState;
+          // (v0.3.126 the exact cents are the authority when saved)
+          if (Number.isFinite(t.cashCents)) e.cash = Math.round(Number(t.cashCents)) / 100;
+          return s.version === 2 ? toV3(e as unknown as Record<string, unknown>, slot, store) : wholeWallet(e);
         }
       }
     }
@@ -277,7 +307,46 @@ export function loadEconomy(slot: number, career: string, store: EconomyStore | 
 }
 
 export function saveEconomy(slot: number, state: EconomyState, store: EconomyStore | null = storeOf()): boolean {
-  try { store?.setItem(economyKey(slot), JSON.stringify({ ...state, holds: [] })); return !!store; } catch { return false; }
+  try { store?.setItem(economyKey(slot), JSON.stringify({ ...state, holds: [], cashCents: cents(state.cash) })); return !!store; } catch { return false; }
+}
+
+/** v0.3.126 the career's old upgrade-coins key (its scoped Progression, careerScope.ts) */
+export const careerProgressKey = (slot: number): string => `totl-career-${slot}-progress`;
+
+/** v0.3.126 balances made whole numbers (a damaged or hand-edited save) */
+function wholeWallet(e: EconomyState): EconomyState {
+  for (const c of ['shards', 'tokens', 'crystals'] as const) e[c] = Math.max(0, Math.floor(Number(e[c]) || 0));
+  e.nextTxn = Math.max(1, Math.floor(Number(e.nextTxn) || 1));
+  e.cash = cents(e.cash) / 100;
+  if (!Number.isFinite(e.totals.competitions)) e.totals.competitions = 0;
+  return e;
+}
+
+/**
+ * v0.3.126 A VERSION-2 (or 1) ECONOMY MIGRATED TO THE FOUR CURRENCIES (Trello 03.11 §5), once: its dollars exactly as they
+ * were (to the cent), the career's old ⬢ (its scoped Progression's coins) moved 1 : 1 into Shards and taken out of the
+ * Progression (so they can never count twice), Tokens and Crystals at zero, how many League matches it was paid for
+ * counted from its one-time prize keys. Upgrades, slots, farm, bots and story are not touched.
+ */
+function toV3(raw: Record<string, unknown>, slot: number, store: EconomyStore | null): EconomyState {
+  const e = raw as unknown as EconomyState;
+  e.version = 3;
+  e.cash = cents(Number(e.cash) || 0) / 100;
+  e.shards = 0; e.tokens = 0; e.crystals = 0; e.nextTxn = 1;
+  e.totals = { ...e.totals, competitions: (e.paid ?? []).filter((k) => k.startsWith('match-')).length };
+  try {
+    const key = careerProgressKey(slot), p = JSON.parse(store?.getItem(key) || 'null') as { coins?: number } | null;
+    const coins = Math.max(0, Math.floor(Number(p?.coins) || 0));
+    if (p && coins > 0) {
+      e.shards = coins;
+      e.ledger.push({ at: e.simAt, amount: coins, reason: 'migrated', note: 'Upgrade ⬢ now Shards', currency: 'shards', txn: `txn-${e.nextTxn++}` });
+      // (the wallet saved with its Shards FIRST, then the old coins taken away: never lost, never counted twice)
+      wholeWallet(e);
+      saveEconomy(slot, e, store);
+      store?.setItem(key, JSON.stringify({ ...p, coins: 0 }));
+    }
+  } catch { /* (no old coins) */ }
+  return wholeWallet(e);
 }
 
 export function clearEconomy(slot: number, store: EconomyStore | null = storeOf()): void {
@@ -286,8 +355,8 @@ export function clearEconomy(slot: number, store: EconomyStore | null = storeOf(
 
 // ---- THE LEDGER: the only way money moves ------------------------------------------------------------------------------
 
-function line(state: EconomyState, amount: number, reason: string, note: string | undefined, at: number): void {
-  state.ledger.push({ at, amount, reason, note });
+function line(state: EconomyState, amount: number, reason: string, note: string | undefined, at: number, currency?: Currency, txn?: string): void {
+  state.ledger.push({ at, amount, reason, note, ...(currency ? { currency } : {}), ...(txn ? { txn } : {}) });
   if (state.ledger.length > ECONOMY.ledgerKeep) state.ledger.splice(0, state.ledger.length - ECONOMY.ledgerKeep);
 }
 
@@ -302,28 +371,123 @@ function markPaid(state: EconomyState, key: string): void {
 /** Pay money in. With a `key`, once only: false (and nothing paid) if that key was paid before. */
 export function credit(state: EconomyState, amount: number, reason: string, opts: { key?: string; note?: string; at?: number } = {}): boolean {
   if (!(amount > 0)) return false;
-  if (opts.key) { if (wasPaid(state, opts.key)) return false; markPaid(state, opts.key); }
-  state.cash = round2(state.cash + amount);
-  state.totals.earned = round2(state.totals.earned + amount);
-  if (state.waitCash.length) state.waitCash = [];
-  state.rethink = true;
-  line(state, round2(amount), reason, opts.note, opts.at ?? Date.now());
-  emit({ type: 'cash' });
-  return true;
+  return transact(state, [{ currency: 'cash', amount }], reason, opts) !== null;
 }
 
 /** Take money out; false (and nothing taken) if there is not enough, or the key was taken before. */
 export function debit(state: EconomyState, amount: number, reason: string, opts: { key?: string; note?: string; at?: number } = {}): boolean {
-  if (!(amount > 0) || state.cash + 1e-9 < amount) return false;
-  if (opts.key) { if (wasPaid(state, opts.key)) return false; markPaid(state, opts.key); }
-  state.cash = round2(state.cash - amount);
-  state.totals.spent = round2(state.totals.spent + amount);
-  line(state, -round2(amount), reason, opts.note, opts.at ?? Date.now());
-  emit({ type: 'cash' });
-  return true;
+  if (!(amount > 0)) return false;
+  return transact(state, [{ currency: 'cash', amount: -amount }], reason, opts) !== null;
+}
+
+/** v0.3.126 one leg of a transaction: a currency and how much in (+) or out (−) */
+export interface Leg { readonly currency: Currency; readonly amount: number }
+
+/** v0.3.126 a whole number of cents (Cash) or units (the rest) */
+const units = (c: Currency, n: number): number => (c === 'cash' ? cents(n) : Math.round(n));
+
+/**
+ * v0.3.126 THE ONLY WAY ANY CURRENCY MOVES: every leg checked first (a real, finite amount; Shards, Tokens and Crystals
+ * whole; nothing taken out that is not there; the one-time key not paid before), then all of them applied together,
+ * each written to the ledger with the same transaction id. Returns that id, or null (and nothing changed).
+ */
+export function transact(state: EconomyState, legs: readonly Leg[], reason: string, opts: { key?: string; note?: string; at?: number } = {}): string | null {
+  if (!legs.length) return null;
+  for (const l of legs) {
+    if (!Number.isFinite(l.amount) || l.amount === 0) return null;
+    if (l.currency !== 'cash' && !Number.isInteger(l.amount)) return null;
+    const have = units(l.currency, l.currency === 'cash' ? state.cash : state[l.currency]);
+    const sum = legs.filter((o) => o.currency === l.currency).reduce((a, o) => a + units(o.currency, o.amount), 0);
+    if (have + sum < 0) return null;
+  }
+  if (opts.key) { if (wasPaid(state, opts.key)) return null; markPaid(state, opts.key); }
+  const txn = `txn-${state.nextTxn++}`, at = opts.at ?? Date.now();
+  for (const l of legs) {
+    const u = units(l.currency, l.amount);
+    if (l.currency === 'cash') {
+      state.cash = (cents(state.cash) + u) / 100;
+      if (u > 0) state.totals.earned = (cents(state.totals.earned) + u) / 100;
+      else state.totals.spent = (cents(state.totals.spent) - u) / 100;
+      if (u > 0) { if (state.waitCash.length) state.waitCash = []; state.rethink = true; }
+      line(state, u / 100, reason, opts.note, at, undefined, txn);
+    } else {
+      state[l.currency] += u;
+      line(state, u, reason, opts.note, at, l.currency, txn);
+    }
+  }
+  // (as before v0.3.126: spending Cash alone raises no 'cash' event; money coming in, or any other currency, does)
+  if (legs.some((l) => l.currency !== 'cash' || l.amount > 0)) emit({ type: 'cash' });
+  return txn;
+}
+
+/** v0.3.126 a balance by currency */
+export const balance = (state: EconomyState, c: Currency): number => (c === 'cash' ? state.cash : state[c]);
+
+// ---- THE A.R.C.H. EXCHANGE (Trello 03.11 §2) ---------------------------------------------------------------------------
+
+export type ExchangeOp = 'refine' | 'buy' | 'cashOut' | 'toShards' | 'toTokens';
+export const EXCHANGE_OPS: readonly ExchangeOp[] = ['refine', 'buy', 'cashOut', 'toShards', 'toTokens'];
+
+/** v0.3.126 one exchange, worked out before it is done: what is paid, what comes back, and the A.R.C.H. fee in it. */
+export interface ExchangeQuote {
+  op: ExchangeOp;
+  /** how many Crystals made or redeemed */
+  crystals: number;
+  pay: Leg[];
+  get: Leg;
+  /** the fee: in the currency it is counted in (for refining: so many Shards and as many Tokens) */
+  fee: Leg[];
+  /** the gross value at the base rate (before the fee) */
+  gross: Leg[];
+}
+
+/** The quote for `crystals` Crystals by a recipe (null: not a whole number of 1 or more). */
+export function exchangeQuote(op: ExchangeOp, crystals: number): ExchangeQuote | null {
+  if (!Number.isInteger(crystals) || crystals < 1) return null;
+  const { crystalValue: V, fee: F } = ECONOMY.exchange;
+  const half = V / 2, n = crystals;
+  const up = (x: number) => Math.round(x * (1 + F)), down = (x: number) => Math.round(x * (1 - F));
+  switch (op) {
+    case 'refine': {
+      const each = up(half);
+      return { op, crystals: n, pay: [{ currency: 'shards', amount: each * n }, { currency: 'tokens', amount: each * n }], get: { currency: 'crystals', amount: n },
+        fee: [{ currency: 'shards', amount: (each - half) * n }, { currency: 'tokens', amount: (each - half) * n }], gross: [{ currency: 'shards', amount: half * n }, { currency: 'tokens', amount: half * n }] };
+    }
+    case 'buy':
+      return { op, crystals: n, pay: [{ currency: 'cash', amount: up(V) * n }], get: { currency: 'crystals', amount: n }, fee: [{ currency: 'cash', amount: (up(V) - V) * n }], gross: [{ currency: 'cash', amount: V * n }] };
+    case 'cashOut':
+      return { op, crystals: n, pay: [{ currency: 'crystals', amount: n }], get: { currency: 'cash', amount: down(V) * n }, fee: [{ currency: 'cash', amount: (V - down(V)) * n }], gross: [{ currency: 'cash', amount: V * n }] };
+    case 'toShards':
+    case 'toTokens': {
+      const c: Currency = op === 'toShards' ? 'shards' : 'tokens';
+      return { op, crystals: n, pay: [{ currency: 'crystals', amount: n }], get: { currency: c, amount: down(V) * n }, fee: [{ currency: c, amount: (V - down(V)) * n }], gross: [{ currency: c, amount: V * n }] };
+    }
+  }
+}
+
+/** The most Crystals a recipe can be done for with what is in the wallet now. */
+export function exchangeMax(state: EconomyState, op: ExchangeOp): number {
+  const q = exchangeQuote(op, 1)!;
+  let n = Infinity;
+  for (const l of q.pay) n = Math.min(n, Math.floor((l.currency === 'cash' ? cents(state.cash) / cents(l.amount) : state[l.currency] / l.amount) + 1e-9));
+  return Math.max(0, n === Infinity ? 0 : n);
+}
+
+/** v0.3.126 the Exchange opens after the career's first League match (Trello 03.11 §4) */
+export const exchangeOpen = (state: EconomyState): boolean => state.totals.competitions > 0 || state.crystals > 0;
+
+/** Do an exchange: one transaction (all of it or none). Returns its quote, or null (not open, not enough, not a whole number). */
+export function exchange(state: EconomyState, op: ExchangeOp, crystals: number, opts: { at?: number } = {}): ExchangeQuote | null {
+  const q = exchangeQuote(op, crystals);
+  if (!q || !exchangeOpen(state)) return null;
+  const legs: Leg[] = [...q.pay.map((l) => ({ currency: l.currency, amount: -l.amount })), q.get];
+  const what = op === 'refine' ? 'Refine' : op === 'buy' ? 'Buy' : op === 'cashOut' ? 'Cash out' : 'Break down';
+  return transact(state, legs, 'exchange', { note: `A.R.C.H. ${what} · ${crystals} 💎 (8% fee)`.replace('8%', `${Math.round(ECONOMY.exchange.fee * 100)}%`), at: opts.at }) ? q : null;
 }
 
 const round2 = (n: number): number => Math.round(n * 100) / 100;
+/** v0.3.126 dollars as a whole number of cents */
+const cents = (n: number): number => Math.round(n * 100);
 
 // ---- THE PLANTERS: bought, placed, moved, turned, sold ----------------------------------------------------------------
 

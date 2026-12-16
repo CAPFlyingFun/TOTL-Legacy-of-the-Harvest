@@ -10,7 +10,8 @@
      ('harvested') → sell at the Farm Office market ('sold') → buy the first Farming Bot ('bot-bought') → put a planter
      on Auto Bot ('auto-set') → grow the farm to three planters, as money allows ('planter-bought', or already owned) →
      look at the strategy grid ('grid-opened') → The Harvest League ('competition-entered': left open; the League's agent
-     raises it). An older career keeps what it did: storyModule.ts marks the new steps done, without their dialogues,
+     raises it) → v0.3.126 (Trello 03.11) finish a League match ('league-paid': ⬢ Shards and 🎟 Tokens introduced) →
+     visit the A.R.C.H. Exchange ('exchange-opened', open after that first paid match). An older career keeps what it did: storyModule.ts marks the new steps done, without their dialogues,
      where a later step already is.
    Every number in the words is read from ECONOMY (economyConfig.ts), so balancing never leaves the story wrong.
 
@@ -33,6 +34,8 @@ const minutes = (s: number): string => (s % 3600 === 0 ? `${s / 3600 === 1 ? 'an
 const bedValue = (c: typeof lettuce): string => money(c.yield * c.price);
 const firstBot = money(botPrice(1) ?? 600);
 const startPct = `${Math.round(ECONOMY.bots.efficiency.start * 100)}%`;
+const shards = ECONOMY.currencies.shardsPerMatch.toLocaleString('en-US'), tokensPer = ECONOMY.currencies.tokensPerTerritoryPoint;
+const feePct = `${Math.round(ECONOMY.exchange.fee * 100)}%`, crystal = money(ECONOMY.exchange.crystalValue);
 
 export const CHAPTER1: Chapter = {
   id: 'ch1-new-beginning',
@@ -145,6 +148,25 @@ export const CHAPTER1: Chapter = {
         { speaker: AURORA, text: 'Shall we show them what we\'ve got?', mood: 'happy' },
       ],
     },
+    'league-rewards': {
+      id: 'league-rewards',
+      lines: [
+        { speaker: ARCH, text: `Match complete. Every finished League match pays ⬢ ${shards} Shards, win or lose.` },
+        { speaker: ARCH, text: `And 🎟 ${tokensPer} Tokens for every point of territory your team held.` },
+        { speaker: NATHAN, text: 'Shards for our ATK and HP upgrades, Tokens for more unit slots.' },
+        { speaker: AURORA, text: 'All in the 🏆 League card. And the prize money goes to the farm, as always.', mood: 'happy' },
+        { speaker: ARCH, text: 'League farms may now use the A.R.C.H. Exchange. Open EXCHANGE in the League card.' },
+      ],
+    },
+    'exchange-seen': {
+      id: 'exchange-seen',
+      lines: [
+        { speaker: ARCH, text: `💎 Crystals are worth ${crystal}. Buy them with Cash, or refine them from Shards and Tokens.` },
+        { speaker: ARCH, text: `Cash them out, or break them down into Shards or Tokens. A.R.C.H. keeps ${feePct} of each exchange.` },
+        { speaker: AURORA, text: 'So the farm can pay for the arena, and the arena for the farm.' },
+        { speaker: NATHAN, text: 'With a little off the top. Let\'s spend it wisely.', mood: 'happy' },
+      ],
+    },
   },
   objectives: [
     {
@@ -192,6 +214,16 @@ export const CHAPTER1: Chapter = {
       hint: 'Your first competition awaits.',
       goal: { trigger: 'competition-entered' }, after: ['grid'],
     },
+    {
+      id: 'league-paid', title: 'Finish a League match',
+      hint: 'Play to the final whistle: a finished match pays ⬢ Shards and 🎟 Tokens.',
+      goal: { trigger: 'league-paid' }, after: ['league'], then: 'league-rewards',
+    },
+    {
+      id: 'exchange', title: 'Visit the A.R.C.H. Exchange',
+      hint: 'Open 🏆 LEAGUE, then EXCHANGE.',
+      goal: { trigger: 'exchange-opened' }, after: ['league-paid'], then: 'exchange-seen',
+    },
   ],
 };
 
@@ -210,6 +242,7 @@ export function chapter1Already(e: EconomyState): Record<string, number> {
     'bot-first': e.bots.length,
     'auto-first': e.planters.some((p) => p.manage === 'auto') ? 1 : 0,
     'grow-farm': e.planters.length,
+    'league-paid': e.totals.competitions ?? 0,
   };
 }
 

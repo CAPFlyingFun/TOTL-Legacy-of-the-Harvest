@@ -12,9 +12,12 @@
    career/league/league.ts) are raised on this module's FIRST FRAME, once every module (the Story's too) is open.
    v0.3.125 UPGRADES (Joshua: "in the leagues tab, you can also upgrade your equipment and stats without having to be in
    battle"): the card's second tab, the career's own battle upgrades (careerScope.ts keeps them apart from Test Battle's):
-   Global Paint ATK, Global Tile HP and unit slots, each bought with ⬢ (won in League matches) or the farm's dollars
-   (ECONOMY.battleUpgrades), and the loadout (the unit cards brought into a match). Never during a match: the battle's
-   own Upgrades panel stays locked while one runs.
+   Global Paint ATK, Global Tile HP and unit slots, and the loadout (the unit cards brought into a match). Never during a
+   match: the battle's own Upgrades panel stays locked while one runs.
+   v0.3.126 (Trello 03.11) ONE CURRENCY EACH, FROM THE CAREER'S WALLET: ATK and HP cost ⬢ Shards, unit slots 🎟 Tokens
+   (no dollar buttons). The third tab, EXCHANGE, is the A.R.C.H. Exchange (economy.ts `exchange`): the five recipes, a
+   whole number of Crystals, the gross, the fee and the net shown before Confirm; no limits. It opens after the
+   career's first completed League match.
    Its own elements only; all removed on close.
    ===================================================================== */
 import '../../career/league/league.css';
@@ -25,8 +28,11 @@ import { LEAGUE, dollars, standardEvent } from '../../career/league/leagueConfig
 import { LEAGUE_ENTER, type LeagueEnter } from '../../career/league/leagueMatch';
 import { CONFIG, WEAPON_DEFAULTS } from '../../sim/config';
 import { ECONOMY } from '../../career/economyConfig';
-import { debit } from '../../career/economy';
+import { CURRENCY, EXCHANGE_OPS, exchange, exchangeMax, exchangeOpen, exchangeQuote, transact, type Currency, type ExchangeOp, type Leg } from '../../career/economy';
+import { storyTrigger as raise } from '../../career/story/storyTypes';
 import { LOADOUT_UNITS, READY_UNITS, effectiveAtk, sharedProgression, type UpgradeId } from '../../progression/progression';
+
+type El = <K extends keyof HTMLElementTagNameMap>(tag: K, cls?: string, text?: string) => HTMLElementTagNameMap[K];
 
 /** GAME TUNING: the gap under the rail's last button, and the fewest pixels kept above the bottom-right prompt. */
 const BELOW_RAIL = 10, ABOVE_PROMPT = 10;
@@ -44,7 +50,10 @@ class LeagueModule implements CareerModule {
   private placeT = 0;
   private entering = false;
   /** v0.3.125 the card's tab */
-  private tab: 'event' | 'upgrades' = 'event';
+  private tab: 'event' | 'upgrades' | 'exchange' = 'event';
+  /** v0.3.126 the Exchange form's recipe and quantity */
+  private op: ExchangeOp = 'buy';
+  private qty = 1;
 
   open(ctx: CareerContext): void {
     this.first = true; this.entering = false;
@@ -129,15 +138,20 @@ class LeagueModule implements CareerModule {
     card.append(el('div', 'lg-eyebrow', `🏆 ${LEAGUE.name}`));
     // (v0.3.125 two tabs: the event, and the career's upgrades between matches)
     const tabs = el('div', 'lg-tabs');
-    for (const [id, label] of [['event', 'EVENT'], ['upgrades', 'UPGRADES']] as const) {
+    const open = exchangeOpen(ctx.economy);
+    for (const [id, label] of [['event', 'EVENT'], ['upgrades', 'UPGRADES'], ['exchange', open ? 'EXCHANGE' : '🔒 EXCHANGE']] as const) {
       const b = el('button', `lg-tab${this.tab === id ? ' is-on' : ''}`, label);
       b.type = 'button';
-      tap(b, () => { this.tab = id; this.redraw(ctx); });
+      tap(b, () => {
+        this.tab = id; this.redraw(ctx);
+        if (id === 'exchange' && exchangeOpen(ctx.economy)) raise({ type: 'exchange-opened' });
+      });
       tabs.append(b);
     }
     card.append(tabs);
-    if (this.tab === 'upgrades') {
-      this.upgrades(ctx, card, el);
+    if (this.tab !== 'event') {
+      card.append(this.wallet(ctx, el));
+      if (this.tab === 'upgrades') this.upgrades(ctx, card, el); else this.exchangeTab(ctx, card, el);
       for (const t of ['pointerdown', 'touchstart', 'wheel'] as const) card.addEventListener(t, (e) => e.stopPropagation());
       return card;
     }
@@ -150,6 +164,9 @@ class LeagueModule implements CareerModule {
     rule.innerHTML = `Winner: <b>${dollars(ev.prize)} × (1 + territory %)</b>. Others: <b>${Math.round(ev.loserBase * 100)}%</b> of that. `
       + `At 80–20 the winner takes ${dollars(ev.prize * 1.8)}, the other side ${dollars(ev.prize * ev.loserBase * 1.2)}. A match ended early pays nothing.`;
     card.append(rule);
+    // (v0.3.126 the battle currencies a finished match pays too)
+    const cur = ECONOMY.currencies;
+    card.append(el('p', 'lg-rule', `Every finished match also pays ⬢ ${cur.shardsPerMatch.toLocaleString()} Shards, win or lose, and 🎟 ${cur.tokensPerTerritoryPoint} Tokens per point of your team's territory.`));
     // (the farm's money now: what a prize adds to)
     const bal = el('div', 'lg-balance');
     bal.append(el('span', '', `${ctx.career.name} balance`), el('b', '', dollars(ctx.economy.cash)));
@@ -180,29 +197,37 @@ class LeagueModule implements CareerModule {
     this.card.scrollTop = keep;
   }
 
-  /** v0.3.125 THE UPGRADES TAB: ATK, HP and unit slots for ⬢ or $, and the loadout. */
-  private upgrades(ctx: CareerContext, card: HTMLDivElement, el: <K extends keyof HTMLElementTagNameMap>(tag: K, cls?: string, text?: string) => HTMLElementTagNameMap[K]): void {
+  /** v0.3.126 the career's four balances */
+  private wallet(ctx: CareerContext, el: El): HTMLElement {
+    const e = ctx.economy, w = el('div', 'lg-wallet');
+    const cell = (c: Currency, text: string): void => { const b = el('b', `lg-cur is-${c}`, text); b.title = CURRENCY[c].name; w.append(b); };
+    cell('cash', dollars(e.cash));
+    cell('shards', `⬢ ${e.shards.toLocaleString()}`);
+    cell('tokens', `🎟 ${e.tokens.toLocaleString()}`);
+    cell('crystals', `💎 ${e.crystals.toLocaleString()}`);
+    return w;
+  }
+
+  /** v0.3.125 THE UPGRADES TAB (v0.3.126: ATK and HP for ⬢ Shards, unit slots for 🎟 Tokens, from the career's wallet) */
+  private upgrades(ctx: CareerContext, card: HTMLDivElement, el: El): void {
     const p = sharedProgression();
     if (!p) { card.append(el('p', 'lg-closed', 'Upgrades are not available right now.')); return; }
-    const st = p.state, rate = ECONOMY.battleUpgrades.dollarsPerCoin;
-    const wallet = el('div', 'lg-wallet');
-    wallet.append(el('b', '', `⬢ ${st.coins.toLocaleString()}`), el('b', 'lg-money', dollars(ctx.economy.cash)));
-    card.append(wallet);
-    const payDollars = (what: string) => (coinCost: number): boolean => {
-      const ok = debit(ctx.economy, coinCost * rate, 'upgrade', { note: `⬆ ${what}` });
-      if (ok) ctx.saveNow(); else ctx.notice(`Not enough money for ${what}`, 2);
+    const st = p.state, e = ctx.economy;
+    const pay = (c: 'shards' | 'tokens', what: string) => (cost: number): boolean => {
+      const ok = transact(e, [{ currency: c, amount: -cost }], 'upgrade', { note: `⬆ ${what}` }) !== null;
+      if (ok) ctx.saveNow(); else ctx.notice(`Not enough ${CURRENCY[c].icon} ${CURRENCY[c].name} for ${what}`, 2);
       return ok;
     };
-    const buttons = (row: HTMLElement, cost: number | null, what: string, coins: () => boolean, cash: (pay: (c: number) => boolean) => boolean): void => {
+    const button = (row: HTMLElement, c: 'shards' | 'tokens', cost: number | null, what: string, buy: (pay: (n: number) => boolean) => boolean): void => {
       const box = el('div', 'lg-buy');
       if (cost === null) { box.append(el('span', 'lg-max', 'MAX')); row.append(box); return; }
-      const c = el('button', 'lg-buy-btn', `⬢ ${cost.toLocaleString()}`); c.type = 'button';
-      c.disabled = p.inCompetition || st.coins < cost;
-      tap(c, () => { if (coins()) { ctx.notice(`⬆ ${what}`, 1.6); this.redraw(ctx); } });
-      const d = el('button', 'lg-buy-btn is-cash', dollars(cost * rate)); d.type = 'button';
-      d.disabled = p.inCompetition || ctx.economy.cash + 1e-9 < cost * rate;
-      tap(d, () => { if (cash(payDollars(what))) { ctx.notice(`⬆ ${what}`, 1.6); this.redraw(ctx); } });
-      box.append(c, d);
+      const short = Math.max(0, cost - e[c]);
+      const b = el('button', `lg-buy-btn is-${c}`, `${CURRENCY[c].icon} ${cost.toLocaleString()}`); b.type = 'button';
+      b.disabled = p.inCompetition || short > 0;
+      if (short > 0) b.title = `Need ${short.toLocaleString()} more ${CURRENCY[c].name}`;
+      tap(b, () => { if (buy(pay(c, what))) { ctx.notice(`⬆ ${what}`, 1.6); this.redraw(ctx); } });
+      box.append(b);
+      if (short > 0) box.append(el('small', 'lg-short', `need ${short.toLocaleString()} more`));
       row.append(box);
     };
     const pips = (n: number, max: number): HTMLElement => { const d = el('div', 'lg-pips'); for (let i = 0; i < max; i++) d.append(el('i', i < n ? 'on' : '')); return d; };
@@ -212,7 +237,7 @@ class LeagueModule implements CareerModule {
       const info = el('div', 'lg-up-info');
       info.append(el('b', '', `${u.name} · Lv ${lv}/${u.max}`), pips(lv, u.max), el('small', '', effect));
       row.append(info);
-      buttons(row, p.nextCost(id), `${u.name} Lv ${lv + 1}`, () => p.buy(id), (pay) => p.buyWith(id, pay));
+      button(row, 'shards', p.nextCost(id), `${u.name} Lv ${lv + 1}`, (f) => p.buyWith(id, f));
       card.append(row);
     };
     stat('paintAtk', `${hand?.name ?? 'Your weapon'} hits with ATK ${effectiveAtk(st.handheld, st.levels.paintAtk)}.`);
@@ -221,7 +246,7 @@ class LeagueModule implements CareerModule {
       const max = CONFIG.unitSlots.max, row = el('div', 'lg-up'), info = el('div', 'lg-up-info');
       info.append(el('b', '', `Unit slots · ${st.unitSlots}/${max}`), pips(st.unitSlots, max), el('small', '', 'How many unit cards you bring into a match.'));
       row.append(info);
-      buttons(row, p.nextSlotCost(), `Unit slot ${st.unitSlots + 1}`, () => p.buySlot(), (pay) => p.buySlotWith(pay));
+      button(row, 'tokens', p.nextSlotCost(), `Unit slot ${st.unitSlots + 1}`, (f) => p.buySlotWith(f));
       card.append(row);
     }
     // (the loadout: tap a unit to bring it or leave it)
@@ -236,7 +261,85 @@ class LeagueModule implements CareerModule {
       units.append(b);
     }
     card.append(units);
-    card.append(el('p', 'lg-rule', `Win ⬢ in League matches (on top of the dollar prize), or pay from the farm. This career's upgrades are its own: Test Battle keeps its own.`));
+    card.append(el('p', 'lg-rule', `⬢ Shards buy ATK and HP; 🎟 Tokens unlock unit slots. Finished League matches pay both. This career's upgrades are its own: Test Battle keeps its own.`));
+    this.closeRow(ctx, card, el);
+  }
+
+  /** v0.3.126 THE A.R.C.H. EXCHANGE TAB: a recipe, a whole number of Crystals, the quote (gross, fee, net), Confirm. */
+  private exchangeTab(ctx: CareerContext, card: HTMLDivElement, el: El): void {
+    const e = ctx.economy;
+    if (!exchangeOpen(e)) {
+      card.append(el('div', 'lg-title', '🔒 A.R.C.H. Exchange'));
+      card.append(el('p', 'lg-rule', 'A.R.C.H. opens its Exchange to farms that have finished a League match. Play one to the final whistle.'));
+      this.closeRow(ctx, card, el);
+      return;
+    }
+    const fee = Math.round(ECONOMY.exchange.fee * 100);
+    card.append(el('div', 'lg-title', '💎 A.R.C.H. Exchange'));
+    const LABEL: Record<ExchangeOp, string> = { refine: 'Refine', buy: 'Buy', cashOut: 'Cash out', toShards: '→ Shards', toTokens: '→ Tokens' };
+    const SUB: Record<ExchangeOp, string> = { refine: '⬢ + 🎟 → 💎', buy: '$ → 💎', cashOut: '💎 → $', toShards: '💎 → ⬢', toTokens: '💎 → 🎟' };
+    const ops = el('div', 'lg-ex-ops');
+    for (const op of EXCHANGE_OPS) {
+      const b = el('button', `lg-ex-op${this.op === op ? ' is-on' : ''}`); b.type = 'button';
+      b.append(el('b', '', LABEL[op]), el('small', '', SUB[op]));
+      tap(b, () => { this.op = op; this.qty = Math.max(1, Math.min(this.qty, exchangeMax(e, op) || 1)); this.redraw(ctx); });
+      ops.append(b);
+    }
+    card.append(ops);
+    const max = exchangeMax(e, this.op);
+    // (the quantity: whole Crystals, no upper limit but the balance)
+    const row = el('div', 'lg-ex-qty');
+    const minus = el('button', 'lg-ex-step', '−'); minus.type = 'button';
+    const input = el('input', 'lg-ex-input');
+    input.type = 'number'; input.min = '1'; input.step = '1'; input.inputMode = 'numeric'; input.value = String(this.qty);
+    input.setAttribute('aria-label', 'Crystals');
+    const plus = el('button', 'lg-ex-step', '+'); plus.type = 'button';
+    const all = el('button', 'lg-ex-step is-max', `Max ${max.toLocaleString()}`); all.type = 'button'; all.disabled = max < 1;
+    row.append(minus, input, el('span', 'lg-ex-unit', '💎'), plus, all);
+    card.append(row);
+    const quote = el('div', 'lg-ex-quote');
+    card.append(quote);
+    const confirm = el('button', 'lg-enter lg-ex-go', 'Confirm'); confirm.type = 'button';
+    const fmt = (l: Leg): string => (l.currency === 'cash' ? dollars(l.amount) : `${CURRENCY[l.currency].icon} ${l.amount.toLocaleString()}`);
+    const show = (): void => {
+      const q = exchangeQuote(this.op, this.qty);
+      quote.replaceChildren();
+      if (!q) { quote.append(el('p', 'lg-short', 'Enter a whole number of Crystals (1 or more).')); confirm.disabled = true; return; }
+      const line = (label: string, value: string, cls = ''): void => { const r = el('div', 'lg-ex-line ' + cls); r.append(el('span', '', label), el('b', '', value)); quote.append(r); };
+      const paying = this.op === 'refine' || this.op === 'buy';
+      line('Gross', q.gross.map(fmt).join(' + '));
+      line(`A.R.C.H. fee (${fee}%)`, (paying ? '+' : '−') + q.fee.map(fmt).join(' + '), 'is-fee');
+      line('You pay', q.pay.map(fmt).join(' + '), 'is-pay');
+      line('You get', fmt(q.get), 'is-get');
+      const short = q.pay.filter((l) => (l.currency === 'cash' ? e.cash + 1e-9 < l.amount : e[l.currency] < l.amount));
+      confirm.disabled = short.length > 0;
+      confirm.textContent = `Confirm · ${LABEL[this.op]} ${q.crystals.toLocaleString()} 💎`;
+      if (short.length) quote.append(el('p', 'lg-short', `Not enough ${short.map((l) => `${CURRENCY[l.currency].icon} ${CURRENCY[l.currency].name}`).join(' and ')}: you have ${short.map((l) => fmt({ currency: l.currency, amount: l.currency === 'cash' ? e.cash : e[l.currency] })).join(' and ')}.`));
+    };
+    const set = (n: number): void => { this.qty = Math.max(1, Math.floor(n) || 1); input.value = String(this.qty); show(); };
+    tap(minus, () => set(this.qty - 1));
+    tap(plus, () => set(this.qty + 1));
+    tap(all, () => set(max));
+    input.addEventListener('input', () => { const n = Number(input.value); this.qty = Number.isInteger(n) && n >= 1 ? n : 0; show(); });
+    input.addEventListener('change', () => set(Number(input.value)));
+    input.addEventListener('keydown', (ev) => ev.stopPropagation());
+    tap(confirm, () => {
+      const q = exchange(e, this.op, this.qty);
+      if (!q) { ctx.notice('The exchange could not be made', 2); show(); return; }
+      ctx.saveNow();
+      ctx.notice(`💎 ${LABEL[this.op]}: ${q.pay.map(fmt).join(' + ')} → ${fmt(q.get)}`, 2.4);
+      this.redraw(ctx);
+    });
+    show();
+    card.append(el('p', 'lg-rule', `1 💎 Crystal = ${dollars(ECONOMY.exchange.crystalValue)} = ${ECONOMY.exchange.crystalValue} Shards and Tokens. A.R.C.H. keeps ${fee}% of every exchange; each Crystal turns into one currency.`));
+    const actions = el('div', 'lg-actions');
+    const close = el('button', '', 'Close'); close.type = 'button';
+    tap(close, () => this.toggle(ctx));
+    actions.append(confirm, close);
+    card.append(actions);
+  }
+
+  private closeRow(ctx: CareerContext, card: HTMLDivElement, el: El): void {
     const close = el('button', '', 'Close'); close.type = 'button';
     tap(close, () => this.toggle(ctx));
     const actions = el('div', 'lg-actions'); actions.append(close);

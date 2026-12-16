@@ -13,6 +13,7 @@
    ===================================================================== */
 import type * as THREE from 'three';
 import type { CareerSave } from '../../career/saves';
+import { sharedProgression } from '../../progression/progression';
 import { catchUp, loadEconomy, saveEconomy, advance, setDocks, setStarterBeds, type EconomyState, type ProductionReport } from '../../career/economy';
 import { dockSpot } from './planterLayout';
 import { PLOT, at } from '../world/homestead/homesteadLayout';
@@ -99,6 +100,8 @@ export class CareerLink {
   constructor(slot: number, career: CareerSave, host: Omit<CareerContext, 'slot' | 'career' | 'economy' | 'offline'>) {
     const now = Date.now();
     this.economy = loadEconomy(slot, career.created, undefined, now);
+    // (v0.3.126 an older career's ⬢ may have just moved into its wallet as Shards: the battle upgrades read again)
+    sharedProgression()?.reload();
     // (the time away caught up once, before anything is shown; only the career played last earns)
     const offline = catchUp(slot, this.economy, now);
     saveEconomy(slot, this.economy);
