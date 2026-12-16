@@ -1584,7 +1584,8 @@ export class HomesteadRun {
       const headEye = me.body.ch.headWorld(this.v1) ? this.v1.divideScalar(U) : feet.clone().setY(body.ground + 1.6);
       lab.view(camera, { x: body.motion.x, z: body.motion.z }, { on: seen, fromAbove: aerial, eye: headEye, feetY: body.ground, dt });
     }
-    farm.update(camera, strategy.on, dt);
+    // (the one followed -- or the free camera's spot: the workshop's roof goes while they are inside it, from above)
+    farm.update(camera, strategy.on, dt, free.on ? { x: free.focus.x, z: free.focus.y } : { x: body.motion.x, z: body.motion.z });
     // the key light over them, toward the sun or moon (the characters' too, in units)
     const kd = this.env.keyDir;
     this.key.position.set(body.motion.x + kd.x * 12, body.ground + kd.y * 12, body.motion.z + kd.z * 12);
