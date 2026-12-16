@@ -51,9 +51,10 @@ import { SkinBreath, frameOf as wornFrameOf, type BreathVitals } from './live/sk
 import { herWeek } from '@ccbs/sarahlab/baby';
 import { readPregnancy } from '@ccbs/sarahlab/pregnancy';
 import type { LiveShape } from './live/liveBody';
-import { buildKeyOf, buildSize, hairWorn, outfitOf, type Appearance } from './appearance/appearance';
+import { buildKeyOf, buildSize, hairWorn, outfitOf, RANDOM_OUTFIT, type Appearance, type OutfitPlace } from './appearance/appearance';
+import { armedPiece } from './outfits/outfitRoles';
 import { acquireOutfit, outfitBodyMaterial, readTable, releaseOutfit, toneUniforms, wearGear, type LoadedOutfit, type ToneUniforms, type WornGear } from './outfits/outfitWear';
-import { outfitByFolder, outfitState } from './outfits/outfitCatalog';
+import { outfitByFolder, outfitState, pickRandomOutfit } from './outfits/outfitCatalog';
 import { buildOf, layBuild, type LaidBuild } from './appearance/characterBuild';
 import { dressMaterials, ownCopy } from './appearance/characterLook';
 import type { WornHair } from './appearance/characterHair';
@@ -151,6 +152,11 @@ export interface HumanLook {
    * character: `fitsBuild`). Unset: as the GLB was made, on the palette's shared materials (test looks, previews).
    */
   readonly appearance?: Appearance | null;
+  /**
+   * v0.3.129 WHERE SHE IS: 'home' (the Homestead: her home outfit, no belt or holsters) or 'combat' (the arena: her
+   * combat outfit, in the team's colour). Absent: combat.
+   */
+  readonly place?: OutfitPlace;
 }
 
 const UP = new THREE.Vector3(0, 1, 0);
@@ -2696,8 +2702,11 @@ export class HumanCharacter {
   /** Lay her appearance's colours and hair (live; the build is hers from when she was made). */
   private async dress(a: Appearance, paletteChanged: boolean): Promise<void> {
     const token = ++this.dressToken, male = this.asset.id === 'john';
-    // 0. v0.3.127 her outfit (the clothing library: worn if kept on this device, else her own suit)
-    const want = outfitOf(a, male);
+    // 0. v0.3.127 her outfit (the clothing library: worn if kept on this device, else her own suit); v0.3.129 the one
+    //    for where she is, a random one picked from those kept
+    const place = this.look.place ?? 'combat', choice = outfitOf(a, male, place);
+    const want = choice === RANDOM_OUTFIT ? await pickRandomOutfit(male ? 'male' : 'female', place, a.outfitRandom, JSON.stringify(a)) : choice;
+    if (token !== this.dressToken) return;
     if (want !== (this.worn?.outfit.folder ?? null)) {
       const loaded = want ? await this.loadOutfit(want) : null;
       if (token !== this.dressToken) { if (loaded) releaseOutfit(loaded.folder); return; }
@@ -2743,6 +2752,8 @@ export class HumanCharacter {
 
   /** the outfit worn (null: the suit her body was exported in), its pieces on her, her two tones' uniforms */
   private worn: { outfit: LoadedOutfit; gear: WornGear | null; tone: ToneUniforms | null; bodies: Map<string, THREE.MeshStandardMaterial>; put: { mesh: THREE.Mesh; parent: THREE.Object3D }[] } | null = null;
+  /** v0.3.129 her outfit picked again (a new visit for 'random each visit', or a new day): dressed again as she is */
+  rewear(): void { const a = this.look.appearance; if (a) void (this.dressing = this.dress(a, false)); }
   /** the outfit worn now, by its folder (null: her own) */
   get outfitWorn(): string | null { return this.worn?.outfit.folder ?? null; }
 
@@ -2806,7 +2817,8 @@ export class HumanCharacter {
       const body = this.bodyMesh();
       let tone: ToneUniforms | null = null;
       if (body && outfit.info.twoTone) { try { tone = toneUniforms(body, outfit.info.twoTone); } catch (e) { console.warn('[outfits] two tones', e); } }
-      const gear = body ? wearGear(outfit, this.bones, body, { ...this.madeBody(), build: this.laid.near }) : null;
+      // (v0.3.129 at home: no belt, holsters or pouches)
+      const gear = body ? wearGear(outfit, this.bones, body, { ...this.madeBody(), build: this.laid.near }, (this.look.place ?? 'combat') === 'home' ? armedPiece : null) : null;
       const put: { mesh: THREE.Mesh; parent: THREE.Object3D }[] = [];
       for (const m of [...this.nearMeshes]) {
         const name = (m.userData.materialName as string | undefined) ?? (m.material as THREE.Material).name;

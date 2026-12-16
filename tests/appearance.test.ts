@@ -5,7 +5,7 @@ import * as THREE from 'three';
 import { loadProfiles, setAppearance, onProfilesSaved, PROFILE_DEFAULTS } from '../src/characters/profiles';
 import {
   APPEARANCE_OWN, BODY_SHAPES, appearanceBuild, appearanceOfProfile, buildKeyOf, buildSize, cleanAppearance, hairWorn, madeLook,
-  randomAppearance, starLook, toExtra,
+  outfitOf, randomAppearance, starLook, toExtra,
 } from '../src/characters/appearance/appearance';
 import { BUILD_PROFILES } from '@ccbs/actor/bodyBuild';
 import { ownCopy } from '../src/characters/appearance/characterLook';
@@ -25,23 +25,34 @@ beforeEach(() => {
 
 describe('the appearance record (appearance.extra, GDM form)', () => {
   it('round-trips through the profile: kept, loaded and read back the same', () => {
-    const a = cleanAppearance({ hair: { style: 'bob', colour: 'auburn' }, eyes: 'blue', brows: 'hair', skin: 'tan', height: 7, width: -4, shape: 'pear', outfit: 'Female/Gold-Catsuit-Low-Neck' }, false);
+    const a = cleanAppearance({ hair: { style: 'bob', colour: 'auburn' }, eyes: 'blue', brows: 'hair', skin: 'tan', height: 7, width: -4, shape: 'pear', home: 'Female/Utility-Romper-Casual-M4', combat: 'random', outfitRandom: 'visit' }, false);
     const p = loadProfiles();
     setAppearance(p, 'sterling-aurora', { extra: toExtra(a) });
     const back = loadProfiles()['sterling-aurora'];
-    expect(back.appearance.extra).toEqual({ hair: { style: 'bob', colour: 'auburn' }, eyes: 'blue', brows: 'hair', skin: 'tan', height: 7, width: -4, shape: 'pear', outfit: 'Female/Gold-Catsuit-Low-Neck' });
+    expect(back.appearance.extra).toEqual({ hair: { style: 'bob', colour: 'auburn' }, eyes: 'blue', brows: 'hair', skin: 'tan', height: 7, width: -4, shape: 'pear', home: 'Female/Utility-Romper-Casual-M4', combat: 'random', outfitRandom: 'visit' });
     expect(appearanceOfProfile(back)).toEqual(a);
     // (pregnancy and belly are their own, kept alongside)
     setAppearance(p, 'sterling-aurora', { pregnant: true, belly: 120 });
     expect(appearanceOfProfile(loadProfiles()['sterling-aurora'])).toEqual(a);
     expect(loadProfiles()['sterling-aurora'].appearance.belly).toBe(120);
   });
-  it('v0.3.127 keeps an outfit of its own body only (an older record wears its own suit)', () => {
-    expect(cleanAppearance({ outfit: 'Female/Gold-Catsuit-Low-Neck' }, false).outfit).toBe('Female/Gold-Catsuit-Low-Neck');
-    expect(cleanAppearance({ outfit: 'Female/Gold-Catsuit-Low-Neck' }, true).outfit).toBe('own');
-    expect(cleanAppearance({ outfit: 'Male/Hunter-Green-Suit' }, true).outfit).toBe('Male/Hunter-Green-Suit');
-    expect(cleanAppearance({ outfit: '../../evil' }, false).outfit).toBe('own');
-    expect(cleanAppearance({}, false).outfit).toBe('own');
+  it('v0.3.129 keeps a home and a combat outfit, each of its own body and kind (others: the built-in suit)', () => {
+    const c = (r: Record<string, unknown>, male = false) => cleanAppearance(r, male);
+    expect(c({ home: 'Female/Tech-Tee-And-Leggings-Casual-M1', combat: 'Female/Stealth-Operative-M3' })).toMatchObject({ home: 'Female/Tech-Tee-And-Leggings-Casual-M1', combat: 'Female/Stealth-Operative-M3', outfitRandom: 'day' });
+    // (the wrong kind, the wrong body, a hidden outfit, nonsense)
+    expect(c({ home: 'Female/Stealth-Operative-M3', combat: 'Female/Tech-Tee-And-Leggings-Casual-M1' })).toMatchObject({ home: 'own', combat: 'own' });
+    expect(c({ combat: 'Female/ARCH-Research-Suit-M1' }, true).combat).toBe('own');
+    expect(c({ combat: 'Male/Black-Suit-Any-Colour' }, true).combat).toBe('Male/Black-Suit-Any-Colour');
+    expect(c({ combat: 'Female/Gold-Catsuit-Low-Neck' }).combat).toBe('own');
+    expect(c({ home: '../../evil', combat: 'random' })).toMatchObject({ home: 'own', combat: 'random' });
+    expect(c({})).toMatchObject({ home: 'own', combat: 'own', outfitRandom: 'day' });
+    // (v0.3.127's one outfit goes to its kind)
+    expect(c({ outfit: 'Female/ARCH-Research-Suit-M1' })).toMatchObject({ home: 'own', combat: 'Female/ARCH-Research-Suit-M1' });
+    expect(c({ outfit: 'Female/Field-Casual-Casual-M6' })).toMatchObject({ home: 'Female/Field-Casual-Casual-M6', combat: 'own' });
+    expect(c({ outfit: 'Female/Gold-Catsuit-Low-Neck' })).toMatchObject({ home: 'own', combat: 'own' });
+    expect(outfitOf(c({ combat: 'Female/Stealth-Operative-M3' }), false, 'combat')).toBe('Female/Stealth-Operative-M3');
+    expect(outfitOf(c({ combat: 'Female/Stealth-Operative-M3' }), false, 'home')).toBeNull();
+    expect(outfitOf(c({ home: 'random' }), false, 'home')).toBe('random');
   });
   it('holds every part to its range and its body (a man\'s style on her is her own; numbers clamped)', () => {
     const a = cleanAppearance({ hair: { style: 'side-part', colour: 'nope' }, eyes: 3, height: 99, width: -40, shape: 'blob' }, false);

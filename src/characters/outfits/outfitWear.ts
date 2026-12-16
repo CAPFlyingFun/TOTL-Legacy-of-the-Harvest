@@ -322,13 +322,15 @@ function onHerSkin(mesh: THREE.SkinnedMesh, skin: THREE.SkinnedMesh, fit: GearFi
   return true;
 }
 
-export function wearGear(outfit: LoadedOutfit, bones: ReadonlyMap<string, THREE.Bone>, skin: THREE.SkinnedMesh, fit: GearFit | null = null): WornGear | null {
+export function wearGear(outfit: LoadedOutfit, bones: ReadonlyMap<string, THREE.Bone>, skin: THREE.SkinnedMesh, fit: GearFit | null = null, leave: ((name: string) => boolean) | null = null): WornGear | null {
   if (!outfit.gear) return null;
   const copy = SkeletonUtils.clone(outfit.gear);
   const rigid: THREE.Mesh[] = [], skinned: THREE.SkinnedMesh[] = [];
   copy.traverse((o) => {
     const mesh = o as THREE.Mesh;
     if (!mesh.isMesh) return;
+    // (v0.3.129 pieces not worn here: at home, the belt, holsters and pouches)
+    if (leave && (leave(mesh.name) || leave(mesh.parent?.name ?? '') && !bones.has(mesh.parent?.name ?? ''))) return;
     if ((mesh as THREE.SkinnedMesh).isSkinnedMesh) skinned.push(mesh as THREE.SkinnedMesh);
     else if (mesh.parent && bones.has(mesh.parent.name)) rigid.push(mesh);
   });

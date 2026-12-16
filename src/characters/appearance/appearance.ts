@@ -17,6 +17,7 @@
    its own, except Nathan, who has hair by default (Joshua, Trello 02.01: "Nathan should have hair by default"): GDM's
    side part, dark brown (TOTL_DEFAULTS).
    ===================================================================== */
+import { roleOf } from '../outfits/outfitRoles';
 import { HAIR_COLOURS } from '@ccbs/sarahlab/hairColours';
 import type { CharacterId } from '../profiles';
 
@@ -122,17 +123,21 @@ export interface Appearance {
   readonly width: number;
   readonly shape: string;
   /**
-   * v0.3.127 THE OUTFIT WORN (Trello 02.05-C): an outfit of the clothing library by its folder ('Female/ARCH-Research-
-   * Suit-M1', characters/outfits/), or 'own' (the suit the body was exported in: Mary's M1, John's black suit). Worn
-   * only if it is kept on the device: otherwise the character wears its own.
+   * v0.3.129 THE OUTFITS WORN (Trello 02.05-C; Joshua, 2026-12-16): one AT HOME (the Homestead) and one IN COMBAT (the
+   * arena). Each is an outfit of the clothing library by its folder (characters/outfits/outfitRoles.ts says which are
+   * home and which combat), 'own' (the built-in suit her body was made in) or 'random' (one of that kind kept on the
+   * device, picked again each day or each visit: `outfitRandom`). An outfit not kept on the device is not worn: she wears
+   * her built-in suit. (v0.3.127's single `outfit` is read into the kind it is.)
    */
-  readonly outfit: string;
+  readonly home: string;
+  readonly combat: string;
+  readonly outfitRandom: OutfitRandom;
 }
 
 /** Every part as made. */
 export const APPEARANCE_OWN: Appearance = Object.freeze({
   hair: Object.freeze({ style: OWN, colour: OWN }),
-  eyes: OWN, brows: OWN, skin: OWN, height: 0, width: 0, shape: OWN, outfit: OWN,
+  eyes: OWN, brows: OWN, skin: OWN, height: 0, width: 0, shape: OWN, home: OWN, combat: OWN, outfitRandom: 'day',
 });
 
 /**
@@ -141,8 +146,8 @@ export const APPEARANCE_OWN: Appearance = Object.freeze({
  * (the baked wavy low ponytail), coloured chestnut as GDM chose; GDM's own pick for her was long loose hair.
  */
 export const STERLING_DEFAULTS: Readonly<Record<'aurora' | 'nathan', Appearance>> = Object.freeze({
-  aurora: Object.freeze({ hair: Object.freeze({ style: OWN, colour: 'chestnut' }), eyes: 'green', brows: BROWS_FROM_HAIR, skin: 'light', height: 2, width: 0, shape: OWN, outfit: OWN }),
-  nathan: Object.freeze({ hair: Object.freeze({ style: 'side-part', colour: 'dark-brown' }), eyes: 'brown', brows: BROWS_FROM_HAIR, skin: 'medium', height: 3, width: 1, shape: OWN, outfit: OWN }),
+  aurora: Object.freeze({ hair: Object.freeze({ style: OWN, colour: 'chestnut' }), eyes: 'green', brows: BROWS_FROM_HAIR, skin: 'light', height: 2, width: 0, shape: OWN, home: OWN, combat: OWN, outfitRandom: 'day' }),
+  nathan: Object.freeze({ hair: Object.freeze({ style: 'side-part', colour: 'dark-brown' }), eyes: 'brown', brows: BROWS_FROM_HAIR, skin: 'medium', height: 3, width: 1, shape: OWN, home: OWN, combat: OWN, outfitRandom: 'day' }),
 });
 
 /** Nathan's hair by default (TOTL_DEFAULTS' side part, dark brown), the rest as made. */
@@ -169,17 +174,33 @@ const clampTo = (v: unknown, r: { min: number; max: number }): number => {
   const n = typeof v === 'number' ? v : Number(v);
   return Number.isFinite(n) ? Math.min(r.max, Math.max(r.min, Math.round(n))) : 0;
 };
+/** v0.3.129 how 'random' picks: again each (real) day, or each visit (arriving home, starting a match) */
+export type OutfitRandom = 'day' | 'visit';
+export const RANDOM_OUTFIT = 'random';
+/** Where a character is: at home (the Homestead) or in combat (the arena). */
+export type OutfitPlace = 'home' | 'combat';
 /** v0.3.127 an outfit's folder for this body ('Female/...' hers, 'Male/...' his), or 'own'. */
 export const outfitFolderOk = (v: unknown, male: boolean): v is string =>
   typeof v === 'string' && new RegExp(`^${male ? 'Male' : 'Female'}/[A-Za-z0-9][A-Za-z0-9-]*$`).test(v);
-/** The outfit an appearance wears (null: its own suit). */
-export const outfitOf = (a: Appearance | null | undefined, male: boolean): string | null => (a && outfitFolderOk(a.outfit, male) ? a.outfit : null);
+/** What an appearance wears at a place: an outfit's folder, 'random', or null (her built-in suit). */
+export function outfitOf(a: Appearance | null | undefined, male: boolean, place: OutfitPlace): string | null {
+  const v = a ? (place === 'home' ? a.home : a.combat) : null;
+  if (v === RANDOM_OUTFIT) return v;
+  return outfitFolderOk(v, male) && roleOf(v) === place ? v : null;
+}
+/** v0.3.127's one outfit, if it is of this kind and nothing newer was chosen for that kind */
+const legacy = (r: { outfit?: unknown; home?: unknown; combat?: unknown }, place: OutfitPlace): string | undefined => {
+  const now = place === 'home' ? r.home : r.combat;
+  return (now === undefined || now === OWN) && typeof r.outfit === 'string' && roleOf(r.outfit) === place ? r.outfit : undefined;
+};
+const outfitChoice = (v: unknown, male: boolean, place: OutfitPlace): string =>
+  v === RANDOM_OUTFIT ? v : outfitFolderOk(v, male) && roleOf(v) === place ? v : OWN;
 const keyIn = (v: unknown, list: readonly { key: string }[], extra: readonly string[]): string =>
   (typeof v === 'string' && (extra.includes(v) || list.some((c) => c.key === v)) ? v : OWN);
 
 /** Any record brought into range for a body (GDM cleanAppearance): an unknown part is its own, a number held to its range. */
 export function cleanAppearance(raw: unknown, male: boolean): Appearance {
-  const r = (raw && typeof raw === 'object' ? raw : {}) as Partial<Record<keyof Appearance, unknown>>;
+  const r = (raw && typeof raw === 'object' ? raw : {}) as Partial<Record<keyof Appearance | 'outfit', unknown>>;   // ('outfit': v0.3.127's)
   const hair = (r.hair && typeof r.hair === 'object' ? r.hair : {}) as { style?: unknown; colour?: unknown };
   return Object.freeze({
     hair: Object.freeze({
@@ -192,7 +213,10 @@ export function cleanAppearance(raw: unknown, male: boolean): Appearance {
     height: clampTo(r.height, HEIGHT_RANGE),
     width: clampTo(r.width, WIDTH_RANGE),
     shape: keyIn(r.shape, BODY_SHAPES, [OWN]),
-    outfit: outfitFolderOk(r.outfit, male) ? r.outfit : OWN,
+    // (v0.3.127's one outfit goes to the kind it is; one not offered any more is her built-in suit)
+    home: outfitChoice(legacy(r, 'home') ?? r.home, male, 'home'),
+    combat: outfitChoice(legacy(r, 'combat') ?? r.combat, male, 'combat'),
+    outfitRandom: r.outfitRandom === 'visit' ? 'visit' : 'day',
   });
 }
 
@@ -211,7 +235,7 @@ export function appearanceOfProfile(p: { readonly id: string; readonly base: 'ma
 
 /** The record as kept in a profile (plain JSON). */
 export function toExtra(a: Appearance): Record<string, unknown> {
-  return { hair: { style: a.hair.style, colour: a.hair.colour }, eyes: a.eyes, brows: a.brows, skin: a.skin, height: a.height, width: a.width, shape: a.shape, outfit: a.outfit };
+  return { hair: { style: a.hair.style, colour: a.hair.colour }, eyes: a.eyes, brows: a.brows, skin: a.skin, height: a.height, width: a.width, shape: a.shape, home: a.home, combat: a.combat, outfitRandom: a.outfitRandom };
 }
 
 /** 🎲 (GDM randomAppearance): a style and natural colour of hair, eyes, brows following the hair, a skin tone, and a

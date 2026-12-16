@@ -267,11 +267,11 @@ rebuild().then(() => {
     stats,
     camera: () => camera,
     /** v0.3.103 stand a character with an appearance (GDM's form) at (x, y), facing `aim`; its HumanCharacter back */
-    stand: async (who: HumanId, appearance: Partial<Appearance> | null, x = 0, y = 0, aim = Math.PI, palette?: string, body: { belly?: number; pregnant?: boolean; live?: boolean } = {}) => {
+    stand: async (who: HumanId, appearance: Partial<Appearance> | null, x = 0, y = 0, aim = Math.PI, palette?: string, body: { belly?: number; pregnant?: boolean; live?: boolean; place?: 'home' | 'combat' } = {}) => {
       // (v0.3.127 tests: her belly, pregnancy and the live body too)
       const asset = await library.load(who, !!body.live);
       const a = appearance ? cleanAppearance(appearance, who === 'john') : null;
-      const ch = new HumanCharacter(asset, { palette: palette ?? teamPalette(1), pregnant: !!body.pregnant, belly: body.belly ?? 0, weapon: opts.weapon, appearance: a }, shadow);
+      const ch = new HumanCharacter(asset, { palette: palette ?? teamPalette(1), pregnant: !!body.pregnant, belly: body.belly ?? 0, weapon: opts.weapon, appearance: a, place: body.place }, shadow);
       scene.add(ch.root);
       ch.faceAll(aim);
       standing.push({ ch, x, y, aim });

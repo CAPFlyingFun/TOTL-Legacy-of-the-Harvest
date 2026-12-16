@@ -39,6 +39,7 @@ import { sound } from './audio/sound';
 import { BreathSound } from './audio/breathSound';
 import { bringMatchVitals, gateFor, keepMatchVitals } from './ui/vitalsCarry';
 import { PROFILE_DEFAULTS } from './characters/profiles';
+import { newOutfitVisit } from './characters/outfits/outfitCatalog';
 import type { Commander } from './sim/commander';
 const clamp1 = (v: number): number => Math.max(-1, Math.min(1, v));
 
@@ -328,6 +329,7 @@ export class Game {
 
   start(opts: MatchOptions): void {
     this.equipPanel?.close();
+    newOutfitVisit();   // (v0.3.129 a match is a visit: 'random each visit' outfits are picked again for the next one)
     // v0.3.26: lock both sides' loadouts now — what you start with is what you finish with
     // v0.3.87 2v2, for testing until Stage 2 brings it to the menus: add ?format=2v2 to the page's address
     let format = opts.format;

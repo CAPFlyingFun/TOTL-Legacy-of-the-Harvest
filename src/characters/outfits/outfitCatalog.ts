@@ -18,6 +18,7 @@
    `npm run dev` has no device list: every outfit is simply fetched from the dev server when worn ('here').
    ===================================================================== */
 import { deviceList, dropKept, keepFiles, keptOf, urlOf, type DeviceFile } from '../../pwa/deviceFiles';
+import { roleOf, titleOf, type OutfitRole } from './outfitRoles';
 
 /** One outfit of the library (public/clothing/catalog.json). */
 export interface OutfitEntry {
@@ -57,9 +58,29 @@ export function outfitCatalog(): Promise<readonly OutfitEntry[]> {
   })());
 }
 
-/** The outfits a body can wear. */
-export async function outfitsFor(body: 'female' | 'male'): Promise<readonly OutfitEntry[]> {
-  return (await outfitCatalog()).filter((o) => o.body === body);
+/** The outfits a body can wear (v0.3.129: those TOTL offers, of one kind if asked, with TOTL's names). */
+export async function outfitsFor(body: 'female' | 'male', role?: OutfitRole): Promise<readonly OutfitEntry[]> {
+  return (await outfitCatalog())
+    .filter((o) => o.body === body && roleOf(o.folder) !== null && (!role || roleOf(o.folder) === role))
+    .map((o) => ({ ...o, name: titleOf(o.folder, o.name) }));
+}
+
+/** v0.3.129 a new visit (arriving home, starting a match): 'random each visit' picks again */
+let visit = 1;
+export const newOutfitVisit = (): void => { visit++; };
+
+/**
+ * v0.3.129 A RANDOM OUTFIT of a kind, picked from those KEPT ON THE DEVICE (so never one that cannot be worn), the same
+ * pick for the same day (or visit) and the same `who` (her look, so two characters can differ): null if none is kept.
+ */
+export async function pickRandomOutfit(body: 'female' | 'male', role: OutfitRole, every: 'day' | 'visit', who: string): Promise<string | null> {
+  const list = await outfitsFor(body, role), states = await outfitStates(list);
+  const kept = list.filter((o) => states.get(o.folder) !== 'missing').map((o) => o.folder).sort();
+  if (!kept.length) return null;
+  const seed = every === 'visit' ? `v${visit}` : `d${Math.floor((Date.now() - new Date().getTimezoneOffset() * 60_000) / 86_400_000)}`;
+  let h = 2166136261;
+  for (const ch of `${seed}|${role}|${who}`) { h ^= ch.charCodeAt(0); h = Math.imul(h, 16777619); }
+  return kept[(h >>> 0) % kept.length];
 }
 export async function outfitByFolder(folder: string): Promise<OutfitEntry | null> {
   return (await outfitCatalog()).find((o) => o.folder === folder) ?? null;

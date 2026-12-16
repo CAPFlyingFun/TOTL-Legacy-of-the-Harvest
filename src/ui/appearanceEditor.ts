@@ -13,7 +13,9 @@
    preview, name and size. Only the previews ship: ⬇ downloads an outfit and keeps it on the device (it then plays
    offline), 🗑 lets it go again. Tapping a downloaded outfit (or "Own suit") wears it, live, like the hair; tapping one
    not downloaded shows it larger, front and back, with ⬇ Download & wear. v0.3.128: every download is worn as soon as
-   it is in (⬇ too), and "Own suit" shows the body's own suit.
+   it is in (⬇ too), and "Own suit" shows the body's own suit. v0.3.129 (Joshua): a HOME outfit (the casuals, no belt
+   or holsters) and a COMBAT outfit (the A.R.C.H. suits, in the team's colour), each picked or Random (from the
+   downloaded ones, each day or each visit), with ⬇ Download all; the library's other outfits are hidden (outfitRoles.ts).
    ===================================================================== */
 import { loadProfiles, setAppearance, STERLINGS, type CharacterId } from '../characters/profiles';
 import {
@@ -21,7 +23,7 @@ import {
 } from '../characters/outfits/outfitCatalog';
 import {
   BODY_SHAPES, BROW_COLOURS, BROWS_FROM_HAIR, EYE_COLOURS, HAIR_COLOUR_CHOICES, HEIGHT_RANGE, OWN, SKIN_TONES, WIDTH_RANGE,
-  appearanceOfProfile, hairStylesOf, randomAppearance, starLook, toExtra, type Appearance,
+  RANDOM_OUTFIT, appearanceOfProfile, hairStylesOf, randomAppearance, starLook, toExtra, type Appearance, type OutfitPlace,
 } from '../characters/appearance/appearance';
 
 const CSS = `
@@ -136,42 +138,57 @@ export function mountAppearanceEditor(host: HTMLElement, changed: (id: Character
   };
   const nameOf = (list: readonly { key: string; name: string }[], key: string, own: string): string => list.find((c) => c.key === key)?.name ?? own;
 
-  // ---- v0.3.127 the outfits (kept between redraws: their pictures are not loaded again) ----
-  const outfitBoxes = new Map<'female' | 'male', { el: HTMLElement; update(): void }>();
+  // ---- v0.3.127 the outfits (kept between redraws: their pictures are not loaded again); v0.3.129 home and combat ----
+  type Place = OutfitPlace;
+  const outfitBoxes = new Map<string, { el: HTMLElement; update(): void; downloadAll(): void; count(): { all: number; missing: number; bytes: number } }>();
   const outfitNames = new Map<string, string>();
-  /** the library's outfit that IS each body's own suit as exported (its picture for the "Own suit" card) */
+  /** the library's outfit that IS each body's own suit as exported (its picture for the "Built-in suit" card) */
   const OWN_SUIT = { female: 'Female/ARCH-Research-Suit-M1', male: 'Male/Black-Suit-Any-Colour' } as const;
   const busy = new Map<string, number>();   // (an outfit downloading: its share done)
   let lastNote = '';
-  /** Wear an outfit (null: the body's own suit) on the character shown. */
-  const wear = (folder: string | null): void => with_({ outfit: folder ?? OWN });
-  /** An outfit let go of: anyone wearing it goes back to their own suit. */
+  const chosen = (a: Appearance, place: Place): string => (place === 'home' ? a.home : a.combat);
+  /** Wear an outfit (null: the built-in suit, RANDOM_OUTFIT: a random downloaded one) at home or in combat. */
+  const wear = (place: Place, folder: string | null): void => with_(place === 'home' ? { home: folder ?? OWN } : { combat: folder ?? OWN });
+  /** An outfit let go of: anyone wearing it goes back to the built-in suit. */
   const dropFromProfiles = (folder: string): void => {
     const p = loadProfiles();
     for (const id of Object.keys(p) as CharacterId[]) {
       const a = appearanceOfProfile(p[id]);
-      if (a.outfit === folder) { setAppearance(p, id, { extra: toExtra({ ...a, outfit: OWN }) }); changed(id); }
+      if (a.home === folder || a.combat === folder) {
+        setAppearance(p, id, { extra: toExtra({ ...a, home: a.home === folder ? OWN : a.home, combat: a.combat === folder ? OWN : a.combat }) });
+        changed(id);
+      }
     }
   };
-  function outfitBox(body: 'female' | 'male'): { el: HTMLElement; update(): void } {
-    const have = outfitBoxes.get(body);
+  const ownCard = (body: 'female' | 'male', title: string, sub: string, pick: () => void, picture: string | null): HTMLButtonElement => {
+    const own = document.createElement('button'); own.type = 'button'; own.className = 'ae-fit';
+    if (picture) {
+      const pic = document.createElement('img'); pic.loading = 'lazy'; pic.decoding = 'async'; pic.alt = title; pic.src = picture;
+      own.appendChild(pic);
+    } else { const d = document.createElement('div'); d.className = 'ae-own'; d.textContent = '🎲'; own.appendChild(d); }
+    const t = document.createElement('div'); t.className = 'ae-fit-t'; t.textContent = title;
+    const s2 = document.createElement('small'); s2.textContent = sub; t.appendChild(s2);
+    own.appendChild(t);
+    own.addEventListener('click', pick);
+    void body;
+    return own;
+  };
+  function outfitBox(body: 'female' | 'male', place: Place) {
+    const key = `${body}|${place}`, have = outfitBoxes.get(key);
     if (have) return have;
     const el = document.createElement('div'); el.className = 'ae-fits';
     let list: readonly OutfitEntry[] = [], states = new Map<string, OutfitState>();
-    const cards = new Map<string, { card: HTMLElement; btn: HTMLButtonElement; bar: HTMLElement; img: HTMLImageElement | null }>();
-    const own = document.createElement('button'); own.type = 'button'; own.className = 'ae-fit';
-    // (v0.3.128 her own suit pictured: it is the library's M1 for her, his black suit for him -- in the team's colours in play)
-    const ownPic = document.createElement('img');
-    ownPic.loading = 'lazy'; ownPic.decoding = 'async'; ownPic.alt = 'Own suit';
-    ownPic.src = `${CLOTHING_DIR()}${OWN_SUIT[body]}/previews/worn-front.jpg`;
-    const ownT = document.createElement('div'); ownT.className = 'ae-fit-t'; ownT.textContent = 'Own suit';
-    const ownS = document.createElement('small'); ownS.textContent = 'As exported · team colours'; ownT.appendChild(ownS);
-    own.append(ownPic, ownT);
-    own.addEventListener('click', () => wear(null));
-    el.appendChild(own);
+    const cards = new Map<string, { card: HTMLElement; btn: HTMLButtonElement; bar: HTMLElement }>();
+    // (v0.3.128 the built-in suit pictured: the library's M1 for her, his black suit for him -- in the team's colours in play)
+    const own = ownCard(body, 'Built-in suit', 'Always here · team colours', () => wear(place, null), `${CLOTHING_DIR()}${OWN_SUIT[body]}/previews/worn-front.jpg`);
+    const rnd = ownCard(body, 'Random', 'From the downloaded ones', () => wear(place, RANDOM_OUTFIT), null);
+    rnd.hidden = true;
+    el.append(own, rnd);
     const update = (): void => {
-      const worn = now().a.outfit;
+      const worn = chosen(now().a, place);
       own.classList.toggle('on', worn === OWN);
+      rnd.classList.toggle('on', worn === RANDOM_OUTFIT);
+      rnd.hidden = !list.length;
       for (const o of list) {
         const c = cards.get(o.folder); if (!c) continue;
         const st = states.get(o.folder) ?? 'missing', got = busy.get(o.folder);
@@ -186,17 +203,30 @@ export function mountAppearanceEditor(host: HTMLElement, changed: (id: Character
         (c.bar.firstChild as HTMLElement).style.width = `${Math.round((got ?? 0) * 100)}%`;
       }
     };
-    const download = async (o: OutfitEntry, thenWear: boolean): Promise<void> => {
-      if (busy.has(o.folder)) return;
+    const download = async (o: OutfitEntry, thenWear: boolean): Promise<boolean> => {
+      if (busy.has(o.folder)) return false;
       busy.set(o.folder, 0); update();
       const r = await downloadOutfit(o, (d, t) => { busy.set(o.folder, t ? d / t : 0); update(); });
       busy.delete(o.folder);
       states = await outfitStates(list);
       lastNote = r.ok ? '' : r.full ? 'Not enough room on this device for that outfit.' : 'That outfit didn’t finish downloading (no signal?). Try again.';
-      if (r.ok && thenWear) wear(o.folder); else draw();
+      if (r.ok && thenWear) wear(place, o.folder); else draw();
+      return r.ok;
+    };
+    /** ⬇ every outfit of this kind not on the device yet, one after another (what is worn stays as it is) */
+    const downloadAll = (): void => {
+      void (async () => {
+        for (const o of list) if ((states.get(o.folder) ?? 'missing') === 'missing' && !(await download(o, false))) break;
+      })();
+    };
+    const count = () => {
+      const miss = list.filter((o) => (states.get(o.folder) ?? 'missing') === 'missing');
+      return { all: list.length, missing: miss.length, bytes: miss.reduce((t, o) => t + o.bytes, 0) };
     };
     const remove = async (o: OutfitEntry): Promise<void> => {
       await removeOutfit(o);
+      // (the same outfit's states in the other boxes)
+      for (const b of outfitBoxes.values()) b.update();
       states = await outfitStates(list);
       dropFromProfiles(o.folder);
       draw();
@@ -217,7 +247,7 @@ export function mountAppearanceEditor(host: HTMLElement, changed: (id: Character
       const close = (): void => box.remove();
       const act = (label: string, run: () => void): void => { const b = document.createElement('button'); b.type = 'button'; b.textContent = label; b.addEventListener('click', () => { close(); run(); }); acts.appendChild(b); };
       if (st === 'missing') act(`⬇ Download & wear (${sizeText(o.bytes)})`, () => void download(o, true));
-      else act('Wear', () => wear(o.folder));
+      else act('Wear', () => wear(place, o.folder));
       act('Close', () => {});
       c.append(h, pics); if (bellies.length) c.appendChild(strip); c.append(acts); box.appendChild(c);
       for (const ev of ['keydown', 'keyup', 'pointerdown', 'touchstart', 'wheel'] as const) c.addEventListener(ev, (e) => e.stopPropagation());
@@ -225,14 +255,13 @@ export function mountAppearanceEditor(host: HTMLElement, changed: (id: Character
       document.body.appendChild(box);
     };
     void (async () => {
-      list = await outfitsFor(body);
+      list = await outfitsFor(body, place);
       states = await outfitStates(list);
       for (const o of list) outfitNames.set(o.folder, o.name);
       for (const o of list) {
         const card = document.createElement('div'); card.className = 'ae-fit'; card.tabIndex = 0; card.setAttribute('role', 'button');
         const pic = mainPreview(o);
-        let img: HTMLImageElement | null = null;
-        if (pic) { img = document.createElement('img'); img.loading = 'lazy'; img.decoding = 'async'; img.src = previewUrl(o, pic); img.alt = o.name; card.appendChild(img); }
+        if (pic) { const img = document.createElement('img'); img.loading = 'lazy'; img.decoding = 'async'; img.src = previewUrl(o, pic); img.alt = o.name; card.appendChild(img); }
         const t = document.createElement('div'); t.className = 'ae-fit-t';
         t.textContent = o.name;
         const small = document.createElement('small'); small.textContent = `${sizeText(o.bytes)}${o.palette ? ' · team colours' : ''}`;
@@ -248,16 +277,16 @@ export function mountAppearanceEditor(host: HTMLElement, changed: (id: Character
           if (st === 'missing') void download(o, true); else if (st === 'kept') void remove(o);
         });
         // (a downloaded outfit: worn; one not downloaded yet: shown larger, front and back, to download or pass)
-        card.addEventListener('click', () => { if (busy.has(o.folder)) return; if ((states.get(o.folder) ?? 'missing') === 'missing') look(o); else wear(o.folder); });
+        card.addEventListener('click', () => { if (busy.has(o.folder)) return; if ((states.get(o.folder) ?? 'missing') === 'missing') look(o); else wear(place, o.folder); });
         card.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); card.click(); } });
         el.appendChild(card);
-        cards.set(o.folder, { card, btn, bar, img });
+        cards.set(o.folder, { card, btn, bar });
       }
       update();
-      draw();   // (the outfit's own name in the row's title)
+      draw();   // (the outfit's own name in the row's title, ⬇ Download all)
     })();
-    const box = { el, update };
-    outfitBoxes.set(body, box);
+    const box = { el, update, downloadAll, count };
+    outfitBoxes.set(key, box);
     return box;
   }
 
@@ -289,20 +318,37 @@ export function mountAppearanceEditor(host: HTMLElement, changed: (id: Character
     root.appendChild(row('Skin', nameOf(SKIN_TONES, a.skin, 'As made'),
       button('As made', a.skin === OWN, () => with_({ skin: OWN })),
       ...SKIN_TONES.map((c) => swatch(c.name, c.colour, a.skin === c.key, () => with_({ skin: c.key })))));
-    // v0.3.127 OUTFIT
-    {
-      const box = outfitBox(male ? 'male' : 'female');
+    // v0.3.127 OUTFIT; v0.3.129 one for home (the Homestead: no belt or holsters) and one for combat (the arena)
+    for (const place of ['home', 'combat'] as const) {
+      const box = outfitBox(male ? 'male' : 'female', place);
       const r = document.createElement('div'); r.className = 'ae-row';
-      const t = document.createElement('span'); t.textContent = 'Outfit';
-      const b = document.createElement('b'); b.textContent = a.outfit === OWN ? 'Own suit' : outfitNames.get(a.outfit) ?? a.outfit.split('/')[1].replace(/-/g, ' ');
+      const t = document.createElement('span'); t.textContent = place === 'home' ? 'Home outfit' : 'Combat outfit';
+      const pick = chosen(a, place);
+      const b = document.createElement('b');
+      b.textContent = pick === OWN ? 'Built-in suit' : pick === RANDOM_OUTFIT ? 'Random' : outfitNames.get(pick) ?? pick.split('/')[1].replace(/-/g, ' ');
       t.appendChild(b);
       r.append(t, box.el);
-      if (lastNote) { const n = document.createElement('p'); n.className = 'ae-note'; n.textContent = lastNote; r.appendChild(n); }
-      const n2 = document.createElement('p'); n2.className = 'ae-note';
-      n2.textContent = '⬇ downloads an outfit and keeps it on this device (it then works offline); 🗑 removes it. Only downloaded outfits can be worn.';
-      r.appendChild(n2);
+      const n = box.count();
+      if (n.missing > 1) {
+        const all = button(`⬇ Download all ${place} outfits (${n.missing}, ${sizeText(n.bytes)})`, false, () => box.downloadAll());
+        const w = document.createElement('div'); w.className = 'ae-opts'; w.appendChild(all); r.appendChild(w);
+      }
+      if (!n.all && place === 'home') {
+        const p2 = document.createElement('p'); p2.className = 'ae-note';
+        p2.textContent = `${now().name}’s home outfits aren’t made yet: the built-in suit for now.`;
+        r.appendChild(p2);
+      }
       root.appendChild(r);
       box.update();
+    }
+    root.appendChild(row('Random outfits', a.outfitRandom === 'day' ? 'A new pick each day' : 'A new pick each visit',
+      button('Each day', a.outfitRandom === 'day', () => with_({ outfitRandom: 'day' })),
+      button('Each visit', a.outfitRandom === 'visit', () => with_({ outfitRandom: 'visit' }))));
+    {
+      if (lastNote) { const n = document.createElement('p'); n.className = 'ae-note'; n.textContent = lastNote; root.appendChild(n); }
+      const n2 = document.createElement('p'); n2.className = 'ae-note';
+      n2.textContent = '⬇ downloads an outfit and keeps it on this device (it then works offline); 🗑 removes it. Only downloaded outfits are worn, and Random picks only from them. A visit is each time you go home or start a match.';
+      root.appendChild(n2);
     }
     // BUILD
     root.appendChild(slider('Height', HEIGHT_RANGE, a.height, ' cm', (v) => with_({ height: v })));
@@ -313,8 +359,8 @@ export function mountAppearanceEditor(host: HTMLElement, changed: (id: Character
     const acts = document.createElement('div'); acts.className = 'ae-acts';
     acts.append(
       button('⭐ Default', false, () => keep(starLook(who))),
-      // (v0.3.127 random keeps the outfit: an outfit is downloaded on purpose)
-      button('🎲 Random', false, () => keep({ ...randomAppearance(male), outfit: a.outfit })),
+      // (v0.3.127 random keeps the outfits: an outfit is downloaded on purpose)
+      button('🎲 Random', false, () => keep({ ...randomAppearance(male), home: a.home, combat: a.combat, outfitRandom: a.outfitRandom })),
       button('↺ As made', made, () => keep(null)),
     );
     root.appendChild(acts);

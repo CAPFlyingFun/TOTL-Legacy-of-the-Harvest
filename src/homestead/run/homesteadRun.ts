@@ -68,6 +68,7 @@ import { HomesteadStage } from './stage';
 import { readHomestead, writeHomestead, type FarmTeam, type HomesteadSave } from './homesteadSave';
 import { CareerLink, type FarmJobAsk } from '../career/careerLink';
 import { DetailDirector } from '../../characters/detail/detailDirector';
+import { newOutfitVisit } from '../../characters/outfits/outfitCatalog';
 
 const U = UNITS_PER_METRE;
 /** The world's glass, water and other see-through things are drawn on this layer, after the characters. */
@@ -258,6 +259,7 @@ export class HomesteadRun {
   async openFor(slot: number, career: CareerSave): Promise<void> {
     if (this.open || this.building) return;
     this.slot = slot; this.career = career;
+    newOutfitVisit();   // (v0.3.129 coming home is a visit: 'random each visit' picks her home outfit again)
     const saved = readHomestead(slot, career.created);
     this.team = saved?.team ?? 'orange';
     const stage = (this.stage ??= new HomesteadStage({
@@ -363,7 +365,7 @@ export class HomesteadRun {
       const female = p.base === 'female';
       // (v0.3.103: the profile's appearance, the same one the arena reads; Aurora pregnant on the live version)
       const asset = lib.get(actor, liveOf(id))!;
-      const ch: HumanCharacter = new HumanCharacter(asset, { palette, pregnant: female && p.appearance.pregnant, belly: female ? p.appearance.belly : 0, weapon: 'rapidGun', appearance: appearanceOfProfile(p) }, shadow);
+      const ch: HumanCharacter = new HumanCharacter(asset, { palette, pregnant: female && p.appearance.pregnant, belly: female ? p.appearance.belly : 0, weapon: 'rapidGun', appearance: appearanceOfProfile(p), place: 'home' }, shadow);
       if (ch.liveSkin) this.live = new HomeLive(renderer, ch, p.appearance.belly, p.appearance.pregnant);
       ch.bodyContact = true;
       chars.add(ch.root);

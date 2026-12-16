@@ -60,3 +60,23 @@ describe('the clothing library in TOTL', () => {
     expect(sizeText(52_000)).toBe('52 KB');
   });
 });
+
+import { OUTFIT_ROLES, armedPiece, roleOf } from '../src/characters/outfits/outfitRoles';
+describe('v0.3.129 which outfits TOTL offers, and where', () => {
+  it('offers the six casuals at home and the three A.R.C.H. suits (his engineer suit) in combat, all in the library', async () => {
+    const { existsSync } = await import('node:fs');
+    const roles = Object.entries(OUTFIT_ROLES);
+    expect(roles.filter(([f, r]) => f.startsWith('Female/') && r.role === 'home')).toHaveLength(6);
+    expect(roles.filter(([f, r]) => f.startsWith('Female/') && r.role === 'combat')).toHaveLength(3);
+    expect(roles.filter(([f, r]) => f.startsWith('Male/') && r.role === 'combat')).toHaveLength(1);
+    for (const [f, r] of roles) {
+      expect(existsSync(`public/clothing/${f}/outfit.json`), f).toBe(true);
+      expect(r.title, f).not.toMatch(/casual m\d|gdm|\(/i);
+    }
+    expect(roleOf('Female/Gold-Catsuit-Low-Neck')).toBeNull();   // (hidden: kept in the repo)
+  });
+  it('leaves the belt, holsters and pouches at home, never the boots or sneakers', () => {
+    for (const n of ['belt-and-straps', 'holster-left', 'holster-right', 'clip-pouches']) expect(armedPiece(n), n).toBe(true);
+    for (const n of ['boot-foot-left', 'boot-shaft-right', 'sneakerL-plain+sneakerR-plain', 'sneakerL-pictured+sneakerR-pictured']) expect(armedPiece(n), n).toBe(false);
+  });
+});
