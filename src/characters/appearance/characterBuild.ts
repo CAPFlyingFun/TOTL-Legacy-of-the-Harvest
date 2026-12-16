@@ -55,6 +55,13 @@ export interface LaidBuild {
    * it, in place: each point by its own bones' moves. For a piece made after (the merged boots).
    */
   moveOther(position: Float32Array, normal: Float32Array | null, skinIndex: ArrayLike<number>, skinWeight: ArrayLike<number>, bindMatrix: THREE.Matrix4): void;
+  /**
+   * v0.3.127 A piece WORN ON HER SKIN moved as her skin was by the whole build (stretched, then carried by her bones:
+   * steps 1 and 3 below): each of its points as the point of her skin `nearest` it (its number in her body) was, in her
+   * skin's own units, at rest (an outfit's belt: outfits/outfitWear.ts, which finds them with `nearestPoints`). Its own
+   * skin weights are kept: it is bound to her skeleton as built.
+   */
+  followSkin(position: Float32Array, nearest: ArrayLike<number>): void;
 }
 
 /**
@@ -95,6 +102,36 @@ function ownPoints(mesh: THREE.SkinnedMesh): { position: Float32Array; normal: F
   g.name = src.name;
   mesh.geometry = g;
   return { position, normal };
+}
+
+/**
+ * v0.3.127 For each point of `position`, the number of the nearest of `base`'s points (-1: none near), all in the same
+ * units: a grid of cells about the size of the spread of `base` over 64, the nearest found in the cells round each point.
+ */
+export function nearestPoints(base: ArrayLike<number>, position: ArrayLike<number>): Int32Array {
+  const n = base.length / 3, found = new Int32Array(position.length / 3).fill(-1);
+  if (!n) return found;
+  let lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity];
+  for (let i = 0; i < n; i++) for (let c = 0; c < 3; c++) { const v = base[i * 3 + c]; if (v < lo[c]) lo[c] = v; if (v > hi[c]) hi[c] = v; }
+  const cell = Math.max(hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2]) / 64 || 1;
+  const key = (x: number, y: number, z: number) => `${x}|${y}|${z}`;
+  const grid = new Map<string, number[]>();
+  for (let i = 0; i < n; i++) {
+    const k = key(Math.floor((base[i * 3] - lo[0]) / cell), Math.floor((base[i * 3 + 1] - lo[1]) / cell), Math.floor((base[i * 3 + 2] - lo[2]) / cell));
+    let l = grid.get(k); if (!l) grid.set(k, l = []); l.push(i);
+  }
+  for (let v = 0; v < position.length / 3; v++) {
+    const x = position[v * 3], y = position[v * 3 + 1], z = position[v * 3 + 2];
+    const cx = Math.floor((x - lo[0]) / cell), cy = Math.floor((y - lo[1]) / cell), cz = Math.floor((z - lo[2]) / cell);
+    let best = -1, bestD = Infinity;
+    for (let r = 1; r <= 6 && best < 0; r++)
+      for (let dx = -r; dx <= r; dx++) for (let dy = -r; dy <= r; dy++) for (let dz = -r; dz <= r; dz++) {
+        const l = grid.get(key(cx + dx, cy + dy, cz + dz)); if (!l) continue;
+        for (const i of l) { const d = (base[i * 3] - x) ** 2 + (base[i * 3 + 1] - y) ** 2 + (base[i * 3 + 2] - z) ** 2; if (d < bestD) { bestD = d; best = i; } }
+      }
+    found[v] = best;
+  }
+  return found;
 }
 
 /** Skin bindings of a mesh as plain numbers. */
@@ -145,6 +182,7 @@ export function layBuild(model: THREE.Object3D, controls: BuildControls | null, 
   for (const m of meshes) owned.set(m, ownPoints(m));
   const body = owned.get(skin)!;
   applyBuildToMesh(fields, amounts, body.position, body.normal, true);
+
 
   // (each skeleton's REST FRAME: a bone's world times its inverse bind, the same for every bone at rest -- the GLB's
   //  points are packed whole numbers placed by their mesh's own scale and offset, so it is not the identity it is in
@@ -212,6 +250,10 @@ export function layBuild(model: THREE.Object3D, controls: BuildControls | null, 
     m.geometry.computeBoundingBox();
   }
 
+  // (v0.3.127 how far the build moved each point of her skin, at rest, for a piece worn on it later: `followSkin`)
+  const moved = new Float32Array(basePos.length);
+  for (let i = 0; i < moved.length; i++) moved[i] = body.position[i] - basePos[i];
+
   // 4. bound again where the bones now stand (a hip half-turn stays bound as itself: its world IS its skinning)
   for (const sk of skeletons) sk.bones.forEach((b, k) => { if (!isHipHalf(b)) sk.boneInverses[k].copy(b.matrixWorld).invert().multiply(restFrame.get(sk)!); });
 
@@ -220,5 +262,8 @@ export function layBuild(model: THREE.Object3D, controls: BuildControls | null, 
   return {
     amounts, height, heightRatio: height / Math.max(1e-6, rig.measure.height), lift: raise,
     moveOther: (position, normal, si, sw, bindMatrix) => moveWith(bodyMoves, bindMatrix, position, normal, si, sw),
+    followSkin: (position, nearest) => {
+      for (let v = 0; v < nearest.length; v++) { const i = nearest[v]; if (i < 0) continue; for (let c = 0; c < 3; c++) position[v * 3 + c] += moved[i * 3 + c]; }
+    },
   };
 }

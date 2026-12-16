@@ -1,0 +1,1259 @@
+{
+ "library": "GDM clothing library",
+ "from": "GDM v0.2.208 (7251557)",
+ "outfits": [
+  {
+   "name": "A.R.C.H. Research Suit (M1)",
+   "id": "maryResearchSuit",
+   "body": "female",
+   "folder": "Female/ARCH-Research-Suit-M1",
+   "family": null,
+   "neck": null,
+   "palette": true,
+   "twoTone": false,
+   "bytes": 3048048,
+   "files": [
+    "colour.webp",
+    "gear.glb",
+    "normal.webp",
+    "outfit.json",
+    "palette-mask.png",
+    "skin-mask.png",
+    "surface.webp"
+   ],
+   "previews": [
+    "previews/belly-10.webp",
+    "previews/belly-50.webp",
+    "previews/belly-80.webp",
+    "previews/belly-120.webp",
+    "previews/belly-150.webp",
+    "previews/worn-front.jpg",
+    "previews/worn-back.jpg"
+   ]
+  },
+  {
+   "name": "All pink (Joshua's export)",
+   "id": "blazePink",
+   "body": "female",
+   "folder": "Female/All-Pink-Joshuas-Export",
+   "family": null,
+   "neck": null,
+   "palette": false,
+   "twoTone": false,
+   "bytes": 4069885,
+   "files": [
+    "colour.webp",
+    "gear.glb",
+    "normal.webp",
+    "outfit.json",
+    "skin-mask.png",
+    "surface.webp"
+   ],
+   "previews": [
+    "previews/belly-10.webp",
+    "previews/belly-50.webp",
+    "previews/belly-80.webp",
+    "previews/belly-120.webp",
+    "previews/belly-150.webp",
+    "previews/worn-front.jpg",
+    "previews/worn-back.jpg"
+   ]
+  },
+  {
+   "name": "Anime Space Heroine",
+   "id": "spaceHeroine",
+   "body": "female",
+   "folder": "Female/Anime-Space-Heroine",
+   "family": null,
+   "neck": null,
+   "palette": false,
+   "twoTone": false,
+   "bytes": 2929459,
+   "files": [
+    "colour.webp",
+    "gear.glb",
+    "normal.webp",
+    "outfit.json",
+    "skin-mask.png",
+    "surface.webp"
+   ],
+   "previews": [
+    "previews/belly-10.webp",
+    "previews/belly-50.webp",
+    "previews/belly-80.webp",
+    "previews/belly-120.webp",
+    "previews/belly-150.webp",
+    "previews/worn-front.jpg",
+    "previews/worn-back.jpg"
+   ]
+  },
+  {
+   "name": "Black & gold catsuit (high neck)",
+   "id": "catsuitBlackGoldHigh",
+   "body": "female",
+   "folder": "Female/Black-And-Gold-Catsuit-High-Neck",
+   "family": "catsuitBlackGold",
+   "neck": "high",
+   "palette": false,
+   "twoTone": true,
+   "bytes": 2353198,
+   "files": [
+    "colour.webp",
+    "gear.glb",
+    "normal.webp",
+    "outfit.json",
+    "skin-mask.png",
+    "surface.webp",
+    "tone-edges.png"
+   ],
+   "previews": [
+    "previews/belly-10.webp",
+    "previews/belly-50.webp",
+    "previews/belly-80.webp",
+    "previews/belly-120.webp",
+    "previews/belly-150.webp",
+    "previews/worn-front.jpg",
+    "previews/worn-back.jpg"
+   ]
+  },
+  {
+   "name": "Black & gold catsuit (low neck)",
+   "id": "catsuitBlackGoldLow",
+   "body": "female",
+   "folder": "Female/Black-And-Gold-Catsuit-Low-Neck",
+   "family": "catsuitBlackGold",
+   "neck": "low",
+   "palette": false,
+   "twoTone": true,
+   "bytes": 2391560,
+   "files": [
+    "colour.webp",
+    "gear.glb",
+    "normal.webp",
+    "outfit.json",
+    "skin-mask.png",
+    "surface.webp",
+    "tone-edges.png"
+   ],
+   "previews": [
+    "previews/belly-10.webp",
+    "previews/belly-50.webp",
+    "previews/belly-80.webp",
+    "previews/belly-120.webp",
+    "previews/belly-150.webp",
+    "previews/worn-front.jpg",
+    "previews/worn-back.jpg"
+   ]
+  },
+  {
+   "name": "Black & gold catsuit (oval & turtleneck)",
+   "id": "catsuitBlackGold",
+   "body": "female",
+   "folder": "Female/Black-And-Gold-Catsuit-Oval-And-Turtleneck",
+   "family": "catsuitBlackGold",
+   "neck": "oval",
+   "palette": false,
+   "twoTone": true,
+   "bytes": 2361135,
+   "files": [
+    "colour.webp",
+    "gear.glb",
+    "normal.webp",
+    "outfit.json",
+    "skin-mask.png",
+    "surface.webp",
+    "tone-edges.png"
+   ],
+   "previews": [
+    "previews/belly-10.webp",
+    "previews/belly-50.webp",
+    "previews/belly-80.webp",
+    "previews/belly-120.webp",
+    "previews/belly-150.webp",
+    "previews/worn-front.jpg",
+    "previews/worn-back.jpg"
+   ]
+  },
+  {
+   "name": "Black & silver catsuit (high neck)",
+   "id": "catsuitBlackSilverHigh",
+   "body": "female",
+   "folder": "Female/Black-And-Silver-Catsuit-High-Neck",
+   "family": "catsuitBlackSilver",
+   "neck": "high",
+   "palette": false,
+   "twoTone": true,
+   "bytes": 2355851,
+   "files": [
+    "colour.webp",
+    "gear.glb",
+    "normal.webp",
+    "outfit.json",
+    "skin-mask.png",
+    "surface.webp",
+    "tone-edges.png"
+   ],
+   "previews": [
+    "previews/belly-10.webp",
+    "previews/belly-50.webp",
+    "previews/belly-80.webp",
+    "previews/belly-120.webp",
+    "previews/belly-150.webp",
+    "previews/worn-front.jpg",
+    "previews/worn-back.jpg"
+   ]
+  },
+  {
+   "name": "Black & silver catsuit (low neck)",
+   "id": "catsuitBlackSilverLow",
+   "body": "female",
+   "folder": "Female/Black-And-Silver-Catsuit-Low-Neck",
+   "family": "catsuitBlackSilver",
+   "neck": "low",
+   "palette": false,
+   "twoTone": true,
+   "bytes": 2388439,
+   "files": [
+    "colour.webp",
+    "gear.glb",
+    "normal.webp",
+    "outfit.json",
+    "skin-mask.png",
+    "surface.webp",
+    "tone-edges.png"
+   ],
+   "previews": [
+    "previews/belly-10.webp",
+    "previews/belly-50.webp",
+    "previews/belly-80.webp",
+    "previews/belly-120.webp",
+    "previews/belly-150.webp",
+    "previews/worn-front.jpg",
+    "previews/worn-back.jpg"
+   ]
+  },
+  {
+   "name": "Black & silver catsuit (oval & turtleneck)",
+   "id": "catsuitBlackSilver",
+   "body": "female",
+   "folder": "Female/Black-And-Silver-Catsuit-Oval-And-Turtleneck",
+   "family": "catsuitBlackSilver",
+   "neck": "oval",
+   "palette": false,
+   "twoTone": true,
+   "bytes": 2357984,
+   "files": [
+    "colour.webp",
+    "gear.glb",
+    "normal.webp",
+    "outfit.json",
+    "skin-mask.png",
+    "surface.webp",
+    "tone-edges.png"
+   ],
+   "previews": [
+    "previews/belly-10.webp",
+    "previews/belly-50.webp",
+    "previews/belly-80.webp",
+    "previews/belly-120.webp",
+    "previews/belly-150.webp",
+    "previews/worn-front.jpg",
+    "previews/worn-back.jpg"
+   ]
+  },
+  {
+   "name": "Black catsuit (high neck)",
+   "id": "catsuitBlackHigh",
+   "body": "female",
+   "folder": "Female/Black-Catsuit-High-Neck",
+   "family": "catsuitBlack",
+   "neck": "high",
+   "palette": false,
+   "twoTone": false,
+   "bytes": 1820611,
+   "files": [
+    "colour.webp",
+    "gear.glb",
+    "normal.webp",
+    "outfit.json",
+    "skin-mask.png",
+    "surface.webp"
+   ],
+   "previews": [
+    "previews/belly-10.webp",
+    "previews/belly-50.webp",
+    "previews/belly-80.webp",
+    "previews/belly-120.webp",
+    "previews/belly-150.webp",
+    "previews/worn-front.jpg",
+    "previews/worn-back.jpg"
+   ]
+  },
+  {
+   "name": "Black catsuit (low neck)",
+   "id": "catsuitBlackLow",
+   "body": "female",
+   "folder": "Female/Black-Catsuit-Low-Neck",
+   "family": "catsuitBlack",
+   "neck": "low",
+   "palette": false,
+   "twoTone": false,
+   "bytes": 1854567,
+   "files": [
+    "colour.webp",
+    "gear.glb",
+    "normal.webp",
+    "outfit.json",
+    "skin-mask.png",
+    "surface.webp"
+   ],
+   "previews": [
+    "previews/belly-10.webp",
+    "previews/belly-50.webp",
+    "previews/belly-80.webp",
+    "previews/belly-120.webp",
+    "previews/belly-150.webp",
+    "previews/worn-front.jpg",
+    "previews/worn-back.jpg"
+   ]
+  },
+  {
+   "name": "Black catsuit (oval & turtleneck)",
+   "id": "catsuitBlack",
+   "body": "female",
+   "folder": "Female/Black-Catsuit-Oval-And-Turtleneck",
+   "family": "catsuitBlack",
+   "neck": "oval",
+   "palette": false,
+   "twoTone": false,
+   "bytes": 1823969,
+   "files": [
+    "colour.webp",
+    "gear.glb",
+    "normal.webp",
+    "outfit.json",
+    "skin-mask.png",
+    "surface.webp"
+   ],
+   "previews": [
+    "previews/belly-10.webp",
+    "previews/belly-50.webp",
+    "previews/belly-80.webp",
+    "previews/belly-120.webp",
+    "previews/belly-150.webp",
+    "previews/worn-front.jpg",
+    "previews/worn-back.jpg"
+   ]
+  },
+  {
+   "name": "Breezy harness & boots",
+   "id": "breezy",
+   "body": "female",
+   "folder": "Female/Breezy-Harness-And-Boots",
+   "family": null,
+   "neck": null,
+   "palette": false,
+   "twoTone": false,
+   "bytes": 2125739,
+   "files": [
+    "colour.webp",
+    "gear.glb",
+    "normal.webp",
+    "outfit.json",
+    "skin-mask.png",
+    "surface.webp"
+   ],
+   "previews": [
+    "previews/belly-10.webp",
+    "previews/belly-50.webp",
+    "previews/belly-80.webp",
+    "previews/belly-120.webp",
+    "previews/belly-150.webp",
+    "previews/worn-front.jpg",
+    "previews/worn-back.jpg"
+   ]
+  },
+  {
+   "name": "Bronze catsuit (high neck)",
+   "id": "bronzeSuitHigh",
+   "body": "female",
+   "folder": "Female/Bronze-Catsuit-High-Neck",
+   "family": "bronzeSuit",
+   "neck": "high",
+   "palette": false,
+   "twoTone": false,
+   "bytes": 2731898,
+   "files": [
+    "colour.webp",
+    "gear.glb",
+    "normal.webp",
+    "outfit.json",
+    "skin-mask.png",
+    "surface.webp"
+   ],
+   "previews": [
+    "previews/belly-10.webp",
+    "previews/belly-50.webp",
+    "previews/belly-80.webp",
+    "previews/belly-120.webp",
+    "previews/belly-150.webp",
+    "previews/worn-front.jpg",
+    "previews/worn-back.jpg"
+   ]
+  },
+  {
+   "name": "Bronze catsuit (low neck)",
+   "id": "bronzeSuitLow",
+   "body": "female",
+   "folder": "Female/Bronze-Catsuit-Low-Neck",
+   "family": "bronzeSuit",
+   "neck": "low",
+   "palette": false,
+   "twoTone": false,
+   "bytes": 2726021,
+   "files": [
+    "colour.webp",
+    "gear.glb",
+    "normal.webp",
+    "outfit.json",
+    "skin-mask.png",
+    "surface.webp"
+   ],
+   "previews": [
+    "previews/belly-10.webp",
+    "previews/belly-50.webp",
+    "previews/belly-80.webp",
+    "previews/belly-120.webp",
+    "previews/belly-150.webp",
+    "previews/worn-front.jpg",
+    "previews/worn-back.jpg"
+   ]
+  },
+  {
+   "name": "Bronze catsuit (oval & turtleneck)",
+   "id": "bronzeSuit",
+   "body": "female",
+   "folder": "Female/Bronze-Catsuit-Oval-And-Turtleneck",
+   "family": "bronzeSuit",
+   "neck": "oval",
+   "palette": false,
+   "twoTone": false,
+   "bytes": 2736013,
+   "files": [
+    "colour.webp",
+    "gear.glb",
+    "normal.webp",
+    "outfit.json",
+    "skin-mask.png",
+    "surface.webp"
+   ],
+   "previews": [
+    "previews/belly-10.webp",
+    "previews/belly-50.webp",
+    "previews/belly-80.webp",
+    "previews/belly-120.webp",
+    "previews/belly-150.webp",
+    "previews/worn-front.jpg",
+    "previews/worn-back.jpg"
+   ]
+  },
+  {
+   "name": "Casual Jacket Set (casual M5)",
+   "id": "maryCasualCrop",
+   "body": "female",
+   "folder": "Female/Casual-Jacket-Set-Casual-M5",
+   "family": null,
+   "neck": null,
+   "palette": false,
+   "twoTone": false,
+   "bytes": 5047270,
+   "files": [
+    "colour.webp",
+    "gear.glb",
+    "normal.webp",
+    "outfit.json",
+    "skin-mask.png",
+    "surface.webp"
+   ],
+   "previews": [
+    "previews/belly-10.webp",
+    "previews/belly-50.webp",
+    "previews/belly-80.webp",
+    "previews/belly-120.webp",
+    "previews/belly-150.webp",
+    "previews/worn-front.jpg",
+    "previews/worn-back.jpg"
+   ]
+  },
+  {
+   "name": "Crimson crop jacket",
+   "id": "cropJacket",
+   "body": "female",
+   "folder": "Female/Crimson-Crop-Jacket",
+   "family": null,
+   "neck": null,
+   "palette": false,
+   "twoTone": false,
+   "bytes": 2225256,
+   "files": [
+    "colour.webp",
+    "gear.glb",
+    "normal.webp",
+    "outfit.json",
+    "skin-mask.png",
+    "surface.webp"
+   ],
+   "previews": [
+    "previews/belly-10.webp",
+    "previews/belly-50.webp",
+    "previews/belly-80.webp",
+    "previews/belly-120.webp",
+    "previews/belly-150.webp",
+    "previews/worn-front.jpg",
+    "previews/worn-back.jpg"
+   ]
+  },
+  {
+   "name": "Explorer Tank Set (casual M2)",
+   "id": "maryCasualTank",
+   "body": "female",
+   "folder": "Female/Explorer-Tank-Set-Casual-M2",
+   "family": null,
+   "neck": null,
+   "palette": false,
+   "twoTone": false,
+   "bytes": 4725417,
+   "files": [
+    "colour.webp",
+    "gear.glb",
+    "normal.webp",
+    "outfit.json",
+    "skin-mask.png",
+    "surface.webp"
+   ],
+   "previews": [
+    "previews/belly-10.webp",
+    "previews/belly-50.webp",
+    "previews/belly-80.webp",
+    "previews/belly-120.webp",
+    "previews/belly-150.webp",
+    "previews/worn-front.jpg",
+    "previews/worn-back.jpg"
+   ]
+  },
+  {
+   "name": "Fantasy Star Knight",
+   "id": "starKnight",
+   "body": "female",
+   "folder": "Female/Fantasy-Star-Knight",
+   "family": null,
+   "neck": null,
+   "palette": false,
+   "twoTone": false,
+   "bytes": 2346026,
+   "files": [
+    "colour.webp",
+    "gear.glb",
+    "normal.webp",
+    "outfit.json",
+    "skin-mask.png",
+    "surface.webp"
+   ],
+   "previews": [
+    "previews/belly-10.webp",
+    "previews/belly-50.webp",
+    "previews/belly-80.webp",
+    "previews/belly-120.webp",
+    "previews/belly-150.webp",
+    "previews/worn-front.jpg",
+    "previews/worn-back.jpg"
+   ]
+  },
+  {
+   "name": "Field Casual (casual M6)",
+   "id": "maryCasualField",
+   "body": "female",
+   "folder": "Female/Field-Casual-Casual-M6",
+   "family": null,
+   "neck": null,
+   "palette": false,
+   "twoTone": false,
+   "bytes": 4641256,
+   "files": [
+    "colour.webp",
+    "gear.glb",
+    "normal.webp",
+    "outfit.json",
+    "skin-mask.png",
+    "surface.webp"
+   ],
+   "previews": [
+    "previews/belly-10.webp",
+    "previews/belly-50.webp",
+    "previews/belly-80.webp",
+    "previews/belly-120.webp",
+    "previews/belly-150.webp",
+    "previews/worn-front.jpg",
+    "previews/worn-back.jpg"
+   ]
+  },
+  {
+   "name": "Gold & black catsuit (high neck)",
+   "id": "catsuitGoldBlackHigh",
+   "body": "female",
+   "folder": "Female/Gold-And-Black-Catsuit-High-Neck",
+   "family": "catsuitGoldBlack",
+   "neck": "high",
+   "palette": false,
+   "twoTone": true,
+   "bytes": 2399317,
+   "files": [
+    "colour.webp",
+    "gear.glb",
+    "normal.webp",
+    "outfit.json",
+    "skin-mask.png",
+    "surface.webp",
+    "tone-edges.png"
+   ],
+   "previews": [
+    "previews/belly-10.webp",
+    "previews/belly-50.webp",
+    "previews/belly-80.webp",
+    "previews/belly-120.webp",
+    "previews/belly-150.webp",
+    "previews/worn-front.jpg",
+    "previews/worn-back.jpg"
+   ]
+  },
+  {
+   "name": "Gold & black catsuit (low neck)",
+   "id": "catsuitGoldBlackLow",
+   "body": "female",
+   "folder": "Female/Gold-And-Black-Catsuit-Low-Neck",
+   "family": "catsuitGoldBlack",
+   "neck": "low",
+   "palette": false,
+   "twoTone": true,
+   "bytes": 2446990,
+   "files": [
+    "colour.webp",
+    "gear.glb",
+    "normal.webp",
+    "outfit.json",
+    "skin-mask.png",
+    "surface.webp",
+    "tone-edges.png"
+   ],
+   "previews": [
+    "previews/belly-10.webp",
+    "previews/belly-50.webp",
+    "previews/belly-80.webp",
+    "previews/belly-120.webp",
+    "previews/belly-150.webp",
+    "previews/worn-front.jpg",
+    "previews/worn-back.jpg"
+   ]
+  },
+  {
+   "name": "Gold & black catsuit (oval & turtleneck)",
+   "id": "catsuitGoldBlack",
+   "body": "female",
+   "folder": "Female/Gold-And-Black-Catsuit-Oval-And-Turtleneck",
+   "family": "catsuitGoldBlack",
+   "neck": "oval",
+   "palette": false,
+   "twoTone": true,
+   "bytes": 2407663,
+   "files": [
+    "colour.webp",
+    "gear.glb",
+    "normal.webp",
+    "outfit.json",
+    "skin-mask.png",
+    "surface.webp",
+    "tone-edges.png"
+   ],
+   "previews": [
+    "previews/belly-10.webp",
+    "previews/belly-50.webp",
+    "previews/belly-80.webp",
+    "previews/belly-120.webp",
+    "previews/belly-150.webp",
+    "previews/worn-front.jpg",
+    "previews/worn-back.jpg"
+   ]
+  },
+  {
+   "name": "Gold catsuit (high neck)",
+   "id": "catsuitGoldHigh",
+   "body": "female",
+   "folder": "Female/Gold-Catsuit-High-Neck",
+   "family": "catsuitGold",
+   "neck": "high",
+   "palette": false,
+   "twoTone": false,
+   "bytes": 1735521,
+   "files": [
+    "colour.webp",
+    "gear.glb",
+    "normal.webp",
+    "outfit.json",
+    "skin-mask.png",
+    "surface.webp"
+   ],
+   "previews": [
+    "previews/belly-10.webp",
+    "previews/belly-50.webp",
+    "previews/belly-80.webp",
+    "previews/belly-120.webp",
+    "previews/belly-150.webp",
+    "previews/worn-front.jpg",
+    "previews/worn-back.jpg"
+   ]
+  },
+  {
+   "name": "Gold catsuit (low neck)",
+   "id": "catsuitGoldLow",
+   "body": "female",
+   "folder": "Female/Gold-Catsuit-Low-Neck",
+   "family": "catsuitGold",
+   "neck": "low",
+   "palette": false,
+   "twoTone": false,
+   "bytes": 1767877,
+   "files": [
+    "colour.webp",
+    "gear.glb",
+    "normal.webp",
+    "outfit.json",
+    "skin-mask.png",
+    "surface.webp"
+   ],
+   "previews": [
+    "previews/belly-10.webp",
+    "previews/belly-50.webp",
+    "previews/belly-80.webp",
+    "previews/belly-120.webp",
+    "previews/belly-150.webp",
+    "previews/worn-front.jpg",
+    "previews/worn-back.jpg"
+   ]
+  },
+  {
+   "name": "Gold catsuit (oval & turtleneck)",
+   "id": "catsuitGold",
+   "body": "female",
+   "folder": "Female/Gold-Catsuit-Oval-And-Turtleneck",
+   "family": "catsuitGold",
+   "neck": "oval",
+   "palette": false,
+   "twoTone": false,
+   "bytes": 1739531,
+   "files": [
+    "colour.webp",
+    "gear.glb",
+    "normal.webp",
+    "outfit.json",
+    "skin-mask.png",
+    "surface.webp"
+   ],
+   "previews": [
+    "previews/belly-10.webp",
+    "previews/belly-50.webp",
+    "previews/belly-80.webp",
+    "previews/belly-120.webp",
+    "previews/belly-150.webp",
+    "previews/worn-front.jpg",
+    "previews/worn-back.jpg"
+   ]
+  },
+  {
+   "name": "Gray & red suit",
+   "id": "graySuit",
+   "body": "female",
+   "folder": "Female/Gray-And-Red-Suit",
+   "family": null,
+   "neck": null,
+   "palette": false,
+   "twoTone": false,
+   "bytes": 2233903,
+   "files": [
+    "colour.webp",
+    "gear.glb",
+    "normal.webp",
+    "outfit.json",
+    "skin-mask.png",
+    "surface.webp"
+   ],
+   "previews": [
+    "previews/belly-10.webp",
+    "previews/belly-50.webp",
+    "previews/belly-80.webp",
+    "previews/belly-120.webp",
+    "previews/belly-150.webp",
+    "previews/worn-front.jpg",
+    "previews/worn-back.jpg"
+   ]
+  },
+  {
+   "name": "Green & gold armoured catsuit",
+   "id": "greenGoldSuit",
+   "body": "female",
+   "folder": "Female/Green-And-Gold-Armoured-Catsuit",
+   "family": null,
+   "neck": null,
+   "palette": false,
+   "twoTone": false,
+   "bytes": 2436692,
+   "files": [
+    "colour.webp",
+    "gear.glb",
+    "normal.webp",
+    "outfit.json",
+    "skin-mask.png",
+    "surface.webp"
+   ],
+   "previews": [
+    "previews/belly-10.webp",
+    "previews/belly-50.webp",
+    "previews/belly-80.webp",
+    "previews/belly-120.webp",
+    "previews/belly-150.webp",
+    "previews/worn-front.jpg",
+    "previews/worn-back.jpg"
+   ]
+  },
+  {
+   "name": "Pink & black two-piece",
+   "id": "blazeSuit",
+   "body": "female",
+   "folder": "Female/Pink-And-Black-Twopiece",
+   "family": null,
+   "neck": null,
+   "palette": false,
+   "twoTone": false,
+   "bytes": 3881514,
+   "files": [
+    "colour.webp",
+    "gear.glb",
+    "normal.webp",
+    "outfit.json",
+    "skin-mask.png",
+    "surface.webp"
+   ],
+   "previews": [
+    "previews/belly-10.webp",
+    "previews/belly-50.webp",
+    "previews/belly-80.webp",
+    "previews/belly-120.webp",
+    "previews/belly-150.webp",
+    "previews/worn-front.jpg",
+    "previews/worn-back.jpg"
+   ]
+  },
+  {
+   "name": "Plain black catsuit (Joshua's export)",
+   "id": "blazeCatsuit",
+   "body": "female",
+   "folder": "Female/Plain-Black-Catsuit-Joshuas-Export",
+   "family": null,
+   "neck": null,
+   "palette": false,
+   "twoTone": false,
+   "bytes": 5016702,
+   "files": [
+    "colour.webp",
+    "gear.glb",
+    "normal.webp",
+    "outfit.json",
+    "skin-mask.png",
+    "surface.webp"
+   ],
+   "previews": [
+    "previews/belly-10.webp",
+    "previews/belly-50.webp",
+    "previews/belly-80.webp",
+    "previews/belly-120.webp",
+    "previews/belly-150.webp",
+    "previews/worn-front.jpg",
+    "previews/worn-back.jpg"
+   ]
+  },
+  {
+   "name": "Shadow Operative catsuit",
+   "id": "shadowSuit",
+   "body": "female",
+   "folder": "Female/Shadow-Operative-Catsuit",
+   "family": null,
+   "neck": null,
+   "palette": false,
+   "twoTone": false,
+   "bytes": 3711846,
+   "files": [
+    "colour.webp",
+    "gear.glb",
+    "normal.webp",
+    "outfit.json",
+    "skin-mask.png",
+    "surface.webp"
+   ],
+   "previews": [
+    "previews/belly-10.webp",
+    "previews/belly-50.webp",
+    "previews/belly-80.webp",
+    "previews/belly-120.webp",
+    "previews/belly-150.webp",
+    "previews/worn-front.jpg",
+    "previews/worn-back.jpg"
+   ]
+  },
+  {
+   "name": "Silver catsuit (high neck)",
+   "id": "catsuitSilverHigh",
+   "body": "female",
+   "folder": "Female/Silver-Catsuit-High-Neck",
+   "family": "catsuitSilver",
+   "neck": "high",
+   "palette": false,
+   "twoTone": false,
+   "bytes": 1719035,
+   "files": [
+    "colour.webp",
+    "gear.glb",
+    "normal.webp",
+    "outfit.json",
+    "skin-mask.png",
+    "surface.webp"
+   ],
+   "previews": [
+    "previews/belly-10.webp",
+    "previews/belly-50.webp",
+    "previews/belly-80.webp",
+    "previews/belly-120.webp",
+    "previews/belly-150.webp",
+    "previews/worn-front.jpg",
+    "previews/worn-back.jpg"
+   ]
+  },
+  {
+   "name": "Silver catsuit (low neck)",
+   "id": "catsuitSilverLow",
+   "body": "female",
+   "folder": "Female/Silver-Catsuit-Low-Neck",
+   "family": "catsuitSilver",
+   "neck": "low",
+   "palette": false,
+   "twoTone": false,
+   "bytes": 1750421,
+   "files": [
+    "colour.webp",
+    "gear.glb",
+    "normal.webp",
+    "outfit.json",
+    "skin-mask.png",
+    "surface.webp"
+   ],
+   "previews": [
+    "previews/belly-10.webp",
+    "previews/belly-50.webp",
+    "previews/belly-80.webp",
+    "previews/belly-120.webp",
+    "previews/belly-150.webp",
+    "previews/worn-front.jpg",
+    "previews/worn-back.jpg"
+   ]
+  },
+  {
+   "name": "Silver catsuit (oval & turtleneck)",
+   "id": "catsuitSilver",
+   "body": "female",
+   "folder": "Female/Silver-Catsuit-Oval-And-Turtleneck",
+   "family": "catsuitSilver",
+   "neck": "oval",
+   "palette": false,
+   "twoTone": false,
+   "bytes": 1722127,
+   "files": [
+    "colour.webp",
+    "gear.glb",
+    "normal.webp",
+    "outfit.json",
+    "skin-mask.png",
+    "surface.webp"
+   ],
+   "previews": [
+    "previews/belly-10.webp",
+    "previews/belly-50.webp",
+    "previews/belly-80.webp",
+    "previews/belly-120.webp",
+    "previews/belly-150.webp",
+    "previews/worn-front.jpg",
+    "previews/worn-back.jpg"
+   ]
+  },
+  {
+   "name": "Stealth Operative (M3)",
+   "id": "maryStealthSuit",
+   "body": "female",
+   "folder": "Female/Stealth-Operative-M3",
+   "family": null,
+   "neck": null,
+   "palette": true,
+   "twoTone": false,
+   "bytes": 3090313,
+   "files": [
+    "colour.webp",
+    "gear.glb",
+    "normal.webp",
+    "outfit.json",
+    "palette-mask.png",
+    "skin-mask.png",
+    "surface.webp"
+   ],
+   "previews": [
+    "previews/belly-10.webp",
+    "previews/belly-50.webp",
+    "previews/belly-80.webp",
+    "previews/belly-120.webp",
+    "previews/belly-150.webp",
+    "previews/worn-front.jpg",
+    "previews/worn-back.jpg"
+   ]
+  },
+  {
+   "name": "Subterranean Explorer (M2)",
+   "id": "maryExplorerSuit",
+   "body": "female",
+   "folder": "Female/Subterranean-Explorer-M2",
+   "family": null,
+   "neck": null,
+   "palette": true,
+   "twoTone": false,
+   "bytes": 3108908,
+   "files": [
+    "colour.webp",
+    "gear.glb",
+    "normal.webp",
+    "outfit.json",
+    "palette-mask.png",
+    "skin-mask.png",
+    "surface.webp"
+   ],
+   "previews": [
+    "previews/belly-10.webp",
+    "previews/belly-50.webp",
+    "previews/belly-80.webp",
+    "previews/belly-120.webp",
+    "previews/belly-150.webp",
+    "previews/worn-front.jpg",
+    "previews/worn-back.jpg"
+   ]
+  },
+  {
+   "name": "Superhero Vanguard",
+   "id": "vanguard",
+   "body": "female",
+   "folder": "Female/Superhero-Vanguard",
+   "family": null,
+   "neck": null,
+   "palette": false,
+   "twoTone": false,
+   "bytes": 2319954,
+   "files": [
+    "colour.webp",
+    "gear.glb",
+    "normal.webp",
+    "outfit.json",
+    "skin-mask.png",
+    "surface.webp"
+   ],
+   "previews": [
+    "previews/belly-10.webp",
+    "previews/belly-50.webp",
+    "previews/belly-80.webp",
+    "previews/belly-120.webp",
+    "previews/belly-150.webp",
+    "previews/worn-front.jpg",
+    "previews/worn-back.jpg"
+   ]
+  },
+  {
+   "name": "Tech Tee & Leggings (casual M1)",
+   "id": "maryCasualTee",
+   "body": "female",
+   "folder": "Female/Tech-Tee-And-Leggings-Casual-M1",
+   "family": null,
+   "neck": null,
+   "palette": false,
+   "twoTone": false,
+   "bytes": 5194710,
+   "files": [
+    "colour.webp",
+    "gear.glb",
+    "normal.webp",
+    "outfit.json",
+    "skin-mask.png",
+    "surface.webp"
+   ],
+   "previews": [
+    "previews/belly-10.webp",
+    "previews/belly-50.webp",
+    "previews/belly-80.webp",
+    "previews/belly-120.webp",
+    "previews/belly-150.webp",
+    "previews/worn-front.jpg",
+    "previews/worn-back.jpg"
+   ]
+  },
+  {
+   "name": "Utility Romper (casual M4)",
+   "id": "maryCasualPolo",
+   "body": "female",
+   "folder": "Female/Utility-Romper-Casual-M4",
+   "family": null,
+   "neck": null,
+   "palette": false,
+   "twoTone": false,
+   "bytes": 4609095,
+   "files": [
+    "colour.webp",
+    "gear.glb",
+    "normal.webp",
+    "outfit.json",
+    "skin-mask.png",
+    "surface.webp"
+   ],
+   "previews": [
+    "previews/belly-10.webp",
+    "previews/belly-50.webp",
+    "previews/belly-80.webp",
+    "previews/belly-120.webp",
+    "previews/belly-150.webp",
+    "previews/worn-front.jpg",
+    "previews/worn-back.jpg"
+   ]
+  },
+  {
+   "name": "Zip Top & Leggings (casual M3)",
+   "id": "maryCasualHenley",
+   "body": "female",
+   "folder": "Female/Zip-Top-And-Leggings-Casual-M3",
+   "family": null,
+   "neck": null,
+   "palette": false,
+   "twoTone": false,
+   "bytes": 5393762,
+   "files": [
+    "colour.webp",
+    "gear.glb",
+    "normal.webp",
+    "outfit.json",
+    "skin-mask.png",
+    "surface.webp"
+   ],
+   "previews": [
+    "previews/belly-10.webp",
+    "previews/belly-50.webp",
+    "previews/belly-80.webp",
+    "previews/belly-120.webp",
+    "previews/belly-150.webp",
+    "previews/worn-front.jpg",
+    "previews/worn-back.jpg"
+   ]
+  },
+  {
+   "name": "Black & neon (his own)",
+   "id": "john",
+   "body": "male",
+   "folder": "Male/Black-And-Neon-His-Own",
+   "family": null,
+   "neck": null,
+   "palette": false,
+   "twoTone": false,
+   "bytes": 3189143,
+   "files": [
+    "colour.webp",
+    "gear.glb",
+    "normal.webp",
+    "outfit.json",
+    "skin-mask.png",
+    "surface.webp"
+   ],
+   "previews": [
+    "previews/worn-front.jpg",
+    "previews/worn-back.jpg"
+   ]
+  },
+  {
+   "name": "Black suit (any colour)",
+   "id": "johnSuitBlack",
+   "body": "male",
+   "folder": "Male/Black-Suit-Any-Colour",
+   "family": null,
+   "neck": null,
+   "palette": true,
+   "twoTone": false,
+   "bytes": 1653615,
+   "files": [
+    "colour.webp",
+    "gear.glb",
+    "normal.webp",
+    "outfit.json",
+    "palette-mask.png",
+    "skin-mask.png",
+    "surface.webp"
+   ],
+   "previews": [
+    "previews/worn-front.jpg",
+    "previews/worn-back.jpg"
+   ]
+  },
+  {
+   "name": "Hunter camouflage suit",
+   "id": "johnSuitCamo",
+   "body": "male",
+   "folder": "Male/Hunter-Camouflage-Suit",
+   "family": null,
+   "neck": null,
+   "palette": false,
+   "twoTone": false,
+   "bytes": 1868768,
+   "files": [
+    "colour.webp",
+    "gear.glb",
+    "normal.webp",
+    "outfit.json",
+    "skin-mask.png",
+    "surface.webp"
+   ],
+   "previews": [
+    "previews/worn-front.jpg",
+    "previews/worn-back.jpg"
+   ]
+  },
+  {
+   "name": "Hunter green suit",
+   "id": "johnSuit",
+   "body": "male",
+   "folder": "Male/Hunter-Green-Suit",
+   "family": null,
+   "neck": null,
+   "palette": false,
+   "twoTone": false,
+   "bytes": 1518117,
+   "files": [
+    "colour.webp",
+    "gear.glb",
+    "normal.webp",
+    "outfit.json",
+    "skin-mask.png",
+    "surface.webp"
+   ],
+   "previews": [
+    "previews/worn-front.jpg",
+    "previews/worn-back.jpg"
+   ]
+  }
+ ]
+}

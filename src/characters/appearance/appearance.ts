@@ -121,12 +121,18 @@ export interface Appearance {
   readonly height: number;
   readonly width: number;
   readonly shape: string;
+  /**
+   * v0.3.127 THE OUTFIT WORN (Trello 02.05-C): an outfit of the clothing library by its folder ('Female/ARCH-Research-
+   * Suit-M1', characters/outfits/), or 'own' (the suit the body was exported in: Mary's M1, John's black suit). Worn
+   * only if it is kept on the device: otherwise the character wears its own.
+   */
+  readonly outfit: string;
 }
 
 /** Every part as made. */
 export const APPEARANCE_OWN: Appearance = Object.freeze({
   hair: Object.freeze({ style: OWN, colour: OWN }),
-  eyes: OWN, brows: OWN, skin: OWN, height: 0, width: 0, shape: OWN,
+  eyes: OWN, brows: OWN, skin: OWN, height: 0, width: 0, shape: OWN, outfit: OWN,
 });
 
 /**
@@ -135,8 +141,8 @@ export const APPEARANCE_OWN: Appearance = Object.freeze({
  * (the baked wavy low ponytail), coloured chestnut as GDM chose; GDM's own pick for her was long loose hair.
  */
 export const STERLING_DEFAULTS: Readonly<Record<'aurora' | 'nathan', Appearance>> = Object.freeze({
-  aurora: Object.freeze({ hair: Object.freeze({ style: OWN, colour: 'chestnut' }), eyes: 'green', brows: BROWS_FROM_HAIR, skin: 'light', height: 2, width: 0, shape: OWN }),
-  nathan: Object.freeze({ hair: Object.freeze({ style: 'side-part', colour: 'dark-brown' }), eyes: 'brown', brows: BROWS_FROM_HAIR, skin: 'medium', height: 3, width: 1, shape: OWN }),
+  aurora: Object.freeze({ hair: Object.freeze({ style: OWN, colour: 'chestnut' }), eyes: 'green', brows: BROWS_FROM_HAIR, skin: 'light', height: 2, width: 0, shape: OWN, outfit: OWN }),
+  nathan: Object.freeze({ hair: Object.freeze({ style: 'side-part', colour: 'dark-brown' }), eyes: 'brown', brows: BROWS_FROM_HAIR, skin: 'medium', height: 3, width: 1, shape: OWN, outfit: OWN }),
 });
 
 /** Nathan's hair by default (TOTL_DEFAULTS' side part, dark brown), the rest as made. */
@@ -163,6 +169,11 @@ const clampTo = (v: unknown, r: { min: number; max: number }): number => {
   const n = typeof v === 'number' ? v : Number(v);
   return Number.isFinite(n) ? Math.min(r.max, Math.max(r.min, Math.round(n))) : 0;
 };
+/** v0.3.127 an outfit's folder for this body ('Female/...' hers, 'Male/...' his), or 'own'. */
+export const outfitFolderOk = (v: unknown, male: boolean): v is string =>
+  typeof v === 'string' && new RegExp(`^${male ? 'Male' : 'Female'}/[A-Za-z0-9][A-Za-z0-9-]*$`).test(v);
+/** The outfit an appearance wears (null: its own suit). */
+export const outfitOf = (a: Appearance | null | undefined, male: boolean): string | null => (a && outfitFolderOk(a.outfit, male) ? a.outfit : null);
 const keyIn = (v: unknown, list: readonly { key: string }[], extra: readonly string[]): string =>
   (typeof v === 'string' && (extra.includes(v) || list.some((c) => c.key === v)) ? v : OWN);
 
@@ -181,6 +192,7 @@ export function cleanAppearance(raw: unknown, male: boolean): Appearance {
     height: clampTo(r.height, HEIGHT_RANGE),
     width: clampTo(r.width, WIDTH_RANGE),
     shape: keyIn(r.shape, BODY_SHAPES, [OWN]),
+    outfit: outfitFolderOk(r.outfit, male) ? r.outfit : OWN,
   });
 }
 
@@ -199,7 +211,7 @@ export function appearanceOfProfile(p: { readonly id: string; readonly base: 'ma
 
 /** The record as kept in a profile (plain JSON). */
 export function toExtra(a: Appearance): Record<string, unknown> {
-  return { hair: { style: a.hair.style, colour: a.hair.colour }, eyes: a.eyes, brows: a.brows, skin: a.skin, height: a.height, width: a.width, shape: a.shape };
+  return { hair: { style: a.hair.style, colour: a.hair.colour }, eyes: a.eyes, brows: a.brows, skin: a.skin, height: a.height, width: a.width, shape: a.shape, outfit: a.outfit };
 }
 
 /** 🎲 (GDM randomAppearance): a style and natural colour of hair, eyes, brows following the hair, a skin tone, and a

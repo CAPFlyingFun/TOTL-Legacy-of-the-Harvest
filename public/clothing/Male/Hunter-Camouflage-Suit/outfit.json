@@ -1,0 +1,130 @@
+{
+ "name": "Hunter camouflage suit",
+ "id": "johnSuitCamo",
+ "body": "male",
+ "family": null,
+ "neck": null,
+ "gdm": {
+  "look": "johnSuitCamo",
+  "bakedAs": "johnSuit",
+  "builderVersion": "0.9.79",
+  "bakedAt": "2026-11-29T02:43:22.430Z",
+  "bellyAsBaked": 50
+ },
+ "pictures": {
+  "colour": {
+   "file": "colour.webp",
+   "size": 4096,
+   "drawnLikeStored": 0.54698
+  },
+  "surface": {
+   "file": "surface.webp",
+   "size": 2048,
+   "drawnLikeStored": 0.4318
+  },
+  "normal": {
+   "size": 2048,
+   "scale": [
+    1,
+    -1
+   ],
+   "file": "normal.webp",
+   "fromGdm": "Game/public/heroines/johnSuit/normal.webp"
+  }
+ },
+ "palette": null,
+ "appearance": {
+  "skinMask": "skin-mask.png",
+  "skinAsBaked": "#cba48f",
+  "skinTexels": 362204,
+  "head": "john",
+  "faceMask": "../../faces/john.png",
+  "faceMaskJson": "../../faces/john.json"
+ },
+ "gear": {
+  "file": "gear.glb",
+  "parts": [
+   {
+    "name": "clip-pouches",
+    "kind": "pouches",
+    "bone": "hips",
+    "triangles": 528,
+    "bellyTargets": false,
+    "bellyMostMm": 0,
+    "accent": false
+   },
+   {
+    "name": "holster-right",
+    "kind": "holster",
+    "bone": "upperLeg_R",
+    "triangles": 84,
+    "bellyTargets": false,
+    "bellyMostMm": 0,
+    "accent": false
+   },
+   {
+    "name": "boot-shaft-right",
+    "kind": "outfit",
+    "bone": "lowerLeg_R",
+    "triangles": 2128,
+    "bellyTargets": false,
+    "bellyMostMm": 0,
+    "accent": false
+   },
+   {
+    "name": "boot-foot-right",
+    "kind": "outfit",
+    "bone": "foot_R",
+    "triangles": 680,
+    "bellyTargets": false,
+    "bellyMostMm": 0,
+    "accent": false
+   },
+   {
+    "name": "holster-left",
+    "kind": "holster",
+    "bone": "upperLeg_L",
+    "triangles": 84,
+    "bellyTargets": false,
+    "bellyMostMm": 0,
+    "accent": false
+   },
+   {
+    "name": "boot-shaft-left",
+    "kind": "outfit",
+    "bone": "lowerLeg_L",
+    "triangles": 2128,
+    "bellyTargets": false,
+    "bellyMostMm": 0,
+    "accent": false
+   },
+   {
+    "name": "boot-foot-left",
+    "kind": "outfit",
+    "bone": "foot_L",
+    "triangles": 680,
+    "bellyTargets": false,
+    "bellyMostMm": 0,
+    "accent": false
+   },
+   {
+    "name": "belt-and-straps",
+    "kind": "belt",
+    "bone": null,
+    "triangles": 1572,
+    "bellyTargets": false,
+    "bellyMostMm": 0,
+    "accent": false
+   }
+  ]
+ },
+ "drawnLive": [
+  "prints",
+  "emblem"
+ ],
+ "hairAsDesigned": null,
+ "previews": [
+  "previews/worn-front.jpg",
+  "previews/worn-back.jpg"
+ ]
+}

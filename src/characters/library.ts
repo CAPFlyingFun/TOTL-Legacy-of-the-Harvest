@@ -83,6 +83,13 @@ export interface HumanAsset {
   /** the palette's materials (one set per palette, shared by every copy wearing it) */
   materials(palette: HumanPalette | string): Map<string, THREE.Material>;
   /**
+   * v0.3.127 THE BODY'S OWN MATERIAL AS LOADED (no palette swap, no skin depth) and how its skin depth is laid on a
+   * material: an outfit from the clothing library (characters/outfits/outfitWear.ts) is drawn on a copy of it, with its
+   * own pictures, and given the same skin depth as the body's own outfit.
+   */
+  readonly bodyBase: THREE.MeshStandardMaterial | null;
+  addBodyDepth(material: THREE.MeshStandardMaterial): void;
+  /**
    * THE BOOTS AS ONE SKINNED MESH (near or far model) in a palette's accent: the GLB's boots are 8 rigid pieces (each
    * boot's foot and shaft, in its gear and its accent), 8 draw calls a character; merged here into one, each piece's
    * points bound wholly to the bone it rode, coloured on its points. Shared by every copy wearing the palette.
@@ -223,7 +230,9 @@ export class HumanLibrary {
         try { detail = new BodyDetail(m, id === 'mary'); } catch (e) { console.warn('[detail] none for this body', e); }
       }
     });
-    return { id, live: liveMeta, detail, near: near.scene, mid: null, far: null, clips, clipBellies, bellies, pregnantBellies: [...pregKeys].sort((a, b) => a - b), ownAccent, hands, restLocal, restPosition, bytes, materials, boots };
+    const bodyBase = (baseMaterials.get('body') as THREE.MeshStandardMaterial | undefined) ?? null;
+    const addBodyDepth = (m: THREE.MeshStandardMaterial): void => { if (skin && tile) addSkinDepth(m, skin, tile, bodyUnitsPerMetre); };
+    return { id, live: liveMeta, detail, near: near.scene, mid: null, far: null, clips, clipBellies, bellies, pregnantBellies: [...pregKeys].sort((a, b) => a - b), ownAccent, hands, restLocal, restPosition, bytes, materials, boots, bodyBase, addBodyDepth };
   }
 }
 

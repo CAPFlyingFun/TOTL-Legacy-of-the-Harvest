@@ -1,0 +1,219 @@
+{
+ "name": "Anime Space Heroine",
+ "id": "spaceHeroine",
+ "body": "female",
+ "family": null,
+ "neck": null,
+ "gdm": {
+  "look": "spaceHeroine",
+  "bakedAs": "spaceHeroine",
+  "builderVersion": "0.9.79",
+  "bakedAt": "2026-11-29T01:38:48.355Z",
+  "bellyAsBaked": 10
+ },
+ "pictures": {
+  "colour": {
+   "file": "colour.webp",
+   "size": 4096,
+   "drawnLikeStored": 0.74506
+  },
+  "surface": {
+   "file": "surface.webp",
+   "size": 2048,
+   "drawnLikeStored": 0.70965
+  },
+  "normal": {
+   "size": 2048,
+   "scale": [
+    1,
+    -1
+   ],
+   "file": "normal.webp",
+   "fromGdm": "Game/public/heroines/spaceHeroine/normal.webp"
+  }
+ },
+ "palette": null,
+ "appearance": {
+  "skinMask": "skin-mask.png",
+  "skinAsBaked": "#e3b4a4",
+  "skinTexels": 601610,
+  "head": "mary",
+  "faceMask": "../../faces/mary.png",
+  "faceMaskJson": "../../faces/mary.json"
+ },
+ "gear": {
+  "file": "gear.glb",
+  "parts": [
+   {
+    "name": "hips-panel-1",
+    "kind": "outfit",
+    "bone": "hips",
+    "triangles": 1176,
+    "bellyTargets": false,
+    "bellyMostMm": 0,
+    "accent": false
+   },
+   {
+    "name": "hips-panel-2",
+    "kind": "outfit",
+    "bone": "hips",
+    "triangles": 1176,
+    "bellyTargets": false,
+    "bellyMostMm": 0,
+    "accent": false
+   },
+   {
+    "name": "collar",
+    "kind": "outfit",
+    "bone": "neck",
+    "triangles": 2128,
+    "bellyTargets": false,
+    "bellyMostMm": 0,
+    "accent": false
+   },
+   {
+    "name": "shoulder-right",
+    "kind": "outfit",
+    "bone": "upperArm_R",
+    "triangles": 2200,
+    "bellyTargets": false,
+    "bellyMostMm": 0,
+    "accent": false
+   },
+   {
+    "name": "cuff-right",
+    "kind": "outfit",
+    "bone": "lowerArm_R",
+    "triangles": 2128,
+    "bellyTargets": false,
+    "bellyMostMm": 0,
+    "accent": false
+   },
+   {
+    "name": "glove-right",
+    "kind": "outfit",
+    "bone": "hand_R",
+    "triangles": 2128,
+    "bellyTargets": false,
+    "bellyMostMm": 0,
+    "accent": false
+   },
+   {
+    "name": "shoulder-left",
+    "kind": "outfit",
+    "bone": "upperArm_L",
+    "triangles": 2200,
+    "bellyTargets": false,
+    "bellyMostMm": 0,
+    "accent": false
+   },
+   {
+    "name": "cuff-left",
+    "kind": "outfit",
+    "bone": "lowerArm_L",
+    "triangles": 2128,
+    "bellyTargets": false,
+    "bellyMostMm": 0,
+    "accent": false
+   },
+   {
+    "name": "glove-left",
+    "kind": "outfit",
+    "bone": "hand_L",
+    "triangles": 2128,
+    "bellyTargets": false,
+    "bellyMostMm": 0,
+    "accent": false
+   },
+   {
+    "name": "holster-right",
+    "kind": "holster",
+    "bone": "upperLeg_R",
+    "triangles": 84,
+    "bellyTargets": false,
+    "bellyMostMm": 0,
+    "accent": false
+   },
+   {
+    "name": "boot-shaft-right",
+    "kind": "outfit",
+    "bone": "lowerLeg_R",
+    "triangles": 2128,
+    "bellyTargets": false,
+    "bellyMostMm": 0,
+    "accent": false
+   },
+   {
+    "name": "knee-right",
+    "kind": "outfit",
+    "bone": "lowerLeg_R",
+    "triangles": 2200,
+    "bellyTargets": false,
+    "bellyMostMm": 0,
+    "accent": false
+   },
+   {
+    "name": "boot-foot-right",
+    "kind": "outfit",
+    "bone": "foot_R",
+    "triangles": 680,
+    "bellyTargets": false,
+    "bellyMostMm": 0,
+    "accent": false
+   },
+   {
+    "name": "boot-shaft-left",
+    "kind": "outfit",
+    "bone": "lowerLeg_L",
+    "triangles": 2128,
+    "bellyTargets": false,
+    "bellyMostMm": 0,
+    "accent": false
+   },
+   {
+    "name": "knee-left",
+    "kind": "outfit",
+    "bone": "lowerLeg_L",
+    "triangles": 2200,
+    "bellyTargets": false,
+    "bellyMostMm": 0,
+    "accent": false
+   },
+   {
+    "name": "boot-foot-left",
+    "kind": "outfit",
+    "bone": "foot_L",
+    "triangles": 680,
+    "bellyTargets": false,
+    "bellyMostMm": 0,
+    "accent": false
+   },
+   {
+    "name": "belt-and-straps",
+    "kind": "belt",
+    "bone": null,
+    "triangles": 1044,
+    "bellyTargets": true,
+    "bellyMostMm": 139.8,
+    "accent": false
+   }
+  ]
+ },
+ "drawnLive": [
+  "prints"
+ ],
+ "hairAsDesigned": {
+  "style": "wavy-ponytail",
+  "colour": "#4e2716",
+  "length": 0.6
+ },
+ "previews": [
+  "previews/belly-10.webp",
+  "previews/belly-50.webp",
+  "previews/belly-80.webp",
+  "previews/belly-120.webp",
+  "previews/belly-150.webp",
+  "previews/worn-front.jpg",
+  "previews/worn-back.jpg"
+ ]
+}

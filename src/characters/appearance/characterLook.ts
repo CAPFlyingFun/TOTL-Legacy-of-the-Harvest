@@ -18,6 +18,7 @@ import { characterUrl } from '../../pwa/deviceFiles';
 import { addAppearance, addHairColour, loadAppearanceKit, type AppearanceKit } from './totlAppearance';
 import { appearanceColours, type Appearance } from './appearance';
 import { SHARED_OF } from '../live/skinBreath';
+import { kitForOutfit, type LoadedOutfit } from '../outfits/outfitWear';
 
 const kits = new Map<'mary' | 'john', Promise<AppearanceKit | null>>();
 
@@ -53,9 +54,11 @@ const wraps = new WeakMap<THREE.Material, { set(c: unknown): void }>();
  * the uniforms). Returns true if a material was wrapped now (its program changes: copies made from it must be made
  * again). `bakedHair`: the GLB's own hair is worn (Aurora's), so its colour is the appearance's.
  */
-export async function dressMaterials(body: 'mary' | 'john', a: Appearance, materials: { body: THREE.Material | null; hair: THREE.Material | null }): Promise<boolean> {
-  const kit = await kitFor(body);
-  if (!kit) return false;
+export async function dressMaterials(body: 'mary' | 'john', a: Appearance, materials: { body: THREE.Material | null; hair: THREE.Material | null }, outfit: LoadedOutfit | null = null): Promise<boolean> {
+  const bodyKit = await kitFor(body);
+  if (!bodyKit) return false;
+  // (v0.3.127 an outfit of the clothing library leaves her skin bare in its own places: its own skin mask, Trello 02.05-C)
+  const kit = outfit ? kitForOutfit(bodyKit, outfit) : bodyKit;
   let wrapped = false;
   const male = body === 'john';
   const face = appearanceColours(a, male, browFromHair);

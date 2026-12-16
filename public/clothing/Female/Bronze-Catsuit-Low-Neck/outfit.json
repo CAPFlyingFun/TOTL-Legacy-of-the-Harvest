@@ -1,0 +1,138 @@
+{
+ "name": "Bronze catsuit (low neck)",
+ "id": "bronzeSuitLow",
+ "body": "female",
+ "family": "bronzeSuit",
+ "neck": "low",
+ "gdm": {
+  "look": "bronzeSuitLow",
+  "bakedAs": "bronzeSuitLow",
+  "builderVersion": "0.9.79",
+  "bakedAt": "2026-11-29T01:10:08.929Z",
+  "bellyAsBaked": 10
+ },
+ "pictures": {
+  "colour": {
+   "file": "colour.webp",
+   "size": 4096,
+   "drawnLikeStored": 0.94212
+  },
+  "surface": {
+   "file": "surface.webp",
+   "size": 2048,
+   "drawnLikeStored": 0.38956
+  },
+  "normal": {
+   "size": 2048,
+   "scale": [
+    1,
+    -1
+   ],
+   "file": "normal.webp",
+   "fromGdm": "Game/public/heroines/bronzeSuitLow/normal.webp"
+  }
+ },
+ "palette": null,
+ "appearance": {
+  "skinMask": "skin-mask.png",
+  "skinAsBaked": "#e3b4a4",
+  "skinTexels": 332707,
+  "head": "mary",
+  "faceMask": "../../faces/mary.png",
+  "faceMaskJson": "../../faces/mary.json"
+ },
+ "gear": {
+  "file": "gear.glb",
+  "parts": [
+   {
+    "name": "clip-pouches",
+    "kind": "pouches",
+    "bone": "root",
+    "triangles": 528,
+    "bellyTargets": false,
+    "bellyMostMm": 0,
+    "accent": false
+   },
+   {
+    "name": "holster-right",
+    "kind": "holster",
+    "bone": "upperLeg_R",
+    "triangles": 84,
+    "bellyTargets": false,
+    "bellyMostMm": 0,
+    "accent": false
+   },
+   {
+    "name": "boot-shaft-right",
+    "kind": "outfit",
+    "bone": "lowerLeg_R",
+    "triangles": 2128,
+    "bellyTargets": false,
+    "bellyMostMm": 0,
+    "accent": false
+   },
+   {
+    "name": "boot-foot-right",
+    "kind": "outfit",
+    "bone": "foot_R",
+    "triangles": 680,
+    "bellyTargets": false,
+    "bellyMostMm": 0,
+    "accent": false
+   },
+   {
+    "name": "holster-left",
+    "kind": "holster",
+    "bone": "upperLeg_L",
+    "triangles": 84,
+    "bellyTargets": false,
+    "bellyMostMm": 0,
+    "accent": false
+   },
+   {
+    "name": "boot-shaft-left",
+    "kind": "outfit",
+    "bone": "lowerLeg_L",
+    "triangles": 2128,
+    "bellyTargets": false,
+    "bellyMostMm": 0,
+    "accent": false
+   },
+   {
+    "name": "boot-foot-left",
+    "kind": "outfit",
+    "bone": "foot_L",
+    "triangles": 680,
+    "bellyTargets": false,
+    "bellyMostMm": 0,
+    "accent": false
+   },
+   {
+    "name": "belt-and-straps",
+    "kind": "belt",
+    "bone": null,
+    "triangles": 1572,
+    "bellyTargets": true,
+    "bellyMostMm": 141.9,
+    "accent": false
+   }
+  ]
+ },
+ "drawnLive": [
+  "prints"
+ ],
+ "hairAsDesigned": {
+  "style": "wavy-ponytail",
+  "colour": "#4e2716",
+  "length": 0.6
+ },
+ "previews": [
+  "previews/belly-10.webp",
+  "previews/belly-50.webp",
+  "previews/belly-80.webp",
+  "previews/belly-120.webp",
+  "previews/belly-150.webp",
+  "previews/worn-front.jpg",
+  "previews/worn-back.jpg"
+ ]
+}

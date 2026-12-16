@@ -25,16 +25,23 @@ beforeEach(() => {
 
 describe('the appearance record (appearance.extra, GDM form)', () => {
   it('round-trips through the profile: kept, loaded and read back the same', () => {
-    const a = cleanAppearance({ hair: { style: 'bob', colour: 'auburn' }, eyes: 'blue', brows: 'hair', skin: 'tan', height: 7, width: -4, shape: 'pear' }, false);
+    const a = cleanAppearance({ hair: { style: 'bob', colour: 'auburn' }, eyes: 'blue', brows: 'hair', skin: 'tan', height: 7, width: -4, shape: 'pear', outfit: 'Female/Gold-Catsuit-Low-Neck' }, false);
     const p = loadProfiles();
     setAppearance(p, 'sterling-aurora', { extra: toExtra(a) });
     const back = loadProfiles()['sterling-aurora'];
-    expect(back.appearance.extra).toEqual({ hair: { style: 'bob', colour: 'auburn' }, eyes: 'blue', brows: 'hair', skin: 'tan', height: 7, width: -4, shape: 'pear' });
+    expect(back.appearance.extra).toEqual({ hair: { style: 'bob', colour: 'auburn' }, eyes: 'blue', brows: 'hair', skin: 'tan', height: 7, width: -4, shape: 'pear', outfit: 'Female/Gold-Catsuit-Low-Neck' });
     expect(appearanceOfProfile(back)).toEqual(a);
     // (pregnancy and belly are their own, kept alongside)
     setAppearance(p, 'sterling-aurora', { pregnant: true, belly: 120 });
     expect(appearanceOfProfile(loadProfiles()['sterling-aurora'])).toEqual(a);
     expect(loadProfiles()['sterling-aurora'].appearance.belly).toBe(120);
+  });
+  it('v0.3.127 keeps an outfit of its own body only (an older record wears its own suit)', () => {
+    expect(cleanAppearance({ outfit: 'Female/Gold-Catsuit-Low-Neck' }, false).outfit).toBe('Female/Gold-Catsuit-Low-Neck');
+    expect(cleanAppearance({ outfit: 'Female/Gold-Catsuit-Low-Neck' }, true).outfit).toBe('own');
+    expect(cleanAppearance({ outfit: 'Male/Hunter-Green-Suit' }, true).outfit).toBe('Male/Hunter-Green-Suit');
+    expect(cleanAppearance({ outfit: '../../evil' }, false).outfit).toBe('own');
+    expect(cleanAppearance({}, false).outfit).toBe('own');
   });
   it('holds every part to its range and its body (a man\'s style on her is her own; numbers clamped)', () => {
     const a = cleanAppearance({ hair: { style: 'side-part', colour: 'nope' }, eyes: 3, height: 99, width: -40, shape: 'blob' }, false);

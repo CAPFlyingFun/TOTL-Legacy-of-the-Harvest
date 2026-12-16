@@ -8,8 +8,16 @@
    moment it is chosen; everyone drawing them hears it (profiles.ts `onProfilesSaved`): the arena, pre-battle, results
    and the Homestead show the same look. Colours and hair change live; a height, width or shape makes the character
    again (GDM: "as an outfit change does").
+
+   v0.3.127 OUTFIT (Trello 02.05-C): every outfit of GDM's clothing library for the character's body, each with its
+   preview, name and size. Only the previews ship: ⬇ downloads an outfit and keeps it on the device (it then plays
+   offline), 🗑 lets it go again. Tapping a downloaded outfit (or "Own suit") wears it, live, like the hair; tapping one
+   not downloaded shows it larger, front and back, with ⬇ Download & wear.
    ===================================================================== */
 import { loadProfiles, setAppearance, STERLINGS, type CharacterId } from '../characters/profiles';
+import {
+  downloadOutfit, mainPreview, outfitStates, outfitsFor, previewUrl, removeOutfit, sizeText, type OutfitEntry, type OutfitState,
+} from '../characters/outfits/outfitCatalog';
 import {
   BODY_SHAPES, BROW_COLOURS, BROWS_FROM_HAIR, EYE_COLOURS, HAIR_COLOUR_CHOICES, HEIGHT_RANGE, OWN, SKIN_TONES, WIDTH_RANGE,
   appearanceOfProfile, hairStylesOf, randomAppearance, starLook, toExtra, type Appearance,
@@ -34,6 +42,26 @@ const CSS = `
 .ae-acts { display: flex; gap: 6px; flex-wrap: wrap }
 .ae-acts button { flex: 1 1 30% }
 .ae-note { font-size: 12px; color: #8fb0c8; margin: 0 }
+.ae-fits { display: grid; grid-template-columns: repeat(auto-fill, minmax(112px, 1fr)); grid-auto-rows: max-content; gap: 8px; max-height: 360px; overflow: auto; padding: 2px; overscroll-behavior: contain }
+.ae-fit { position: relative; display: grid; grid-template-rows: auto auto; border: 1px solid #2a4a66; border-radius: 10px; background: #0f2131; overflow: hidden; cursor: pointer; text-align: left; color: inherit; font: inherit; padding: 0 }
+.ae-fit.on { border-color: #ffb347; box-shadow: 0 0 0 2px #ffb347 inset }
+.ae-fit img, .ae-fit .ae-own { width: 100%; aspect-ratio: 3 / 4; object-fit: cover; display: block; background: #13283b }
+.ae-fit .ae-own { display: grid; place-items: center; font-size: 30px }
+.ae-fit .ae-fit-t { padding: 5px 6px 6px; font-size: 11.5px; line-height: 1.25; display: grid; gap: 2px; min-height: 44px }
+.ae-fit .ae-fit-t small { color: #8fb0c8; font-size: 11px }
+.ae-fit.missing img { filter: saturate(.55) brightness(.78) }
+.ae-fit .ae-fit-b { position: absolute; top: 5px; right: 5px; min-width: 32px; height: 32px; border-radius: 9px; border: 1px solid #2a4a66; background: rgba(8, 20, 32, .88); color: #e8f2fa; font-size: 15px; padding: 0 6px; cursor: pointer }
+.ae-fit .ae-fit-b.dl { border-color: #5fb4ff; color: #bfe2ff }
+.ae-fit .ae-bar { position: absolute; left: 0; right: 0; bottom: 0; height: 4px; background: #13283b }
+.ae-fit .ae-bar i { display: block; height: 100%; width: 0; background: #5fb4ff }
+.ae-look { position: fixed; inset: 0; z-index: 9100; display: grid; place-items: center; background: rgba(2, 8, 14, .8); padding: max(12px, env(safe-area-inset-top)) 12px max(12px, env(safe-area-inset-bottom)) }
+.ae-look .ae-look-c { width: min(620px, 100%); max-height: 100%; overflow: auto; background: #0b1826; border: 1px solid #2a4a66; border-radius: 14px; padding: 10px; display: grid; gap: 8px; color: #e8f2fa; font: 14px system-ui, sans-serif; box-sizing: border-box }
+.ae-look .ae-look-p { display: grid; grid-template-columns: 1fr 1fr; gap: 6px }
+.ae-look .ae-look-p img { width: 100%; border-radius: 8px; display: block; background: #13283b }
+.ae-look .ae-look-b { display: grid; grid-template-columns: repeat(5, 1fr); gap: 4px }
+.ae-look .ae-look-b img { width: 100%; border-radius: 6px; display: block; background: #13283b }
+.ae-look .ae-look-a { display: flex; gap: 6px; flex-wrap: wrap }
+.ae-look .ae-look-a button { flex: 1; min-height: 40px; border-radius: 9px; border: 1px solid #2a4a66; background: #0f2131; color: inherit; font: inherit; cursor: pointer }
 .ae-modal { position: fixed; inset: 0; z-index: 9000; display: grid; place-items: center; background: rgba(2, 8, 14, .62); padding: max(12px, env(safe-area-inset-top)) 16px max(12px, env(safe-area-inset-bottom)) }
 .ae-modal .ae-sheet { width: min(560px, 100%); max-height: 100%; overflow: auto; background: #0b1826; border: 1px solid #2a4a66; border-radius: 14px; padding: 12px 14px 14px; color: #e8f2fa; font: 14px system-ui, sans-serif; box-sizing: border-box }
 .ae-modal header { display: flex; align-items: center; gap: 8px; margin-bottom: 8px }
@@ -107,6 +135,122 @@ export function mountAppearanceEditor(host: HTMLElement, changed: (id: Character
   };
   const nameOf = (list: readonly { key: string; name: string }[], key: string, own: string): string => list.find((c) => c.key === key)?.name ?? own;
 
+  // ---- v0.3.127 the outfits (kept between redraws: their pictures are not loaded again) ----
+  const outfitBoxes = new Map<'female' | 'male', { el: HTMLElement; update(): void }>();
+  const outfitNames = new Map<string, string>();
+  const busy = new Map<string, number>();   // (an outfit downloading: its share done)
+  let lastNote = '';
+  /** Wear an outfit (null: the body's own suit) on the character shown. */
+  const wear = (folder: string | null): void => with_({ outfit: folder ?? OWN });
+  /** An outfit let go of: anyone wearing it goes back to their own suit. */
+  const dropFromProfiles = (folder: string): void => {
+    const p = loadProfiles();
+    for (const id of Object.keys(p) as CharacterId[]) {
+      const a = appearanceOfProfile(p[id]);
+      if (a.outfit === folder) { setAppearance(p, id, { extra: toExtra({ ...a, outfit: OWN }) }); changed(id); }
+    }
+  };
+  function outfitBox(body: 'female' | 'male'): { el: HTMLElement; update(): void } {
+    const have = outfitBoxes.get(body);
+    if (have) return have;
+    const el = document.createElement('div'); el.className = 'ae-fits';
+    let list: readonly OutfitEntry[] = [], states = new Map<string, OutfitState>();
+    const cards = new Map<string, { card: HTMLElement; btn: HTMLButtonElement; bar: HTMLElement; img: HTMLImageElement | null }>();
+    const own = document.createElement('button'); own.type = 'button'; own.className = 'ae-fit';
+    own.innerHTML = '<div class="ae-own">🧥</div><div class="ae-fit-t">Own suit<small>As exported</small></div>';
+    own.addEventListener('click', () => wear(null));
+    el.appendChild(own);
+    const update = (): void => {
+      const worn = now().a.outfit;
+      own.classList.toggle('on', worn === OWN);
+      for (const o of list) {
+        const c = cards.get(o.folder); if (!c) continue;
+        const st = states.get(o.folder) ?? 'missing', got = busy.get(o.folder);
+        c.card.classList.toggle('on', worn === o.folder);
+        c.card.classList.toggle('missing', st === 'missing');
+        c.btn.hidden = st === 'here';
+        c.btn.className = `ae-fit-b${st === 'missing' ? ' dl' : ''}`;
+        c.btn.textContent = got !== undefined ? `${Math.round(got * 100)}%` : st === 'missing' ? '⬇' : '🗑';
+        c.btn.title = st === 'missing' ? `Download (${sizeText(o.bytes)})` : 'Remove from this device';
+        c.btn.setAttribute('aria-label', c.btn.title);
+        c.bar.hidden = got === undefined;
+        (c.bar.firstChild as HTMLElement).style.width = `${Math.round((got ?? 0) * 100)}%`;
+      }
+    };
+    const download = async (o: OutfitEntry, thenWear: boolean): Promise<void> => {
+      if (busy.has(o.folder)) return;
+      busy.set(o.folder, 0); update();
+      const r = await downloadOutfit(o, (d, t) => { busy.set(o.folder, t ? d / t : 0); update(); });
+      busy.delete(o.folder);
+      states = await outfitStates(list);
+      lastNote = r.ok ? '' : r.full ? 'Not enough room on this device for that outfit.' : 'That outfit didn’t finish downloading (no signal?). Try again.';
+      if (r.ok && thenWear) wear(o.folder); else draw();
+    };
+    const remove = async (o: OutfitEntry): Promise<void> => {
+      await removeOutfit(o);
+      states = await outfitStates(list);
+      dropFromProfiles(o.folder);
+      draw();
+    };
+    /** The outfit larger, front and back, with what can be done with it. */
+    const look = (o: OutfitEntry): void => {
+      const st = states.get(o.folder) ?? 'missing';
+      const box = document.createElement('div'); box.className = 'ae-look'; box.setAttribute('role', 'dialog'); box.setAttribute('aria-label', o.name);
+      const c = document.createElement('div'); c.className = 'ae-look-c';
+      const h = document.createElement('b'); h.textContent = `${o.name} · ${sizeText(o.bytes)}${o.palette ? ' · team colours' : ''}`;
+      const pics = document.createElement('div'); pics.className = 'ae-look-p';
+      for (const p of o.previews.filter((x) => x.includes('worn-'))) { const i = document.createElement('img'); i.src = previewUrl(o, p); i.alt = `${o.name}, ${p.includes('back') ? 'back' : 'front'}`; pics.appendChild(i); }
+      // (hers: GDM's own pictures of it at bellies 10 to 150 %)
+      const bellies = o.previews.filter((x) => x.includes('belly-'));
+      const strip = document.createElement('div'); strip.className = 'ae-look-b';
+      for (const p of bellies) { const i = document.createElement('img'); i.src = previewUrl(o, p); i.alt = `${o.name}, belly ${p.replace(/\D/g, '')} %`; i.title = `${p.replace(/\D/g, '')} %`; strip.appendChild(i); }
+      const acts = document.createElement('div'); acts.className = 'ae-look-a';
+      const close = (): void => box.remove();
+      const act = (label: string, run: () => void): void => { const b = document.createElement('button'); b.type = 'button'; b.textContent = label; b.addEventListener('click', () => { close(); run(); }); acts.appendChild(b); };
+      if (st === 'missing') act(`⬇ Download & wear (${sizeText(o.bytes)})`, () => void download(o, true));
+      else act('Wear', () => wear(o.folder));
+      act('Close', () => {});
+      c.append(h, pics); if (bellies.length) c.appendChild(strip); c.append(acts); box.appendChild(c);
+      for (const ev of ['keydown', 'keyup', 'pointerdown', 'touchstart', 'wheel'] as const) c.addEventListener(ev, (e) => e.stopPropagation());
+      box.addEventListener('click', (e) => { if (e.target === box) close(); });
+      document.body.appendChild(box);
+    };
+    void (async () => {
+      list = await outfitsFor(body);
+      states = await outfitStates(list);
+      for (const o of list) outfitNames.set(o.folder, o.name);
+      for (const o of list) {
+        const card = document.createElement('div'); card.className = 'ae-fit'; card.tabIndex = 0; card.setAttribute('role', 'button');
+        const pic = mainPreview(o);
+        let img: HTMLImageElement | null = null;
+        if (pic) { img = document.createElement('img'); img.loading = 'lazy'; img.decoding = 'async'; img.src = previewUrl(o, pic); img.alt = o.name; card.appendChild(img); }
+        const t = document.createElement('div'); t.className = 'ae-fit-t';
+        t.textContent = o.name;
+        const small = document.createElement('small'); small.textContent = `${sizeText(o.bytes)}${o.palette ? ' · team colours' : ''}`;
+        t.appendChild(small);
+        const btn = document.createElement('button'); btn.type = 'button'; btn.className = 'ae-fit-b';
+        const bar = document.createElement('div'); bar.className = 'ae-bar'; bar.appendChild(document.createElement('i'));
+        card.append(t, btn, bar);
+        btn.addEventListener('click', (e) => {
+          e.stopPropagation();
+          const st = states.get(o.folder);
+          if (busy.has(o.folder)) return;
+          if (st === 'missing') void download(o, false); else if (st === 'kept') void remove(o);
+        });
+        // (a downloaded outfit: worn; one not downloaded yet: shown larger, front and back, to download or pass)
+        card.addEventListener('click', () => { if (busy.has(o.folder)) return; if ((states.get(o.folder) ?? 'missing') === 'missing') look(o); else wear(o.folder); });
+        card.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); card.click(); } });
+        el.appendChild(card);
+        cards.set(o.folder, { card, btn, bar, img });
+      }
+      update();
+      draw();   // (the outfit's own name in the row's title)
+    })();
+    const box = { el, update };
+    outfitBoxes.set(body, box);
+    return box;
+  }
+
   function draw(): void {
     const { a, male, made } = now();
     root.replaceChildren();
@@ -135,6 +279,21 @@ export function mountAppearanceEditor(host: HTMLElement, changed: (id: Character
     root.appendChild(row('Skin', nameOf(SKIN_TONES, a.skin, 'As made'),
       button('As made', a.skin === OWN, () => with_({ skin: OWN })),
       ...SKIN_TONES.map((c) => swatch(c.name, c.colour, a.skin === c.key, () => with_({ skin: c.key })))));
+    // v0.3.127 OUTFIT
+    {
+      const box = outfitBox(male ? 'male' : 'female');
+      const r = document.createElement('div'); r.className = 'ae-row';
+      const t = document.createElement('span'); t.textContent = 'Outfit';
+      const b = document.createElement('b'); b.textContent = a.outfit === OWN ? 'Own suit' : outfitNames.get(a.outfit) ?? a.outfit.split('/')[1].replace(/-/g, ' ');
+      t.appendChild(b);
+      r.append(t, box.el);
+      if (lastNote) { const n = document.createElement('p'); n.className = 'ae-note'; n.textContent = lastNote; r.appendChild(n); }
+      const n2 = document.createElement('p'); n2.className = 'ae-note';
+      n2.textContent = '⬇ downloads an outfit and keeps it on this device (it then works offline); 🗑 removes it. Only downloaded outfits can be worn.';
+      r.appendChild(n2);
+      root.appendChild(r);
+      box.update();
+    }
     // BUILD
     root.appendChild(slider('Height', HEIGHT_RANGE, a.height, ' cm', (v) => with_({ height: v })));
     root.appendChild(slider('Width', WIDTH_RANGE, a.width, '', (v) => with_({ width: v })));
@@ -144,7 +303,8 @@ export function mountAppearanceEditor(host: HTMLElement, changed: (id: Character
     const acts = document.createElement('div'); acts.className = 'ae-acts';
     acts.append(
       button('⭐ Default', false, () => keep(starLook(who))),
-      button('🎲 Random', false, () => keep(randomAppearance(male))),
+      // (v0.3.127 random keeps the outfit: an outfit is downloaded on purpose)
+      button('🎲 Random', false, () => keep({ ...randomAppearance(male), outfit: a.outfit })),
       button('↺ As made', made, () => keep(null)),
     );
     root.appendChild(acts);

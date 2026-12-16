@@ -51,7 +51,9 @@ import { SkinBreath, frameOf as wornFrameOf, type BreathVitals } from './live/sk
 import { herWeek } from '@ccbs/sarahlab/baby';
 import { readPregnancy } from '@ccbs/sarahlab/pregnancy';
 import type { LiveShape } from './live/liveBody';
-import { buildKeyOf, buildSize, hairWorn, type Appearance } from './appearance/appearance';
+import { buildKeyOf, buildSize, hairWorn, outfitOf, type Appearance } from './appearance/appearance';
+import { acquireOutfit, outfitBodyMaterial, readTable, releaseOutfit, toneUniforms, wearGear, type LoadedOutfit, type ToneUniforms, type WornGear } from './outfits/outfitWear';
+import { outfitByFolder, outfitState } from './outfits/outfitCatalog';
 import { buildOf, layBuild, type LaidBuild } from './appearance/characterBuild';
 import { dressMaterials, ownCopy } from './appearance/characterLook';
 import type { WornHair } from './appearance/characterHair';
@@ -928,17 +930,9 @@ export class HumanCharacter {
         const made = boots ? this.bootsFor(which, look.palette) : null;
         if (boots && made) { if (boots.geometry.userData.ownBoots) boots.geometry.dispose(); boots.geometry = made.geometry; }
       }
-      const set = this.materialSet(look.palette);
-      this.endFade();   // (a fade's own copies are of the old palette's materials)
-      for (const own of this.fadeOwn.values()) own.dispose();
-      this.fadeOwn.clear();
-      for (const mesh of [...this.nearMeshes, ...this.midMeshes, ...this.farMeshes]) {
-        const name = (mesh.userData.materialName as string | undefined) ?? (mesh.material as THREE.Material).name;
-        mesh.userData.materialName = name;
-        const m = set.get(name);
-        if (m) mesh.material = m;
-      }
-      this.layBodyCopies(set.get('body'), set);
+      this.applyMaterials();
+      // (v0.3.127 an outfit's pieces in the team's accent: only an outfit with a palette)
+      this.worn?.gear?.setPalette(this.worn.outfit.info.palette ? this.accentHex() : null);
     }
     if (first || look.belly !== was.belly || look.pregnant !== was.pregnant) {
       // (v0.3.103 her lower ribs flare wider late in a pregnancy: the builder's breathFlare by her week)
@@ -952,8 +946,29 @@ export class HumanCharacter {
     if (!first && look.belly !== was.belly) this.play(this.shown.pace, CLIP_FADE, this.shown.timeScale);
   }
 
+  /** Her meshes given the materials of her palette (and outfit) as they are now, and her breathing copies made over them. */
+  private applyMaterials(): void {
+    const set = this.materialSet(this.look.palette);
+    this.endFade();   // (a fade's own copies are of the old materials)
+    for (const own of this.fadeOwn.values()) own.dispose();
+    this.fadeOwn.clear();
+    for (const mesh of [...this.nearMeshes, ...this.midMeshes, ...this.farMeshes]) {
+      const name = (mesh.userData.materialName as string | undefined) ?? (mesh.material as THREE.Material).name;
+      mesh.userData.materialName = name;
+      const m = set.get(name);
+      if (m) mesh.material = m;
+    }
+    this.layBodyCopies(set.get('body'), set);
+  }
+
   /** HER SHAPE: the belly keys either side of her belly, and (pregnant) the same keys' pregnancy targets. */
   private layShape(): void {
+    // v0.3.127 the outfit's belt rides her belly; the two tones' line rises with it (outfits/outfitWear.ts)
+    if (this.worn) {
+      this.worn.gear?.setBelly(this.look.belly);
+      const line = this.worn.outfit.info.twoTone?.lineByBelly;
+      if (this.worn.tone && line?.length) this.worn.tone.tonePlane.value.w = readTable(line, this.look.belly);
+    }
     const w = bellyWeights(this.asset.bellies, this.look.belly);
     // v0.3.56: the live version's body has no targets: before its live body opens, her belly keys laid on the processor
     if (this.liveSkin && !this.liveSkin.live) this.liveSkin.layKeys(w, this.look.pregnant);
@@ -1028,8 +1043,8 @@ export class HumanCharacter {
     }
     this.root.add(this.weapon);
   }
-  private accentHex(): string {
-    const p = this.look.palette;
+  private accentHex(): string { return this.accentHexOf(this.look.palette); }
+  private accentHexOf(p: HumanPalette | string): string {
     const list: Record<string, string> = { electricBlue: '#1a6dff', brightOrange: '#ff7a00', red: '#e0141c', neonGreen: '#39ff14', hunterGreen: '#3a6b42', purple: '#8b3dff', gold: '#e0a92a', whiteSilver: '#dde2ea', blackStealth: '#3b3e46' };
     return list[p] ?? p;
   }
@@ -2582,6 +2597,8 @@ export class HumanCharacter {
     this.root.removeFromParent();
     this.mixer.stopAllAction();
     this.mixer.uncacheRoot(this.near);
+    // (v0.3.127 her own outfit's pieces put away while another is worn: back in her lists, so they are let go of too)
+    if (this.worn) for (const p of this.worn.put) this.nearMeshes.push(p.mesh);
     const skeletons = new Set<THREE.Skeleton>();
     for (const m of [...this.nearMeshes, ...this.midMeshes, ...this.farMeshes]) { const s = (m as THREE.SkinnedMesh).skeleton; if (s) skeletons.add(s); }
     for (const own of this.fadeOwn.values()) own.dispose();
@@ -2592,6 +2609,8 @@ export class HumanCharacter {
     // v0.3.103 her own: hair, material copies, built points
     this.dressToken++;
     this.hair?.dispose(); this.hair = null;
+    // v0.3.127 her outfit's pieces and materials; its pictures if no one else wears it
+    if (this.worn) { this.worn.gear?.dispose(); for (const m of this.worn.bodies.values()) m.dispose(); releaseOutfit(this.worn.outfit.folder); this.worn = null; }
     for (const m of this.ownMaterials.values()) m.dispose();
     // (v0.3.103 review: her baked hair put away while a style is worn is in none of the lists, but a built body gave it
     //  its own points too: let go of them as well -- each match leaked them, a geometry or two a character)
@@ -2641,13 +2660,16 @@ export class HumanCharacter {
 
   /** The palette's materials, her own copies of 'body' and 'hair' in place of the shared ones when she has an appearance. */
   private materialSet(palette: HumanPalette | string): Map<string, THREE.Material> {
-    const shared = this.asset.materials(palette);
+    let shared = this.asset.materials(palette);
+    // v0.3.127 AN OUTFIT OF THE CLOTHING LIBRARY: her own body material at the bottom of her chain (outfitWear.ts)
+    if (this.worn) { shared = new Map(shared); shared.set('body', this.outfitBody(palette)); }
     if (!this.look.appearance) return shared;
-    if (this.ownPalette !== palette) {
+    const key = `${palette}|${this.worn?.outfit.folder ?? ''}`;
+    if (this.ownPalette !== key) {
       for (const m of this.ownMaterials.values()) m.dispose();
       this.ownMaterials.clear();
       for (const name of ['body', 'hair']) { const m = shared.get(name); if (m) this.ownMaterials.set(name, ownCopy(m)); }
-      this.ownPalette = palette;
+      this.ownPalette = key;
     }
     const set = new Map(shared);
     for (const [name, m] of this.ownMaterials) set.set(name, m);
@@ -2674,18 +2696,25 @@ export class HumanCharacter {
   /** Lay her appearance's colours and hair (live; the build is hers from when she was made). */
   private async dress(a: Appearance, paletteChanged: boolean): Promise<void> {
     const token = ++this.dressToken, male = this.asset.id === 'john';
+    // 0. v0.3.127 her outfit (the clothing library: worn if kept on this device, else her own suit)
+    const want = outfitOf(a, male);
+    if (want !== (this.worn?.outfit.folder ?? null)) {
+      const loaded = want ? await this.loadOutfit(want) : null;
+      if (token !== this.dressToken) { if (loaded) releaseOutfit(loaded.folder); return; }
+      this.putOn(loaded);
+    }
     // 1. the colours, on her own materials (wrapped once: copies made from them before are made again)
-    const wrappedNow = await dressMaterials(this.asset.id, a, { body: this.ownMaterials.get('body') ?? null, hair: this.ownMaterials.get('hair') ?? null });
+    const wrappedNow = await dressMaterials(this.asset.id, a, { body: this.ownMaterials.get('body') ?? null, hair: this.ownMaterials.get('hair') ?? null }, this.worn?.outfit ?? null);
     if (token !== this.dressToken) return;
     if (wrappedNow || paletteChanged) this.refreshCopies();
     // 2. the hair: the builder's style on her skeleton (her baked hair put away), or her own
-    const want = hairWorn(a, male);
-    if (!want.style) {
+    const hairWant = hairWorn(a, male);
+    if (!hairWant.style) {
       if (this.hair) { this.dropHair(); }
       this.showBakedHair(true);
       return;
     }
-    if (this.hair && this.hair.style === want.style.key) { this.hair.setColour(want.colour); return; }
+    if (this.hair && this.hair.style === hairWant.style.key) { this.hair.setColour(hairWant.colour); return; }
     try {
       const { wearHair } = await import('./appearance/characterHair');
       const bodyOf = (model: THREE.Object3D | null): THREE.SkinnedMesh | null => {
@@ -2695,7 +2724,7 @@ export class HumanCharacter {
       };
       const near = bodyOf(this.near);
       if (!near) return;
-      const worn = await wearHair(want.style, male, { near, mid: bodyOf(this.mid), far: bodyOf(this.far) }, want.colour);
+      const worn = await wearHair(hairWant.style, male, { near, mid: bodyOf(this.mid), far: bodyOf(this.far) }, hairWant.colour);
       if (token !== this.dressToken) { worn.dispose(); return; }
       this.dropHair();
       this.hair = worn;
@@ -2710,6 +2739,88 @@ export class HumanCharacter {
       console.error('[appearance] hairstyle', e);
     }
   }
+  // ---- v0.3.127 AN OUTFIT OF THE CLOTHING LIBRARY (Trello 02.05-C; characters/outfits/) ------------------------------
+
+  /** the outfit worn (null: the suit her body was exported in), its pieces on her, her two tones' uniforms */
+  private worn: { outfit: LoadedOutfit; gear: WornGear | null; tone: ToneUniforms | null; bodies: Map<string, THREE.MeshStandardMaterial>; put: { mesh: THREE.Mesh; parent: THREE.Object3D }[] } | null = null;
+  /** the outfit worn now, by its folder (null: her own) */
+  get outfitWorn(): string | null { return this.worn?.outfit.folder ?? null; }
+
+  /** An outfit loaded if it is on this device (or the dev server), else null (she wears her own). */
+  private async loadOutfit(folder: string): Promise<LoadedOutfit | null> {
+    try {
+      const entry = await outfitByFolder(folder);
+      if (!entry || (entry.body === 'male') !== (this.asset.id === 'john')) return null;
+      if ((await outfitState(entry)) === 'missing') return null;
+      return await acquireOutfit(folder);
+    } catch (e) {
+      console.warn('[outfits] could not be worn', folder, e);
+      return null;
+    }
+  }
+
+  /** Her body's inverse binds as made (the library's body, before her build), by bone name. */
+  private madeBody(): { madeInverse: Map<string, THREE.Matrix4>; madePoints: Float32Array } {
+    const madeInverse = new Map<string, THREE.Matrix4>();
+    let made: THREE.SkinnedMesh | null = null;
+    this.asset.near.traverse((o) => { const m = o as THREE.SkinnedMesh; if (!made && m.isSkinnedMesh && (m.material as THREE.Material).name === 'body') made = m; });
+    const mesh = made as THREE.SkinnedMesh | null, sk = mesh?.skeleton;
+    sk?.bones.forEach((b, i) => madeInverse.set(b.name, sk.boneInverses[i]));
+    const P = mesh?.geometry.getAttribute('position');
+    const madePoints = new Float32Array((P?.count ?? 0) * 3);
+    if (P) for (let i = 0; i < P.count; i++) { madePoints[i * 3] = P.getX(i); madePoints[i * 3 + 1] = P.getY(i); madePoints[i * 3 + 2] = P.getZ(i); }
+    return { madeInverse, madePoints };
+  }
+
+  /** Her body (the live one when she has it). */
+  private bodyMesh(): THREE.SkinnedMesh | null {
+    return this.liveSkin?.body ?? (this.nearMeshes.find((m) => (m as THREE.SkinnedMesh).isSkinnedMesh && ((m.userData.materialName as string | undefined) ?? (m.material as THREE.Material).name) === 'body') as THREE.SkinnedMesh | undefined) ?? null;
+  }
+
+  /** Her body's material in the outfit for a palette (hers: her two tones' uniforms are her own), made once a palette. */
+  private outfitBody(palette: HumanPalette | string): THREE.Material {
+    const w = this.worn!, accent = w.outfit.info.palette ? this.accentHexOf(palette) : null;
+    const key = accent ?? '';
+    let m = w.bodies.get(key);
+    if (!m && this.asset.bodyBase) { m = outfitBodyMaterial(this.asset.bodyBase, w.outfit, accent, w.tone, (x) => this.asset.addBodyDepth(x)); w.bodies.set(key, m); }
+    return m ?? this.asset.materials(palette).get('body')!;
+  }
+
+  /**
+   * Put an outfit on (null: her own back). Her own outfit's pieces (the boots, the A.R.C.H. emblem) are put away while
+   * another is worn; the old outfit's pieces, materials and (if no one else wears it) pictures are let go of.
+   */
+  private putOn(outfit: LoadedOutfit | null): void {
+    const was = this.worn;
+    this.endFade();
+    if (was) {
+      was.gear?.dispose();
+      for (const m of was.gear?.meshes ?? []) { const i = this.nearMeshes.indexOf(m); if (i >= 0) this.nearMeshes.splice(i, 1); }
+      for (const m of was.bodies.values()) m.dispose();
+      // (her own pieces back, on the level she is shown at)
+      for (const p of was.put) { p.parent.add(p.mesh); this.nearMeshes.push(p.mesh); p.mesh.visible = this.meshesOf(this.level) === this.nearMeshes; }
+      this.worn = null;
+      releaseOutfit(was.outfit.folder);
+    }
+    if (outfit) {
+      const body = this.bodyMesh();
+      let tone: ToneUniforms | null = null;
+      if (body && outfit.info.twoTone) { try { tone = toneUniforms(body, outfit.info.twoTone); } catch (e) { console.warn('[outfits] two tones', e); } }
+      const gear = body ? wearGear(outfit, this.bones, body, { ...this.madeBody(), build: this.laid.near }) : null;
+      const put: { mesh: THREE.Mesh; parent: THREE.Object3D }[] = [];
+      for (const m of [...this.nearMeshes]) {
+        const name = (m.userData.materialName as string | undefined) ?? (m.material as THREE.Material).name;
+        if ((m === this.nearBoots || name.startsWith('emblem')) && m.parent) { put.push({ mesh: m, parent: m.parent }); this.nearMeshes.splice(this.nearMeshes.indexOf(m), 1); m.removeFromParent(); }
+      }
+      for (const m of gear?.meshes ?? []) { this.nearMeshes.push(m); m.visible = this.meshesOf(this.level) === this.nearMeshes; }
+      this.worn = { outfit, gear, tone, bodies: new Map(), put };
+      gear?.setPalette(outfit.info.palette ? this.accentHex() : null);
+    }
+    // (her materials made again over the new bottom of her chain: the appearance's wrap follows in `dress`)
+    this.applyMaterials();
+    this.layShape();
+  }
+
   /** Her worn hairstyle taken off (her mesh lists too). */
   private dropHair(): void {
     const h = this.hair;

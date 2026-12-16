@@ -1,0 +1,245 @@
+{
+ "name": "Black & gold catsuit (high neck)",
+ "id": "catsuitBlackGoldHigh",
+ "body": "female",
+ "family": "catsuitBlackGold",
+ "neck": "high",
+ "gdm": {
+  "look": "catsuitBlackGoldHigh",
+  "bakedAs": "catsuitGoldHigh",
+  "builderVersion": "0.9.79",
+  "bakedAt": "2026-12-09T04:28:53.481Z",
+  "bellyAsBaked": 10
+ },
+ "pictures": {
+  "colour": {
+   "size": 4096,
+   "drawnLikeStored": 0.99998,
+   "file": "colour.webp",
+   "fromGdm": "Game/public/heroines/catsuitGoldHigh/albedo.webp"
+  },
+  "surface": {
+   "file": "surface.webp",
+   "size": 2048,
+   "drawnLikeStored": 0.37204
+  },
+  "normal": {
+   "size": 2048,
+   "scale": [
+    1,
+    -1
+   ],
+   "file": "normal.webp",
+   "fromGdm": "Game/public/heroines/catsuitGoldHigh/normal.webp"
+  }
+ },
+ "palette": null,
+ "twoTone": {
+  "on": "#c8962e",
+  "top": "#141519",
+  "frame": "hips",
+  "plane": [
+   0,
+   0.832051,
+   0.5547,
+   0.164493
+  ],
+  "lineByBelly": [
+   [
+    0,
+    0.164493
+   ],
+   [
+    25,
+    0.164493
+   ],
+   [
+    50,
+    0.164493
+   ],
+   [
+    75,
+    0.172921
+   ],
+   [
+    100,
+    0.181348
+   ],
+   [
+    125,
+    0.181348
+   ],
+   [
+    150,
+    0.181348
+   ],
+   [
+    175,
+    0.181348
+   ],
+   [
+    200,
+    0.181348
+   ]
+  ],
+  "arms": [
+   "upperArm_R",
+   "lowerArm_R",
+   "hand_R",
+   "palm_R",
+   "thumb1_R",
+   "thumb2_R",
+   "thumb3_R",
+   "thumbTip_R",
+   "little1_R",
+   "little2_R",
+   "little3_R",
+   "littleTip_R",
+   "ring1_R",
+   "ring2_R",
+   "ring3_R",
+   "ringTip_R",
+   "index1_R",
+   "index2_R",
+   "index3_R",
+   "indexTip_R",
+   "middle1_R",
+   "middle2_R",
+   "middle3_R",
+   "middleTip_R",
+   "upperArm_L",
+   "lowerArm_L",
+   "hand_L",
+   "palm_L",
+   "thumb1_L",
+   "thumb2_L",
+   "thumb3_L",
+   "thumbTip_L",
+   "little1_L",
+   "little2_L",
+   "little3_L",
+   "littleTip_L",
+   "ring1_L",
+   "ring2_L",
+   "ring3_L",
+   "ringTip_L",
+   "index1_L",
+   "index2_L",
+   "index3_L",
+   "indexTip_L",
+   "middle1_L",
+   "middle2_L",
+   "middle3_L",
+   "middleTip_L"
+  ],
+  "rule": "where the colour picture is within 0.03-0.07 (linear light) of `on`, and the point (her shape now, in the bind space of the bone `frame`) is above the `plane` (nx x + ny y + nz z > d) or on an `arms` bone: the colour becomes `top` x (its luminance / `on`'s luminance); the line eased over about a pixel; `d` from `lineByBelly` at her belly ([belly %, d], straight between): the line rises as her bump fills in under her bust. THE EDGES (`edges`, the bake's tone mask, scripts/make_tone_mask.py): where its green (the band along the edges where the suit meets her skin or another cloth) is up, the texel is drawn instead as itself plus its red (the suit's share of it) x (`top` - `on`); a texel all suit there keeps the rule above (its brightness clamped to 0.6-1.4); green blends the two",
+  "edges": {
+   "size": 4096,
+   "file": "tone-edges.png",
+   "fromGdm": "Game/public/heroines/catsuitGoldHigh/tone.png"
+  }
+ },
+ "appearance": {
+  "skinMask": "skin-mask.png",
+  "skinAsBaked": "#e3b4a4",
+  "skinTexels": 316158,
+  "head": "mary",
+  "faceMask": "../../faces/mary.png",
+  "faceMaskJson": "../../faces/mary.json"
+ },
+ "gear": {
+  "file": "gear.glb",
+  "parts": [
+   {
+    "name": "clip-pouches",
+    "kind": "pouches",
+    "bone": "root",
+    "triangles": 528,
+    "bellyTargets": false,
+    "bellyMostMm": 0,
+    "accent": false
+   },
+   {
+    "name": "holster-right",
+    "kind": "holster",
+    "bone": "upperLeg_R",
+    "triangles": 84,
+    "bellyTargets": false,
+    "bellyMostMm": 0,
+    "accent": false
+   },
+   {
+    "name": "boot-shaft-right",
+    "kind": "outfit",
+    "bone": "lowerLeg_R",
+    "triangles": 2128,
+    "bellyTargets": false,
+    "bellyMostMm": 0,
+    "accent": false
+   },
+   {
+    "name": "boot-foot-right",
+    "kind": "outfit",
+    "bone": "foot_R",
+    "triangles": 680,
+    "bellyTargets": false,
+    "bellyMostMm": 0,
+    "accent": false
+   },
+   {
+    "name": "holster-left",
+    "kind": "holster",
+    "bone": "upperLeg_L",
+    "triangles": 84,
+    "bellyTargets": false,
+    "bellyMostMm": 0,
+    "accent": false
+   },
+   {
+    "name": "boot-shaft-left",
+    "kind": "outfit",
+    "bone": "lowerLeg_L",
+    "triangles": 2128,
+    "bellyTargets": false,
+    "bellyMostMm": 0,
+    "accent": false
+   },
+   {
+    "name": "boot-foot-left",
+    "kind": "outfit",
+    "bone": "foot_L",
+    "triangles": 680,
+    "bellyTargets": false,
+    "bellyMostMm": 0,
+    "accent": false
+   },
+   {
+    "name": "belt-and-straps",
+    "kind": "belt",
+    "bone": null,
+    "triangles": 1572,
+    "bellyTargets": true,
+    "bellyMostMm": 141.9,
+    "accent": false
+   }
+  ]
+ },
+ "drawnLive": [
+  "twoTone",
+  "metalSheen"
+ ],
+ "hairAsDesigned": {
+  "style": "wavy-ponytail",
+  "colour": "#4e2716",
+  "length": 0.6
+ },
+ "previews": [
+  "previews/belly-10.webp",
+  "previews/belly-50.webp",
+  "previews/belly-80.webp",
+  "previews/belly-120.webp",
+  "previews/belly-150.webp",
+  "previews/worn-front.jpg",
+  "previews/worn-back.jpg"
+ ]
+}

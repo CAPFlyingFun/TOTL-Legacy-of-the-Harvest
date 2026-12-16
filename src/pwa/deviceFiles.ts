@@ -29,7 +29,9 @@
 declare const __TOTL_CHARACTER_REV__: Record<string, string> | undefined;
 
 /** (v0.3.103 'hair': the hairstyles' files, fetched when first worn: no match waits for them) */
-export type FileGroup = 'mary' | 'john' | 'live' | 'hair';
+export type FileGroup = 'mary' | 'john' | 'live' | 'hair' | `outfit:${string}`;
+/** v0.3.127 an outfit's own files (the clothing library: characters/outfits/outfitCatalog.ts), each downloaded only when asked for */
+export const isOutfitGroup = (g: string): boolean => g.startsWith('outfit:');
 export interface DeviceFile { path: string; rev: string; bytes: number; group: FileGroup }
 export interface KeptStatus { have: number; total: number; haveBytes: number; totalBytes: number; supported: boolean }
 
@@ -78,6 +80,8 @@ export async function keptStatus(): Promise<KeptStatus> {
   if (!s.supported) return s;
   const files = await deviceList(), kept = await keptSet();
   for (const f of files) {
+    // (v0.3.127 the outfits are counted on their own, in the appearance editor: never part of "everything")
+    if (isOutfitGroup(f.group)) continue;
     s.total++; s.totalBytes += f.bytes;
     if (kept.has(urlOf(f))) { s.have++; s.haveBytes += f.bytes; }
   }
@@ -132,6 +136,22 @@ export function keepFiles(files: readonly DeviceFile[], onProgress: (done: numbe
     }
     return { failed, full };
   });
+}
+
+/** v0.3.127 Let go of these kept files (an outfit removed in the appearance editor). */
+export async function dropKept(files: readonly DeviceFile[]): Promise<void> {
+  if (!supported()) return;
+  await inTurn(async () => {
+    const store = await caches.open(STORE);
+    for (const f of files) await store.delete(urlOf(f));
+  });
+}
+
+/** v0.3.127 Which of these files are kept on the device now. */
+export async function keptOf(files: readonly DeviceFile[]): Promise<Set<string>> {
+  if (!supported()) return new Set();
+  const kept = await keptSet();
+  return new Set(files.filter((f) => kept.has(urlOf(f))).map((f) => f.path));
 }
 
 /**

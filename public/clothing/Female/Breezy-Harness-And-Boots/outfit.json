@@ -1,0 +1,155 @@
+{
+ "name": "Breezy harness & boots",
+ "id": "breezy",
+ "body": "female",
+ "family": null,
+ "neck": null,
+ "gdm": {
+  "look": "breezy",
+  "bakedAs": "breezy",
+  "builderVersion": "0.9.79",
+  "bakedAt": "2026-12-08T22:54:38.717Z",
+  "bellyAsBaked": 10
+ },
+ "pictures": {
+  "colour": {
+   "size": 4096,
+   "drawnLikeStored": 0.99989,
+   "file": "colour.webp",
+   "fromGdm": "Game/public/heroines/breezy/albedo.webp"
+  },
+  "surface": {
+   "file": "surface.webp",
+   "size": 2048,
+   "drawnLikeStored": 0.49136
+  },
+  "normal": {
+   "size": 2048,
+   "scale": [
+    1,
+    -1
+   ],
+   "file": "normal.webp",
+   "fromGdm": "Game/public/heroines/breezy/normal.webp"
+  }
+ },
+ "palette": null,
+ "appearance": {
+  "skinMask": "skin-mask.png",
+  "skinAsBaked": "#e3b5a4",
+  "skinTexels": 425164,
+  "head": "mary",
+  "faceMask": "../../faces/mary.png",
+  "faceMaskJson": "../../faces/mary.json"
+ },
+ "gear": {
+  "file": "gear.glb",
+  "parts": [
+   {
+    "name": "shoulder-right",
+    "kind": "outfit",
+    "bone": "upperArm_R",
+    "triangles": 2200,
+    "bellyTargets": false,
+    "bellyMostMm": 0,
+    "accent": false
+   },
+   {
+    "name": "cuff-right",
+    "kind": "outfit",
+    "bone": "lowerArm_R",
+    "triangles": 2128,
+    "bellyTargets": false,
+    "bellyMostMm": 0,
+    "accent": false
+   },
+   {
+    "name": "shoulder-left",
+    "kind": "outfit",
+    "bone": "upperArm_L",
+    "triangles": 2200,
+    "bellyTargets": false,
+    "bellyMostMm": 0,
+    "accent": false
+   },
+   {
+    "name": "cuff-left",
+    "kind": "outfit",
+    "bone": "lowerArm_L",
+    "triangles": 2128,
+    "bellyTargets": false,
+    "bellyMostMm": 0,
+    "accent": false
+   },
+   {
+    "name": "holster-right",
+    "kind": "holster",
+    "bone": "upperLeg_R",
+    "triangles": 84,
+    "bellyTargets": false,
+    "bellyMostMm": 0,
+    "accent": false
+   },
+   {
+    "name": "boot-shaft-right",
+    "kind": "outfit",
+    "bone": "lowerLeg_R",
+    "triangles": 2128,
+    "bellyTargets": false,
+    "bellyMostMm": 0,
+    "accent": false
+   },
+   {
+    "name": "boot-foot-right",
+    "kind": "outfit",
+    "bone": "foot_R",
+    "triangles": 680,
+    "bellyTargets": false,
+    "bellyMostMm": 0,
+    "accent": false
+   },
+   {
+    "name": "boot-shaft-left",
+    "kind": "outfit",
+    "bone": "lowerLeg_L",
+    "triangles": 2128,
+    "bellyTargets": false,
+    "bellyMostMm": 0,
+    "accent": false
+   },
+   {
+    "name": "boot-foot-left",
+    "kind": "outfit",
+    "bone": "foot_L",
+    "triangles": 680,
+    "bellyTargets": false,
+    "bellyMostMm": 0,
+    "accent": false
+   },
+   {
+    "name": "belt-and-straps",
+    "kind": "belt",
+    "bone": null,
+    "triangles": 1656,
+    "bellyTargets": true,
+    "bellyMostMm": 23.9,
+    "accent": false
+   }
+  ]
+ },
+ "drawnLive": [],
+ "hairAsDesigned": {
+  "style": "wavy-ponytail",
+  "colour": "#4e2716",
+  "length": 0.6
+ },
+ "previews": [
+  "previews/belly-10.webp",
+  "previews/belly-50.webp",
+  "previews/belly-80.webp",
+  "previews/belly-120.webp",
+  "previews/belly-150.webp",
+  "previews/worn-front.jpg",
+  "previews/worn-back.jpg"
+ ]
+}

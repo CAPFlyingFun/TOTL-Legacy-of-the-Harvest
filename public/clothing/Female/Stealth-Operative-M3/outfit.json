@@ -1,0 +1,181 @@
+{
+ "name": "Stealth Operative (M3)",
+ "id": "maryStealthSuit",
+ "body": "female",
+ "family": null,
+ "neck": null,
+ "gdm": {
+  "look": "maryStealthSuit",
+  "bakedAs": "maryStealthSuit",
+  "builderVersion": "0.9.79",
+  "bakedAt": "2026-11-29T01:36:51.004Z",
+  "bellyAsBaked": 10
+ },
+ "pictures": {
+  "colour": {
+   "file": "colour.webp",
+   "size": 4096,
+   "drawnLikeStored": 0.99289
+  },
+  "surface": {
+   "file": "surface.webp",
+   "size": 2048,
+   "drawnLikeStored": 0.36485
+  },
+  "normal": {
+   "size": 2048,
+   "scale": [
+    1,
+    -1
+   ],
+   "file": "normal.webp",
+   "fromGdm": "Game/public/heroines/maryStealthSuit/normal.webp"
+  }
+ },
+ "palette": {
+  "accent": "#e0141c",
+  "mask": "palette-mask.png",
+  "choices": {
+   "electricBlue": {
+    "name": "Electric Blue",
+    "accent": "#1a6dff"
+   },
+   "brightOrange": {
+    "name": "Bright Orange",
+    "accent": "#ff7a00"
+   },
+   "red": {
+    "name": "Red",
+    "accent": "#e0141c"
+   },
+   "neonGreen": {
+    "name": "Neon Green",
+    "accent": "#39ff14"
+   },
+   "hunterGreen": {
+    "name": "Hunter Green",
+    "accent": "#3a6b42"
+   },
+   "purple": {
+    "name": "Purple",
+    "accent": "#8b3dff"
+   },
+   "gold": {
+    "name": "Gold",
+    "accent": "#e0a92a"
+   },
+   "whiteSilver": {
+    "name": "White / Silver",
+    "accent": "#dde2ea"
+   },
+   "blackStealth": {
+    "name": "Black / Stealth",
+    "accent": "#3b3e46"
+   }
+  },
+  "rule": "colour += mask x (newAccent - accent), in linear light, after reading the colour picture"
+ },
+ "appearance": {
+  "skinMask": "skin-mask.png",
+  "skinAsBaked": "#e3b4a4",
+  "skinTexels": 310598,
+  "head": "mary",
+  "faceMask": "../../faces/mary.png",
+  "faceMaskJson": "../../faces/mary.json"
+ },
+ "gear": {
+  "file": "gear.glb",
+  "parts": [
+   {
+    "name": "clip-pouches",
+    "kind": "pouches",
+    "bone": "root",
+    "triangles": 528,
+    "bellyTargets": false,
+    "bellyMostMm": 0,
+    "accent": true
+   },
+   {
+    "name": "holster-right",
+    "kind": "holster",
+    "bone": "upperLeg_R",
+    "triangles": 84,
+    "bellyTargets": false,
+    "bellyMostMm": 0,
+    "accent": true
+   },
+   {
+    "name": "boot-shaft-right",
+    "kind": "outfit",
+    "bone": "lowerLeg_R",
+    "triangles": 2128,
+    "bellyTargets": false,
+    "bellyMostMm": 0,
+    "accent": true
+   },
+   {
+    "name": "boot-foot-right",
+    "kind": "outfit",
+    "bone": "foot_R",
+    "triangles": 680,
+    "bellyTargets": false,
+    "bellyMostMm": 0,
+    "accent": true
+   },
+   {
+    "name": "holster-left",
+    "kind": "holster",
+    "bone": "upperLeg_L",
+    "triangles": 84,
+    "bellyTargets": false,
+    "bellyMostMm": 0,
+    "accent": true
+   },
+   {
+    "name": "boot-shaft-left",
+    "kind": "outfit",
+    "bone": "lowerLeg_L",
+    "triangles": 2128,
+    "bellyTargets": false,
+    "bellyMostMm": 0,
+    "accent": true
+   },
+   {
+    "name": "boot-foot-left",
+    "kind": "outfit",
+    "bone": "foot_L",
+    "triangles": 680,
+    "bellyTargets": false,
+    "bellyMostMm": 0,
+    "accent": true
+   },
+   {
+    "name": "belt-and-straps",
+    "kind": "belt",
+    "bone": null,
+    "triangles": 1572,
+    "bellyTargets": true,
+    "bellyMostMm": 141.9,
+    "accent": true
+   }
+  ]
+ },
+ "drawnLive": [
+  "sideBand",
+  "emblem"
+ ],
+ "hairAsDesigned": {
+  "style": "wavy-ponytail",
+  "colour": "#4e2716",
+  "length": 0.6
+ },
+ "previews": [
+  "previews/belly-10.webp",
+  "previews/belly-50.webp",
+  "previews/belly-80.webp",
+  "previews/belly-120.webp",
+  "previews/belly-150.webp",
+  "previews/worn-front.jpg",
+  "previews/worn-back.jpg"
+ ]
+}

@@ -61,6 +61,15 @@ const CHARACTER_FILES = tableOf('public/assets/characters');
 /** Which match needs a character file: Mary's, John's, or the live body's. */
 // (v0.3.123 one model a body, female-hd / male-hd: the female body is Mary's group, the male John's; appearance/ keeps its names)
 const groupOf = (name: string): 'mary' | 'john' | 'live' => (/^female-hd-live\.glb$|^female-hd\.json$/.test(name) ? 'live' : /^(male|appearance\/john)/.test(name) ? 'john' : 'mary');
+/* v0.3.127 THE CLOTHING LIBRARY (public/clothing/, GDM's exports/clothing-library brought in by its copy_outfit.py;
+   catalog.json lists them): every outfit's files are DOWNLOADED ON DEMAND, one outfit at a time, when the player asks
+   (the appearance editor), and kept in the same store as the characters; only their preview pictures ship with the
+   game. Group 'outfit:<folder>' (never part of Settings → On this device's "Everything"). */
+const CLOTHING_FILES = tableOf('public/clothing');
+const outfitGroupOf = (name: string): string | null => {
+  const m = /^((?:Female|Male)\/[^/]+)\/(?!previews\/)/.exec(name);
+  return m ? `outfit:${m[1]}` : null;
+};
 const LIVE_CODE = /^assets\/(liveBody|creaseWorker|meshopt|basis_transcoder|KTX2Loader)/;
 
 /** device-files.json: every big file, its fingerprint, size and group (the live body's code: hashed names, known only now). */
@@ -68,7 +77,7 @@ function deviceFilesList(): Plugin {
   return {
     name: 'write-device-files',
     generateBundle(_options, bundle) {
-      const files: { path: string; rev: string; bytes: number; group: 'mary' | 'john' | 'live' | 'hair' }[] = [];
+      const files: { path: string; rev: string; bytes: number; group: string }[] = [];
       for (const [name, rev] of Object.entries(CHARACTER_FILES.rev))
         files.push({ path: `assets/characters/${name}`, rev, bytes: CHARACTER_FILES.size[name], group: groupOf(name) });
       for (const [name, rev] of Object.entries(CCBS_FILES.rev))
@@ -76,6 +85,10 @@ function deviceFilesList(): Plugin {
         //  side part, worn by default, comes with John's files; v0.3.104: so does Jerry's crew cut, worn by default in every
         //  2v2 and every 1v1 Nathan plays)
         files.push({ path: `ccbs/${name}`, rev, bytes: CCBS_FILES.size[name], group: /^models\/hair\/male\/(side-part|crew)(-light)?\.glb$/.test(name) ? 'john' : name.startsWith('models/hair/') ? 'hair' : 'live' });
+      for (const [name, rev] of Object.entries(CLOTHING_FILES.rev)) {
+        const group = outfitGroupOf(name);
+        if (group) files.push({ path: `clothing/${name}`, rev, bytes: CLOTHING_FILES.size[name], group });
+      }
       for (const [name, out] of Object.entries(bundle)) {
         if (!LIVE_CODE.test(name)) continue;
         const body = out.type === 'chunk' ? out.code : out.source;
@@ -142,11 +155,13 @@ export default defineConfig({
       },
       workbox: {
         // Everything the game needs is cached for offline play.
-        globPatterns: ['**/*.{js,css,html,webp,png,svg,glb,json,woff2,mp3,obj}'],   // (v0.3.72: + the sounds, ~1 MB; v0.3.75: + Joshua's marker)
+        globPatterns: ['**/*.{js,css,html,webp,png,svg,glb,json,woff2,mp3,obj}', 'clothing/*/*/previews/*.jpg'],   // (v0.3.72: + the sounds, ~1 MB; v0.3.75: + Joshua's marker)
         // version.json: always ask the network for this one. v0.3.30: the human
         // characters' files (about 3.5 MB) are NOT stored for offline play while
         // they are experimental: only a device that turns them on downloads them.
-        globIgnores: ['version.json', 'assets/characters/**', 'ccbs/**',
+        // (v0.3.127 the clothing library: its catalog and every outfit's preview pictures ship; each outfit's own files
+        //  are downloaded only when asked for: src/characters/outfits/outfitCatalog.ts)
+        globIgnores: ['version.json', 'assets/characters/**', 'ccbs/**', 'clothing/*/*/*.*', 'clothing/bodies/**',
           // v0.3.56: the Character Builder's code (the live body's, a few MB): not stored at install (below)
           'assets/liveBody-*', 'assets/creaseWorker-*', 'assets/meshopt*', 'assets/basis_transcoder*', 'assets/KTX2Loader-*'],
         // v0.3.57 THE BIG FILES (the characters, the builder's files, the live body's code: about 40 MB): not stored at
@@ -156,6 +171,7 @@ export default defineConfig({
         // is let go of when the game starts (deviceFiles.ts). One store for all of them.
         runtimeCaching: [{
           urlPattern: ({ url }: { url: URL }) => url.pathname.includes('/assets/characters/') || url.pathname.includes('/ccbs/')
+            || (/\/clothing\/(Female|Male)\/[^/]+\/[^/]+$/.test(url.pathname))
             || /\/assets\/(liveBody|creaseWorker|meshopt|basis_transcoder|KTX2Loader)[^/]*$/.test(url.pathname),
           handler: 'CacheFirst',
           options: { cacheName: 'totl-files', cacheableResponse: { statuses: [200] } }

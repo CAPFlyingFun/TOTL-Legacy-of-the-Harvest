@@ -1,0 +1,120 @@
+{
+ "name": "Casual Jacket Set (casual M5)",
+ "id": "maryCasualCrop",
+ "body": "female",
+ "family": null,
+ "neck": null,
+ "gdm": {
+  "look": "maryCasualCrop",
+  "bakedAs": "maryCasualCrop",
+  "builderVersion": "0.9.79",
+  "bakedAt": "2026-11-29T01:25:33.002Z",
+  "bellyAsBaked": 10
+ },
+ "pictures": {
+  "colour": {
+   "file": "colour.webp",
+   "size": 4096,
+   "drawnLikeStored": 0.96423
+  },
+  "surface": {
+   "file": "surface.webp",
+   "size": 2048,
+   "drawnLikeStored": 0.96167
+  },
+  "normal": {
+   "size": 2048,
+   "scale": [
+    1,
+    -1
+   ],
+   "file": "normal.webp",
+   "fromGdm": "Game/public/heroines/maryCasualCrop/normal.webp"
+  }
+ },
+ "palette": null,
+ "appearance": {
+  "skinMask": "skin-mask.png",
+  "skinAsBaked": "#e3b4a4",
+  "skinTexels": 379770,
+  "head": "mary",
+  "faceMask": "../../faces/mary.png",
+  "faceMaskJson": "../../faces/mary.json"
+ },
+ "gear": {
+  "file": "gear.glb",
+  "parts": [
+   {
+    "name": "clip-pouches",
+    "kind": "pouches",
+    "bone": "root",
+    "triangles": 528,
+    "bellyTargets": false,
+    "bellyMostMm": 0,
+    "accent": false
+   },
+   {
+    "name": "holster-right",
+    "kind": "holster",
+    "bone": "upperLeg_R",
+    "triangles": 84,
+    "bellyTargets": false,
+    "bellyMostMm": 0,
+    "accent": false
+   },
+   {
+    "name": "holster-left",
+    "kind": "holster",
+    "bone": "upperLeg_L",
+    "triangles": 84,
+    "bellyTargets": false,
+    "bellyMostMm": 0,
+    "accent": false
+   },
+   {
+    "name": "sneakerL-pictured+sneakerR-pictured",
+    "kind": "outfit",
+    "bone": null,
+    "triangles": 19320,
+    "bellyTargets": false,
+    "bellyMostMm": 0,
+    "accent": false
+   },
+   {
+    "name": "sneakerL-plain+sneakerR-plain",
+    "kind": "outfit",
+    "bone": null,
+    "triangles": 14560,
+    "bellyTargets": false,
+    "bellyMostMm": 0,
+    "accent": false
+   },
+   {
+    "name": "belt-and-straps",
+    "kind": "belt",
+    "bone": null,
+    "triangles": 1572,
+    "bellyTargets": true,
+    "bellyMostMm": 141.9,
+    "accent": false
+   }
+  ]
+ },
+ "drawnLive": [
+  "underBellyWaistband"
+ ],
+ "hairAsDesigned": {
+  "style": "wavy-ponytail",
+  "colour": "#4e2716",
+  "length": 0.6
+ },
+ "previews": [
+  "previews/belly-10.webp",
+  "previews/belly-50.webp",
+  "previews/belly-80.webp",
+  "previews/belly-120.webp",
+  "previews/belly-150.webp",
+  "previews/worn-front.jpg",
+  "previews/worn-back.jpg"
+ ]
+}
