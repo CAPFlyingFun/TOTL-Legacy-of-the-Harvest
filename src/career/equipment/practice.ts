@@ -45,8 +45,8 @@ export class Practice {
   private carry = 5000;
   readonly targets: Target[] = [];
   /** the Coverage Pad (null for the other stations) */
-  readonly pad: TileGrid | null = null;
-  private readonly locked: Uint8Array | null = null;
+  pad: TileGrid | null = null;
+  private locked: Uint8Array | null = null;
   /** timed run / course: gates passed in order (the last one is the finish) */
   readonly gates: { x: number; z: number; r: number }[] = [];
   gatesPassed = 0;
@@ -67,8 +67,8 @@ export class Practice {
         const i = g.index(c, r), onPad = c >= PAD0 && c < PAD0 + PAD && r >= PAD0 && r < PAD0 + PAD;
         if (onPad) g.setTile(i, TEAM.NEUTRAL, 1); else locked[i] = TEAM.ORANGE;   // (the floor: lets the shooter's shots through)
       }
-      (this as { pad: TileGrid | null }).pad = g;
-      (this as { locked: Uint8Array | null }).locked = locked;
+      this.pad = g;
+      this.locked = locked;
     } else {
       for (const p of layout.targets ?? []) this.targets.push({ x: p.x, z: p.z, r: 0.35, painted: false });
       for (const p of layout.gates ?? []) this.gates.push({ x: p.x, z: p.z, r: 1.2 });
