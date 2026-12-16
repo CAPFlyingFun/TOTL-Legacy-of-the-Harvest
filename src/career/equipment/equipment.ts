@@ -61,6 +61,8 @@ export interface EquipmentState {
   worn: string[];
   /** v0.3.130 training achievement tiers earned (0..3) per station / 'course' */
   achievements: Partial<Record<StationId | 'course', number>>;
+  /** v0.3.130 training personal bests by 'course|marker' (training.ts) */
+  records?: Record<string, unknown>;
 }
 
 const C = EQUIPMENT.condition;
@@ -70,7 +72,7 @@ export function newEquipment(): EquipmentState {
   return {
     version: 1, unlocked: [], levels: {}, copies: [], nextCopy: 1, loadout: {},
     facilities: { terminal: false, berths: 0, stations: { precision: false, coverage: false, timedRun: false }, course: false },
-    workshopOpen: false, worn: [], achievements: {},
+    workshopOpen: false, worn: [], achievements: {}, records: {},
   };
 }
 
@@ -107,6 +109,7 @@ export function wholeEquipment(raw: unknown): EquipmentState {
     workshopOpen: !!s.workshopOpen,
     worn: Array.isArray(s.worn) ? s.worn.map(String) : [],
     achievements: { ...(s.achievements ?? {}) },
+    records: s.records && typeof s.records === 'object' ? { ...s.records } : {},
   };
   for (const t of MARKER_TYPES) {
     const l = Math.floor(Number(s.levels?.[t]) || 1);

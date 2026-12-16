@@ -271,3 +271,35 @@ describe('v0.3.130 training achievements', () => {
     expect(newEquipment().copies).toEqual([]);
   });
 });
+
+import { coveragePar, keepRecord, precisionDistances, rangeM, tierOf, recordsOf } from '../src/career/equipment/training';
+describe('v0.3.130 Mini Paint training (first proposal)', () => {
+  it('precision targets sit within each marker\'s own range (30–90 %), so the Scatter Gun reaches them too', () => {
+    for (const t of ['rapidGun', 'rifle', 'scatterGun', 'miniGun', 'paintLauncher'] as const) {
+      const d = precisionDistances(t);
+      expect(d).toHaveLength(10);
+      expect(Math.max(...d)).toBeLessThanOrEqual(rangeM(t) * 0.9 + 0.01);
+      expect(Math.min(...d)).toBeGreaterThan(0);
+    }
+    expect(rangeM('rapidGun')).toBeCloseTo(7.67, 1);
+    expect(rangeM('rifle')).toBeCloseTo(15.34, 1);
+  });
+  it('coverage par fits the marker: 36 for a one-tile shot, 4 for the Launcher\'s splash, fewer with Paint ATK', () => {
+    expect(coveragePar('rapidGun')).toBe(36);
+    expect(coveragePar('paintLauncher')).toBe(4);
+    expect(coveragePar('rapidGun', 3)).toBe(12);
+  });
+  it('tiers and personal bests', () => {
+    const base = { marker: 'rapidGun' as const, level: 1, condition: 10000 };
+    expect(tierOf({ ...base, course: 'precision', hits: 7, seconds: 30 })).toBe(1);
+    expect(tierOf({ ...base, course: 'precision', hits: 10, seconds: 30 })).toBe(3);
+    expect(tierOf({ ...base, course: 'coverage', shots: 40, seconds: 30 })).toBe(2);
+    expect(tierOf({ ...base, course: 'coverage', seconds: 30 })).toBe(0);
+    expect(tierOf({ ...base, course: 'timedRun', seconds: 40, missed: 2 })).toBe(2);
+    const e = wholeEquipment(undefined);
+    expect(keepRecord(e, { ...base, course: 'precision', hits: 8, seconds: 40 })).toBe(true);
+    expect(keepRecord(e, { ...base, course: 'precision', hits: 8, seconds: 45 })).toBe(false);
+    expect(keepRecord(e, { ...base, course: 'precision', hits: 8, seconds: 35 })).toBe(true);
+    expect(Object.keys(recordsOf(wholeEquipment(JSON.parse(JSON.stringify(e)))))).toEqual(['precision|rapidGun']);
+  });
+});

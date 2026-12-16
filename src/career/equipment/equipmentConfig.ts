@@ -97,6 +97,36 @@ export const EQUIPMENT = {
     course: [250, 500, 750] as readonly number[],
   },
 
+  /**
+   * v0.3.130 MINI PAINT TRAINING — FIRST PROPOSAL, for Joshua's review (Trello 03.12 §7: "proposed/tested, do not invent
+   * permanent tuning without review"). Distances are shares of the marker's own effective range, so every marker (the
+   * Scatter Gun's 3.8 m too) can reach every target.
+   */
+  training: {
+    precision: {
+      targets: 10, shots: 30,
+      /** the targets' distances: from `near` to `far` of the marker's range, evenly */
+      near: 0.3, far: 0.9,
+      /** targets painted for Bronze, Silver, Gold (time breaks ties for records) */
+      tiers: [6, 8, 10] as readonly number[],
+    },
+    coverage: {
+      /** the pad: 6 x 6 arena tiles, 1 HP each */
+      size: 6,
+      /** shots over par still allowed for Bronze, Silver (Gold: at or under par) */
+      over: [12, 6, 0] as readonly number[],
+    },
+    timedRun: {
+      targets: 6, penaltySeconds: 5,
+      /** seconds (time + penalties) at most for Bronze, Silver, Gold */
+      tiers: [90, 60, 45] as readonly number[],
+    },
+    course: {
+      penaltySeconds: 5,
+      tiers: [240, 180, 135] as readonly number[],
+    },
+  },
+
   /** how many completed League matches' ids are kept to refuse wearing the same match twice */
   wornKeep: 100,
 } as const;
