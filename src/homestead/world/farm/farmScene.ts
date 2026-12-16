@@ -40,6 +40,7 @@ import * as THREE from 'three';
 import { mergeGeometries, mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import type { HomesteadMaterials } from '../homestead/homesteadMaterials';
 import { Batch } from './farmBatch';
+import { createWorkshop, nearWorkshop, workshopBlocks } from './workshopInterior';
 import {
   FARM, GARAGE, GATE, GREENHOUSES, LETTUCE, ORCHARD, PATHS, RESERVOIR, ROADS, SERVICE_GATE, SILOS, SOLAR, TRUNK_RADIUS, WADE, WALKER_RADIUS, WATER, WORKSHOP,
   KEEP_OFF, clearForPlanting, farmBlocks, heightAt, isField, lettuceRows, nearestOrchardTree, orchardTrees, reservoirDepth, sectionBox, sectionLabel,
@@ -85,9 +86,10 @@ export interface FarmScene {
   setName(name: string): void;
   /**
    * Once a frame: the trees and heads near the camera chosen again if it has moved far enough, and the labels and grid
-   * shown when it is high. `overhead` forces the strategy view's labels and grid on.
+   * shown when it is high. `overhead` forces the strategy view's labels and grid on. `focus`: where the one followed
+   * stands (the workshop's roof is hidden while they are inside it and the camera is above its ceiling).
    */
-  update(camera: THREE.Camera, overhead: boolean, seconds: number): void;
+  update(camera: THREE.Camera, overhead: boolean, seconds: number, focus?: XZ | null): void;
   /**
    * A walker's step, already stopped by the house and the plot (homeBlocks.ts): kept out of the orchard's trunks, the
    * buildings, the deep water, and inside the boundary fence. `out` is changed in place.
@@ -779,7 +781,10 @@ export async function createFarmScene(M: HomesteadMaterials, faction: Faction, s
   step?.('the greenhouses, workshop and garage');
   const built = new Batch();
   for (const g of GREENHOUSES) greenhouse(built, g);
-  hall(built, WORKSHOP, 'workshop');
+  // (the workshop: walkable inside, Layout B+, workshopInterior.ts; its outside as `hall` drew it)
+  const solar = solarMaterial();
+  const workshop = createWorkshop(built, M, solar);
+  group.add(workshop.group);
   hall(built, GARAGE, 'garage');
   for (const s of SILOS) silo(built, s);
   solarArray(built);
@@ -799,8 +804,7 @@ export async function createFarmScene(M: HomesteadMaterials, faction: Faction, s
       }
     }
   }
-  const solar = solarMaterial();
-  const buildingMeshes = built.build(group, M, 'farm', solar);
+  const buildingMeshes = built.build(group, M, 'farm', solar, workshop.materials);
   await breathe();
   // the greenhouses' crops (their own meshes: they change with the team)
   const cropsGroup = new THREE.Group();
@@ -1157,8 +1161,9 @@ export async function createFarmScene(M: HomesteadMaterials, faction: Faction, s
       signMaterial.map = sign;
       signMaterial.needsUpdate = true;
     },
-    update(camera: THREE.Camera, overhead: boolean): void {
+    update(camera: THREE.Camera, overhead: boolean, _seconds?: number, focus?: XZ | null): void {
       camera.getWorldPosition(camAt);
+      workshop.update(camera, focus);
       const high = camAt.y - heightAt(camAt.x, camAt.z);
       const showOverhead = overhead || high > OVERHEAD_FROM;
       labels.visible = showOverhead;
@@ -1208,7 +1213,7 @@ export async function createFarmScene(M: HomesteadMaterials, faction: Faction, s
       const gx = Math.floor(out.x / 10), gz = Math.floor(out.z / 10);
       for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) for (const t of trunkGrid.get(`${gx + a},${gz + b}`) ?? []) push(t.x, t.z, 0.35 + WALKER_RADIUS);
       // 3. the buildings (boxes): pushed out the nearest way
-      for (const blk of blocks) {
+      for (const blk of nearWorkshop(out.x, out.z) ? [...blocks, ...workshopBlocks()] : blocks) {
         const hx = blk.hw + WALKER_RADIUS, hz = blk.hd + WALKER_RADIUS;
         const dx = out.x - blk.x, dz = out.z - blk.z;
         if (Math.abs(dx) >= hx || Math.abs(dz) >= hz) continue;
@@ -1270,11 +1275,12 @@ export async function createFarmScene(M: HomesteadMaterials, faction: Faction, s
       ground.material.dispose(); crown.dispose(); nearCrown.dispose(); sceneryMat.dispose(); signMaterial.dispose(); (rockMesh.material as THREE.Material).dispose();
       (water.material as THREE.Material).dispose();
       void buildingMeshes;
+      workshop.dispose();
       neon.color.copy(neonOwn.color); neon.emissive.copy(neonOwn.emissive);
     },
   };
 }
 
-/** The buildings' footprints, solid (farmLayout.ts). */
-const blocks: readonly FarmBlock[] = farmBlocks();
+/** The buildings' footprints, solid (farmLayout.ts); the workshop's are its own (shut or open: workshopInterior.ts). */
+const blocks: readonly FarmBlock[] = farmBlocks().filter((b) => b.name !== WORKSHOP.id);
 void isField;
