@@ -464,6 +464,8 @@ export class Match {
       c.weapon = new WeaponCls(own.handheld, { ...this.defs, [own.handheld]: stats });
       c.weapon.needsTable = true;
       c.conditionBp = Math.max(0, Math.min(10000, Math.round(own.conditionBp ?? 10000)));
+      // (v0.3.132 the wear's carry starts half a step in: its marker's own step, hundredths x 10000)
+      { const A = Math.round(this.shotAtk(c.team, stats) * 100); c.atkCarry = Math.max(1, Math.min(100, A)) * 5000; }
     }
     this.testLooks = !!opts.testLooks;
     // v0.3.93 ROLES: a Tower Operator starts in its seat up in the tower (no ride before the match)
@@ -497,7 +499,7 @@ export class Match {
   /** Where the next shot would land along a direction (aim reticle). */
   predict(dirX: number, dirY: number): { x: number; y: number } {
     const c = this.commander, len = Math.hypot(dirX, dirY) || 1, w = this.player.weapon.stats;
-    return traceShot(c.x, c.y, dirX / len, dirY / len, c.team, this.shotAtk(c.team, w), this.grid, this.locked, w.range * CONFIG.grid.tile, this.equipment.teamAt);
+    return traceShot(c.x, c.y, dirX / len, dirY / len, c.team, this.shotAtk(c.team, w), this.grid, this.locked, w.range * CONFIG.grid.tile, this.equipment.teamAt, w.area ?? 0);
   }
 
   /** Is (x,y) within `tiles` tiles of this team's base footprint? */
@@ -630,7 +632,7 @@ export class Match {
       if (this.locked[j] && this.locked[j] !== team) { ok = false; return false; }   // v0.3.44: own base lets shots out
       if (eq.teamAt[j] && eq.teamAt[j] !== team) { ok = false; return false; }
       if (!lob && !first && grid.owner[j] !== team) {
-        power -= grid.hp[j];
+        power -= grid.hpC[j] / 100;
         if (power <= 0) { ok = false; return false; }
       }
       first = false;
@@ -762,19 +764,21 @@ export class Match {
   }
 
   /** Paint power of a weapon for a team: the weapon's ATK plus the team's ATK upgrades (team ATK starts at 1 = +0). */
-  shotAtk(team: TeamId, w: WeaponStats): number { return Math.max(0, w.atk + this.stats[team].atk - 1); }
+  shotAtk(team: TeamId, w: WeaponStats): number { return Math.max(0, Math.round((w.atk + this.stats[team].atk - 1) * 100) / 100); }   // (v0.3.132 to the hundredth: 0.1 + 1 - 1 is 0.1)
 
   /**
-   * v0.3.130 A WORN MARKER'S SHOT: its effective ATK × its condition, given out in whole units — the fraction left over
-   * is carried to her next shot. Over many shots exactly in proportion (97.25 %: about one shot in 36 one unit weaker,
-   * which at ATK 1 paints nothing; 50 %: every other shot), and every tile still takes whole HP, so slight wear never
-   * makes a 1-HP tile need two shots. Integer arithmetic (hundredths of a point): no drift.
+   * v0.3.130 A WORN MARKER'S SHOT: its effective ATK × its condition, the fraction left over carried to her next shot, so
+   * over many shots it is exactly in proportion. v0.3.132 IN STEPS OF ONE PAINT UNIT, `wearStep` (1 ATK, or the whole shot
+   * when it is less: 0.5 for the Rapid Gun, 0.1 for a Scatter pellet): at 97.25 % about one shot in 36 is a step weaker
+   * (a 0.5 shot paints nothing; a 3 ATK shot is 2), never a sliver less -- so slight wear never leaves a tile needing one
+   * more shot for a hundredth of HP. Integer arithmetic in hundredths: no drift.
    */
   wornAtk(c: Commander, atk: number): number {
-    c.atkCarry += atk * c.conditionBp;
-    const whole = Math.floor(c.atkCarry / 10000);
-    c.atkCarry -= whole * 10000;
-    return whole;
+    const A = Math.round(atk * 100), Q = Math.max(1, Math.min(100, A));
+    c.atkCarry += A * c.conditionBp;
+    const steps = Math.floor(c.atkCarry / (Q * 10000));
+    c.atkCarry -= steps * Q * 10000;
+    return (steps * Q) / 100;
   }
 
   /**
@@ -787,20 +791,26 @@ export class Match {
     // v0.3.130 her own handheld (not the tower's launcher, not a unit): counted, and its condition applied as WHOLE paint
     //   units with the fraction carried to her next shot (Commander.atkCarry) — 100 % is exactly the old behaviour
     const shooter = src === 0 && by >= 0 && w.category === 'handheld' ? this.commanders[by] : undefined;
-    if (shooter) {
-      shooter.handheldShots++;
-      if (shooter.conditionBp < 10000) atk = this.wornAtk(shooter, atk);
-    }
+    if (shooter) shooter.handheldShots++;
     dx /= len; dy /= len;
     const lob = !!w.lob;
-    this.projectiles.push({
-      team, x, y, dx, dy,
-      // (v0.3.92 Joshua: a hit on enemy equipment takes its EFFECTIVE ATK in HP, the team's ATK upgrades included: ATK 10 =
-      //  10 HP a hit; each weapon's own strength is its base ATK. People are never hurt; friendly gear never)
-      speed: w.projectileSpeed, power: atk, atk, splash: w.splash, damage: atk, src, lob, by,
-      traveled: 0, maxRange: lob && land > 0 ? Math.min(land, w.range * CONFIG.grid.tile) : w.range * CONFIG.grid.tile, lastCell: -1, alive: true
-    });
-    this.events.push({ type: 'shot', team, x, y, dx, dy, src, by });
+    // v0.3.132 PELLETS: a round of n pellets fanned evenly across spreadDeg (one pellet: straight on), each its own shot
+    //   with the full ATK (worn each on its own: wearStep); an AREA shot bursts on the first tile it can paint
+    const n = Math.max(1, Math.floor(w.pellets ?? 1)), spread = n > 1 ? (w.spreadDeg ?? 0) * Math.PI / 180 : 0;
+    for (let k = 0; k < n; k++) {
+      const a = n > 1 ? -spread / 2 + (spread * k) / (n - 1) : 0, ca = Math.cos(a), sa = Math.sin(a);
+      const px = dx * ca - dy * sa, py = dx * sa + dy * ca;
+      const pAtk = shooter && shooter.conditionBp < 10000 ? this.wornAtk(shooter, atk) : atk;
+      this.projectiles.push({
+        team, x, y, dx: px, dy: py,
+        // (v0.3.92 Joshua: a hit on enemy equipment takes its EFFECTIVE ATK in HP, the team's ATK upgrades included: ATK 10 =
+        //  10 HP a hit; each weapon's own strength is its base ATK. People are never hurt; friendly gear never)
+        speed: w.projectileSpeed, power: pAtk, atk: pAtk, splash: w.splash, damage: pAtk, src, lob, by,
+        ...(w.area ? { area: w.area } : {}),
+        traveled: 0, maxRange: lob && land > 0 ? Math.min(land, w.range * CONFIG.grid.tile) : w.range * CONFIG.grid.tile, lastCell: -1, alive: true
+      });
+    }
+    this.events.push({ type: 'shot', team, x, y, dx, dy, src, by, ...(n > 1 ? { pellets: n, spread } : {}) });
   }
 
   /**

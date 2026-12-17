@@ -1,6 +1,8 @@
 import { describe, it, expect, afterEach, onTestFinished } from 'vitest';
 import { Match } from '../src/sim/match';
 import { CONFIG, TEAM, WEAPONS, WEAPON_DEFAULTS } from '../src/sim/config';
+// (v0.3.132 the 1-ATK test gun these tests were written with: tests/setup.ts)
+const RAPID0 = { ...WEAPONS.rapidGun };
 import { cellCenter, cellAt } from '../src/sim/combat';
 import { Pace } from '../src/input/pace';
 import { U } from '../src/sim/bodies';
@@ -20,7 +22,7 @@ function setup(atk: number, lettuceHp: number) {
 function setupStrict() { const m = setup(1, 1); m.collisionMode = 'strict'; return m; }
 function run(m: Match, seconds: number) { for (let i = 0; i < seconds * 30; i++) m.update(1 / 30); }
 const own = (m: Match, c: number, r: number) => m.grid.ownerAt(c, r);
-const hp = (m: Match, c: number, r: number) => m.grid.hp[m.grid.index(c, r)];
+const hp = (m: Match, c: number, r: number) => m.grid.hpAt(m.grid.index(c, r));
 
 describe('sniper shots paint territory (design doc ATK / tile HP)', () => {
   // v0.3.25: the handheld Rapid Gun has NO splash — each hit paints single tiles by
@@ -198,9 +200,9 @@ describe('commander movement', () => {
 
 describe('control modes + AI controller', () => {
   const HALF = new Match({ bot: false }).grid.counts[TEAM.ORANGE];
-  it('handheld Rapid Gun defaults (v0.3.25; v0.3.75: 100 rounds, refilled at a reload table): ATK 1, 0.25 s everywhere, no jitter, no splash', () => {
+  it('handheld Rapid Gun defaults (v0.3.132 Joshua\'s five markers: ATK 0.5, 200 rounds, 0.1 s everywhere, 30 tiles; refilled at a reload table): no jitter, no splash', () => {
     const w = WEAPON_DEFAULTS.rapidGun;
-    expect([w.atk, w.magazine, w.fireInterval, w.fireIntervalAtBase, w.fireJitter, w.reloadTime, w.splash]).toEqual([1, 100, 0.25, 0.25, 0, 5, 0]);
+    expect([w.atk, w.magazine, w.fireInterval, w.fireIntervalAtBase, w.fireJitter, w.reloadTime, w.splash, w.range]).toEqual([0.5, 200, 0.1, 0.1, 0, 5, 0, 30]);
     expect(CONFIG.teamStart).toEqual({ atk: 1, tileHp: 1 });
   });
 
@@ -474,7 +476,7 @@ describe('magazines (handheld Rapid Gun)', () => {
   it('v0.3.29: equipment definitions are locked when the match starts', () => {
     const m = setup(1, 1);
     WEAPONS.rapidGun.splash = 2;
-    try { m.fire(1, 0); run(m, 1); } finally { WEAPONS.rapidGun.splash = WEAPON_DEFAULTS.rapidGun.splash; }
+    try { m.fire(1, 0); run(m, 1); } finally { WEAPONS.rapidGun.splash = RAPID0.splash; }
     expect(m.defs.rapidGun.splash).toBe(0);
     expect(own(m, 32, ROW + 2)).toBe(TEAM.LETTUCE);   // no splash: the edit after the start didn't apply
   });
@@ -600,7 +602,7 @@ describe('front-line targeting (v0.3.19)', () => {
 describe('random wait between shots (v0.3.19, off for the Rapid Gun since v0.3.25)', () => {
   // the Rapid Gun fires at one steady rate now; the spread still works for
   // weapons that set fireJitter (checked here with the dev override)
-  afterEach(() => { WEAPONS.rapidGun.fireJitter = WEAPON_DEFAULTS.rapidGun.fireJitter; WEAPONS.rapidGun.fireInterval = WEAPON_DEFAULTS.rapidGun.fireInterval; });
+  afterEach(() => { WEAPONS.rapidGun.fireJitter = RAPID0.fireJitter; WEAPONS.rapidGun.fireInterval = RAPID0.fireInterval; });
 
   it('the Rapid Gun: always exactly 0.25 s, near the base too', async () => {
     const { Weapon } = await import('../src/sim/weapon');
@@ -797,7 +799,7 @@ describe('the playbook (v0.3.24)', () => {
     // (v0.3.83/84: the coach as it was when this was measured: no area stay, 5 s plays and aims)
     const tn = { stayMin: TUNING.stayMin, stayMax: TUNING.stayMax, playMin: TUNING.playMin, thinkEvery: TUNING.thinkEvery };
     Object.assign(TUNING, { stayMin: 0, stayMax: 0, playMin: 5, thinkEvery: 5 });
-    onTestFinished(() => { WEAPONS.rapidGun = { ...WEAPON_DEFAULTS.rapidGun }; CONFIG.rules.overtime = ot; Object.assign(TUNING, tn); });
+    onTestFinished(() => { WEAPONS.rapidGun = { ...RAPID0 }; CONFIG.rules.overtime = ot; Object.assign(TUNING, tn); });
     let coach = 0, std = 0;
     for (let s = 1; s <= 3; s++) {
       const m = new Match({ mode: 'auto', seed: 500 + s });

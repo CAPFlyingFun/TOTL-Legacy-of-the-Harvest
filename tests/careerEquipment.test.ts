@@ -1,4 +1,5 @@
 // v0.3.130 Trello 03.12: the career's paintball equipment — ownership, copies, upgrades, wear, cleaning, the match.
+import { WEAPON_DEFAULTS } from '../src/sim/config';
 import { describe, expect, it } from 'vitest';
 import { newEconomy } from '../src/career/economy';
 import { EQUIPMENT, cleanMsFor, restoredBy } from '../src/career/equipment/equipmentConfig';
@@ -104,16 +105,17 @@ describe('v0.3.130 buying', () => {
 describe('v0.3.130 upgrades', () => {
   const base = (t: keyof typeof WEAPONS) => ({ magazine: WEAPONS[t].magazine, reloadTime: WEAPONS[t].reloadTime });
   it('+10 % of the base magazine a level, rounded up with whole numbers', () => {
-    const mags = (t: string) => [1, 2, 3, 4, 5].map((l) => statsAt(t as never, l, base(t)).magazine);
-    expect(mags('rapidGun')).toEqual([100, 110, 120, 130, 140]);
+    // (v0.3.132 the five markers' own Level 1 magazines)
+    const mags = (t: string) => [1, 2, 3, 4, 5].map((l) => statsAt(t as never, l, { magazine: WEAPON_DEFAULTS[t].magazine, reloadTime: WEAPON_DEFAULTS[t].reloadTime }).magazine);
+    expect(mags('rapidGun')).toEqual([200, 220, 240, 260, 280]);
     expect(mags('rifle')).toEqual([30, 33, 36, 39, 42]);
-    expect(mags('scatterGun')).toEqual([12, 14, 15, 16, 17]);
-    expect(mags('miniGun')).toEqual([150, 165, 180, 195, 210]);
+    expect(mags('scatterGun')).toEqual([10, 11, 12, 13, 14]);
+    expect(mags('miniGun')).toEqual([125, 138, 150, 163, 175]);
   });
   it('every level sold changes something; the Paint Launcher gets one more shell a level (Option 1)', () => {
     for (const t of ['rapidGun', 'rifle', 'scatterGun', 'miniGun', 'paintLauncher'] as const)
       for (let l = 1; l < 5; l++) expect(nextLevelHelps(t, l, base(t)), `${t} ${l}`).toBe(true);
-    expect([1, 2, 3, 4, 5].map((l) => statsAt('paintLauncher', l, base('paintLauncher')).magazine)).toEqual([4, 5, 6, 7, 8]);
+    expect([1, 2, 3, 4, 5].map((l) => statsAt('paintLauncher', l, base('paintLauncher')).magazine)).toEqual([2, 3, 4, 5, 6]);   // (v0.3.132 from 2 rounds)
     expect(statsAt('paintLauncher', 5, base('paintLauncher')).reloadTime).toBe(WEAPONS.paintLauncher.reloadTime);
   });
   it('costs 200 / 350 / 550 / 800 Shards, shared by the type, and stops at level 5', () => {
@@ -283,11 +285,12 @@ describe('v0.3.130 Mini Paint training (first proposal)', () => {
       expect(Math.min(...d)).toBeGreaterThan(0);
     }
     expect(rangeM('rapidGun')).toBeCloseTo(7.67, 1);
-    expect(rangeM('rifle')).toBeCloseTo(15.34, 1);
+    expect(rangeM('rifle')).toBeCloseTo(30.68, 1);   // (v0.3.132 80 tiles)
   });
-  it('coverage par fits the marker: 36 for a one-tile shot, 4 for the Launcher\'s splash, fewer with Paint ATK', () => {
-    expect(coveragePar('rapidGun')).toBe(36);
-    expect(coveragePar('paintLauncher')).toBe(4);
+  it('coverage par fits the marker: 36 for a one-tile shot, 1 for the Launcher\'s 8 x 8 burst, fewer with Paint ATK', () => {
+    expect(coveragePar('rapidGun')).toBe(36);   // (the 1-ATK test gun: tests/setup.ts)
+    expect(coveragePar('paintLauncher')).toBe(1);
+    expect(coveragePar('scatterGun')).toBe(30);   // (12 pellets of 0.1)
     expect(coveragePar('rapidGun', 3)).toBe(12);
   });
   it('tiers and personal bests', () => {
@@ -342,14 +345,14 @@ describe('v0.3.130 a practice attempt (the arena\'s own paint rules)', () => {
     expect(p.padLeft).toBeLessThan(36);
   });
   it('an empty magazine refills at the stand in the table routine time', () => {
-    const p = new Practice('coverage', mk('paintLauncher')); p.start();
-    for (let i = 0; i < 4; i++) { p.step(2); p.fire(0, -3, 0, 1); }
+    const p = new Practice('precision', mk('paintLauncher')); p.start();   // (v0.3.132 one burst covers the whole pad: the range)
+    for (let i = 0; i < 4; i++) { p.step(13); p.fire(0, 0, 1, 0); }   // (two rounds, 12 s apart)
     expect(p.ammo).toBe(0);
     expect(p.canFire()).toBe(false);
     p.startRefill(); p.step(1);
     expect(p.canFire()).toBe(false);
     p.step(4);
-    expect(p.ammo).toBe(4);
+    expect(p.ammo).toBe(2);
   });
   it('timed run: gates in order, missed targets counted', () => {
     const p = new Practice('timedRun', mk('rapidGun'), { gates: [{ x: 0, z: -5 }, { x: 0, z: -10 }], targets: [{ x: 2, z: -5 }, { x: -2, z: -8 }] });

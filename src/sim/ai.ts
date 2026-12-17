@@ -63,6 +63,14 @@ type Pt = { x: number; y: number };
 
 export interface AIOutput { moveX: number; moveY: number; target: Pt | null; kind: TargetKind }
 
+/**
+ * v0.3.132 GAME TUNING: how far Auto looks for tiles to paint. On (`markerRange`), its marker's own range -- a Rifle (80)
+ * or a Launcher (100) picks targets far off, a Scatter Gun close in; off, as before v0.3.132: the marker's range or the
+ * detection range (TUNING.detectRange, 20 tiles), whichever is shorter.
+ */
+export const AI_REACH = { markerRange: true };
+export const aiReach = (range: number): number => (AI_REACH.markerRange ? range : Math.min(TUNING.detectRange, range));
+
 export class AIController {
   target: Pt | null = null;
   kind: TargetKind = null;
@@ -240,7 +248,7 @@ export class AIController {
   /** v0.3.64 the nearest tile it can paint the same way as its last one (±30°, else ±90°); -1 if none */
   private nextTheSameWay(m: Match, me: Commander, last: Pt): number {
     const c = me.entity, g = CONFIG.grid, grid = m.grid, T = g.tile;
-    const reach = Math.min(TUNING.detectRange, me.weapon.stats.range);
+    const reach = aiReach(me.weapon.stats.range);
     const way = this.way ?? Math.atan2(last.x - c.x, -(last.y - c.y));
     const cx = (c.x - g.originX) / T - 0.5, cy = (c.y - g.originY) / T - 0.5;
     const r0 = Math.max(0, Math.floor(cy - reach)), r1 = Math.min(grid.rows - 1, Math.ceil(cy + reach));
@@ -277,7 +285,7 @@ export class AIController {
     const T = CONFIG.grid.tile, c = me.entity, mv = me.mover;
     // v0.3.25: only pick tiles the gun can actually reach (detection range or the
     // weapon's effective range, whichever is shorter)
-    const reach = Math.min(TUNING.detectRange, me.weapon.stats.range);
+    const reach = aiReach(me.weapon.stats.range);
     let front = m.nearestEnemyTileIndex(me.team, c.x, c.y, me.lane);   // (v0.3.87: in its lane, 2v2; its lane all painted: anywhere)
     if (front < 0 && me.lane) front = m.nearestEnemyTileIndex(me.team, c.x, c.y);
     const frontPt = front >= 0 ? m.tileCenter(front) : null;

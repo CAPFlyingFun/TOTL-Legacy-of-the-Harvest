@@ -208,23 +208,42 @@ export interface WeaponStats {
    * See src/sim/shotShare.ts.
    */
   unitShare: number;
+  /**
+   * v0.3.132 PELLETS: one magazine round fires this many pellets at once (default 1), each its own shot with the full
+   * ATK, fanned evenly across `spreadDeg` degrees (the outer two on its edges): the Scatter Gun's 12.
+   */
+  pellets?: number;
+  spreadDeg?: number;
+  /**
+   * v0.3.132 AREA (tiles a side): the shot bursts on the first tile it can paint (or enemy gear, or the end of its range)
+   * and paints an area × area square there, every tile taking the full ATK (no piercing), clipped at the room's edges
+   * and the bases: the Paint Launcher's 8 × 8 = 64 tiles at most. 0: none (a straight shot that pierces with what is left).
+   */
+  area?: number;
 }
 /** Shorthand for the table below. */
 const eq = (name: string, short: string, category: EquipmentCategory, status: EquipmentStatus, attacks: boolean,
-  n: Pick<WeaponStats, 'cost' | 'hp' | 'damage' | 'atk' | 'magazine' | 'fireInterval' | 'fireIntervalAtBase' | 'reloadTime' | 'splash' | 'range' | 'projectileSpeed' | 'fireJitter'> & Partial<Pick<WeaponStats, 'slots' | 'footW' | 'footH' | 'lob' | 'unitShare'>>): WeaponStats =>
+  n: Pick<WeaponStats, 'cost' | 'hp' | 'damage' | 'atk' | 'magazine' | 'fireInterval' | 'fireIntervalAtBase' | 'reloadTime' | 'splash' | 'range' | 'projectileSpeed' | 'fireJitter'> & Partial<Pick<WeaponStats, 'slots' | 'footW' | 'footH' | 'lob' | 'unitShare' | 'pellets' | 'spreadDeg' | 'area'>>): WeaponStats =>
   ({ name, short, category, status, attacks, slots: category === 'handheld' ? 0 : 1, footW: 1, footH: 1, lob: 0, unitShare: attacks ? 30 : 0, ...n });
 const SUPPORT = { atk: 0, magazine: 0, fireInterval: 0, fireIntervalAtBase: 0, reloadTime: 0, splash: 0, range: 0, projectileSpeed: 0, fireJitter: 0 };
 
 export const WEAPON_DEFAULTS: Record<string, WeaponStats> = {
   /* ---------------- handheld ---------------- */
-  // STARTING WEAPON (v0.3.25): one steady rate (0.25 s everywhere, no jitter);
-  // each hit paints ONE tile by ATK vs tile HP (no splash); v0.3.75: a 100-ball magazine (was 60) refilled at a
-  // RELOAD TABLE (sim/reloadTables.ts — reloadTime is not used for characters any more); effective range 20 tiles.
-  rapidGun:       eq('Rapid Gun', 'Rapid Gun', 'handheld', 'live', true, { cost: 0, hp: 100, damage: 2, atk: 1, magazine: 100, fireInterval: 0.25, fireIntervalAtBase: 0.25, reloadTime: 5, splash: 0, range: 20, projectileSpeed: 1400, fireJitter: 0 }),
-  rifle:          eq('Rifle', 'Rifle', 'handheld', 'future', true, { cost: 0, hp: 100, damage: 60, atk: 1, magazine: 30, fireInterval: 0.5, fireIntervalAtBase: 0.5, reloadTime: 5, splash: 0, range: 40, projectileSpeed: 1600, fireJitter: 0 }),
-  scatterGun:     eq('Scatter Gun', 'Scatter Gun', 'handheld', 'future', true, { cost: 0, hp: 100, damage: 60, atk: 1, magazine: 12, fireInterval: 0.8, fireIntervalAtBase: 0.8, reloadTime: 5, splash: 0, range: 10, projectileSpeed: 1200, fireJitter: 0 }),
-  miniGun:        eq('Mini Gun', 'Mini Gun', 'handheld', 'future', true, { cost: 0, hp: 100, damage: 60, atk: 1, magazine: 150, fireInterval: 0.1, fireIntervalAtBase: 0.1, reloadTime: 7, splash: 0, range: 16, projectileSpeed: 1400, fireJitter: 0 }),
-  paintLauncher:  eq('Paint Launcher', 'Launcher', 'handheld', 'future', true, { cost: 0, hp: 100, damage: 60, atk: 2, magazine: 4, fireInterval: 1.5, fireIntervalAtBase: 1.5, reloadTime: 6, splash: 1, range: 25, projectileSpeed: 900, fireJitter: 0 }),
+  // v0.3.132 THE FIVE MARKERS, each its own way to play (Joshua, 2026-12-17: "starting Level 1 stats, with existing
+  // equipment and career upgrades applied on top"). ATK is paint power, kept to the hundredth (a 0.5 hit leaves a fresh
+  // 1-HP tile at 0.5 HP); what a shot has left after a tile goes on into the next one in its line (a 3-ATK Rifle shot can
+  // take three 1-HP tiles), except an AREA shot, which bursts on the first tile it can paint. A character's magazine is
+  // refilled at a RELOAD TABLE: the routine there takes the marker's reloadTime (sim/reloadTables.ts MARKER_RELOAD).
+  //   Rapid Gun       fast, reliable starting marker
+  //   Rifle           long range, high ATK, precise
+  //   Scatter Gun     short range, 12 pellets a round across 30 degrees
+  //   Mini Gun        sustained medium-range coverage
+  //   Paint Launcher  an 8 x 8 burst (64 tiles), slow and two rounds
+  rapidGun:       eq('Rapid Gun', 'Rapid Gun', 'handheld', 'live', true, { cost: 0, hp: 100, damage: 2, atk: 0.5, magazine: 200, fireInterval: 0.1, fireIntervalAtBase: 0.1, reloadTime: 5, splash: 0, range: 30, projectileSpeed: 1400, fireJitter: 0 }),
+  rifle:          eq('Rifle', 'Rifle', 'handheld', 'future', true, { cost: 0, hp: 100, damage: 60, atk: 3, magazine: 30, fireInterval: 3, fireIntervalAtBase: 3, reloadTime: 7, splash: 0, range: 80, projectileSpeed: 1600, fireJitter: 0 }),
+  scatterGun:     eq('Scatter Gun', 'Scatter Gun', 'handheld', 'future', true, { cost: 0, hp: 100, damage: 60, atk: 0.1, magazine: 10, fireInterval: 4, fireIntervalAtBase: 4, reloadTime: 5, splash: 0, range: 20, projectileSpeed: 1200, fireJitter: 0, pellets: 12, spreadDeg: 30 }),
+  miniGun:        eq('Mini Gun', 'Mini Gun', 'handheld', 'future', true, { cost: 0, hp: 100, damage: 60, atk: 0.5, magazine: 125, fireInterval: 0.2, fireIntervalAtBase: 0.2, reloadTime: 5, splash: 0, range: 40, projectileSpeed: 1400, fireJitter: 0 }),
+  paintLauncher:  eq('Paint Launcher', 'Launcher', 'handheld', 'future', true, { cost: 0, hp: 100, damage: 60, atk: 4, magazine: 2, fireInterval: 12, fireIntervalAtBase: 12, reloadTime: 7, splash: 0, range: 100, projectileSpeed: 900, fireJitter: 0, area: 8 }),
   /* ---------------- movable (deployed units) ---------------- */
   scout:          eq('Scout', 'Scout', 'movable', 'card', false, { cost: 2, hp: 50, damage: 0, ...SUPPORT }),
   buzzSaw:        eq('Buzz Saw', 'Buzz Saw', 'movable', 'future', true, { cost: 4, hp: 60, damage: 40, atk: 2, magazine: 0, fireInterval: 0, fireIntervalAtBase: 0, reloadTime: 0, splash: 0, range: 1, projectileSpeed: 0, fireJitter: 0, unitShare: 100 }),

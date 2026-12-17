@@ -36,6 +36,8 @@ export interface Projectile {
   lob?: boolean;
   /** v0.3.31: index in match.commanders of the character that fired it (-1 = equipment). */
   by?: number;
+  /** v0.3.132 an AREA shot (tiles a side): bursts on the first tile it can paint and paints that square (paintArea) */
+  area?: number;
   /** v0.3.92 fired from up high (the HQ tower's launcher, room units): only the last of its way is low enough to meet a person or pillar */
   high?: number;
   traveled: number;
@@ -53,6 +55,8 @@ export interface Impact {
   by: number; cracked: number;
   /** v0.3.72: how many of the flipped tiles were the OTHER team's (taken from them, not neutral): its sound */
   stolen?: number;
+  /** v0.3.132 an area burst: its square (first col and row, tiles a side) and how many tiles it reached */
+  area?: { col: number; row: number; n: number; tiles: number };
 }
 
 /** v0.3.31: tile HP damage on tiles that kept their colour, counted while a shot is resolved. */
@@ -104,17 +108,25 @@ export function walkCells(x0: number, y0: number, x1: number, y1: number, visit:
   void gx; void gy;
 }
 
-/** Hit one tile with `power`. Returns power left after it (0 = stop). */
+/** Paint power in hundredths (fixed point: 0.5 ATK = 50, 0.1 = 10), the tiles' own unit (TileGrid.hpC). */
+export const toC = (v: number): number => Math.round(v * 100);
+
+/**
+ * Hit one tile with `power` (ATK, kept to the hundredth). Returns the power left after it (0 = stop).
+ * v0.3.132 IN FIXED POINT: the tile's HP and the power are both counted in hundredths, so partial damage is kept exactly
+ * (0.5 ATK on a fresh 1-HP tile leaves it 0.5 HP; ten 0.1 pellets take it) and what is left over goes on, exactly.
+ */
 function hitTile(grid: TileGrid, i: number, team: TeamId, power: number, stats: TeamStats): { left: number; flipped: boolean } {
   if (grid.owner[i] === team) return { left: power, flipped: false };
-  const hp = grid.hp[i];
-  if (power >= hp) {
+  const hp = grid.hpC[i], pw = toC(power);
+  if (pw <= 0) return { left: 0, flipped: false };
+  if (pw >= hp) {
     if (grid.owner[i] !== 0) stealAcc++;
     grid.setTile(i, team, stats.tileHp);
-    return { left: power - hp, flipped: true };
+    return { left: (pw - hp) / 100, flipped: true };
   }
-  grid.setTile(i, grid.owner[i] as TeamId, hp - power); // cracked, keeps its colour
-  crackAcc += power;
+  grid.setTileC(i, grid.owner[i] as TeamId, hp - pw); // cracked, keeps its colour
+  crackAcc += pw / 100;
   return { left: 0, flipped: false };
 }
 
@@ -130,6 +142,31 @@ export function splash(grid: TileGrid, locked: Uint8Array, col: number, row: num
       if (hitTile(grid, i, team, atk, stats).flipped) flipped++;
     }
   return flipped;
+}
+
+/**
+ * v0.3.132 AN AREA BURST: an n × n square from the tile the shot burst on, every tile taking the full ATK on its own (no
+ * piercing), clipped at the room's edges and both bases -- n² tiles at most (8 × 8 = 64). It lies AHEAD of the burst along
+ * the way the shot mostly went (that tile its near edge: the paint lands on their side, not back on its own), and centred
+ * across it (an even square one tile further the way the shot leaned). Returns the tiles flipped and the square (the
+ * tiles it reached, at most n²).
+ */
+export function paintArea(grid: TileGrid, locked: Uint8Array, col: number, row: number, team: TeamId, atk: number, stats: TeamStats, n: number, dx: number, dy: number): { flipped: number; area: { col: number; row: number; n: number; tiles: number } } {
+  const N = Math.max(1, Math.floor(n)), back = Math.floor((N - 1) / 2);
+  const across = (at: number, d: number) => at - (N % 2 === 0 && d < 0 ? N - 1 - back : back);
+  const ahead = (at: number, d: number) => (d >= 0 ? at : at - N + 1);
+  const alongX = Math.abs(dx) >= Math.abs(dy);
+  const c0 = alongX ? ahead(col, dx) : across(col, dx), r0 = alongX ? across(row, dy) : ahead(row, dy);
+  let flipped = 0, tiles = 0;
+  for (let r = r0; r < r0 + N; r++)
+    for (let c = c0; c < c0 + N; c++) {
+      if (!grid.inBounds(c, r)) continue;
+      const i = grid.index(c, r);
+      if (locked[i]) continue;
+      tiles++;
+      if (hitTile(grid, i, team, atk, stats).flipped) flipped++;
+    }
+  return { flipped, area: { col: c0, row: r0, n: N, tiles } };
 }
 
 /**
@@ -155,6 +192,8 @@ export function advanceProjectile(p: Projectile, dist: number, grid: TileGrid, l
     if (e) { hit = e; stop = { col, row }; p.lastCell = i; p.power = 0; return false; }
     p.lastCell = i;
     if (p.lob) { prev = { col, row }; return true; }          // shell in the air: passes over tiles
+    // v0.3.132 an area shot bursts on the first tile it can paint (its own team's it flies over)
+    if (p.area && !locked[i] && grid.owner[i] !== p.team) { stop = { col, row }; p.power = 0; return false; }
     const res = hitTile(grid, i, p.team, p.power, stats);
     if (res.flipped) flipped++;
     p.power = res.left;
@@ -175,9 +214,11 @@ export function advanceProjectile(p: Projectile, dist: number, grid: TileGrid, l
       if (!locked[i] && hitTile(grid, i, p.team, p.atk, stats).flipped) flipped++;
     }
     flipped += splash(grid, locked, s.col, s.row, p.team, p.atk, stats, p.splash);
+    let area: Impact['area'];
+    if (p.area) { const a = paintArea(grid, locked, s.col, s.row, p.team, p.atk, stats, p.area, p.dx, p.dy); flipped += a.flipped; area = a.area; }
     const c = cellCenter(s.col, s.row);
     p.x = c.x; p.y = c.y;
-    return { x: c.x, y: c.y, col: s.col, row: s.row, team: p.team, flipped, hitEquip: hit, src: p.src, splash: p.splash, damage: p.damage, by: p.by ?? -1, cracked: crackAcc, stolen: stealAcc };
+    return { x: c.x, y: c.y, col: s.col, row: s.row, team: p.team, flipped, hitEquip: hit, src: p.src, splash: p.splash, damage: p.damage, by: p.by ?? -1, cracked: crackAcc, stolen: stealAcc, ...(area ? { area } : {}) };
   }
   p.x = nx; p.y = ny;
   return null;
@@ -187,7 +228,7 @@ export function advanceProjectile(p: Projectile, dist: number, grid: TileGrid, l
  * Where would a shot from (x,y) in direction (dx,dy) stop right now?
  * Same rules as advanceProjectile but changes nothing (for the aim reticle).
  */
-export function traceShot(x: number, y: number, dx: number, dy: number, team: TeamId, atk: number, grid: TileGrid, locked: Uint8Array, range = 160 * CONFIG.grid.tile, equipTeam?: Uint8Array): { x: number; y: number } {
+export function traceShot(x: number, y: number, dx: number, dy: number, team: TeamId, atk: number, grid: TileGrid, locked: Uint8Array, range = 160 * CONFIG.grid.tile, equipTeam?: Uint8Array, area = 0): { x: number; y: number } {
   let power = atk, stop: { col: number; row: number } | null = null, prev: { col: number; row: number } | null = null;
   walkCells(x, y, x + dx * range, y + dy * range, (col, row) => {
     if (!grid.inBounds(col, row)) { stop = prev || cellAt(x, y); return false; }
@@ -195,8 +236,9 @@ export function traceShot(x: number, y: number, dx: number, dy: number, team: Te
     if (locked[i] && locked[i] !== team) { stop = prev || cellAt(x, y); return false; }   // v0.3.44: own base lets shots out
     if (equipTeam && equipTeam[i] && equipTeam[i] !== team) { stop = { col, row }; return false; }   // enemy equipment
     prev = { col, row };
+    if (area && !locked[i] && grid.owner[i] !== team) { stop = { col, row }; return false; }   // (v0.3.132 an area shot bursts here)
     if (grid.owner[i] !== team) {
-      const hp = grid.hp[i];
+      const hp = grid.hpAt(i);
       power = power >= hp ? power - hp : 0;
       if (power <= 0) { stop = { col, row }; return false; }
     }

@@ -66,7 +66,7 @@ export const EQUIPMENT = {
      * would change nothing. Joshua chose Option 1 (Dec 16 2026): one more shell every level, 5 → 6 → 7 → 8. (Option 2's
      * reload steps were dropped: the arena refills handheld markers only at reload tables, so reload time changes nothing.)
      */
-    launcherLevels: [{ magazine: 5 }, { magazine: 6 }, { magazine: 7 }, { magazine: 8 }] as readonly LevelStep[] | null,
+    launcherLevels: [{ magazine: 3 }, { magazine: 4 }, { magazine: 5 }, { magazine: 6 }] as readonly LevelStep[] | null,   // (v0.3.132 PROPOSAL for the 2-round Launcher: one more round a level, as Option 1 was; +10 % would stop at 3 from Level 2)
   },
 
   /** CONDITION, in hundredths of a percentage point (10000 = 100.00 %) */

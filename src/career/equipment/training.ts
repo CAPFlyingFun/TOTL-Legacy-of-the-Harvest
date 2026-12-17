@@ -35,8 +35,12 @@ export function precisionDistances(t: MarkerType): number[] {
 export function tilesPerShot(t: MarkerType, paintAtkLevel = 1): number {
   const w = WEAPONS[t];
   if (!w) return 1;
-  const atk = Math.max(1, w.atk + paintAtkLevel - 1);
-  return w.splash > 0 ? Math.max(atk, (2 * w.splash + 1) ** 2) : atk;
+  // v0.3.132 a round's paint on fresh 1-HP tiles: an area burst its square; a straight shot its ATK along its line (a 0.5
+  //   ATK shot is half a tile), each pellet of a Scatter round the same
+  const atk = Math.max(0.01, w.atk + paintAtkLevel - 1);
+  if (w.area) return w.area ** 2;
+  const per = w.splash > 0 ? Math.max(atk, (2 * w.splash + 1) ** 2) : atk;
+  return per * Math.max(1, w.pellets ?? 1);
 }
 
 /** The Coverage Pad's par in shots for a marker. */

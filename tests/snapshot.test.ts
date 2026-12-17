@@ -11,7 +11,7 @@ const mem = () => { let v: string | null = null; return { get: () => v, set: (x:
 /** Everything that matters about where a match stands. */
 function state(m: Match) {
   let h = 0;
-  for (let i = 0; i < m.grid.size; i++) h = (h * 31 + m.grid.owner[i] * 7 + m.grid.hp[i]) | 0;
+  for (let i = 0; i < m.grid.size; i++) h = (h * 31 + m.grid.owner[i] * 7 + m.grid.hpC[i]) | 0;
   return {
     tiles: h, time: m.timeLeft.toFixed(4), ticks: m.ticks,
     points: [m.points[1].toFixed(4), m.points[2].toFixed(4)],

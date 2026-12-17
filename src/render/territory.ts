@@ -117,7 +117,7 @@ export class TerritoryLayer {
     if (!grid) return false;
     const d = this.data;
     return grid.consumeDirty((all, list) => {
-      const write = (i: number) => { d[i * 4] = grid.owner[i]; d[i * 4 + 1] = grid.hp[i]; d[i * 4 + 3] = 255; };
+      const write = (i: number) => { d[i * 4] = grid.owner[i]; d[i * 4 + 1] = Math.min(255, Math.ceil(grid.hpC[i] / 100)); d[i * 4 + 3] = 255; };
       if (all) for (let i = 0; i < grid.size; i++) write(i);
       else for (const i of list!) write(i);
       this.tex.needsUpdate = true;

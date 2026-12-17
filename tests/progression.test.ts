@@ -67,8 +67,8 @@ describe('permanent upgrades (v0.3.26)', () => {
     expect(p.buy('tileHp')).toBe(true);
   });
   it('effective paint ATK = weapon base ATK + global level − 1', () => {
-    expect(effectiveAtk('rapidGun', 1)).toBe(1);
-    expect(effectiveAtk('rapidGun', 4)).toBe(4);
+    expect(effectiveAtk('rapidGun', 1)).toBe(0.5);   // (v0.3.132 the Rapid Gun's base ATK 0.5)
+    expect(effectiveAtk('rapidGun', 4)).toBe(3.5);
     expect(effectiveAtk('cannon', 4)).toBe(6);
   });
 });
@@ -85,12 +85,12 @@ describe('locked loadouts in a match (v0.3.26)', () => {
   it('Tile HP level: every friendly tile starts with it, and captured tiles get it too', () => {
     const m = new Match({ bot: false, loadouts: { [TEAM.ORANGE]: { paintAtkLevel: 1, tileHpLevel: 3, handheld: 'rapidGun', baseIncome: 1 } } });
     const g = m.grid;
-    for (let i = 0; i < g.size; i++) if (g.owner[i] === TEAM.ORANGE) expect(g.hp[i]).toBe(3);
-    for (let i = 0; i < g.size; i++) if (g.owner[i] === TEAM.LETTUCE) { expect(g.hp[i]).toBe(1); break; }
+    for (let i = 0; i < g.size; i++) if (g.owner[i] === TEAM.ORANGE) expect(g.hpAt(i)).toBe(3);
+    for (let i = 0; i < g.size; i++) if (g.owner[i] === TEAM.LETTUCE) { expect(g.hpAt(i)).toBe(1); break; }
     const p = cellCenter(25, 64); m.commander.x = p.x; m.commander.y = p.y;
     m.fire(1, 0); run(m, 1);
     expect(g.ownerAt(30, 64)).toBe(TEAM.ORANGE);
-    expect(g.hp[g.index(30, 64)]).toBe(3);
+    expect(g.hpAt(g.index(30, 64))).toBe(3);
   });
   it('Paint ATK level: a level-3 Rapid Gun flips 3 enemy tiles in a row (ATK 3 vs HP 1)', () => {
     const m = new Match({ bot: false, loadouts: { [TEAM.ORANGE]: { paintAtkLevel: 3, tileHpLevel: 1, handheld: 'rapidGun', baseIncome: 1 } } });

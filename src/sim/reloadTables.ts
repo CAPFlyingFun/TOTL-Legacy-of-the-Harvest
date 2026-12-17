@@ -38,6 +38,17 @@ export const TABLES = {
 };
 export const ROUTINE_TOTAL = Object.values(TABLES.routine).reduce((a, b) => a + b, 0);
 
+/**
+ * v0.3.132 THE MARKER'S OWN RELOAD (GAME TUNING): on, the routine at a table takes the marker's `reloadTime` (Rapid Gun
+ * 5 s, Rifle 7 s...) -- its five steps stretched to it; off, every marker takes the routine's own ROUTINE_TOTAL (3.5 s,
+ * as before v0.3.132, when a character's reloadTime was not used).
+ */
+export const MARKER_RELOAD = { on: true };
+/** Seconds of the routine for a marker with this reloadTime. */
+export const reloadSeconds = (reloadTime: number): number => (MARKER_RELOAD.on && reloadTime > 0 ? reloadTime : ROUTINE_TOTAL);
+/** How fast the routine's own clock runs for it (1: as ROUTINE_TOTAL; the routine's steps are timed in that clock). */
+export const routineRate = (reloadTime: number): number => ROUTINE_TOTAL / reloadSeconds(reloadTime);
+
 export interface ReloadTable {
   /** fixed tables: negative ids; card tables: the unit's uid */
   id: number;

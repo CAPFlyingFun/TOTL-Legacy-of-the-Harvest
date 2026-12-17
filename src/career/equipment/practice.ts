@@ -17,7 +17,7 @@
 import { CONFIG, TEAM, WEAPONS } from '../../sim/config';
 import { TileGrid } from '../../sim/grid';
 import { advanceProjectile, type Projectile } from '../../sim/combat';
-import { ROUTINE_TOTAL } from '../../sim/reloadTables';
+import { reloadSeconds } from '../../sim/reloadTables';
 import { EQUIPMENT, type MarkerType } from './equipmentConfig';
 import { TILE_M, coveragePar, precisionDistances, rangeM, type Attempt, type CourseId } from './training';
 
@@ -96,49 +96,62 @@ export class Practice {
   }
 
   /** At the refill stand: the table routine, then a full magazine. */
-  startRefill(): void { if (this.refill <= 0 && this.ammo < this.m.magazine) this.refill = ROUTINE_TOTAL; }
+  startRefill(): void { if (this.refill <= 0 && this.ammo < this.m.magazine) this.refill = reloadSeconds(this.stats.reloadTime); }
 
   canFire(): boolean { return this.started && !this.finished && this.ammo > 0 && this.cooldown <= 0 && this.refill <= 0 && this.shots < this.shotLimit; }
 
-  /** One shot of whole paint units (the worn marker's fraction carried, as in a match). */
+  /** One shot's (or pellet's) paint, worn as in a match (Match.wornAtk: in steps of one paint unit, the rest carried). */
   private power(): number {
-    const w = this.stats, atk = Math.max(0, w.atk + this.m.paintAtkLevel - 1);
+    const w = this.stats, atk = Math.max(0, Math.round((w.atk + this.m.paintAtkLevel - 1) * 100) / 100);
     if (this.m.conditionBp >= 10000) return atk;
-    this.carry += atk * this.m.conditionBp;
-    const whole = Math.floor(this.carry / 10000);
-    this.carry -= whole * 10000;
-    return whole;
+    const A = Math.round(atk * 100), Q = Math.max(1, Math.min(100, A));
+    if (!this.carryStarted) { this.carryStarted = true; this.carry = Q * 5000; }
+    this.carry += A * this.m.conditionBp;
+    const steps = Math.floor(this.carry / (Q * 10000));
+    this.carry -= steps * Q * 10000;
+    return (steps * Q) / 100;
   }
+  private carryStarted = false;
 
   /**
    * Fire from (x, z) toward (dx, dz) (metres, the station's own frame). Returns what it painted: a target index, the
    * pad tiles flipped, or nothing. Ends the attempt when its goal is met (or precision's 30 shots are used).
+   * v0.3.132 a Scatter round is its 12 pellets fanned across its spread (each paints on its own: the first target it meets
+   * is the round's), a Launcher round bursts its square on the pad.
    */
   fire(x: number, z: number, dx: number, dz: number): { target: number; flipped: number } | null {
     if (!this.canFire()) return null;
     const len = Math.hypot(dx, dz) || 1; dx /= len; dz /= len;
     this.ammo--; this.shots++; this.cooldown = this.stats.fireInterval;
-    const power = this.power(), range = rangeM(this.m.type);
+    const range = rangeM(this.m.type), w = this.stats;
+    const n = Math.max(1, Math.floor(w.pellets ?? 1)), spread = n > 1 ? (w.spreadDeg ?? 0) * Math.PI / 180 : 0;
     let target = -1, flipped = 0;
-    if (this.pad && this.locked) {
-      // (metres → the pad grid's room units: the pad's middle at the station's origin, x across, z = rows)
-      const g = CONFIG.grid, mid = (FLOOR / 2) * g.tile;
-      const p: Projectile = {
-        team: TEAM.ORANGE, x: g.originX + mid + x * U, y: g.originY + mid + z * U, dx, dy: dz, speed: 1, power, atk: power,
-        splash: this.stats.splash, damage: power, src: 0, traveled: 0, maxRange: range * U, lastCell: -1, alive: true,
-      } as Projectile;
-      if (power > 0) { const hit = advanceProjectile(p, range * U, this.pad, this.locked, { atk: 1, tileHp: 1 }); flipped = hit?.flipped ?? 0; }
-    } else if (power > 0) {
-      // the first unpainted target the line meets within range
-      let best = Infinity;
-      this.targets.forEach((t, i) => {
-        if (t.painted) return;
-        const along = (t.x - x) * dx + (t.z - z) * dz;
-        if (along < 0 || along > range) return;
-        const off = Math.abs((t.x - x) * dz - (t.z - z) * dx);
-        if (off <= t.r && along < best) { best = along; target = i; }
-      });
-      if (target >= 0) this.targets[target].painted = true;
+    for (let k = 0; k < n; k++) {
+      const a = n > 1 ? -spread / 2 + (spread * k) / (n - 1) : 0, ca = Math.cos(a), sa = Math.sin(a);
+      const ux = dx * ca - dz * sa, uz = dx * sa + dz * ca, power = this.power();
+      if (power <= 0) continue;
+      if (this.pad && this.locked) {
+        // (metres → the pad grid's room units: the pad's middle at the station's origin, x across, z = rows)
+        const g = CONFIG.grid, mid = (FLOOR / 2) * g.tile;
+        const p: Projectile = {
+          team: TEAM.ORANGE, x: g.originX + mid + x * U, y: g.originY + mid + z * U, dx: ux, dy: uz, speed: 1, power, atk: power,
+          splash: w.splash, damage: power, src: 0, traveled: 0, maxRange: range * U, lastCell: -1, alive: true,
+          ...(w.area ? { area: w.area } : {}),
+        } as Projectile;
+        const hit = advanceProjectile(p, range * U, this.pad, this.locked, { atk: 1, tileHp: 1 });
+        flipped += hit?.flipped ?? 0;
+      } else {
+        // the first unpainted target the line meets within range
+        let best = Infinity, got = -1;
+        this.targets.forEach((t, i) => {
+          if (t.painted) return;
+          const along = (t.x - x) * ux + (t.z - z) * uz;
+          if (along < 0 || along > range) return;
+          const off = Math.abs((t.x - x) * uz - (t.z - z) * ux);
+          if (off <= t.r && along < best) { best = along; got = i; }
+        });
+        if (got >= 0) { this.targets[got].painted = true; if (target < 0) target = got; }
+      }
     }
     this.checkDone();
     return { target, flipped };

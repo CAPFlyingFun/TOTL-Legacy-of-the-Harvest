@@ -15,7 +15,7 @@ import { CONFIG, STARTING_WEAPON, type TeamId, type WeaponStats } from './config
 import type { TargetMode } from './equipment';
 import { BODY_DEFAULT, U, type BodyShape } from './bodies';
 import { TOWER, TOWER_LOCAL, freshTowerState, tripPose, roomFloor, launcherHeight, type Role, type Tower, type TowerState } from './tower';
-import { TABLES, ROUTINE_TOTAL, nearestTable, routeTo, type ReloadTable } from './reloadTables';
+import { TABLES, ROUTINE_TOTAL, nearestTable, routeTo, routineRate, type ReloadTable } from './reloadTables';
 import { Weapon } from './weapon';
 import { segmentHitsShape } from './hitShapes';
 import { newMover, stepMover, tryDash, type Mover } from './movement';
@@ -488,7 +488,7 @@ export class Commander {
     if (tb.phase === 'using') {
       if (!standing(tb.at)) { tb.phase = 'none'; tb.at = null; tb.t = 0; return false; }   // (a card table shot down under her)
       const t = tb.at!;
-      tb.t += dt;
+      tb.t += dt * routineRate(w.stats.reloadTime);   // (v0.3.132 the routine's clock: its steps take the marker's reload time)
       // she steps onto the spot and turns to the table
       const k = 1 - Math.exp(-8 * dt);
       c.x += (t.spot.x - c.x) * k; c.y += (t.spot.y - c.y) * k;
