@@ -189,6 +189,26 @@ export class Match {
     }
     return out;
   }
+  /**
+   * v0.3.130 a grid cell a body cannot stand in because an HQ pillar or a tower's elevator shaft fills (part of) it. Routes
+   * go round these: a route along the edge of a base used to run into the shaft, and Auto then circled by its own reload
+   * table for the rest of a match (Trello 03.12 balance study).
+   */
+  solidCell(col: number, row: number): boolean {
+    if (!this.solidCells) {
+      const g = CONFIG.grid, cells = new Uint8Array(g.cols * g.rows), pad = 4;
+      for (const s of this.solids) {
+        const c0 = Math.max(0, Math.floor((s.l - pad - g.originX) / g.tile)), c1 = Math.min(g.cols - 1, Math.floor((s.r + pad - g.originX) / g.tile));
+        const r0 = Math.max(0, Math.floor((s.t - pad - g.originY) / g.tile)), r1 = Math.min(g.rows - 1, Math.floor((s.b + pad - g.originY) / g.tile));
+        for (let r = r0; r <= r1; r++) for (let c = c0; c <= c1; c++) cells[r * g.cols + c] = 1;
+      }
+      this.solidCells = cells;
+    }
+    const g = CONFIG.grid;
+    return col >= 0 && row >= 0 && col < g.cols && row < g.rows && this.solidCells[row * g.cols + col] === 1;
+  }
+  private solidCells: Uint8Array | null = null;
+
   /** v0.3.75 every reload table a team can use now: its fixed ones and its Reload Table cards still standing. */
   tablesFor(team: TeamId): ReloadTable[] {
     const out = this.tables.filter(t => t.team === team);

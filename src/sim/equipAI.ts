@@ -193,6 +193,8 @@ export class EquipmentAI {
         const f = m.tileCenter(fi); dx = f.x - t.x; dy = f.y - t.y; d = Math.hypot(dx, dy);
         if (d / T > m.defs[t.kind].range) continue;                // nothing to defend against yet
       }
+      // (v0.3.130 the danger exactly on the gun's centre: no way to face, no wall — d = 0 gave NaN positions)
+      if (!(d > 0.001) || !Number.isFinite(dx) || !Number.isFinite(dy)) continue;
       const rot = Math.abs(dx) > Math.abs(dy) ? 1 : 0;            // enemy left/right → wall stands vertical
       const off = t.w / 2 + 1;
       for (const k of [off + 0.5, off, off + 1, off + 1.5]) {

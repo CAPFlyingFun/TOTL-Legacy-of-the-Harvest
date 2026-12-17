@@ -236,6 +236,8 @@ export class EquipmentSystem {
 
   /** Place it (points are taken only if it succeeds). Returns the new equipment or null. */
   place(team: TeamId, kind: DeployKind, col: number, row: number, rot = 0): Equip | null {
+    // (v0.3.130 never a piece at a position that is not a number: it turned every commander's position into NaN)
+    if (!Number.isFinite(col) || !Number.isFinite(row) || !Number.isFinite(rot)) return null;
     if (this.placeError(team, kind, col, row, rot)) return null;
     const m = this.m, s = this.defs[kind], { w, h } = footprint(kind, rot, this.defs), g = CONFIG.grid;
     m.points[team] -= s.cost;

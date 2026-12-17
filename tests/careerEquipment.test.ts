@@ -110,10 +110,11 @@ describe('v0.3.130 upgrades', () => {
     expect(mags('scatterGun')).toEqual([12, 14, 15, 16, 17]);
     expect(mags('miniGun')).toEqual([150, 165, 180, 195, 210]);
   });
-  it('every level sold changes something; the Paint Launcher is not sold until its plan is chosen', () => {
-    for (const t of ['rapidGun', 'rifle', 'scatterGun', 'miniGun'] as const)
+  it('every level sold changes something; the Paint Launcher gets one more shell a level (Option 1)', () => {
+    for (const t of ['rapidGun', 'rifle', 'scatterGun', 'miniGun', 'paintLauncher'] as const)
       for (let l = 1; l < 5; l++) expect(nextLevelHelps(t, l, base(t)), `${t} ${l}`).toBe(true);
-    for (let l = 1; l < 5; l++) expect(nextLevelHelps('paintLauncher', l, base('paintLauncher'))).toBe(false);
+    expect([1, 2, 3, 4, 5].map((l) => statsAt('paintLauncher', l, base('paintLauncher')).magazine)).toEqual([4, 5, 6, 7, 8]);
+    expect(statsAt('paintLauncher', 5, base('paintLauncher')).reloadTime).toBe(WEAPONS.paintLauncher.reloadTime);
   });
   it('costs 200 / 350 / 550 / 800 Shards, shared by the type, and stops at level 5', () => {
     const econ = rich(); buyFacility(econ, 'terminal', T0);

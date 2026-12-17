@@ -70,6 +70,13 @@ export class Commander {
   /** v0.3.75 Auto's route to its table (reloadTables.ts routeTo), how old it is, and whether it is still getting closer */
   private route: { x: number; y: number }[] | null = null;
   private routeAge = 0; private routeFor = 0; private routeStall = 0; private routeBest = Infinity;
+  /**
+   * v0.3.130 GETTING TO A TABLE IN A TIGHT SPOT: Auto drives like a car, and in the pocket between its base and its own
+   * reload table it could circle for the rest of a match, never reaching the spot (an empty marker, ~280 s lost). Not
+   * getting closer for TABLE_STALL_S, it drives the last stretch point by point, turning on the spot whenever it is more
+   * than DRIVE.preciseTurnDeg off (still a car: never sliding), until it gets there.
+   */
+  private tableBest = Infinity; private tableSince = 0; private precise = false;
   moving = false;
   /** What the AI is aiming at (Semi-Auto / Auto), for the aim line. */
   autoTarget: Pt | null = null;
@@ -243,6 +250,7 @@ export class Commander {
     this.waterDepthNow ??= 0; this.wetFor ??= Infinity; if (this.wetFor === null) this.wetFor = Infinity; this.needs ??= freshNeeds(); this.tableNeed ??= null;
     const mt = this as unknown as { turn?: SimBodyTurn }; if (!mt.turn) { mt.turn = new SimBodyTurn(); mt.turn.reset(this.entity.facing || 0); }
     if (!Number.isFinite(this.routeBest)) this.routeBest = Infinity;
+    if (!Number.isFinite(this.tableBest)) this.tableBest = Infinity;
     this.routeAge ??= 0; this.routeFor ??= 0; this.routeStall ??= 0;
     this.weapon.needsTable = true;
     if (this.weapon.reloading) this.weapon.reloadLeft = 0;   // (an old self-reload under way: from now on a table refills it)
@@ -566,7 +574,7 @@ export class Commander {
       if (Math.abs(e) > DRIVE.reverseFromDeg * Math.PI / 180 && this.table.phase !== 'going' && backed) { goal = wrapA(want + Math.PI); sign = -1; } else goal = want;
     }
     // (just turned along a wall: she keeps that heading a moment and drives on along it, or she turned back into it)
-    if (this.alongWall > 0) { this.alongWall -= dt; if (!engage && want !== null) { const k = ml * (sign < 0 ? DRIVE.reverseSpeed : 1); return [Math.sin(h) * sign * k, -Math.cos(h) * sign * k]; } }
+    if (this.alongWall > 0 && !this.precise) { this.alongWall -= dt; if (!engage && want !== null) { const k = ml * (sign < 0 ? DRIVE.reverseSpeed : 1); return [Math.sin(h) * sign * k, -Math.cos(h) * sign * k]; } }
     if (goal !== null) { const e = wrapA(goal - h), d = Math.max(-turnMost, Math.min(turnMost, e)); this.heading = wrapA(h + d); this.turned = Math.abs(d); }
     const hd = this.heading!;
     this.backing = sign < 0 && !engage;
@@ -581,7 +589,7 @@ export class Commander {
       else if (Math.abs(wrapA(along - Math.PI)) <= cone && this.reversed < DRIVE.reverseMostTiles * CONFIG.grid.tile) sign = -1;   // (two steps back at most)
       else return [0, 0];
       this.backing = sign < 0;
-    } else if (Math.abs(wrapA(goal! - hd)) > DRIVE.turnOnSpotDeg * Math.PI / 180) return [0, 0];   // (turning on the spot)
+    } else if (Math.abs(wrapA(goal! - hd)) > (this.precise ? DRIVE.preciseTurnDeg : DRIVE.turnOnSpotDeg) * Math.PI / 180) return [0, 0];   // (turning on the spot)
     const off = sign > 0 ? along : wrapA(along - Math.PI);
     const k = ml * Math.max(0, Math.cos(off)) * (sign < 0 ? DRIVE.reverseSpeed : 1);
     return [Math.sin(hd) * sign * k, -Math.cos(hd) * sign * k];
@@ -656,10 +664,11 @@ export class Commander {
         const T = CONFIG.grid.tile, dGoal = Math.hypot(go.spot.x - c.x, go.spot.y - c.y);
         this.routeAge += dt;
         if (dGoal < this.routeBest - T * 0.5) { this.routeBest = dGoal; this.routeStall = 0; } else this.routeStall += dt;
+        if (dGoal < this.tableBest - T * 0.5) { this.tableBest = dGoal; this.tableSince = 0; } else if ((this.tableSince += dt) > TABLE_STALL_S) this.precise = true;
         if (!this.route || this.routeAge > 1 || this.routeStall > 0.6 || this.routeFor !== go.id) {
           this.route = routeTo(m.grid, (cl, rw) => {
             const i = m.grid.index(cl, rw);
-            return !!m.equipment.occupied[i] || !!m.tableAt(cl, rw) || (!!m.locked[i] && m.locked[i] !== c.team);
+            return !!m.equipment.occupied[i] || !!m.tableAt(cl, rw) || m.solidCell(cl, rw) || (!!m.locked[i] && m.locked[i] !== c.team);
           }, c.x, c.y, go.spot.x, go.spot.y);
           this.routeAge = 0; this.routeFor = go.id; this.routeStall = 0; this.routeBest = dGoal;
         }
@@ -677,7 +686,7 @@ export class Commander {
         // (the route already goes round things: steering on top of it pushed her back and forth at a table's corner)
         if (this.route) { mx = (dx / d) * sp; my = (dy / d) * sp; } else [mx, my] = this.steerAround(m, (dx / d) * sp, (dy / d) * sp, dt, d);
         this.autoTarget = null;
-      } else this.route = null;
+      } else { this.route = null; this.tableBest = Infinity; this.tableSince = 0; this.precise = false; }
     } else { this.autoTarget = null; this.ai.reset(); }
     // v0.3.92 on the way up the tower (Auto or by hand: the button): to its lift's call spot; there, it rides up when
     //   the lift is free (it is fetched down if it is up)
@@ -900,7 +909,9 @@ export function vitalsBodyOf(characterId: string): HeroineBody {
 export const SIDE_EFFORT = 1.25;
 /** v0.3.98 Auto's top pace by how far it has to go, tiles: from `jog` a jog, `run` a run, `sprint` a sprint (else a walk). GAME TUNING. */
 export const AUTO_PACE = { jog: 4, run: 10, sprint: 20 };
-export const DRIVE = { on: true, turnOnSpotDeg: 45, reverseFromDeg: 135, reverseSpeed: 0.6, engageWalkDeg: 30, fireWithinDeg: 10, slideTurnDeg: 3, slideMostDeg: 30, alongWallSec: 0.5, reverseMostTiles: 3.5 };
+/** v0.3.130 GAME TUNING: seconds of not getting closer to its table before Auto walks the last stretch straight */
+export const TABLE_STALL_S = 3;
+export const DRIVE = { on: true, turnOnSpotDeg: 45, /** v0.3.130 stuck short of its table: it turns on the spot whenever more than this off (no wide arcs) */ preciseTurnDeg: 8, reverseFromDeg: 135, reverseSpeed: 0.6, engageWalkDeg: 30, fireWithinDeg: 10, slideTurnDeg: 3, slideMostDeg: 30, alongWallSec: 0.5, reverseMostTiles: 3.5 };
 
 /**
  * v0.3.82 (Joshua: "faster forward or backwards speeds the wider the arch... idle or really slow speeds, really fast

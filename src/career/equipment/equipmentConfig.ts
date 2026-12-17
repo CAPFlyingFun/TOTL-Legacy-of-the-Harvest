@@ -63,10 +63,10 @@ export const EQUIPMENT = {
     magazinePercentPerLevel: 10,
     /**
      * v0.3.130 THE PAINT LAUNCHER (base magazine 4): the plain +10 % rounded up gives 4 → 5 → 5 → 6 → 6, two levels that
-     * would change nothing. Its levels 2–5 are set here once Joshua chooses (Option 1: magazine 5, 6, 7, 8; Option 2:
-     * magazine 5, reload 5.5 s, magazine 6, reload 5 s). Null: its upgrades are not sold yet.
+     * would change nothing. Joshua chose Option 1 (Dec 16 2026): one more shell every level, 5 → 6 → 7 → 8. (Option 2's
+     * reload steps were dropped: the arena refills handheld markers only at reload tables, so reload time changes nothing.)
      */
-    launcherLevels: null as readonly LevelStep[] | null,
+    launcherLevels: [{ magazine: 5 }, { magazine: 6 }, { magazine: 7 }, { magazine: 8 }] as readonly LevelStep[] | null,
   },
 
   /** CONDITION, in hundredths of a percentage point (10000 = 100.00 %) */
@@ -98,9 +98,8 @@ export const EQUIPMENT = {
   },
 
   /**
-   * v0.3.130 MINI PAINT TRAINING — FIRST PROPOSAL, for Joshua's review (Trello 03.12 §7: "proposed/tested, do not invent
-   * permanent tuning without review"). Distances are shares of the marker's own effective range, so every marker (the
-   * Scatter Gun's 3.8 m too) can reach every target.
+   * v0.3.130 MINI PAINT TRAINING — approved by Joshua (Dec 16 2026: "Sounds good"). Distances are shares of the marker's
+   * own effective range, so every marker (the Scatter Gun's 3.8 m too) can reach every target.
    */
   training: {
     precision: {
