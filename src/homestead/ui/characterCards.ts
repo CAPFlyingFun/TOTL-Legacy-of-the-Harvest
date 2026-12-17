@@ -46,6 +46,9 @@ interface Card {
   fills: HTMLElement[];
   /** v0.3.109 the meter's tip (its % and ETA), under the card */
   tip: HTMLDivElement;
+  /** v0.3.131 the Side Rail's portrait: the Auto / Manual dot and the thin needs strip */
+  dot: HTMLSpanElement;
+  needs: HTMLElement[];
   last: string;
 }
 
@@ -168,7 +171,18 @@ export class CharacterCards {
       const tip = document.createElement('div');
       tip.className = 'hs-card-tip';
       tip.hidden = true;
-      el.append(canvas, head, doing, barRow, tip);
+      // (v0.3.131 the top bar's portrait: a dot for Auto / Manual, four thin bars for food, water, bathroom, energy)
+      const dot = document.createElement('span');
+      dot.className = 'hs-card-dot';
+      const strip = document.createElement('div');
+      strip.className = 'hs-card-needs';
+      const needs: HTMLElement[] = [];
+      for (const k of ['food', 'water', 'bath', 'energy'] as const) {
+        const i = document.createElement('i');
+        i.style.setProperty('--c', SHADES[k][1]);
+        strip.appendChild(i); needs.push(i);
+      }
+      el.append(canvas, head, doing, barRow, strip, dot, tip);
       // (v0.3.112 Joshua: "tapping on their character image ... will show options like camera, settings ... like a
       //  dropdown menu list": the picture opens their menu; the rest of the card selects them)
       canvas.addEventListener('pointerdown', (e) => { e.stopPropagation(); e.preventDefault(); events.menu(name, canvas.getBoundingClientRect()); });
@@ -176,7 +190,7 @@ export class CharacterCards {
       chip.addEventListener('pointerdown', (e) => { e.stopPropagation(); e.preventDefault(); events.mode(name); });
       el.addEventListener('pointerdown', (e) => { e.stopPropagation(); e.preventDefault(); events.select(name); });
       host.appendChild(el);
-      this.cards.set(name, { el, canvas, ctx: canvas.getContext('2d'), chip, doing, meters, fills, tip, last: '' });
+      this.cards.set(name, { el, canvas, ctx: canvas.getContext('2d'), chip, doing, meters, fills, tip, dot, needs, last: '' });
     }
   }
 
@@ -185,6 +199,9 @@ export class CharacterCards {
     const c = this.cards.get(name);
     return c?.ctx ? { canvas: c.canvas, ctx: c.ctx } : null;
   }
+
+  /** v0.3.131 the card whose drawer is open, marked (null: none). */
+  markOpen(name: string | null): void { for (const [n, c] of this.cards) c.el.classList.toggle('is-open', n === name); }
 
   /** Where a card is on screen (for the task menu under it), or null. */
   rectOf(name: string): DOMRect | null { return this.cards.get(name)?.el.getBoundingClientRect() ?? null; }
@@ -219,6 +236,12 @@ export class CharacterCards {
       const left = 100 - pc(v);
       c.fills[i].style.clipPath = i === 3 ? `inset(0 ${left}% 0 0)` : `inset(${left}% 0 0 0)`;
       c.meters[i].classList.toggle('is-critical', critical(v, i === 2));
+      // (the strip: how full, or for the bathroom how far from urgent)
+      const shown = i === 2 ? 100 - pc(v) : pc(v);
+      c.needs[i].style.setProperty('--v', `${shown}%`);
+      c.needs[i].classList.toggle('is-low', critical(v, i === 2));
     });
+    c.dot.classList.toggle('is-manual', !s.auto);
+    c.el.classList.toggle('is-critical', [s.food, s.water, s.bathroom, s.energy].some((v, i) => critical(v, i === 2)));
   }
 }

@@ -19,6 +19,7 @@ import { dockSpot } from './planterLayout';
 import { PLOT, at } from '../world/homestead/homesteadLayout';
 import { ActivityLog } from './activityLog';
 import './activityLog.css';
+import type { RailApi } from '../ui/rail';
 
 /** What a module may use of the Homestead (read only; its own UI goes in `ui`, its own meshes in `world`). */
 export interface CareerContext {
@@ -43,6 +44,8 @@ export interface CareerContext {
   notice(text: string, seconds?: number): void;
   /** v0.3.122 the career's activity log: an entry that moves on in place (a farm job), by its id */
   readonly log?: ActivityLog;
+  /** v0.3.131 the Side Rail HUD: the drawers, the wallet slot, the objective chip, finding places (homestead/ui/rail.ts) */
+  readonly rail?: RailApi;
   /** save the slot now (the Homestead and the economy) */
   saveNow(): void;
   /**
@@ -119,8 +122,13 @@ export class CareerLink {
     saveEconomy(slot, this.economy);
     // (v0.3.122 one log for everything the career says: its notices come here too)
     this.log = new ActivityLog(host.ui);
-    const log = this.log;
-    this.ctx = { slot, career, economy: this.economy, offline, ...host, log, notice: (text) => log.note(text, /^(not enough|no one|can't|couldn't)/i.test(text) ? 'warn' : 'note') };
+    const log = this.log, rail = host.rail;
+    // (v0.3.131 with the Side Rail the log lives in the Tasks drawer -- storyModule.ts -- and each message shows as a toast)
+    if (rail) { log.root.remove(); log.showGoal = false; }
+    this.ctx = { slot, career, economy: this.economy, offline, ...host, log, notice: (text, seconds) => {
+      log.note(text, /^(not enough|no one|can't|couldn't)/i.test(text) ? 'warn' : 'note');
+      rail?.toast(text, seconds);
+    } };
   }
 
   async open(): Promise<void> {

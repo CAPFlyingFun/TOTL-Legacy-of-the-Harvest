@@ -41,7 +41,7 @@ export class MoneyHud {
     const b = document.createElement('button');
     b.type = 'button';
     b.className = 'cu-money cu-glass';
-    b.setAttribute('aria-label', 'Money: open the Farm Office');
+    b.setAttribute('aria-label', 'Money: open your wallet');
     b.innerHTML = '<span class="cu-money-icon">$</span><span class="cu-money-text"><span class="cu-money-cash"></span><span class="cu-money-sub"></span></span>';
     this.cashEl = b.querySelector('.cu-money-cash')!;
     this.subEl = b.querySelector('.cu-money-sub')!;
@@ -105,6 +105,8 @@ export class MoneyHud {
   /** Beside the cards (if the gap to the rail holds it) or under them, never over either. */
   place(): void {
     this.placeT = 0;
+    // (v0.3.131 in the Side Rail's top bar: laid out there by its CSS)
+    if (this.ui.classList.contains('hs-wallet-slot')) { this.el.style.removeProperty('transform'); return; }
     const u = this.ui.getBoundingClientRect();
     if (!u.width) return;
     const rectOf = (sel: string): DOMRect | null => {

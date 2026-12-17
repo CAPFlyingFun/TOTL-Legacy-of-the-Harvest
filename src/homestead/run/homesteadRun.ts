@@ -68,6 +68,11 @@ import { HomesteadStage } from './stage';
 import { readHomestead, writeHomestead, type FarmTeam, type HomesteadSave } from './homesteadSave';
 import { CareerLink, type FarmJobAsk } from '../career/careerLink';
 import { DetailDirector } from '../../characters/detail/detailDirector';
+import { PLACES, RailDrawer, mk, placeOf, railButton, railItem, type PlaceId, type RailApi } from '../ui/rail';
+import { GARAGE, WORKSHOP } from '../world/farm/farmLayout';
+import { WORKSHOP_SPOTS } from '../world/farm/workshopInterior';
+import { at as homeAt } from '../world/homestead/homesteadLayout';
+import { equipmentOf } from '../../career/equipment/equipmentShop';
 import { newOutfitVisit } from '../../characters/outfits/outfitCatalog';
 
 const U = UNITS_PER_METRE;
@@ -132,6 +137,9 @@ interface Person {
   /** their own camera, kept for when they are played again (GDM v0.2.134) */
   cam: { yaw: number; pitch: number } | null;
 }
+
+/** v0.3.131 a trip out on the farm starts here: the yard, just inside its south gate (world metres) */
+const TRIP_YARD = { x: 0, z: 17.5 };
 
 export class HomesteadRun {
   private stage: HomesteadStage | null = null;
@@ -265,7 +273,7 @@ export class HomesteadRun {
     const stage = (this.stage ??= new HomesteadStage({
       back: () => this.leave(),
       settings: () => this.toggleSettings(),
-      strategy: () => this.toggleStrategy(),
+      strategy: () => this.mapButton(),
       view: () => this.toggleView(),
       viewList: () => this.camList(),
       swap: () => this.swap(),
@@ -274,6 +282,7 @@ export class HomesteadRun {
       more: () => { if (this.choices.length > 1) this.choiceAt = (this.choiceAt + 1) % this.choices.length; },
       bathroom: () => this.goToToilet(),
       key: (k) => this.onKey(k),
+      clearRoute: () => this.clearRoute(true),
     }));
     stage.open(this.game.field.canvas);
     stage.setLoading('Opening the farm…');
@@ -290,6 +299,8 @@ export class HomesteadRun {
     if (this.open) this.save();
     this.open = false;
     this.careerLink?.close(); this.careerLink = null;
+    this.clearRoute(false); this.beaconOff();
+    this.stage?.clearDrawers();
     this.offProfiles?.(); this.offProfiles = null;
     this.closeEditor?.(); this.closeEditor = null;
     cancelAnimationFrame(this.raf);
@@ -391,15 +402,17 @@ export class HomesteadRun {
     this.selected.clear();
     this.levels.clear(); this.meterTip = null;
     this.cards = new CharacterCards(stage.cardsHost, made.map((m) => m.name), {
-      select: (n) => { if (this.selected.has(n)) this.selected.delete(n); else this.selected.add(n); this.stage?.hideTaskMenu(); this.cardsIn = 0; },
+      // (v0.3.131 the Side Rail's portraits: a tap selects them and opens their drawer; see portraitTap)
+      select: (n) => this.portraitTap(n),
       mode: (n) => this.modeTap(n),
-      menu: (n, at) => this.cardMenu(n, at),
+      menu: (n) => this.portraitTap(n),
       meter: (n, k) => {
         if (this.meterTip) this.cards?.tip(this.meterTip.name, null);
         this.meterTip = { name: n, key: k, until: performance.now() + 3000 };
         this.cardsIn = 0;
       },
     });
+    this.makeRailDrawers();
     // (each is solid to the other, standing; her belly too: GDM v0.2.181/182)
     for (const me of made) {
       me.body.walls.people = () => {
@@ -486,7 +499,7 @@ export class HomesteadRun {
     // v0.3.119 THE CAREER'S OWN PARTS (careerLink.ts): its economy caught up, its modules opened
     if (this.career) {
       const link = new CareerLink(this.slot, this.career, {
-        team: this.team, ui: stage.ui, world: this.worldScene!,
+        team: this.team, ui: stage.ui, world: this.worldScene!, rail: this.railApi(),
         playerAt: () => ({ x: this.playing?.body.motion.x ?? 0, z: this.playing?.body.motion.z ?? 0 }),
         strategyOn: () => !!this.strategy?.on,
         camera: () => this.cam!.camera,
@@ -677,6 +690,309 @@ export class HomesteadRun {
     b.replaceChildren('CAM', Object.assign(document.createElement('small'), { textContent: this.free.on ? 'Free' : CAM_NAMES[cam.style] }));
   }
 
+  // ---- v0.3.131 THE SIDE RAIL: the character and map drawers, finding places, the route ---------------------------------
+
+  /** What the HUD offers the career's modules (homestead/ui/rail.ts). */
+  private railApi(): RailApi {
+    const stage = this.stage!;
+    return {
+      drawerHost: stage.drawerHost, walletSlot: stage.walletSlot,
+      register: (id, e) => stage.register(id, e),
+      open: (id, tab) => stage.drawer(id, tab),
+      toggle: (id, tab) => stage.toggle(id, tab),
+      closeAll: () => stage.closeAll(),
+      objective: (t, sub) => stage.objective(t, sub),
+      flashObjective: () => stage.flashObjective(),
+      locate: (p) => this.locate(p),
+      goTo: (p) => this.goTo(p),
+      toast: (t, sec) => stage.toast(t, sec),
+    };
+  }
+
+  private charDrawer: RailDrawer | null = null;
+  private charFor: Person | null = null;
+  private charT = 0;
+  private mapDrawer: RailDrawer | null = null;
+
+  /** The character and map drawers (each visit: the people are new). */
+  private makeRailDrawers(): void {
+    const stage = this.stage!;
+    this.charDrawer?.dispose(); this.mapDrawer?.dispose();
+    this.charDrawer = new RailDrawer(stage.drawerHost, 'Character', '', [
+      { id: 'needs', label: 'Needs' }, { id: 'activity', label: 'Activity' }, { id: 'look', label: 'Look & view' },
+    ], (body, tab) => this.characterBody(body, tab), () => { this.cards?.markOpen(null); });
+    stage.register('character', this.charDrawer);
+    this.mapDrawer = new RailDrawer(stage.drawerHost, 'Navigation', 'Farm map', [], (body) => this.mapBody(body));
+    stage.register('map', {
+      open: () => { if (!this.strategy?.on) this.toggleStrategy(); this.mapDrawer!.open(); },
+      close: () => this.mapDrawer!.close(),
+      isOpen: () => this.mapDrawer!.isOpen(),
+    });
+  }
+
+  /** MAP (and M): the strategy view with the places to find; again: back to the view before. */
+  private mapButton(): void {
+    const stage = this.stage; if (!stage) return;
+    if (this.strategy?.on) { this.mapDrawer?.close(); this.toggleStrategy(); stage.syncDock(); return; }
+    stage.drawer('map');
+  }
+
+  /**
+   * A PORTRAIT TAPPED (the top bar): selects them (alone) and opens their drawer; tapped again with the drawer open, the
+   * drawer closes and they stay selected (a tap on the floor or on a thing then gives them a task); once more, let go.
+   */
+  private portraitTap(name: string): void {
+    const p = this.people.find((q) => q.name === name), stage = this.stage, d = this.charDrawer;
+    if (!p || !stage || !d) return;
+    stage.hideTaskMenu();
+    this.cardsIn = 0;
+    if (d.isOpen() && this.charFor === p) {
+      d.close(); stage.syncDock();
+      stage.toast(`${p.name} selected: tap the floor or a thing to give a task`, 2.4);
+      return;
+    }
+    if (!d.isOpen() && this.selected.has(name) && this.selected.size === 1) { this.selected.clear(); return; }
+    this.selected.clear(); this.selected.add(name);
+    this.charFor = p;
+    d.setTitle('Character', p.name);
+    stage.drawer('character');
+    this.cards?.markOpen(p.name);
+  }
+
+  /** The character drawer's tab. */
+  private characterBody(body: HTMLElement, tab: string): void {
+    const p = this.charFor;
+    if (!p) return;
+    const played = p === this.playing && !this.auto;
+    const doing = played && !p.mind.activity ? (p.body.motion.speed > 0.2 ? 'Walking' : 'Standing') : p.mind.doing;
+    const doingText = doing.charAt(0).toUpperCase() + doing.slice(1);
+    const head = mk('div', 'hs-box', body);
+    const row = mk('div', 'hs-row-between', head);
+    const words = mk('div', '', row);
+    mk('strong', '', words, p.name);
+    mk('div', 'hs-muted', words, doingText);
+    mk('span', `hs-tag${played ? ' is-amber' : ''}`, row, played ? 'MANUAL' : 'AUTO');
+    if (tab === 'needs') {
+      const n = needsFromReading(p.body.vitals.reading);
+      const rows: [MeterKey, string, number, boolean][] = [['food', '🍽 Food', n.food, false], ['water', '💧 Water', n.water, false], ['bath', '🚽 Bathroom', n.bathroom, true], ['energy', '🔋 Energy', n.energy, false]];
+      for (const [key, label, v, high] of rows) {
+        // (the bathroom shown as the others are, how comfortable: 100% none needed; its urge in the line under it)
+        const pc = Math.round(Math.max(0, Math.min(1, v)) * 100), shown = high ? 100 - pc : pc;
+        const m = mk('div', `hs-meter-row${shown < 20 ? ' is-low' : ''}`, body);
+        mk('span', 'hs-ml', m, label);
+        mk('span', 'hs-mb', m).appendChild(mk('i', '')).style.width = `${shown}%`;
+        mk('b', '', m, `${shown}%`);
+        const eta = this.meterText(p, key).replace(/^\d+% - /, '');
+        mk('div', 'hs-eta', body, high ? `Urge ${pc}% · ${eta}` : eta);
+      }
+      const acts = mk('div', 'hs-acts', body);
+      if (played) railButton(acts, '🤖 Back to Auto', () => { this.setAuto(true); this.charDrawer?.refresh(); });
+      else railButton(acts, '🎮 Take control', () => { if (p !== this.playing) this.swapTo(p); this.setAuto(false); this.charDrawer?.refresh(); }, 'gold');
+      railButton(acts, '◎ Follow', () => { this.charDrawer?.close(); this.watch(p, 'follow'); }, 'flat');
+      railButton(body, this.statsFor === p ? '📊 Hide full stats' : '📊 Full stats on screen', () => {
+        this.statsFor = this.statsFor === p ? null : p;
+        if (this.statsFor && !this.auto) this.stage?.toast('Full stats show on Auto; by hand the vitals card is on screen', 2.4);
+        this.charDrawer?.refresh();
+      }, 'flat').classList.add('hs-wide');
+      return;
+    }
+    if (tab === 'activity') {
+      const cur = railItem(body, '📋', 'Right now', doingText);
+      railButton(cur.side, '◎ Locate', () => { this.charDrawer?.close(); this.locateAt(p.body.motion.x, p.body.motion.z, p.name); }, 'flat');
+      mk('h3', '', body, 'Send them to a place');
+      for (const pl of PLACES) {
+        const it = railItem(body, pl.icon, pl.name, pl.blurb);
+        railButton(it.side, 'Go', () => { this.charDrawer?.close(); this.goTo(pl.id, [p]); });
+      }
+      mk('p', 'hs-muted', body, `Tip: with ${p.name} selected, tap the floor to walk there, or a thing to use it.`);
+      const both = railButton(body, '👥 Select both (give them a task together)', () => {
+        for (const q of this.people) this.selected.add(q.name);
+        this.charDrawer?.close();
+        this.stage?.toast('Both selected: tap the floor or a thing', 2.2);
+      }, 'flat');
+      both.classList.add('hs-wide');
+      return;
+    }
+    // LOOK & VIEW
+    railButton(body, '🎨 Edit their look', () => { this.charDrawer?.close(); this.openAppearance(p.id); }, 'gold').classList.add('hs-wide');
+    railButton(body, this.thoughtsShown(p) ? '💭 Hide their thoughts' : '💭 Show their thoughts', () => { this.flip([p], false); this.charDrawer?.refresh(); }, 'flat').classList.add('hs-wide');
+    mk('h3', '', body, 'Watch with a camera');
+    const grid = mk('div', 'hs-cam-grid', body);
+    for (const st of CAM_STYLES) railButton(grid, CAM_NAMES[st], () => { this.charDrawer?.close(); this.watch(p, st); }, 'flat');
+  }
+
+  /** The map drawer: every place, with Locate and Go there. */
+  private mapBody(body: HTMLElement): void {
+    mk('p', '', body, 'Locate shows a place on the map with a beacon. Go there sends the selected character (or the one you play).');
+    for (const pl of PLACES) {
+      const box = mk('div', 'hs-box', body);
+      mk('strong', '', box, `${pl.icon} ${pl.name}`);
+      mk('div', 'hs-muted', box, pl.blurb);
+      const acts = mk('div', 'hs-acts', box);
+      railButton(acts, '◎ Locate', () => { this.mapDrawer?.close(); this.locate(pl.id); }, 'flat');
+      railButton(acts, '↗ Go there', () => { this.mapDrawer?.close(); this.goTo(pl.id); });
+    }
+  }
+
+  /**
+   * Where a place is: what the map shows (`look`), where one walks to (`walk`), and for a place out on the farm the
+   * farm's own ways there (`via`, metres): out of the yard's south gate down the access path to the farm road, along it,
+   * and up the workshop's (or the garage's) access path to its big door (Layout A's roads, farmLayout.ts).
+   */
+  private placeSpot(id: PlaceId): { look: { x: number; z: number }; walk: { x: number; z: number }; via?: { x: number; z: number }[] } {
+    switch (id) {
+      case 'homestead': { const a = homeAt(8, 5), w = homeAt(8, 12.2); return { look: a, walk: w }; }
+      case 'planters': { const a = homeAt(8, 17); return { look: a, walk: a }; }
+      case 'workshop': {
+        const open = this.careerLink ? equipmentOf(this.careerLink.economy).workshopOpen : false;
+        const door = WORKSHOP_SPOTS.doorOutside, walk = open ? WORKSHOP_SPOTS.walkway : door;
+        const via = [{ x: 0, z: 200 }, { x: door.x, z: 200 }, { x: door.x, z: door.z }, ...(open ? [WORKSHOP_SPOTS.doorInside, WORKSHOP_SPOTS.walkwayStart, walk] : [])];
+        return { look: { x: WORKSHOP.x, z: WORKSHOP.z }, walk, via };
+      }
+      case 'garage': {
+        const walk = { x: GARAGE.x, z: GARAGE.z + GARAGE.d / 2 + 2.5 };
+        return { look: { x: GARAGE.x, z: GARAGE.z }, walk, via: [{ x: 0, z: 200 }, { x: walk.x, z: 200 }, walk] };
+      }
+    }
+  }
+
+  /** LOCATE: the map view over the place, a beacon on it. */
+  private locate(id: PlaceId): void {
+    const sp = this.placeSpot(id);
+    this.locateAt(sp.look.x, sp.look.z, placeOf(id).name, sp.walk);
+  }
+  private locateAt(x: number, z: number, name: string, mark = { x, z }): void {
+    const s = this.strategy; if (!s) return;
+    if (!s.on) this.toggleStrategy();
+    s.focus.set(x, z);
+    this.beaconAt(mark.x, mark.z);
+    this.stage?.toast(`📍 ${name}`, 2);
+  }
+
+  // (the beacon: a gold ring on the ground and a tall soft beam, for BEACON_SECONDS)
+  private beacon: THREE.Group | null = null;
+  private beaconLeft = 0;
+  private beaconAt(x: number, z: number): void {
+    const scene = this.worldScene; if (!scene) return;
+    if (!this.beacon) {
+      const g = new THREE.Group();
+      const ring = new THREE.Mesh(new THREE.RingGeometry(1.9, 2.4, 40), new THREE.MeshBasicMaterial({ color: 0xffc96a, transparent: true, opacity: 0.9, side: THREE.DoubleSide, depthWrite: false }));
+      ring.rotation.x = -Math.PI / 2; ring.position.y = 0.08; ring.renderOrder = 5;
+      const beam = new THREE.Mesh(new THREE.CylinderGeometry(0.35, 0.6, 30, 16, 1, true), new THREE.MeshBasicMaterial({ color: 0x8be8ef, transparent: true, opacity: 0.32, depthWrite: false, side: THREE.DoubleSide }));
+      beam.position.y = 15;
+      g.add(ring, beam);
+      g.name = 'totl-beacon';
+      this.beacon = g;
+    }
+    const g = this.beacon;
+    g.position.set(x, this.farm?.heightAt(x, z) ?? 0, z);
+    if (!g.parent) scene.add(g);
+    this.beaconLeft = 12;
+  }
+  private beaconFrame(dt: number): void {
+    const g = this.beacon; if (!g || !g.parent) return;
+    this.beaconLeft -= dt;
+    if (this.beaconLeft <= 0) { this.beaconOff(); return; }
+    const k = 1 + 0.12 * Math.sin(performance.now() / 180);
+    g.children[0].scale.set(k, k, k);
+  }
+  private beaconOff(): void {
+    const g = this.beacon; if (!g) return;
+    g.removeFromParent();
+    for (const m of g.children as THREE.Mesh[]) { m.geometry.dispose(); (m.material as THREE.Material).dispose(); }
+    this.beacon = null;
+  }
+
+  /**
+   * GO THERE: the selected character(s), else the one played, walk to the place; the route bar follows the first. Round
+   * the house and the yard their mind walks them (doorways, people, furniture); a place out on the farm is a TRIP: out to
+   * the yard's gate by their mind, then along the farm's roads (`via`), the body walking as it walks to anything.
+   */
+  private route: { who: Person; name: string; spot: { x: number; z: number }; since: number } | null = null;
+  private trip: { who: Person; points: { x: number; z: number }[]; i: number; phase: 'yard' | 'road'; still: number; since: number } | null = null;
+  private goTo(id: PlaceId, who?: Person[]): void {
+    const sp = this.placeSpot(id), name = placeOf(id).name;
+    let list = who ?? (this.chosen().length ? this.chosen() : this.playing ? [this.playing] : []);
+    if (!list.length) return;
+    this.endTrip();
+    if (sp.via) {
+      // (out on the farm: one walks, the first chosen)
+      list = [list[0]];
+      const p = list[0], m = p.body.motion, here = { x: m.x, z: m.z };
+      const inYard = this.world?.travel(here, TRIP_YARD) != null;
+      if (inYard) {
+        if (p === this.playing && p.mind.asked) this.stopAsked();
+        if (!p.mind.doNow({ word: 'WALK HERE', activity: 'wander', spot: TRIP_YARD })) { this.stage?.showNotice(`${p.name} can't head there right now`, 1.8); return; }
+        this.trip = { who: p, points: sp.via, i: 0, phase: 'yard', still: 0, since: performance.now() };
+      } else {
+        // (already out on the farm: from the nearest point of the way on)
+        let i = 0, best = Infinity;
+        sp.via.forEach((q, k) => { const d = Math.hypot(q.x - here.x, q.z - here.z); if (d < best) { best = d; i = k; } });
+        p.mind.stopNow(); p.mb.release();
+        this.trip = { who: p, points: sp.via, i, phase: 'road', still: 0, since: performance.now() };
+      }
+    } else {
+      list.forEach((p, k) => {
+        const spot = { x: sp.walk.x + (k ? 0.7 : 0), z: sp.walk.z };
+        if (p === this.playing && p.mind.asked) this.stopAsked();
+        if (!p.mind.doNow({ word: 'WALK HERE', activity: 'wander', spot })) this.stage?.showNotice(`${p.name} can't head there right now`, 1.8);
+      });
+    }
+    this.route = { who: list[0], name, spot: sp.walk, since: performance.now() };
+    this.beaconAt(sp.walk.x, sp.walk.z);
+    this.stage?.setRoute(`${list.map((p) => p.name).join(' & ')} walking to ${name}`);
+    this.stage?.toast(`Walking to ${name}`, 1.6);
+  }
+  /**
+   * A TRIP's frame for this person: true while the trip walks them (their mind and its walk wait); false when their mind
+   * has them (on the way to the yard's gate, or no trip).
+   */
+  private tripFor(p: Person, dt: number): boolean {
+    const t = this.trip;
+    if (!t || t.who !== p) return false;
+    const m = p.body.motion;
+    if (t.phase === 'yard') {
+      if (Math.hypot(m.x - TRIP_YARD.x, m.z - TRIP_YARD.z) < 2.2) { p.mind.stopNow(); p.mb.release(); t.phase = 'road'; t.still = 0; }
+      else {
+        if (!(p.mind.activity === 'wander' && p.mind.choice?.asked) && performance.now() - t.since > 1500) this.clearRoute(false);
+        return false;
+      }
+    }
+    if (p.body.sitShare() > 0 || p.body.lieShare() > 0) return false;
+    let pt = t.points[t.i];
+    if (Math.hypot(pt.x - m.x, pt.z - m.z) < 1.2) {
+      t.i++;
+      if (t.i >= t.points.length) { p.mb.walkTo = null; this.trip = null; return false; }
+      pt = t.points[t.i]; t.still = 0;
+    }
+    // (stuck against something for a while: the trip is given up)
+    t.still = m.speed < 0.15 ? t.still + dt : 0;
+    if (t.still > 4) { this.stage?.toast(`${p.name} couldn't find the way: walk them on with the stick`, 2.6); this.clearRoute(true); return false; }
+    p.mb.walkTo = pt;
+    return true;
+  }
+  private endTrip(): void {
+    const t = this.trip;
+    this.trip = null;
+    if (t) t.who.mb.walkTo = null;
+  }
+  private routeFrame(): void {
+    const r = this.route; if (!r) return;
+    const b = r.who.body.motion, d = Math.hypot(b.x - r.spot.x, b.z - r.spot.z);
+    if (d < 2.2 && !(this.trip && this.trip.who === r.who)) { this.stage?.toast(`${r.who.name} arrived at ${r.name}`, 2); this.clearRoute(false); return; }
+    // (their walk let go -- taken over, or something more urgent -- after the first moment: the bar goes)
+    const going = (this.trip && this.trip.who === r.who) || (r.who.mind.activity === 'wander' && !!r.who.mind.choice?.asked);
+    if (!going && performance.now() - r.since > 1500) this.clearRoute(false);
+  }
+  /** The route bar gone (`stop`: their walk stopped too). */
+  private clearRoute(stop: boolean): void {
+    const r = this.route;
+    this.route = null;
+    this.endTrip();
+    this.stage?.setRoute(null);
+    if (stop && r) { r.who.mind.stopNow(); r.who.mb.release(); this.beaconOff(); }
+  }
+
   private strategyFromFirst = false;
   /** v0.3.111 the action the first-person view last followed (a new one takes the view back) */
   private viewAct = '';
@@ -785,22 +1101,6 @@ export class HomesteadRun {
       else if (this.auto) this.watch(me, id as CamStyle);
       else this.pickView(id as CamStyle);
     });
-  }
-  /**
-   * v0.3.112 A CARD'S MENU (Joshua: "tapping on their character image/model will show options like camera, settings ...
-   * like a dropdown menu list"): 🎥 Watch (its cameras), 🎮 Take control, 📊 Stats, 💭 Thoughts, 🎨 Look.
-   */
-  private cardMenu(name: string, at: DOMRect): void {
-    const p = this.people.find((q) => q.name === name), stage = this.stage;
-    if (!p || !stage) return;
-    const ui = stage.ui.getBoundingClientRect(), x = at.left + at.width / 2 - ui.left + 40, y = at.bottom - ui.top;
-    stage.showTaskMenu(x, y, p.name, [
-      { word: '🎥 Watch…', go: () => stage.showTaskMenu(x, y, `🎥 Watch ${p.name}`, CAM_STYLES.map((st) => ({ word: CAM_NAMES[st], go: () => this.watch(p, st) }))) },
-      { word: '🎮 Take control', go: () => { if (p !== this.playing) this.swapTo(p); this.setAuto(false); } },
-      { word: this.statsFor === p ? '📊 Hide stats' : '📊 Stats', go: () => { this.statsFor = this.statsFor === p ? null : p; } },
-      { word: this.thoughtsShown(p) ? '💭 Hide thoughts' : '💭 Thoughts', go: () => this.flip([p], false) },
-      { word: '🎨 Look', go: () => this.openAppearance(p.id) },
-    ]);
   }
   /** v0.3.112 the stats asked for from a card: the vitals card's own panel, theirs, under the cards */
   private statsFrame(): void {
@@ -1236,7 +1536,7 @@ export class HomesteadRun {
     if (k === 'escape') { if (!this.stage?.panel.hidden) this.toggleSettings(); else this.leave(); }
     else if (k === 'e' || k === 'enter') this.use();
     else if (k === 'v' || k === 'c') this.toggleView();
-    else if (k === 'm') this.toggleStrategy();
+    else if (k === 'm') this.mapButton();
     else if (k === 'q' || k === 'tab') this.swap();
     else if (k === 't') this.thoughtKey = true;
     else if (k === 'r') this.showReadout = !this.showReadout;
@@ -1398,6 +1698,11 @@ export class HomesteadRun {
     const input = stage.takeInput();
     this.careerLink?.frame(dt);
     if (this.farmJobs.length) this.assignFarmJobs();
+    // v0.3.131 the Side Rail: its buttons lit for the drawer open, the route, the beacon, an open character drawer
+    stage.syncDock();
+    this.routeFrame();
+    this.beaconFrame(dt);
+    if (this.charDrawer?.isOpen() && (this.charT -= dt) <= 0) { this.charT = 1; if (this.charDrawer.tab === 'needs') this.charDrawer.refresh(); }
     // v0.3.103 her live body stepped before she is drawn (the match's FPS safety net with it)
     // v0.3.123 awake while she is the one played, or within LIVE_NEAR of the one played (asleep past LIVE_NEAR + 0.5)
     if (this.live) {
@@ -1457,11 +1762,15 @@ export class HomesteadRun {
     const mb = me.mb, body = me.body;
     // (the stick lets go of what they asked for; they get up first, held still until they are up)
     if (pushLen > 0.25 && me.mind.asked) this.stopAsked();
+    // (v0.3.131 the stick lets go of a trip too)
+    if (pushLen > 0.25 && this.route?.who === me) this.clearRoute(false);
     // (v0.3.108 on AUTO the stick takes them back)
     if (pushLen > 0.25 && this.auto) this.setAuto(false);
     const down = body.sitShare() > 0 || body.lieShare() > 0;
-    mb.frame(dt);
-    me.mind.tick(dt, this.timeNow(), needsFromReading(body.vitals.reading));
+    if (!this.tripFor(me, dt)) {
+      mb.frame(dt);
+      me.mind.tick(dt, this.timeNow(), needsFromReading(body.vitals.reading));
+    }
     body.pace.ceiling = stick.paceCap;
     body.pace.carrying = body.female ? Math.min(1, (body.ch.currentLook.belly ?? 0) / 150) : 0;
     if (this.auto || me.mind.asked || mb.walkTo || down) {
@@ -1541,8 +1850,10 @@ export class HomesteadRun {
 
     // THE OTHER(S): their mind decides; their body walks, sits, lies
     for (const o of others) {
-      o.mb.frame(dt);
-      o.mind.tick(dt, this.timeNow(), needsFromReading(o.body.vitals.reading));
+      if (!this.tripFor(o, dt)) {
+        o.mb.frame(dt);
+        o.mind.tick(dt, this.timeNow(), needsFromReading(o.body.vitals.reading));
+      }
       this.walkByMind(o, dt);
       // (v0.3.114 the one standing by turns as GDM's does: `thingLook`, third person, head tipped to what they do)
       const oa = this.thingLook(o, this.v4);

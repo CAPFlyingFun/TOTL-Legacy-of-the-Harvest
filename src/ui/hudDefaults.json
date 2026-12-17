@@ -53,35 +53,41 @@
   "homestead": {
     "portrait": {
       "controls": {
-        "move": { "x": 0.1594, "y": 0.9279, "scale": 1, "opacity": 1 },
-        "prompt": { "x": 0.971, "y": 0.9083, "scale": 1, "opacity": 1 },
-        "swap": { "x": 0.9469, "y": 0.191, "scale": 1, "opacity": 1 },
-        "cards": { "x": 0.4565, "y": 0.0562, "scale": 1, "opacity": 1 },
-        "auto": { "x": 0.9469, "y": 0.2467, "scale": 1, "opacity": 1 },
-        "strategy": { "x": 0.9469, "y": 0.0797, "scale": 1, "opacity": 1 },
-        "view": { "x": 0.9469, "y": 0.1354, "scale": 1, "opacity": 1 },
-        "settings": { "x": 0.9469, "y": 0.024, "scale": 1, "opacity": 1 },
-        "leave": { "x": 0.0531, "y": 0.024, "scale": 1, "opacity": 1 },
-        "vitals": { "x": 0.1208, "y": 0, "scale": 1, "opacity": 1 },
-        "bath": { "x": 1, "y": 0.024, "scale": 1, "opacity": 1 },
-        "notice": { "x": 0.5, "y": 0.1924, "scale": 1, "opacity": 1 }
+        "move": { "x": 0.1304, "y": 0.8865, "scale": 1, "opacity": 1 },
+        "prompt": { "x": 0.9903, "y": 0.8668, "scale": 1, "opacity": 1 },
+        "swap": { "x": 0.9396, "y": 0.2052, "scale": 1, "opacity": 1 },
+        "cards": { "x": 0.2379, "y": 0.0262, "scale": 1, "opacity": 1 },
+        "auto": { "x": 0.9396, "y": 0.2642, "scale": 1, "opacity": 1 },
+        "strategy": { "x": 0.9396, "y": 0.0873, "scale": 1, "opacity": 1 },
+        "view": { "x": 0.9396, "y": 0.1463, "scale": 1, "opacity": 1 },
+        "settings": { "x": 0.9517, "y": 0.0262, "scale": 1, "opacity": 1 },
+        "leave": { "x": 0.0483, "y": 0.0262, "scale": 1, "opacity": 1 },
+        "vitals": { "x": 0.1691, "y": 0.0611, "scale": 1, "opacity": 1 },
+        "bath": { "x": 0.0749, "y": 0.2904, "scale": 1, "opacity": 1 },
+        "notice": { "x": 0.5, "y": 0.1924, "scale": 1, "opacity": 1 },
+        "wallet": { "x": 0.6341, "y": 0.0262, "scale": 1, "opacity": 1 },
+        "dock": { "x": 0.0749, "y": 0.1594, "scale": 1, "opacity": 1 },
+        "objective": { "x": 0.5, "y": 0.9727, "scale": 1, "opacity": 1 }
       },
       "vitals": { "style": "list", "shown": "all", "units": "both", "hidden": [] }
     },
     "landscape": {
       "controls": {
-        "move": { "x": 0.0721, "y": 0.8406, "scale": 1, "opacity": 1 },
-        "prompt": { "x": 0.9869, "y": 0.7971, "scale": 1, "opacity": 1 },
-        "swap": { "x": 0.976, "y": 0.4227, "scale": 1, "opacity": 1 },
-        "cards": { "x": 0.2063, "y": 0.1244, "scale": 1, "opacity": 1 },
-        "auto": { "x": 0.976, "y": 0.5459, "scale": 1, "opacity": 1 },
-        "strategy": { "x": 0.976, "y": 0.1763, "scale": 1, "opacity": 1 },
-        "view": { "x": 0.976, "y": 0.2995, "scale": 1, "opacity": 1 },
-        "settings": { "x": 0.976, "y": 0.0531, "scale": 1, "opacity": 1 },
-        "leave": { "x": 0.024, "y": 0.0531, "scale": 1, "opacity": 1 },
-        "vitals": { "x": 0.0546, "y": 0, "scale": 1, "opacity": 1 },
-        "bath": { "x": 0.4607, "y": 0.0531, "scale": 1, "opacity": 1 },
-        "notice": { "x": 0.5, "y": 0.2075, "scale": 1, "opacity": 1 }
+        "move": { "x": 0.059, "y": 0.8889, "scale": 1, "opacity": 1 },
+        "prompt": { "x": 0.9956, "y": 0.8454, "scale": 1, "opacity": 1 },
+        "swap": { "x": 0.9727, "y": 0.3188, "scale": 1, "opacity": 1 },
+        "cards": { "x": 0.1075, "y": 0.0531, "scale": 1, "opacity": 1 },
+        "auto": { "x": 0.9727, "y": 0.4493, "scale": 1, "opacity": 1 },
+        "strategy": { "x": 0.9727, "y": 0.058, "scale": 1, "opacity": 1 },
+        "view": { "x": 0.9727, "y": 0.1884, "scale": 1, "opacity": 1 },
+        "settings": { "x": 0.4585, "y": 0.0531, "scale": 1, "opacity": 1 },
+        "leave": { "x": 0.0218, "y": 0.0531, "scale": 1, "opacity": 1 },
+        "vitals": { "x": 0.0764, "y": 0.1256, "scale": 1, "opacity": 1 },
+        "bath": { "x": 0.0338, "y": 0.5845, "scale": 1, "opacity": 1 },
+        "notice": { "x": 0.5, "y": 0.2075, "scale": 1, "opacity": 1 },
+        "wallet": { "x": 0.3008, "y": 0.0531, "scale": 1, "opacity": 1 },
+        "dock": { "x": 0.0338, "y": 0.3213, "scale": 1, "opacity": 1 },
+        "objective": { "x": 0.4258, "y": 0.9444, "scale": 1, "opacity": 1 }
       },
       "vitals": { "style": "list", "shown": "all", "units": "both", "hidden": [] }
     }

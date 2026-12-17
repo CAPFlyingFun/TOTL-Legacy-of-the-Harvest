@@ -89,7 +89,7 @@ class TrainingModule implements CareerModule {
     this.here = !e.workshopOpen ? null : st.precision && at(FIRING) ? 'precision' : st.coverage && at(PAD_START) ? 'coverage' : st.timedRun && at(RUN) ? 'timedRun' : null;
     if (this.button) {
       this.button.hidden = !this.here;
-      const ws = ctx.ui.querySelector('.hs-workshop:not(.hs-practice)') as HTMLElement | null;
+      const ws = ctx.rail ? null : ctx.ui.querySelector('.hs-workshop:not(.hs-practice)') as HTMLElement | null;   // (v0.3.131 the Side Rail: by its CSS, over the prompt)
       if (ws) { this.button.style.right = ws.style.right; this.button.style.top = `${(parseFloat(ws.style.top) || 0) + 52}px`; }
     }
     if (!this.here && this.card) this.closeCard();

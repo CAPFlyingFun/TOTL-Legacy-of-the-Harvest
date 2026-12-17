@@ -53,6 +53,10 @@ export class ActivityLog {
   private folded = false;
   private drawn = '';
   private seq = 0;
+  /** v0.3.131 the goal pinned first (not in the Side Rail's Tasks drawer: the drawer shows it itself) */
+  showGoal = true;
+  /** v0.3.131 how many of the latest show (more in the Tasks drawer) */
+  shownCount = LOG_SHOWN;
 
   constructor(private readonly ui: HTMLElement) {
     this.root = el('div', 'al-log');
@@ -104,10 +108,11 @@ export class ActivityLog {
 
   /** Drawn as it is now (rows rebuilt only when something changed; the bars every call). */
   draw(_now: number): void {
-    const shown = this.folded ? [] : this.entries.slice(-LOG_SHOWN).reverse();
-    const g = this.goalNow;
+    const shown = this.folded && this.showGoal ? [] : this.entries.slice(-this.shownCount).reverse();
+    const g = this.showGoal ? this.goalNow : null;
     const key = `${this.folded}|${g ? `${g.title}${g.count}${g.goal}${g.done}` : ''}|${shown.map((x) => `${x.id}${x.state}${x.title}${x.text}`).join('/')}`;
     this.root.hidden = !g && !this.entries.length;
+    if (!this.root.isConnected) return;
     if (key !== this.drawn) {
       this.drawn = key;
       this.root.classList.toggle('is-folded', this.folded);

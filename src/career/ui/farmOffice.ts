@@ -85,7 +85,10 @@ export class FarmOffice {
   private filter: PlanterFilter = 'all';
   private tickT = 0;
 
-  constructor(ui: HTMLElement, private economy: EconomyState, private actions: OfficeActions) {
+  /**
+   * @param foot v0.3.131 a button along the office's foot (the Side Rail: "📍 Locate the planters"), or none
+   */
+  constructor(ui: HTMLElement, private economy: EconomyState, private actions: OfficeActions, foot?: { label: string; go: () => void }) {
     const o = document.createElement('div');
     o.className = 'cu-overlay cu-office-overlay';
     o.hidden = true;
@@ -104,6 +107,15 @@ export class FarmOffice {
         </div>
         <div class="cu-body"></div>
       </div>`;
+    if (foot) {
+      const f = document.createElement('div');
+      f.className = 'cu-office-foot';
+      const b = document.createElement('button');
+      b.type = 'button'; b.className = 'hs-act is-flat'; b.textContent = foot.label;
+      b.addEventListener('click', (e) => { e.stopPropagation(); foot.go(); });
+      f.appendChild(b);
+      o.querySelector('.cu-office')!.appendChild(f);
+    }
     this.cashEl = o.querySelector('.cu-office-cash')!;
     this.body = o.querySelector('.cu-body')!;
     this.tabs = [...o.querySelectorAll<HTMLButtonElement>('.cu-tab')];

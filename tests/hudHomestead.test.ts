@@ -17,23 +17,21 @@ const store = new Map<string, string>();
   clear: () => store.clear(), key: () => null, length: 0
 } as Storage;
 
-const ARENA_KEY = 'tovl-hud-layout', HOME_KEY = 'totl-hud-homestead';
-const HOME_IDS = ['move', 'prompt', 'swap', 'cards', 'auto', 'strategy', 'view', 'settings', 'leave', 'vitals', 'bath', 'notice'];
+const ARENA_KEY = 'tovl-hud-layout', HOME_KEY = 'totl-hud-homestead-v2';
+const HOME_IDS = ['move', 'prompt', 'swap', 'cards', 'auto', 'strategy', 'view', 'settings', 'leave', 'vitals', 'bath', 'notice', 'wallet', 'dock', 'objective'];
 
-/** Today's Homestead (v0.3.102 homestead.css), measured at 430x932 and 932x430: each control's spot in its safe area. */
+/** Today's Homestead (v0.3.131 the Side Rail, homestead.css), measured at 430x932 and 932x430: each control's spot in its safe area. */
 const TODAY = {
-  portrait: { move: [0.1594, 0.9279], prompt: [0.971, 0.9083], swap: [0.9469, 0.191], cards: [0.4565, 0.0562], auto: [0.9469, 0.2467], strategy: [0.9469, 0.0797], view: [0.9469, 0.1354],
-    settings: [0.9469, 0.024], leave: [0.0531, 0.024], vitals: [0.1208, 0], bath: [1, 0.024], notice: [0.5, 0.1924] },
-  landscape: { move: [0.0721, 0.8406], prompt: [0.9869, 0.7971], swap: [0.976, 0.4227], cards: [0.2063, 0.1244], auto: [0.976, 0.5459], strategy: [0.976, 0.1763], view: [0.976, 0.2995],
-    settings: [0.976, 0.0531], leave: [0.024, 0.0531], vitals: [0.0546, 0], bath: [0.4607, 0.0531], notice: [0.5, 0.2075] }
+  portrait: { move: [0.1304, 0.8865], prompt: [0.9903, 0.8668], swap: [0.9396, 0.2052], cards: [0.2379, 0.0262], auto: [0.9396, 0.2642], strategy: [0.9396, 0.0873], view: [0.9396, 0.1463], settings: [0.9517, 0.0262], leave: [0.0483, 0.0262], vitals: [0.1691, 0.0611], bath: [0.0749, 0.2904], notice: [0.5, 0.1924], wallet: [0.6341, 0.0262], dock: [0.0749, 0.1594], objective: [0.5, 0.9727] },
+  landscape: { move: [0.059, 0.8889], prompt: [0.9956, 0.8454], swap: [0.9727, 0.3188], cards: [0.1075, 0.0531], auto: [0.9727, 0.4493], strategy: [0.9727, 0.058], view: [0.9727, 0.1884], settings: [0.4585, 0.0531], leave: [0.0218, 0.0531], vitals: [0.0764, 0.1256], bath: [0.0338, 0.5845], notice: [0.5, 0.2075], wallet: [0.3008, 0.0531], dock: [0.0338, 0.3213], objective: [0.4258, 0.9444] }
 } as const;
 
 /** A distinct Homestead pair: every control somewhere else, the card's options changed. */
 function customHome(): HudScenePair {
   const p = structuredClone(defaultShare().homestead);
   HOMESTEAD_CONTROLS.forEach((d, i) => {
-    p.portrait.controls[d.id] = { x: 0.1 + i * 0.07, y: 0.85 - i * 0.06, scale: d.id === 'vitals' ? 0.5 : 1.2, opacity: 0.4 + i * 0.05 };
-    p.landscape.controls[d.id] = { x: 0.9 - i * 0.07, y: 0.15 + i * 0.06, scale: 0.8, opacity: 1 - i * 0.03 };
+    p.portrait.controls[d.id] = { x: 0.1 + (i % 12) * 0.07, y: 0.85 - (i % 12) * 0.06 + (i >= 12 ? 0.03 : 0), scale: d.id === 'vitals' ? 0.5 : 1.2, opacity: 0.4 + (i % 12) * 0.05 };
+    p.landscape.controls[d.id] = { x: 0.9 - (i % 12) * 0.07, y: 0.15 + (i % 12) * 0.06 + (i >= 12 ? 0.03 : 0), scale: 0.8, opacity: 1 - i * 0.03 };
   });
   p.portrait.vitals = { style: 'gauges', shown: 'basics', units: 'metric', hidden: ['water', 'chips'] };
   p.landscape.vitals = { style: 'list', shown: 'all', units: 'imperial', hidden: ['heart'] };

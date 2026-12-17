@@ -6,10 +6,13 @@
      the PICTURE     TOTL's own 3D canvas, borrowed from the arena while the Homestead is open (as the pre-battle screen
                      borrows it: battlefield.ts `presentOn`), so the Sterlings' models and every picture they wear are
                      sent to the graphics chip once and serve both places
-     TOP LEFT        ⟵ (back to the Career menu, saved) and the vitals card (TOTL's own VitalsPanel: GDM's card)
-     TOP RIGHT       ⚙ (the Homestead's settings), 🗺️ (the strategy view), 👁 1st/3rd person, 🔄 switch character
-     BOTTOM LEFT     the MOVE stick (TOTL's own: ui/moveStick.ts, GDM's five rings, top pace and lock)
-     BOTTOM RIGHT    the prompt: what the one played can do where they stand (GDM's), ⇄ for the next choice
+     v0.3.131 THE SIDE RAIL (Joshua's approved Homestead HUD; homestead/ui/rail.ts):
+     TOP BAR         ‹ (back to the Career menu, saved), the two portraits (characterCards.ts), the wallet, ⚙
+     LEFT RAIL       🌱 Farm, 🛠️ Workshop, 🏆 League: each opens its drawer beside the rail (the 🚽 under it)
+     RIGHT           🗺️ MAP (the strategy view and the places), CAM, 🔄 switch, 🤖 AUTO
+     BOTTOM          the objective chip (tap: the Tasks drawer), the MOVE stick and the prompt over it
+     DRAWERS         one at a time, never modal; Settings is the one window in the middle, the HUD hidden behind it
+     The vitals card (played by hand) sits beside the rail, under the top bar.
    A drag on the picture turns the view, two fingers pinch the zoom, a quick tap on someone shows or hides their
    thoughts (GDM v0.2.207). On a computer: WASD, the mouse dragged, the wheel, E use, T thoughts, V view, M map, Q
    switch, Esc back.
@@ -17,6 +20,7 @@
    Settings → Edit HUD moves, sizes and fades them, the Homestead's own layout (portrait and landscape).
    ===================================================================== */
 import './homestead.css';
+import type { DrawerEntry, DrawerId } from '../ui/rail';
 
 const el = <K extends keyof HTMLElementTagNameMap>(tag: K, cls = '', parent?: HTMLElement, text = ''): HTMLElementTagNameMap[K] => {
   const e = document.createElement(tag);
@@ -41,6 +45,8 @@ export interface StageEvents {
   more(): void;
   bathroom(): void;
   key(key: string): void;
+  /** v0.3.131 the route bar's Clear */
+  clearRoute(): void;
 }
 
 /** A finger or the mouse on the picture this frame (the run reads and clears it). */
@@ -54,7 +60,17 @@ const TAP_SLOP = 12, TAP_SECONDS = 0.35;
 export class HomesteadStage {
   readonly root: HTMLDivElement;
   readonly ui: HTMLDivElement;
-  readonly topLeft: HTMLDivElement;
+  /** v0.3.131 the Side Rail: the top bar's wallet slot, the drawers' place, the left rail, the objective chip, the route bar */
+  readonly walletSlot: HTMLDivElement;
+  readonly drawerHost: HTMLDivElement;
+  readonly dock: HTMLDivElement;
+  private readonly objectiveChip: HTMLButtonElement;
+  private readonly objectiveTitle: HTMLElement;
+  private readonly objectiveSub: HTMLElement;
+  private readonly route: HTMLDivElement;
+  private readonly routeText: HTMLSpanElement;
+  private readonly toastEl: HTMLDivElement;
+  private readonly modalBack: HTMLDivElement;
   readonly vitalsSlot: HTMLDivElement;
   readonly moveHolder: HTMLDivElement;
   readonly panel: HTMLDivElement;
@@ -105,29 +121,33 @@ export class HomesteadStage {
     this.root = el('div', 'hs-stage');
     this.root.hidden = true;
     this.ui = el('div', 'hs-ui', this.root);
-    // TOP LEFT: back, and the vitals card
-    this.topLeft = el('div', 'hs-top-left', this.ui);
-    const back = el('button', 'hs-button hs-back', this.topLeft, '⟵');
+    // v0.3.131 THE SIDE RAIL (Joshua's approved Homestead HUD): the TOP BAR -- ‹ leave, the two portraits, the wallet, ⚙
+    const top = el('div', 'hs-topbar', this.ui);
+    const back = el('button', 'hs-button hs-back', top, '‹');
     back.type = 'button'; back.title = 'Back to the Career menu (saved)'; back.setAttribute('aria-label', 'Back to the Career menu');
     tap(back, () => this.events.back());
-    this.vitalsSlot = el('div', 'hs-vitals', this.topLeft);
-    // v0.3.109 the character cards, over the vitals card's spot (one or the other shows: `setAutoLook`)
-    this.cardsHost = el('div', 'hs-cards', this.topLeft);
-    this.cardsHost.hidden = true;
-    // v0.3.112 a card's 📊 Stats: the vitals card's panel, theirs, under the cards
-    this.statsHost = el('div', 'hs-stats', this.topLeft);
-    this.statsTitle = el('div', 'hs-stats-title', this.statsHost, '');
-    this.statsHost.hidden = true;
-    this.bathButton = el('button', 'hs-button hs-bath', this.topLeft, '🚽');
-    this.bathButton.type = 'button'; this.bathButton.hidden = true; this.bathButton.setAttribute('aria-label', 'Go to the bathroom');
-    tap(this.bathButton, () => this.events.bathroom());
-    // TOP RIGHT: the rail
-    const rail = el('div', 'hs-rail', this.ui);
-    const settings = el('button', 'hs-button hs-settings', rail, '⚙');
+    this.cardsHost = el('div', 'hs-cards', top);
+    this.walletSlot = el('div', 'hs-wallet-slot', top);
+    const settings = el('button', 'hs-button hs-settings', top, '⚙');
     settings.type = 'button'; settings.setAttribute('aria-label', 'Homestead settings');
     tap(settings, () => this.events.settings());
-    this.strategyButton = el('button', 'hs-button hs-strategy', rail, '🗺️');
-    this.strategyButton.type = 'button'; this.strategyButton.setAttribute('aria-label', 'Strategy view');
+    // THE LEFT RAIL: Farm, Workshop, League (each its drawer), and the 🚽 when it is needed
+    this.dock = el('div', 'hs-dock', this.ui);
+    for (const [id, icon, word] of [['farm', '🌱', 'Farm'], ['workshop', '🛠️', 'Workshop'], ['league', '🏆', 'League']] as const) {
+      const b = el('button', 'hs-dock-btn', this.dock);
+      b.type = 'button'; b.dataset.drawer = id; b.setAttribute('aria-label', word);
+      el('span', 'hs-dock-icon', b, icon); el('span', 'hs-dock-word', b, word);
+      tap(b, () => this.toggle(id));
+      this.dockButtons.set(id, b);
+    }
+    this.bathButton = el('button', 'hs-button hs-bath', this.ui, '🚽');
+    this.bathButton.type = 'button'; this.bathButton.hidden = true; this.bathButton.setAttribute('aria-label', 'Go to the bathroom');
+    tap(this.bathButton, () => this.events.bathroom());
+    // THE VIEW TOOLS, right: MAP, CAM, switch, AUTO
+    const rail = el('div', 'hs-rail', this.ui);
+    this.strategyButton = el('button', 'hs-button hs-tool hs-strategy', rail);
+    this.strategyButton.type = 'button'; this.strategyButton.setAttribute('aria-label', 'Map: the strategy view and the places to find');
+    el('span', '', this.strategyButton, '🗺️'); el('small', '', this.strategyButton, 'MAP');
     tap(this.strategyButton, () => this.events.strategy());
     this.viewButton = el('button', 'hs-button hs-word hs-view hs-cam', rail, 'CAM');
     this.viewButton.type = 'button'; this.viewButton.setAttribute('aria-label', 'Camera: tap for the next one, hold for the list');
@@ -148,14 +168,21 @@ export class HomesteadStage {
     }
     this.camList = el('div', 'hs-cam-list', this.ui);
     this.camList.hidden = true;
-    this.swapButton = el('button', 'hs-button hs-swap', rail, '🔄');
+    this.swapButton = el('button', 'hs-button hs-tool hs-swap', rail);
     this.swapButton.type = 'button'; this.swapButton.setAttribute('aria-label', 'Switch character');
+    el('span', '', this.swapButton, '🔄'); el('small', '', this.swapButton, 'SWAP');
     tap(this.swapButton, () => this.events.swap());
     // v0.3.108 AUTO (Joshua: "turns both characters into AI so you can watch them on their own"): the one played lives
     //   by their mind too; tap again, or push the MOVE stick, to take them back
-    this.autoButton = el('button', 'hs-button hs-word hs-auto', rail, 'AUTO');
+    this.autoButton = el('button', 'hs-button hs-tool hs-auto', rail);
     this.autoButton.type = 'button'; this.autoButton.setAttribute('aria-label', 'Auto: both live on their own');
+    el('span', '', this.autoButton, '🤖'); el('small', '', this.autoButton, 'AUTO');
     tap(this.autoButton, () => this.events.auto());
+    // the vitals card (played by hand), and a character's full stats (asked for from their drawer), under the top bar
+    this.vitalsSlot = el('div', 'hs-vitals', this.ui);
+    this.statsHost = el('div', 'hs-stats', this.ui);
+    this.statsTitle = el('div', 'hs-stats-title', this.statsHost, '');
+    this.statsHost.hidden = true;
     // BOTTOM LEFT: the MOVE stick (built by the run: TOTL's MoveStick in this holder)
     this.moveHolder = el('div', 'hs-move', this.ui);
     // BOTTOM RIGHT: the prompt
@@ -168,19 +195,113 @@ export class HomesteadStage {
       // (the ⇄ part goes round the choices; the rest does the one shown)
       if (e.target === this.promptMore) this.events.more(); else this.events.use();
     });
-    // v0.3.109 the character cards (homestead/ui/characterCards.ts fills it) and the task menu
+    // THE OBJECTIVE CHIP along the bottom (tap: the Tasks drawer), and the route bar over it
+    this.objectiveChip = el('button', 'hs-objective', this.ui);
+    this.objectiveChip.type = 'button'; this.objectiveChip.hidden = true; this.objectiveChip.setAttribute('aria-label', 'Objective: open your tasks');
+    el('i', 'hs-objective-mark', this.objectiveChip);
+    const words = el('span', 'hs-objective-words', this.objectiveChip);
+    this.objectiveTitle = el('strong', '', words);
+    this.objectiveSub = el('small', '', words);
+    el('span', 'hs-objective-chev', this.objectiveChip, '›');
+    tap(this.objectiveChip, () => this.toggle('tasks'));
+    this.route = el('div', 'hs-route', this.ui);
+    this.route.hidden = true;
+    this.routeText = el('span', '', this.route);
+    const clear = el('button', '', this.route, 'Clear');
+    clear.type = 'button';
+    tap(clear, () => this.events.clearRoute());
+    // THE DRAWERS' place (beside the rail, over the bottom chip)
+    this.drawerHost = el('div', 'hs-drawers', this.ui);
+    // v0.3.109 the task menu
     this.taskMenu = el('div', 'hs-task-menu', this.ui);
     this.taskMenu.hidden = true;
     this.notice = el('div', 'hs-notice', this.ui);
+    this.toastEl = el('div', 'hs-toast', this.ui);
     this.readout = el('div', 'hs-readout', this.ui);
+    // THE SETTINGS: a window in the middle; the HUD hidden behind it
+    this.modalBack = el('div', 'hs-modal-back', this.ui);
+    this.modalBack.hidden = true;
+    tap(this.modalBack, () => this.events.settings());
     this.panel = el('div', 'hs-panel', this.ui);
     this.panel.hidden = true;
     this.panel.addEventListener('pointerdown', (e) => e.stopPropagation());
+    new MutationObserver(() => {
+      const on = !this.panel.hidden;
+      this.modalBack.hidden = !on;
+      this.root.classList.toggle('hs-modal-open', on);
+      if (on) this.closeAll();
+    }).observe(this.panel, { attributes: true, attributeFilter: ['hidden'] });
     this.loading = el('div', 'hs-loading', this.root);
     el('div', 'hs-loading-title', this.loading, 'The Homestead');
     this.loadingText = el('div', 'hs-loading-text', this.loading, 'Opening the farm…');
     this.wireView();
   }
+
+  // ---- v0.3.131 THE SIDE RAIL's drawers (homestead/ui/rail.ts RailApi) -------------------------------------------------
+
+  private readonly drawers = new Map<DrawerId, DrawerEntry>();
+  private readonly dockButtons = new Map<DrawerId, HTMLButtonElement>();
+  register(id: DrawerId, entry: DrawerEntry): void { this.drawers.set(id, entry); }
+  unregister(id: DrawerId): void { this.drawers.delete(id); }
+  /** Every drawer let go (the Homestead left): the career's next visit registers its own. */
+  clearDrawers(): void {
+    for (const d of this.drawers.values()) if (d.isOpen()) d.close();
+    this.drawers.clear();
+    this.drawerHost.replaceChildren();
+    this.objective(null);
+    this.setRoute(null);
+    this.syncDock();
+  }
+  drawer(id: DrawerId, tab?: string): void {
+    for (const [k, d] of this.drawers) if (k !== id && d.isOpen()) d.close();
+    this.hideTaskMenu();
+    this.drawers.get(id)?.open(tab);
+    this.syncDock();
+  }
+  toggle(id: DrawerId, tab?: string): void {
+    const d = this.drawers.get(id);
+    if (d?.isOpen() && !tab) { d.close(); this.syncDock(); return; }
+    this.drawer(id, tab);
+  }
+  closeAll(): void {
+    for (const d of this.drawers.values()) if (d.isOpen()) d.close();
+    this.syncDock();
+  }
+  /** Which drawer is open (null: none). */
+  drawerOn(): DrawerId | null {
+    for (const [k, d] of this.drawers) if (d.isOpen()) return k;
+    return null;
+  }
+  /** The rail's buttons lit for the drawer open (a card closed by its own button too: called every frame). */
+  syncDock(): void {
+    const on = this.drawerOn();
+    for (const [k, b] of this.dockButtons) { b.classList.toggle('is-on', k === on); b.hidden = !this.drawers.has(k); }
+    this.objectiveChip.classList.toggle('is-on', on === 'tasks');
+    this.ui.classList.toggle('hs-drawer-open', on !== null);
+  }
+  objective(title: string | null, sub = ''): void {
+    this.objectiveChip.hidden = title === null;
+    if (title === null) return;
+    if (this.objectiveTitle.textContent !== title) this.objectiveTitle.textContent = title;
+    if (this.objectiveSub.textContent !== sub) this.objectiveSub.textContent = sub;
+  }
+  flashObjective(): void {
+    const c = this.objectiveChip;
+    c.classList.remove('is-flash'); void c.offsetWidth; c.classList.add('is-flash');
+  }
+  /** The route bar: "Aurora walking to the A.R.C.H. Workshop" (null hides it). */
+  setRoute(text: string | null): void {
+    this.route.hidden = text === null;
+    if (text !== null && this.routeText.textContent !== text) this.routeText.textContent = text;
+  }
+  toast(text: string, seconds = 2.2): void {
+    const t = this.toastEl;
+    t.textContent = text;
+    t.classList.add('is-on');
+    clearTimeout(this.toastTimer);
+    this.toastTimer = window.setTimeout(() => t.classList.remove('is-on'), seconds * 1000);
+  }
+  private toastTimer = 0;
 
   // ---- showing it ----------------------------------------------------------------------------------------------------
 
@@ -346,7 +467,7 @@ export class HomesteadStage {
   }
   /** v0.3.109 on Auto the character cards where the vitals card is; played by hand, the vitals card. */
   setAutoLook(auto: boolean): void {
-    this.cardsHost.hidden = !auto;
+    // (v0.3.131 the portraits are always in the top bar; the vitals card shows under it only when played by hand)
     this.vitalsSlot.classList.toggle('is-away', auto);
     if (!auto) this.hideTaskMenu();
   }

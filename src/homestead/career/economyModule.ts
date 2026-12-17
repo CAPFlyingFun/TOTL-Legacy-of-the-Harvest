@@ -25,6 +25,9 @@ import { FarmOffice } from '../../career/ui/farmOffice';
 import { OfflineCard } from '../../career/ui/offlineCard';
 import { botName, botRatePerHour, money, signedMoney } from '../../career/ui/format';
 import type { CareerContext, CareerModule } from './careerLink';
+import { CURRENCY } from '../../career/economy';
+import { RailDrawer, mk, railButton } from '../ui/rail';
+import type { OfficeTab } from '../../career/ui/farmOffice';
 
 /** Seconds after the last economy change before it is saved (many changes in a row: one save). */
 const SAVE_AFTER = 0.8;
@@ -35,6 +38,8 @@ class EconomyModule implements CareerModule {
   readonly id = 'economy';
   private hud: MoneyHud | null = null;
   private office: FarmOffice | null = null;
+  /** v0.3.131 the Side Rail's wallet drawer */
+  private wallet: RailDrawer | null = null;
   private away: OfflineCard | null = null;
   private stop: (() => void) | null = null;
   private saveTimer = 0;
@@ -43,8 +48,8 @@ class EconomyModule implements CareerModule {
   private awayPending = false;
 
   open(ctx: CareerContext): void {
-    const s = ctx.economy;
-    this.office = new FarmOffice(ctx.ui, s, {
+    const s = ctx.economy, rail = ctx.rail;
+    this.office = new FarmOffice(rail?.drawerHost ?? ctx.ui, s, {
       sell: (crop) => this.sell(ctx, [crop]),
       sellAll: () => this.sell(ctx, Object.keys(ECONOMY.crops) as CropId[]),
       buyBot: () => this.buyBot(ctx),
@@ -53,13 +58,21 @@ class EconomyModule implements CareerModule {
       setManage: (id: BedId, m: Manage) => { setManage(ctx.economy, id, m); this.changed(ctx); },
       setManageAll: (m: Manage, ids: BedId[]) => { setManageAll(ctx.economy, m, ids); this.changed(ctx); },
       setPolicy: (id: BedId, p: CropPolicy) => { setPolicy(ctx.economy, id, p); this.changed(ctx); },
-    });
-    this.hud = new MoneyHud(ctx.ui, s.cash, () => this.office?.open());
+    }, rail ? { label: '📍 Locate the planters', go: () => { rail.closeAll(); rail.locate('planters'); } } : undefined);
+    // (v0.3.131 the Side Rail: the money in the top bar opens the wallet; 🌱 Farm on the left rail opens the office)
+    if (rail) {
+      const office = this.office;
+      rail.register('farm', { open: (tab) => office.open(tab as OfficeTab | undefined), close: () => office.close(), isOpen: () => office.isOpen });
+      this.wallet = new RailDrawer(rail.drawerHost, 'Economy', 'Your wallet', [], (body) => this.walletBody(ctx, body));
+      rail.register('wallet', this.wallet);
+    }
+    this.hud = new MoneyHud(rail?.walletSlot ?? ctx.ui, s.cash, () => (rail ? rail.toggle('wallet') : this.office?.open()));
     // (the economy's events: the chip counts, the open office redraws, every change saved a moment later)
     this.stop = onEconomy((e) => {
       if (e.type === 'cash') this.hud?.setCash(s.cash);
       if (e.type === 'bots' || e.type === 'bed' || e.type === 'planters') this.rateT = RATE_EVERY;
       this.office?.refresh();
+      this.wallet?.refresh();
       this.saveSoon(ctx);
     });
     // (the time away: shown once, as soon as the Homestead's loading screen is down; see frame)
@@ -88,7 +101,7 @@ class EconomyModule implements CareerModule {
     if (this.rateT >= RATE_EVERY && this.hud) {
       this.rateT = 0;
       const rate = botRatePerHour(ctx.economy);
-      this.hud.setSub(rate > 0 ? `${signedMoney(rate)}/h` : 'Farm Office');
+      this.hud.setSub(rate > 0 ? `${signedMoney(rate)}/h` : ctx.rail ? 'Wallet' : 'Farm Office');
     }
   }
 
@@ -98,7 +111,26 @@ class EconomyModule implements CareerModule {
     if (this.saveTimer) { clearTimeout(this.saveTimer); this.saveTimer = 0; saveEconomy(ctx.slot, ctx.economy); }
     this.hud?.dispose(); this.hud = null;
     this.office?.dispose(); this.office = null;
+    this.wallet?.dispose(); this.wallet = null;
     this.away?.dispose(); this.away = null;
+  }
+
+  /** v0.3.131 THE WALLET DRAWER: the four currencies, what the bots earn, and the way to the Exchange. */
+  private walletBody(ctx: CareerContext, body: HTMLElement): void {
+    const e = ctx.economy, rail = ctx.rail;
+    const grid = mk('div', 'hs-walletgrid', body);
+    for (const [c, v] of [['cash', money(e.cash)], ['shards', e.shards.toLocaleString()], ['tokens', e.tokens.toLocaleString()], ['crystals', e.crystals.toLocaleString()]] as const) {
+      const d = mk('div', '', grid);
+      mk('small', '', d, `${CURRENCY[c].icon} ${CURRENCY[c].name}`);
+      mk('strong', '', d, v);
+    }
+    const rate = botRatePerHour(e);
+    mk('p', '', body, rate > 0 ? `Your Farming Bots earn about ${signedMoney(rate)} an hour, even while you're away.` : 'Cash comes from selling your harvest. Farming Bots earn it while you are away.');
+    mk('p', '', body, '⬢ Shards and 🎟 Tokens come from finished League matches; 💎 Crystals from the A.R.C.H. Exchange.');
+    if (rail) {
+      railButton(body, '💎 Open the A.R.C.H. Exchange', () => rail.open('league', 'exchange')).classList.add('hs-wide');
+      railButton(body, '🌱 Farm Office: market, bots, ledger', () => rail.open('farm'), 'flat').classList.add('hs-wide');
+    }
   }
 
   // ---- THE PLAYER'S MONEY ACTIONS (each one a story trigger, each one saved) ---------------------------------------

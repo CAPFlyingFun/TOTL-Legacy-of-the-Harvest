@@ -59,8 +59,25 @@ class LeagueModule implements CareerModule {
   private op: ExchangeOp = 'buy';
   private qty = 1;
 
+  /** v0.3.131 where its card goes: the Side Rail's drawer place, or (no rail) the HUD */
+  private host(ctx: CareerContext): HTMLElement { return ctx.rail?.drawerHost ?? ctx.ui; }
+
   open(ctx: CareerContext): void {
     this.first = true; this.entering = false;
+    // (v0.3.131 the Side Rail's 🏆 League opens it as a drawer: no button of its own)
+    if (ctx.rail) {
+      ctx.rail.register('league', {
+        open: (tab) => {
+          const t = tab === 'event' || tab === 'upgrades' || tab === 'exchange' ? tab : null;
+          if (t) this.tab = t;
+          if (this.tab === 'exchange' && exchangeOpen(ctx.economy)) raise({ type: 'exchange-opened' });
+          if (this.card) this.redraw(ctx); else this.toggle(ctx);
+        },
+        close: () => { if (this.card) this.toggle(ctx); },
+        isOpen: () => !!this.card,
+      });
+      return;
+    }
     const b = (this.button = document.createElement('button'));
     b.type = 'button';
     b.className = 'hs-button hs-league';
@@ -93,7 +110,7 @@ class LeagueModule implements CareerModule {
   /** Under the rail's last shown button (the rail grows and shrinks: the 🚽 comes and goes), right-aligned with it. */
   private place(ctx: CareerContext): void {
     const b = this.button;
-    if (!b) return;
+    if (!b) return;   // (v0.3.131 none with the Side Rail)
     const rail = ctx.ui.querySelector<HTMLElement>('.hs-rail');
     const ui = ctx.ui.getBoundingClientRect();
     let top = 300, right = 8;
@@ -115,7 +132,7 @@ class LeagueModule implements CareerModule {
 
   private placeCard(ctx: CareerContext): void {
     const b = this.button, c = this.card;
-    if (!b || !c) return;
+    if (!b || !c) return;   // (v0.3.131 in the Side Rail's drawer: its CSS places it)
     const ui = ctx.ui.getBoundingClientRect(), br = b.getBoundingClientRect();
     // (to the left of the button, its top level with it, kept on screen)
     const right = ui.right - br.left + 8;
@@ -127,7 +144,7 @@ class LeagueModule implements CareerModule {
   private toggle(ctx: CareerContext): void {
     if (this.card) { this.card.remove(); this.card = null; this.button?.classList.remove('is-on'); return; }
     this.card = this.makeCard(ctx);
-    ctx.ui.appendChild(this.card);
+    this.host(ctx).appendChild(this.card);
     this.button?.classList.add('is-on');
     this.placeCard(ctx);
   }
@@ -201,7 +218,7 @@ class LeagueModule implements CareerModule {
     const keep = this.card.scrollTop;
     this.card.remove();
     this.card = this.makeCard(ctx);
-    ctx.ui.appendChild(this.card);
+    this.host(ctx).appendChild(this.card);
     this.placeCard(ctx);
     this.card.scrollTop = keep;
   }

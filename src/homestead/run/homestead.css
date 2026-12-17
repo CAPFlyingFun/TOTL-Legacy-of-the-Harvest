@@ -17,15 +17,9 @@
 .hs-button.hs-word { font-size: 13px; font-weight: 900; letter-spacing: .04em; }
 .hs-button.is-on { border-color: #ffc24a; box-shadow: 0 0 10px rgba(255, 194, 74, .55); }
 
-.hs-top-left { position: absolute; left: max(8px, env(safe-area-inset-left)); top: max(8px, env(safe-area-inset-top)); display: flex;
-  align-items: flex-start; gap: 6px; pointer-events: none; transform-origin: 0 0; }
-.hs-vitals { pointer-events: none; transform: scale(.82); transform-origin: 0 0; }
 .hs-bath { border-color: rgba(255, 194, 74, 0.85); }
 .hs-bath.is-strong { border-color: rgba(255, 90, 90, 0.95); animation: hs-bath-pulse 1s ease-in-out infinite; }
 @keyframes hs-bath-pulse { 50% { box-shadow: 0 0 14px rgba(255, 90, 90, 0.9); } }
-
-.hs-rail { position: absolute; right: max(8px, env(safe-area-inset-right)); top: max(8px, env(safe-area-inset-top)); display: flex;
-  flex-direction: column; gap: 7px; pointer-events: none; }
 
 /* THE MOVE STICK (TOTL's ui/moveStick.ts builds GDM's stick in here; moveStick.css's #joystick rules, for this holder) */
 .hs-move { position: absolute; left: calc(max(8px, env(safe-area-inset-left)) + 26px); bottom: calc(max(8px, env(safe-area-inset-bottom)) + 26px); }
@@ -51,9 +45,9 @@
 .hs-readout[hidden] { display: none; }
 
 /* THE HOMESTEAD'S SETTINGS */
-.hs-panel { position: absolute; right: 64px; top: max(8px, env(safe-area-inset-top)); max-height: calc(100% - 24px); overflow-y: auto;
-  width: min(340px, calc(100% - 90px)); padding: 10px 12px 12px; border-radius: 14px; pointer-events: auto; touch-action: pan-y;
-  background: rgba(8, 18, 32, 0.94); border: 1px solid rgba(94, 232, 200, 0.55); color: #eaf2ff; box-shadow: 0 8px 24px rgba(0, 0, 0, .5); }
+.hs-panel { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); z-index: 60; max-height: calc(100% - 30px); overflow-y: auto;
+  width: min(440px, calc(100% - 24px)); box-sizing: border-box; padding: 12px 14px 14px; border-radius: 15px; pointer-events: auto; touch-action: pan-y;
+  background: linear-gradient(170deg, #122b3afc, #0a1925fd); border: 1px solid #69abb9; color: #eaf2ff; box-shadow: 0 17px 40px #0009; }
 .hs-panel[hidden] { display: none; }
 .hs-panel h3 { margin: 4px 0 8px; font-size: 15px; letter-spacing: .06em; }
 .hs-panel .hs-row { display: grid; gap: 5px; margin: 0 0 11px; }
@@ -191,3 +185,227 @@
   box-shadow: 0 0 14px rgba(40, 180, 255, .25); }
 .hs-stats[hidden] { display: none; }
 .hs-stats-title { font: italic 800 14px/1.1 'Exo 2', system-ui, sans-serif; color: #8ce9ff; padding: 0 4px 5px; }
+
+/* =====================================================================
+   v0.3.131 THE SIDE RAIL HUD (Joshua's approved "TOTL Homestead Side Rail" design): a top bar (‹, the portraits, the
+   wallet, ⚙), the left rail (Farm, Workshop, League), the view tools on the right (MAP, CAM, SWAP, AUTO), the objective
+   chip along the bottom, and the drawers beside the rail (none modal: the rail and the tools stay in reach). Settings is
+   the one window in the middle, the HUD hidden behind it. Every piece is still an Edit HUD control (ui/hudLayout.ts).
+   ===================================================================== */
+.hs-ui { --sl: max(8px, env(safe-area-inset-left)); --st: max(8px, env(safe-area-inset-top));
+  --sr: max(8px, env(safe-area-inset-right)); --sb: max(8px, env(safe-area-inset-bottom));
+  --top-h: 48px; --under: calc(var(--st) + var(--top-h) + 8px); --rail-w: 62px; --tools-w: 50px; --chip-h: 50px;
+  font-family: system-ui, -apple-system, 'Segoe UI', sans-serif; }
+
+/* (the HUD's glass: the design's dark teal, a fine cyan edge) */
+.hs-ui .hs-button, .hs-dock, .hs-objective, .hs-route, .hs-ui .cu-money {
+  background: linear-gradient(145deg, #17323eef, #0b202dec); border: 1px solid #60a9b7; color: #eef9ff;
+  box-shadow: 0 3px 9px #09202e55, inset 0 1px 0 #b3e0ec11; border-radius: 11px; }
+.hs-ui .hs-button.is-on { border-color: #ffc96a; background: #2f3528eb; box-shadow: 0 0 0 1px #ffc96a66; }
+
+/* THE TOP BAR */
+.hs-topbar { position: absolute; left: var(--sl); right: var(--sr); top: var(--st); height: var(--top-h); display: flex; gap: 6px;
+  align-items: stretch; pointer-events: none; min-width: 0; }
+.hs-topbar > * { pointer-events: auto; }
+.hs-ui .hs-back, .hs-ui .hs-settings { flex: 0 0 40px; width: 40px; height: auto; font-size: 22px; }
+.hs-ui .hs-settings { font-size: 19px; }
+.hs-wallet-slot { flex: 1; min-width: 0; display: flex; }
+.hs-ui .hs-wallet-slot .cu-money { position: static !important; flex: 1; min-width: 0; height: auto; margin: 0; transform: none !important;
+  display: flex; align-items: center; justify-content: center; gap: 6px; padding: 3px 8px; border-color: #d9b263; }
+.hs-ui .hs-wallet-slot .cu-money-icon { display: none; }
+.hs-ui .hs-wallet-slot .cu-money-text { align-items: center; text-align: center; min-width: 0; }
+.hs-ui .hs-wallet-slot .cu-money-cash { font: 850 21px/1.05 system-ui, sans-serif; color: #ffe6ac; white-space: nowrap; }
+.hs-ui .hs-wallet-slot .cu-money-sub { font: 700 10px/1.2 system-ui, sans-serif; color: #9ee3e4; white-space: nowrap; }
+
+/* the portraits (homestead/ui/characterCards.ts): the live picture, the name, the Auto / Manual dot and a thin needs strip */
+.hs-ui .hs-cards { position: static; display: flex; gap: 5px; pointer-events: auto; flex: none; }
+.hs-ui .hs-cards[hidden] { display: flex; }
+.hs-ui .hs-card { position: relative; width: 50px; padding: 3px 3px 4px; display: flex; flex-direction: column; align-items: center; gap: 1px;
+  border-radius: 11px; border: 1px solid #60a9b7; background: linear-gradient(145deg, #17323eef, #0b202dec); box-shadow: 0 3px 9px #09202e55; }
+.hs-ui .hs-card::before, .hs-ui .hs-card::after { display: none; }
+.hs-ui .hs-card.is-selected, .hs-ui .hs-card.is-open { border-color: #ffc96a; box-shadow: 0 0 0 1px #ffc96a66, 0 0 10px #ffc96a55; }
+.hs-ui .hs-card-face { width: 28px; height: 28px; border-radius: 8px; box-shadow: 0 0 0 1px rgba(95, 240, 255, .45); }
+.hs-ui .hs-card-head { display: block; width: 100%; }
+.hs-ui .hs-card-head b { display: block; text-align: center; font: 750 9px/1.1 system-ui, sans-serif; letter-spacing: 0; text-shadow: none; color: #eef9ff; }
+.hs-ui .hs-card-mode, .hs-ui .hs-card-doing, .hs-ui .hs-card-meters { display: none; }
+.hs-ui .hs-card-tip { top: calc(100% + 6px); z-index: 5; }
+.hs-card-dot { position: absolute; right: 3px; top: 3px; width: 8px; height: 8px; border-radius: 50%; background: #65d991; border: 1px solid #0e2330; }
+.hs-card-dot.is-manual { background: #ffcc65; }
+.hs-card-needs { display: flex; gap: 2px; width: 34px; height: 3px; margin-top: 1px; }
+.hs-card-needs i { flex: 1; border-radius: 2px; background: #3a4f59; overflow: hidden; position: relative; }
+.hs-card-needs i::after { content: ''; position: absolute; inset: 0; width: var(--v, 100%); background: var(--c, #66c7a0); }
+.hs-card-needs i.is-low::after { background: #ff6a5c; }
+.hs-card.is-critical { animation: hs-meter-warn 1.6s ease-in-out infinite; }
+
+/* THE LEFT RAIL */
+.hs-dock { position: absolute; left: var(--sl); top: var(--under); width: var(--rail-w); box-sizing: border-box; display: flex; flex-direction: column;
+  gap: 4px; padding: 4px; border-radius: 13px; background: #0b202de8; border-color: #5c9aa6; pointer-events: auto; }
+.hs-dock-btn { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; min-height: 54px; padding: 5px 1px;
+  border-radius: 9px; border: 1px solid transparent; background: transparent; color: #eef9ff; font: 750 10px/1.1 system-ui, sans-serif;
+  touch-action: none; }
+.hs-dock-btn.is-on { background: #254550; border-color: #74c1c8; }
+.hs-dock-icon { font-size: 20px; line-height: 1.1; }
+.hs-ui .hs-bath { position: absolute; left: calc(var(--sl) + 9px); top: calc(var(--under) + 188px); width: 44px; height: 44px; }
+
+/* THE VIEW TOOLS */
+.hs-ui .hs-rail { position: absolute; right: var(--sr); top: var(--under); width: var(--tools-w); display: flex; flex-direction: column; gap: 6px; pointer-events: none; }
+.hs-ui .hs-tool, .hs-ui .hs-cam { width: var(--tools-w); height: 48px; flex-direction: column; gap: 2px; font-size: 17px; line-height: 1; }
+.hs-ui .hs-tool small, .hs-ui .hs-cam small { font: 750 9px/1.05 system-ui, sans-serif; letter-spacing: .01em; }
+.hs-ui .hs-cam { font: 800 11px/1.05 system-ui, sans-serif; }
+
+/* the vitals card (played by hand) and a character's full stats, beside the rail under the top bar */
+.hs-ui .hs-vitals { position: absolute; left: calc(var(--sl) + var(--rail-w) + 8px); top: var(--under); transform: scale(.72); transform-origin: 0 0; pointer-events: none; }
+.hs-ui .hs-stats { left: calc(var(--sl) + var(--rail-w) + 8px); top: var(--under); }
+
+/* THE MOVE STICK and the prompt sit over the objective chip */
+.hs-ui .hs-move { left: calc(var(--sl) + 30px); bottom: calc(var(--sb) + var(--chip-h) + 30px); }
+.hs-ui .hs-prompt { right: calc(var(--sr) + 4px); bottom: calc(var(--sb) + var(--chip-h) + 22px); }
+.hs-ui .hs-practice { position: absolute; right: calc(var(--sr) + 4px) !important; top: auto !important;
+  bottom: calc(var(--sb) + var(--chip-h) + 84px); width: 60px; height: 52px; }
+
+/* THE OBJECTIVE CHIP */
+.hs-objective { position: absolute; left: var(--sl); right: var(--sr); bottom: var(--sb); height: var(--chip-h); box-sizing: border-box; display: flex;
+  align-items: center; gap: 10px; padding: 6px 12px; border-color: #e1bb62; pointer-events: auto; touch-action: none; text-align: left; }
+.hs-objective[hidden] { display: none; }
+.hs-objective.is-on { box-shadow: 0 0 0 1px #ffc96a88, 0 0 12px #ffc96a55; }
+.hs-objective.is-flash { animation: hs-obj-flash 1.4s ease-out; }
+@keyframes hs-obj-flash { 0% { box-shadow: 0 0 0 2px #8dffb4, 0 0 22px #8dffb4; } 100% { box-shadow: 0 3px 9px #09202e55; } }
+.hs-objective-mark { flex: 0 0 9px; height: 9px; transform: rotate(45deg); background: #ffc96a; box-shadow: 0 0 9px #ffcb68a8; }
+.hs-objective-words { flex: 1; min-width: 0; overflow: hidden; }
+.hs-objective-words strong { display: block; font: 750 13px/1.15 system-ui, sans-serif; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.hs-objective-words small { display: block; margin-top: 3px; color: #b1c8d5; font: 500 10.5px/1.1 system-ui, sans-serif; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.hs-objective-chev { color: #ffd680; font-size: 22px; line-height: 1; }
+
+/* THE ROUTE BAR: "Aurora walking to the A.R.C.H. Workshop" · Clear */
+.hs-route { position: absolute; left: calc(var(--sl) + var(--rail-w) + 8px); right: calc(var(--sr) + var(--tools-w) + 8px); top: var(--under);
+  display: flex; align-items: center; gap: 8px; padding: 6px 8px 6px 11px; min-height: 36px; box-sizing: border-box; border-radius: 9px;
+  background: #102b35f0; border-color: #7ecfd5; color: #e4ffff; font: 650 12px/1.2 system-ui, sans-serif; pointer-events: auto; z-index: 6; }
+.hs-route[hidden] { display: none; }
+.hs-route span { flex: 1; min-width: 0; }
+.hs-route button { flex: none; min-height: 30px; padding: 4px 10px; border-radius: 7px; border: 1px solid #63979e; background: #233e45; color: #e4ffff;
+  font: 700 11px/1 system-ui, sans-serif; touch-action: none; }
+
+/* THE TOAST, over the bottom */
+.hs-toast { position: absolute; z-index: 45; left: 50%; bottom: calc(var(--sb) + var(--chip-h) + 10px); transform: translateX(-50%);
+  max-width: calc(100% - 28px); width: max-content; box-sizing: border-box; padding: 8px 12px; border-radius: 9px; background: #10352ff7;
+  border: 1px solid #70b899; color: #e4fff4; font: 650 12px/1.3 system-ui, sans-serif; text-align: center; box-shadow: 0 5px 15px #0006;
+  opacity: 0; transition: opacity .2s; pointer-events: none; }
+.hs-toast.is-on { opacity: 1; }
+
+/* THE DRAWERS' PLACE (beside the rail, over the chip; the tools on the right stay in reach) */
+.hs-drawers { position: absolute; z-index: 35; left: calc(var(--sl) + var(--rail-w) + 8px); right: calc(var(--sr) + var(--tools-w) + 8px);
+  top: var(--under); bottom: calc(var(--sb) + var(--chip-h) + 8px); pointer-events: none; }
+.hs-drawers > * { pointer-events: auto; }
+/* (while a drawer is open the move stick, the prompt and the vitals card wait behind it) */
+.hs-ui.hs-drawer-open .hs-vitals, .hs-ui.hs-drawer-open .hs-stats, .hs-ui.hs-drawer-open .hs-route { visibility: hidden; }
+
+.hs-drawer, .hs-drawers > .lg-card, .hs-drawers > .cu-overlay > .cu-office {
+  position: absolute; inset: 0; width: auto; max-width: none; height: auto; max-height: none; box-sizing: border-box; display: flex; flex-direction: column;
+  border-radius: 15px; border: 1px solid #69abb9; background: linear-gradient(170deg, #122b3afc, #0a1925fd); color: #eef9ff;
+  box-shadow: 0 15px 30px #0006; overflow: hidden; animation: hs-pop .16s ease-out; }
+.hs-drawer[hidden] { display: none; }
+.hs-drawer::before, .hs-drawers > .lg-card::before, .hs-drawers > .cu-overlay > .cu-office::before { content: ''; position: absolute; left: 0; right: 0; top: 0; height: 2px;
+  width: auto; border: 0; border-radius: 0; background: linear-gradient(90deg, #83dbde, #fbd084, #83dbde); z-index: 2; }
+.hs-drawers > .lg-card::after { display: none; }
+@keyframes hs-pop { from { opacity: 0; translate: 0 8px; } to { opacity: 1; translate: 0 0; } }
+
+/* (the rail's own drawers) */
+.hs-drawer-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 12px 12px 10px; border-bottom: 1px solid #325360; flex: none; }
+.hs-drawer-words { min-width: 0; }
+.hs-drawer-kicker { font: 700 10px/1.2 system-ui, sans-serif; color: #91d1d6; letter-spacing: .09em; text-transform: uppercase; margin-bottom: 3px; }
+.hs-drawer-title { margin: 0; font: 800 16px/1.15 system-ui, sans-serif; letter-spacing: .015em; }
+.hs-drawer-close { flex: none; width: 36px; height: 36px; border: 1px solid #4b7180; background: #1a3544; border-radius: 9px; color: #eef9ff; font-size: 17px; touch-action: none; }
+.hs-drawer-tabs { display: flex; gap: 4px; overflow-x: auto; padding: 9px 10px; background: #122633; flex: none; scrollbar-width: none; }
+.hs-drawer-tabs[hidden] { display: none; }
+.hs-drawer-tab, .hs-drawers .cu-tab, .hs-drawers .lg-tab { flex: none; min-height: 36px; padding: 7px 10px; font: 750 11px/1.1 system-ui, sans-serif; letter-spacing: 0;
+  border: 1px solid #3f606d; background: #172f3c; border-radius: 7px; white-space: nowrap; color: #b4cbd3; box-shadow: none; touch-action: none; }
+.hs-drawer-tab.is-on, .hs-drawers .cu-tab.is-on, .hs-drawers .lg-tab.is-on { border-color: #eac26b; color: #ffe3a4; background: #3a3d2e; box-shadow: none; }
+.hs-drawer-body { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 10px 12px 14px; touch-action: pan-y; -webkit-overflow-scrolling: touch; }
+.hs-drawer-body p { font-size: 12px; line-height: 1.5; margin: 6px 0; color: #b7cad4; }
+.hs-drawer-body h3 { font: 800 12px/1.2 system-ui, sans-serif; margin: 14px 0 7px; color: #bce8e8; letter-spacing: .02em; }
+.hs-item { display: flex; align-items: center; gap: 9px; padding: 9px; border-radius: 10px; border: 1px solid #355566; background: #193340; margin: 7px 0; }
+.hs-item-icon { flex: none; width: 38px; height: 40px; display: grid; place-items: center; font-size: 22px; background: #264c4c; border-radius: 9px; }
+.hs-item-info { flex: 1; min-width: 0; }
+.hs-item-info strong { display: block; font-size: 12.5px; line-height: 1.25; }
+.hs-item-info small { display: block; margin-top: 3px; color: #a7c0ca; font-size: 10.5px; line-height: 1.35; }
+.hs-item-side { flex: none; display: flex; gap: 6px; align-items: center; }
+.hs-item.is-done .hs-item-icon { background: #1f4a37; }
+.hs-act { min-height: 38px; padding: 7px 11px; border-radius: 9px; border: 1px solid #6bced0; background: linear-gradient(160deg, #2e6970, #234b58);
+  color: #edffff; font: 800 12px/1.1 system-ui, sans-serif; touch-action: none; }
+.hs-act.is-gold { border-color: #f2c96d; background: linear-gradient(160deg, #8c6829, #534527); color: #fff3d6; }
+.hs-act.is-flat { background: #1a3442; color: #cfebee; border-color: #527581; }
+.hs-act:disabled { opacity: .45; }
+.hs-acts { display: flex; gap: 7px; margin-top: 9px; }
+.hs-acts > * { flex: 1; }
+.hs-tag { display: inline-flex; padding: 4px 7px; background: #1b3d3f; color: #9ff1bb; border-radius: 6px; font: 800 10px/1 system-ui, sans-serif;
+  border: 1px solid #407e69; letter-spacing: .04em; }
+.hs-tag.is-amber { background: #473c26; color: #ffe0a0; border-color: #9c8148; }
+.hs-box { border: 1px solid #38596a; background: #102430; border-radius: 11px; padding: 10px; margin: 8px 0; }
+.hs-box strong { font-size: 14px; }
+.hs-muted { color: #a9c2cc; font-size: 11px; }
+.hs-meter-row { display: flex; align-items: center; gap: 8px; font-size: 11.5px; margin: 10px 0; }
+.hs-meter-row .hs-ml { width: 78px; color: #c5d8e0; }
+.hs-meter-row .hs-mb { flex: 1; height: 6px; background: #3a4f59; border-radius: 8px; overflow: hidden; }
+.hs-meter-row .hs-mb i { display: block; height: 100%; border-radius: 8px; background: linear-gradient(90deg, #66c7a0, #9deaaa); }
+.hs-meter-row.is-low .hs-mb i { background: linear-gradient(90deg, #d9503f, #ff8a6a); }
+.hs-meter-row b { width: 38px; text-align: right; font-size: 11px; color: #d7f0e3; }
+.hs-meter-row small { display: block; width: 100%; }
+.hs-eta { margin: -6px 0 6px 86px; font-size: 10px; color: #8fb3c2; }
+.hs-walletgrid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 8px 0; }
+.hs-walletgrid div { background: #142e3b; border: 1px solid #37596a; border-radius: 10px; padding: 10px; }
+.hs-walletgrid small { font-size: 10.5px; color: #a3c7d3; display: block; }
+.hs-walletgrid strong { font-size: 19px; display: block; margin-top: 4px; color: #ffe4ab; font-variant-numeric: tabular-nums; }
+.hs-drawer-body .al-log { position: static; width: auto; padding: 0; background: none; border: 0; box-shadow: none; }
+.hs-drawer-body .al-head { display: none; }
+
+/* (the Farm Office, the League and the Workshop cards in a drawer: their own contents, the drawer's frame) */
+.hs-drawers > .cu-overlay { position: absolute; inset: 0; display: block; padding: 0; background: none; z-index: auto; }
+.hs-drawers > .cu-overlay[hidden] { display: none; }
+.hs-drawers .cu-office-head { padding: 12px 12px 10px; border-bottom: 1px solid #325360; }
+.hs-drawers .cu-office-title b { font: 800 16px/1.15 system-ui, sans-serif; letter-spacing: .015em; color: #eef9ff; }
+.hs-drawers .cu-office-title b::before { content: 'FARM OFFICE'; display: block; font: 700 10px/1.2 system-ui, sans-serif; color: #91d1d6; letter-spacing: .09em; margin-bottom: 3px; }
+.hs-drawers .cu-office-title span { font: 800 13px/1.1 system-ui, sans-serif; color: #ffe099; }
+.hs-drawers .cu-close { width: 36px; height: 36px; border: 1px solid #4b7180; background: #1a3544; border-radius: 9px; font-size: 17px; }
+.hs-drawers .cu-tabs { gap: 4px; overflow-x: auto; padding: 9px 10px; background: #122633; scrollbar-width: none; }
+.hs-drawers .cu-tab { flex: none; border-radius: 7px; border-bottom: 1px solid #3f606d; }
+.hs-drawers .cu-tab.is-on { border-bottom-color: #eac26b; }
+.hs-drawers .cu-body { border-top: 0; padding: 10px 12px 14px; }
+.hs-drawers .cu-row { border-color: #355566; background: #193340; border-radius: 10px; }
+.cu-office-foot { flex: none; padding: 8px 12px 12px; border-top: 1px solid #325360; }
+.cu-office-foot button { width: 100%; }
+.hs-drawers > .lg-card, .hs-drawers > .lg-card.ws-card { left: 0; top: 0; right: 0; bottom: 0; transform: none; width: auto; max-height: none; padding: 12px 12px 14px; overflow-y: auto; touch-action: pan-y; display: block; font-family: system-ui, sans-serif; }
+.hs-drawers > .lg-card .lg-eyebrow { font: 700 10px/1.2 system-ui, sans-serif; color: #91d1d6; letter-spacing: .09em; }
+.hs-drawers > .lg-card .lg-tabs { display: flex; gap: 4px; margin: 8px -12px 10px; padding: 9px 10px; background: #122633; overflow-x: auto; }
+
+/* SETTINGS: the one window in the middle; the HUD hidden behind it */
+.hs-modal-back { position: absolute; inset: 0; z-index: 59; background: #06131dd9; pointer-events: auto; }
+.hs-modal-back[hidden] { display: none; }
+.hs-stage.hs-modal-open .hs-ui > :not(.hs-panel):not(.hs-modal-back):not(.hs-notice):not(.hs-toast) { visibility: hidden; }
+
+/* LANDSCAPE: the top bar top left, the tools top right, the chip at the bottom beside the move stick */
+@media (orientation: landscape) {
+  .hs-topbar { right: auto; width: min(440px, calc(100% - var(--sl) - var(--sr) - var(--tools-w) - 16px)); }
+  .hs-ui .hs-rail { top: var(--st); }
+  .hs-objective { left: calc(var(--sl) + 200px); right: auto; width: min(380px, calc(100% - var(--sl) - var(--sr) - 200px - 190px)); }
+  .hs-ui .hs-move { bottom: calc(var(--sb) + 24px); }
+  .hs-ui .hs-prompt { bottom: calc(var(--sb) + 14px); }
+  .hs-ui .hs-practice { bottom: calc(var(--sb) + 76px); }
+  .hs-drawers { right: auto; width: min(380px, calc(100% - var(--sl) - var(--rail-w) - 8px - var(--sr) - var(--tools-w) - 16px)); bottom: calc(var(--sb) + var(--chip-h) + 8px); }
+  .hs-route { right: auto; width: min(360px, 50%); }
+  .hs-toast { bottom: calc(var(--sb) + var(--chip-h) + 10px); }
+}
+@media (orientation: landscape) and (max-height: 520px) {
+  .hs-ui { --top-h: 44px; --chip-h: 46px; }
+  .hs-dock-btn { min-height: 48px; }
+  .hs-ui .hs-bath { top: calc(var(--under) + 168px); }
+}
+
+/* Edit HUD: every piece shown so it can be placed */
+.hs-stage.hs-hud-editing .hs-objective[hidden] { display: flex; }
+.hs-stage.hs-hud-editing .hs-objective-words strong:empty::before { content: 'Objective'; }
+.hs-act.hs-wide { display: block; width: 100%; margin-top: 8px; }
+.hs-row-between { display: flex; justify-content: space-between; align-items: center; gap: 9px; }
+.hs-cam-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+.hs-obj-title { font: 800 15px/1.2 system-ui, sans-serif !important; color: #f4f8ff !important; margin: 9px 0 4px !important; }
+/* (the farm's build bar over the objective chip, in landscape too) */
+@media (orientation: landscape) and (max-height: 600px) { .hs-ui .fm-build { bottom: calc(var(--sb) + var(--chip-h) + 8px); } }

@@ -112,19 +112,23 @@ export const HUD_CONTROLS: HudControlDef[] = [
 const hs = (d: Omit<HudControlDef, 'scene' | 'mode' | 'frame'>): HudControlDef => ({ ...d, scene: 'homestead', mode: 'shift', frame: 'homestead' });
 export const HOMESTEAD_CONTROLS: HudControlDef[] = [
   hs({ id: 'move', short: 'Move', label: 'MOVE stick', selector: '.hs-move', scaleMin: 0.5, scaleMax: 1.6 }),
-  // (its top-right corner: it is laid out from the right, and grows to the left with its word)
+  // (its top-right corner: it grows to the left with its word and ⇄)
   hs({ id: 'prompt', short: 'Prompt', label: 'Interaction prompt (and its ⇄ more)', selector: '.hs-prompt', anchor: 'topright', scaleMin: 0.5, scaleMax: 2 }),
   hs({ id: 'swap', short: 'Swap', label: '🔄 Switch character', selector: '.hs-swap', scaleMin: 0.6, scaleMax: 2.5 }),
-  hs({ id: 'cards', short: 'Cards', label: '🧑 Character cards (tap to select, then tap the floor or a thing)', selector: '.hs-cards', scaleMin: 0.5, scaleMax: 1.6 }),
+  hs({ id: 'cards', short: 'Portraits', label: '🧑 Portraits (tap one for their drawer; selected, tap the floor or a thing)', selector: '.hs-cards', scaleMin: 0.5, scaleMax: 1.6 }),
   hs({ id: 'auto', short: 'Auto', label: '🤖 AUTO (both live on their own)', selector: '.hs-auto', scaleMin: 0.6, scaleMax: 2.5 }),
-  hs({ id: 'strategy', short: 'Map', label: '🗺️ Strategy view', selector: '.hs-strategy', scaleMin: 0.6, scaleMax: 2.5 }),
-  hs({ id: 'view', short: '1st/3rd', label: 'Camera: first / third person', selector: '.hs-view', scaleMin: 0.6, scaleMax: 2.5 }),
+  hs({ id: 'strategy', short: 'Map', label: '🗺️ MAP (strategy view and places)', selector: '.hs-strategy', scaleMin: 0.6, scaleMax: 2.5 }),
+  hs({ id: 'view', short: 'CAM', label: 'CAM (tap the next camera, hold the list)', selector: '.hs-view', scaleMin: 0.6, scaleMax: 2.5 }),
   hs({ id: 'settings', short: 'Settings', label: '⚙ Homestead settings', selector: '.hs-settings', scaleMin: 0.6, scaleMax: 2.5 }),
-  hs({ id: 'leave', short: 'Leave', label: '⟵ Leave (back to the Career menu)', selector: '.hs-back', scaleMin: 0.6, scaleMax: 2.5 }),
-  // (the card grows down and right with what it shows, as the arena's)
+  hs({ id: 'leave', short: 'Leave', label: '‹ Leave (back to the Career menu)', selector: '.hs-back', scaleMin: 0.6, scaleMax: 2.5 }),
+  // (its top-left corner: the card is laid out from there and grows down and right)
   hs({ id: 'vitals', short: 'Vitals', label: 'Vitals card', selector: '.hs-vitals', anchor: 'topleft', scaleMin: 0.25 }),
   hs({ id: 'bath', short: 'Bathroom', label: '🚽 Bathroom button', selector: '.hs-bath', scaleMin: 0.6, scaleMax: 2.5 }),
-  hs({ id: 'notice', short: 'Notice', label: 'Notice line (now playing…, restocked…)', selector: '.hs-notice', scaleMin: 0.5, scaleMax: 2 })
+  hs({ id: 'notice', short: 'Notice', label: 'Notice line (now playing…, restocked…)', selector: '.hs-notice', scaleMin: 0.5, scaleMax: 2 }),
+  // v0.3.131 THE SIDE RAIL's own pieces
+  hs({ id: 'wallet', short: 'Wallet', label: '💵 Wallet (tap for all four currencies)', selector: '.hs-wallet-slot', scaleMin: 0.6, scaleMax: 1.6 }),
+  hs({ id: 'dock', short: 'Rail', label: '🌱🛠️🏆 Left rail: Farm, Workshop, League', selector: '.hs-dock', scaleMin: 0.6, scaleMax: 1.6 }),
+  hs({ id: 'objective', short: 'Objective', label: '◆ Objective chip (tap for your tasks)', selector: '.hs-objective', scaleMin: 0.6, scaleMax: 1.6 })
 ];
 
 /** v0.3.103 a scene's controls. */
@@ -187,7 +191,7 @@ export interface HudShare extends HudScenePair {
 }
 
 /** Where each scene's layouts are kept on this device (the arena's key is the one it always had). */
-const KEYS: Record<HudScene, string> = { arena: 'tovl-hud-layout', homestead: 'totl-hud-homestead' };
+const KEYS: Record<HudScene, string> = { arena: 'tovl-hud-layout', homestead: 'totl-hud-homestead-v2' };   // (v0.3.131 the Side Rail HUD: older Homestead layouts placed controls that moved, so they start again from these)
 /** (before v0.3.100 the card's three choices were kept here, for both orientations: still read as a fallback) */
 const LEGACY_VITALS_KEY = 'tovl-vitals';
 

@@ -26,6 +26,12 @@ import {
 } from '../../career/equipment/equipment';
 import { buyFacility, buyMarker, buyUpgrade, equipmentOf, facilityPrice, markerName, type Facility } from '../../career/equipment/equipmentShop';
 import { resetWorkshopSync, syncWorkshop } from './workshopFurnish';
+import { railButton } from '../ui/rail';
+
+/** v0.3.131 has this career's family been inside the workshop since its key came? (the Side Rail's first-visit card) */
+const VISIT_KEY = (ctx: CareerContext): string => `totl-workshop-visited-${ctx.slot}-${ctx.career.created}`;
+function visited(ctx: CareerContext): boolean { try { return localStorage.getItem(VISIT_KEY(ctx)) === '1'; } catch { return true; } }
+function markVisited(ctx: CareerContext): void { try { localStorage.setItem(VISIT_KEY(ctx), '1'); } catch { /* (no storage) */ } }
 
 type El = <K extends keyof HTMLElementTagNameMap>(tag: K, cls?: string, text?: string) => HTMLElementTagNameMap[K];
 const el: El = (tag, cls = '', text = '') => { const e = document.createElement(tag); if (cls) e.className = cls; if (text) e.textContent = text; return e; };
@@ -47,8 +53,22 @@ class WorkshopModule implements CareerModule {
   private tickT = 0;
   private syncT = 0;
 
+  /** v0.3.131 where its card goes: the Side Rail's drawer place, or (no rail) the HUD */
+  private host(ctx: CareerContext): HTMLElement { return ctx.rail?.drawerHost ?? ctx.ui; }
+
   open(ctx: CareerContext): void {
     this.wasInside = false;
+    resetWorkshopSync();
+    syncWorkshop(equipmentOf(ctx.economy));
+    // (v0.3.131 the Side Rail's 🛠️ Workshop opens it from anywhere: locked until the key, then a first visit, then the card)
+    if (ctx.rail) {
+      ctx.rail.register('workshop', {
+        open: (tab) => { if (tab === 'markers' || tab === 'facilities') this.tab = tab; if (this.card) this.redraw(ctx); else this.toggle(ctx); },
+        close: () => this.close2(),
+        isOpen: () => !!this.card,
+      });
+      return;
+    }
     const b = (this.button = document.createElement('button'));
     b.type = 'button';
     b.className = 'hs-button hs-league hs-workshop';
@@ -57,14 +77,15 @@ class WorkshopModule implements CareerModule {
     b.hidden = true;
     tap(b, () => this.toggle(ctx));
     ctx.ui.appendChild(b);
-    resetWorkshopSync();
-    syncWorkshop(equipmentOf(ctx.economy));
   }
 
   frame(dt: number, ctx: CareerContext): void {
     const e = equipmentOf(ctx.economy);
     const inside = e.workshopOpen && inWorkshop(ctx.playerAt());
-    if (inside && !this.wasInside) storyTrigger({ type: 'workshop-entered' });
+    if (inside && !this.wasInside) {
+      storyTrigger({ type: 'workshop-entered' });
+      if (ctx.rail && !visited(ctx)) { markVisited(ctx); if (this.card) this.redraw(ctx); ctx.notice('🛠️ Workshop unlocked! Equipment and Build are in 🛠️ Workshop on the left rail', 3); }
+    }
     this.wasInside = inside;
     if (this.button) {
       this.button.hidden = !inside;
@@ -72,7 +93,7 @@ class WorkshopModule implements CareerModule {
       const league = ctx.ui.querySelector('.hs-league:not(.hs-workshop)') as HTMLElement | null;
       if (league) { this.button.style.right = league.style.right; this.button.style.top = `${(parseFloat(league.style.top) || 0) + 52}px`; }
     }
-    if (!inside && this.card) this.close2();
+    if (!inside && this.card && !ctx.rail) this.close2();
     // (cleaning countdowns, and cleanings that finished while open)
     if ((this.syncT -= dt) <= 0) { this.syncT = 1; syncWorkshop(e); }
     if (this.card && (this.tickT -= dt) <= 0) { this.tickT = 1; if (e.copies.some((c) => c.cleaningSince !== null)) this.redraw(ctx); }
@@ -87,7 +108,7 @@ class WorkshopModule implements CareerModule {
   private toggle(ctx: CareerContext): void {
     if (this.card) { this.close2(); return; }
     this.card = this.makeCard(ctx);
-    ctx.ui.appendChild(this.card);
+    this.host(ctx).appendChild(this.card);
     this.button?.classList.add('is-on');
   }
   private redraw(ctx: CareerContext): void {
@@ -95,7 +116,7 @@ class WorkshopModule implements CareerModule {
     const keep = this.card.scrollTop;
     this.card.remove();
     this.card = this.makeCard(ctx);
-    ctx.ui.appendChild(this.card);
+    this.host(ctx).appendChild(this.card);
     this.card.scrollTop = keep;
   }
   /** after a change: saved, the workshop's look brought up to date, the card drawn again */
@@ -109,6 +130,26 @@ class WorkshopModule implements CareerModule {
   private makeCard(ctx: CareerContext): HTMLDivElement {
     const e = equipmentOf(ctx.economy), card = el('div', 'lg-card ws-card');
     card.append(el('div', 'lg-eyebrow', '🛠 A.R.C.H. Workshop'));
+    for (const t of ['pointerdown', 'touchstart', 'wheel'] as const) card.addEventListener(t, (ev) => ev.stopPropagation());
+    // (v0.3.131 the Side Rail: locked until the key, then the first visit, before the workshop's own card)
+    const rail = ctx.rail;
+    if (rail && (!e.workshopOpen || !visited(ctx))) {
+      if (e.workshopOpen && (this.wasInside || inWorkshop(ctx.playerAt()))) markVisited(ctx);
+      else {
+        const locked = !e.workshopOpen;
+        card.append(el('span', `hs-tag${locked ? '' : ' is-amber'}`, locked ? '🔒 LOCKED' : 'KEY READY · FIRST VISIT'));
+        card.append(el('div', 'lg-title', locked ? 'The workshop is locked' : 'Visit the workshop'));
+        card.append(el('p', 'lg-rule', locked
+          ? 'A.R.C.H. hands over the workshop key after your first finished League match. Then markers, maintenance and Mini Paint practice open here.'
+          : 'A.R.C.H. has issued the key. Walk in through the big door once to unlock equipment, maintenance and training here.'));
+        const acts = el('div', 'hs-acts');
+        railButton(acts, '◎ Locate', () => { rail.closeAll(); rail.locate('workshop'); }, 'flat');
+        if (locked) railButton(acts, '🏆 League', () => rail.open('league', 'event'));
+        else railButton(acts, '↗ Go there', () => { rail.closeAll(); rail.goTo('workshop'); }, 'gold');
+        card.append(acts);
+        return card;
+      }
+    }
     const tabs = el('div', 'lg-tabs');
     for (const [id, label] of [['markers', 'MARKERS'], ['facilities', 'FACILITIES']] as const) {
       const b = el('button', `lg-tab${this.tab === id ? ' is-on' : ''}`, label); b.type = 'button';
@@ -120,7 +161,6 @@ class WorkshopModule implements CareerModule {
     const close = el('button', '', 'Close'); close.type = 'button';
     tap(close, () => this.close2());
     const actions = el('div', 'lg-actions'); actions.append(close); card.append(actions);
-    for (const t of ['pointerdown', 'touchstart', 'wheel'] as const) card.addEventListener(t, (ev) => ev.stopPropagation());
     return card;
   }
 

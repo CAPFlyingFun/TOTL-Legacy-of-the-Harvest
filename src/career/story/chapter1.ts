@@ -184,7 +184,7 @@ export const CHAPTER1: Chapter = {
   objectives: [
     {
       id: 'planter-first', title: 'Build your first planter',
-      hint: `Tap your money for the Farm Office, then BUILD. A medium planter is ${medium}.`,
+      hint: `Tap 🌱 Farm on the left rail, then BUILD. A medium planter is ${medium}.`,
       goal: { trigger: 'planter-bought' }, then: 'planter-placed',
     },
     {
@@ -199,17 +199,17 @@ export const CHAPTER1: Chapter = {
     },
     {
       id: 'sell-first', title: 'Sell your harvest',
-      hint: 'Take it to the market at the Farm Office.',
+      hint: 'Tap 🌱 Farm, then MARKET.',
       goal: { trigger: 'sold' }, after: ['harvest-first'], then: 'sold',
     },
     {
       id: 'bot-first', title: 'Buy your first Farming Bot',
-      hint: `${firstBot} at the Farm Office (BOTS). It works while you're away.`,
+      hint: `${firstBot} in 🌱 Farm (BOTS). It works while you're away.`,
       goal: { trigger: 'bot-bought' }, after: ['sell-first'], then: 'bot-bought',
     },
     {
       id: 'auto-first', title: 'Put a planter on Auto Bot',
-      hint: 'Tap a planter and choose 🤖 Auto Bot, or use PLANTERS in the Farm Office.',
+      hint: 'Tap a planter and choose 🤖 Auto Bot, or use 🌱 Farm, PLANTERS.',
       goal: { trigger: 'auto-set' }, after: ['bot-first'], then: 'auto-set',
     },
     {
@@ -219,7 +219,7 @@ export const CHAPTER1: Chapter = {
     },
     {
       id: 'grid', title: 'Check the strategy grid',
-      hint: 'Tap 🗺️ to see your whole property.',
+      hint: 'Tap 🗺️ MAP to see your whole property.',
       goal: { trigger: 'grid-opened' }, after: ['grow-farm'], then: 'grid-opened',
     },
     {
@@ -234,12 +234,12 @@ export const CHAPTER1: Chapter = {
     },
     {
       id: 'exchange', title: 'Visit the A.R.C.H. Exchange',
-      hint: 'Open 🏆 LEAGUE, then EXCHANGE.',
+      hint: 'Tap 🏆 League on the left rail, then EXCHANGE.',
       goal: { trigger: 'exchange-opened' }, after: ['league-paid'], then: 'exchange-seen',
     },
     {
       id: 'workshop', title: 'Open the A.R.C.H. Workshop',
-      hint: 'Your key is ready. Walk in through the big door of the workshop.',
+      hint: 'Your key is ready. Tap the objective, then Go there: walk in through the big workshop door.',
       goal: { trigger: 'workshop-entered' }, after: ['exchange'], then: 'workshop-opened',
     },
   ],
