@@ -17,7 +17,7 @@ import { GameClock } from './gameClock';
 export const MATCH_CLOCK_SPEED = 1;
 import type { Terrain } from './bodyNeeds';
 import { Weapon as WeaponCls, type Weapon } from './weapon';
-import { advanceProjectile, traceShot, walkCells, cellAt, paintArea, wearStep, type Impact, type Projectile, type TeamStats } from './combat';
+import { advanceProjectile, traceShot, walkCells, cellAt, paintArea, wearStep, WEAR, type Impact, type Projectile, type TeamStats } from './combat';
 import { segmentHitsShape, reach } from './hitShapes';
 import { Tower, towerFrame, shaftSolid, TOWER_LOCAL, roomFloor, tripLength, type Role } from './tower';
 import { BODY, U as BODY_U, baseSolids, bodyCircles, circleOutOfBox, segmentHitsBox, segmentHitsCircle, type Solid } from './bodies';
@@ -102,6 +102,22 @@ export interface MatchResult {
 }
 
 /** Things that happened this step, for sounds / effects. Renderer drains them. */
+/**
+ * v0.3.132 HOW THE GLOBAL UPGRADES WORK (a study switch: the game is 'flat', as it always was; Joshua: "do not silently
+ * change paid upgrades"). 'flat': Paint ATK level L adds L - 1 to every marker's ATK, Tile HP level L is L HP. 'percent':
+ * Paint ATK level L is the marker's own ATK times 1 + atkPct (L - 1) / 100; Tile HP level L is 1 + hpPct (L - 1) / 100 HP.
+ */
+export const UPGRADE_RULE = { atk: 'flat' as 'flat' | 'percent', atkPct: 25, hp: 'flat' as 'flat' | 'percent', hpPct: 25 };
+/** A shot's ATK for a marker's base ATK and the team's Paint ATK level (hundredths). */
+export function atkOf(base: number, level: number): number {
+  const v = UPGRADE_RULE.atk === 'percent' ? base * (1 + (UPGRADE_RULE.atkPct * (level - 1)) / 100) : base + level - 1;
+  return Math.max(0, Math.round(v * 100) / 100);
+}
+/** A team's tile HP for its Tile HP level (hundredths). */
+export function tileHpOf(level: number): number {
+  return UPGRADE_RULE.hp === 'percent' ? Math.round((1 + (UPGRADE_RULE.hpPct * (level - 1)) / 100) * 100) / 100 : level;
+}
+
 export type MatchEvent =
   | { type: 'shot'; team: TeamId; x: number; y: number; dx: number; dy: number; /** v0.3.72 who fired: unit uid (0 = a character), character index */ src?: number; by?: number; /** v0.3.132 a Scatter round: its pellets and their spread (radians) */ pellets?: number; spread?: number }
   | ({ type: 'impact' } & Impact)
@@ -384,7 +400,7 @@ export class Match {
     this.loadouts = Object.freeze({ [TEAM.ORANGE]: lo(TEAM.ORANGE), [TEAM.LETTUCE]: lo(TEAM.LETTUCE) });
     for (const t of [TEAM.ORANGE, TEAM.LETTUCE] as TeamId[]) {
       this.stats[t].atk = this.loadouts[t].paintAtkLevel;
-      this.stats[t].tileHp = this.loadouts[t].tileHpLevel;
+      this.stats[t].tileHp = tileHpOf(this.loadouts[t].tileHpLevel);   // (v0.3.132 by UPGRADE_RULE: flat, as the game)
       if (this.stats[t].tileHp !== CONFIG.tile.startHp)
         for (let i = 0; i < this.grid.size; i++) if (this.grid.owner[i] === t) this.grid.setTile(i, t, this.stats[t].tileHp);
     }
@@ -465,7 +481,7 @@ export class Match {
       c.weapon.needsTable = true;
       c.conditionBp = Math.max(0, Math.min(10000, Math.round(own.conditionBp ?? 10000)));
       // (v0.3.132 the wear's carry starts half a step in: its marker's own step, hundredths x 10000)
-      { const A = Math.round(this.shotAtk(c.team, stats) * 100); c.atkCarry = wearStep(A) * 5000; }
+      { const A = Math.round(this.shotAtk(c.team, stats) * 100); c.atkCarry = (WEAR.mode === 'exact' ? 1 : wearStep(A)) * 5000; }
     }
     this.testLooks = !!opts.testLooks;
     // v0.3.93 ROLES: a Tower Operator starts in its seat up in the tower (no ride before the match)
@@ -764,7 +780,7 @@ export class Match {
   }
 
   /** Paint power of a weapon for a team: the weapon's ATK plus the team's ATK upgrades (team ATK starts at 1 = +0). */
-  shotAtk(team: TeamId, w: WeaponStats): number { return Math.max(0, Math.round((w.atk + this.stats[team].atk - 1) * 100) / 100); }   // (v0.3.132 to the hundredth: 0.1 + 1 - 1 is 0.1)
+  shotAtk(team: TeamId, w: WeaponStats): number { return atkOf(w.atk, this.stats[team].atk); }   // (v0.3.132 to the hundredth; UPGRADE_RULE)
 
   /**
    * v0.3.130 A WORN MARKER'S SHOT: its effective ATK × its condition, the fraction left over carried to her next shot, so
@@ -774,7 +790,7 @@ export class Match {
    * -- so slight wear never leaves a tile needing one more shot for a hundredth of HP. Integer hundredths: no drift.
    */
   wornAtk(c: Commander, atk: number): number {
-    const A = Math.round(atk * 100), Q = wearStep(A);
+    const A = Math.round(atk * 100), Q = WEAR.mode === 'exact' ? 1 : wearStep(A);
     c.atkCarry += A * c.conditionBp;
     const steps = Math.floor(c.atkCarry / (Q * 10000));
     c.atkCarry -= steps * Q * 10000;

@@ -66,9 +66,10 @@ export interface AIOutput { moveX: number; moveY: number; target: Pt | null; kin
 /**
  * v0.3.132 GAME TUNING: how far Auto looks for tiles to paint. On (`markerRange`), its marker's own range -- a Rifle (80)
  * or a Launcher (100) picks targets far off, a Scatter Gun close in; off, as before v0.3.132: the marker's range or the
- * detection range (TUNING.detectRange, 20 tiles), whichever is shorter.
+ * detection range (TUNING.detectRange, 20 tiles), whichever is shorter. `perMarker`: each marker's own `aiReach` (config.ts:
+ * the Launcher 100, the Scatter Gun 20, the others 30), never past its range.
  */
-export const AI_REACH = { markerRange: true };
+export const AI_REACH = { markerRange: true, perMarker: false };
 /**
  * v0.3.132 GAME TUNING (an experiment, off): Auto keeps its distance from the front by its marker's range -- the TUNING
  * distances (preferMin 6, preferMax 12, advanceBeyond 16, made for 20 tiles) times range / 20, at least 0.75 and at most 2
@@ -81,7 +82,8 @@ export function standoffFor(range: number): { pMin: number; pMax: number; adv: n
 }
 /** v0.3.132 GAME TUNING: how far (tiles) Auto looks for the next tile the same way as its last (nextTheSameWay) */
 const NEXT_REACH = 30;
-export const aiReach = (range: number): number => (AI_REACH.markerRange ? range : Math.min(TUNING.detectRange, range));
+export const aiReach = (range: number, own?: number): number =>
+  (!AI_REACH.markerRange ? Math.min(TUNING.detectRange, range) : AI_REACH.perMarker && own ? Math.min(range, own) : range);
 
 export class AIController {
   target: Pt | null = null;
@@ -262,7 +264,7 @@ export class AIController {
     const c = me.entity, g = CONFIG.grid, grid = m.grid, T = g.tile;
     // (v0.3.132 the next tile the same way is looked for within NEXT_REACH at most: a long-range marker's far picks are
     //  evaluate's, which runs less often; scanning its whole 80-100 tiles here for every shot would cost the frame)
-    const reach = Math.min(NEXT_REACH, aiReach(me.weapon.stats.range));
+    const reach = Math.min(NEXT_REACH, aiReach(me.weapon.stats.range, me.weapon.stats.aiReach));
     const way = this.way ?? Math.atan2(last.x - c.x, -(last.y - c.y));
     const cx = (c.x - g.originX) / T - 0.5, cy = (c.y - g.originY) / T - 0.5;
     const r0 = Math.max(0, Math.floor(cy - reach)), r1 = Math.min(grid.rows - 1, Math.ceil(cy + reach));
@@ -299,7 +301,7 @@ export class AIController {
     const T = CONFIG.grid.tile, c = me.entity, mv = me.mover;
     // v0.3.25: only pick tiles the gun can actually reach (detection range or the
     // weapon's effective range, whichever is shorter)
-    const reach = aiReach(me.weapon.stats.range);
+    const reach = aiReach(me.weapon.stats.range, me.weapon.stats.aiReach);
     let front = m.nearestEnemyTileIndex(me.team, c.x, c.y, me.lane);   // (v0.3.87: in its lane, 2v2; its lane all painted: anywhere)
     if (front < 0 && me.lane) front = m.nearestEnemyTileIndex(me.team, c.x, c.y);
     const frontPt = front >= 0 ? m.tileCenter(front) : null;

@@ -735,6 +735,8 @@ export class Commander {
       if (ml > 1e-6) { mx /= ml; my /= ml; ml = 1; }
       else if (this.pace.speed > 0 && Math.hypot(this.lastMove.x, this.lastMove.y) > 0) { mx = this.lastMove.x; my = this.lastMove.y; ml = 1; }
     }
+    // v0.3.132 the marker's weight: her speed times its moveMult (MARKER_MOBILITY)
+    if (MARKER_MOBILITY.on && this.tw.at !== 'seated') paceSpeed *= this.weapon.stats.moveMult ?? 1;
     // v0.3.99 WINDED (GDM main.ts: the player's `stanceNoAim` while `pace.holdLeft > 0`; the others' `noAim` while
     //   `windedWeight > 0`): no aiming and no firing, any mode; what she picks and the way she faces go on
     const winded = this.pace.holdLeft > 0;
@@ -911,6 +913,12 @@ export const SIDE_EFFORT = 1.25;
 export const AUTO_PACE = { jog: 4, run: 10, sprint: 20 };
 /** v0.3.130 GAME TUNING: seconds of not getting closer to its table before Auto walks the last stretch straight */
 export const TABLE_STALL_S = 3;
+/**
+ * v0.3.132 GAME TUNING (Joshua, Trello 03.12): a marker's weight on her movement -- her own speed times its moveMult
+ * (config.ts: Rifle 0.95, Mini Gun 0.85, Launcher 0.9) while she carries it; off, every marker moves as the Rapid Gun.
+ * No stamina, strength or body-weight model on top (a later idea).
+ */
+export const MARKER_MOBILITY = { on: true };
 export const DRIVE = { on: true, turnOnSpotDeg: 45, /** v0.3.130 stuck short of its table: it turns on the spot whenever more than this off (no wide arcs) */ preciseTurnDeg: 8, reverseFromDeg: 135, reverseSpeed: 0.6, engageWalkDeg: 30, fireWithinDeg: 10, slideTurnDeg: 3, slideMostDeg: 30, alongWallSec: 0.5, reverseMostTiles: 3.5 };
 
 /**

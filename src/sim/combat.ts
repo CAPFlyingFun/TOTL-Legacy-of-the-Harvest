@@ -113,6 +113,13 @@ export function walkCells(x0: number, y0: number, x1: number, y1: number, visit:
 /** Paint power in hundredths (fixed point: 0.5 ATK = 50, 0.1 = 10), the tiles' own unit (TileGrid.hpC). */
 export const toC = (v: number): number => Math.round(v * 100);
 
+/**
+ * v0.3.132 HOW WEAR TAKES PAINT (GAME TUNING): 'step' (the game) -- a worn shot is full strength or one step weaker
+ * (wearStep), the fraction carried, so over a match it is exactly in proportion and no tile ever needs one more hit for a
+ * sliver of HP; 'exact' -- every shot is its ATK x condition to the hundredth (a 0.5 shot at 97.25 % is 0.48 or 0.49), the
+ * fraction carried (a study switch).
+ */
+export const WEAR = { mode: 'step' as 'step' | 'exact' };
 /** v0.3.132 a worn shot's step, hundredths (Match.wornAtk): 1 ATK when its ATK is whole, else the whole shot. */
 export const wearStep = (atkC: number): number => (atkC > 0 && atkC % 100 === 0 ? 100 : Math.max(1, atkC));
 

@@ -220,30 +220,39 @@ export interface WeaponStats {
    * and the bases: the Paint Launcher's 8 × 8 = 64 tiles at most. 0: none (a straight shot that pierces with what is left).
    */
   area?: number;
+  /**
+   * v0.3.132 MOBILITY: her movement speed times this while she carries it (1: as she is; the Mini Gun 0.85). A multiplier
+   * on each character's own speed, never a replacement; switched off by MARKER_MOBILITY (commander.ts).
+   */
+  moveMult?: number;
+  /** v0.3.132 how far (tiles) Auto looks for tiles to paint with it, when AI_REACH is 'perMarker' (ai.ts); else its range */
+  aiReach?: number;
 }
 /** Shorthand for the table below. */
 const eq = (name: string, short: string, category: EquipmentCategory, status: EquipmentStatus, attacks: boolean,
-  n: Pick<WeaponStats, 'cost' | 'hp' | 'damage' | 'atk' | 'magazine' | 'fireInterval' | 'fireIntervalAtBase' | 'reloadTime' | 'splash' | 'range' | 'projectileSpeed' | 'fireJitter'> & Partial<Pick<WeaponStats, 'slots' | 'footW' | 'footH' | 'lob' | 'unitShare' | 'pellets' | 'spreadDeg' | 'area'>>): WeaponStats =>
+  n: Pick<WeaponStats, 'cost' | 'hp' | 'damage' | 'atk' | 'magazine' | 'fireInterval' | 'fireIntervalAtBase' | 'reloadTime' | 'splash' | 'range' | 'projectileSpeed' | 'fireJitter'> & Partial<Pick<WeaponStats, 'slots' | 'footW' | 'footH' | 'lob' | 'unitShare' | 'pellets' | 'spreadDeg' | 'area' | 'moveMult' | 'aiReach'>>): WeaponStats =>
   ({ name, short, category, status, attacks, slots: category === 'handheld' ? 0 : 1, footW: 1, footH: 1, lob: 0, unitShare: attacks ? 30 : 0, ...n });
 const SUPPORT = { atk: 0, magazine: 0, fireInterval: 0, fireIntervalAtBase: 0, reloadTime: 0, splash: 0, range: 0, projectileSpeed: 0, fireJitter: 0 };
 
 export const WEAPON_DEFAULTS: Record<string, WeaponStats> = {
   /* ---------------- handheld ---------------- */
-  // v0.3.132 THE FIVE MARKERS, each its own way to play (Joshua, 2026-12-17: "starting Level 1 stats, with existing
-  // equipment and career upgrades applied on top"). ATK is paint power, kept to the hundredth (a 0.5 hit leaves a fresh
-  // 1-HP tile at 0.5 HP); what a shot has left after a tile goes on into the next one in its line (a 3-ATK Rifle shot can
-  // take three 1-HP tiles), except an AREA shot, which bursts on the first tile it can paint. A character's magazine is
-  // refilled at a RELOAD TABLE: the routine there takes the marker's reloadTime (sim/reloadTables.ts MARKER_RELOAD).
-  //   Rapid Gun       fast, reliable starting marker
-  //   Rifle           long range, high ATK, precise
-  //   Scatter Gun     short range, 12 pellets a round across 30 degrees
-  //   Mini Gun        sustained medium-range coverage
-  //   Paint Launcher  an 8 x 8 burst (64 tiles), slow and two rounds
-  rapidGun:       eq('Rapid Gun', 'Rapid Gun', 'handheld', 'live', true, { cost: 0, hp: 100, damage: 2, atk: 0.5, magazine: 200, fireInterval: 0.1, fireIntervalAtBase: 0.1, reloadTime: 5, splash: 0, range: 30, projectileSpeed: 1400, fireJitter: 0 }),
-  rifle:          eq('Rifle', 'Rifle', 'handheld', 'future', true, { cost: 0, hp: 100, damage: 60, atk: 3, magazine: 30, fireInterval: 3, fireIntervalAtBase: 3, reloadTime: 7, splash: 0, range: 80, projectileSpeed: 1600, fireJitter: 0 }),
-  scatterGun:     eq('Scatter Gun', 'Scatter Gun', 'handheld', 'future', true, { cost: 0, hp: 100, damage: 60, atk: 0.1, magazine: 10, fireInterval: 4, fireIntervalAtBase: 4, reloadTime: 5, splash: 0, range: 20, projectileSpeed: 1200, fireJitter: 0, pellets: 12, spreadDeg: 30 }),
-  miniGun:        eq('Mini Gun', 'Mini Gun', 'handheld', 'future', true, { cost: 0, hp: 100, damage: 60, atk: 0.5, magazine: 125, fireInterval: 0.2, fireIntervalAtBase: 0.2, reloadTime: 5, splash: 0, range: 40, projectileSpeed: 1400, fireJitter: 0 }),
-  paintLauncher:  eq('Paint Launcher', 'Launcher', 'handheld', 'future', true, { cost: 0, hp: 100, damage: 60, atk: 4, magazine: 2, fireInterval: 12, fireIntervalAtBase: 12, reloadTime: 7, splash: 0, range: 100, projectileSpeed: 900, fireJitter: 0, area: 8 }),
+  // v0.3.132 THE FIVE MARKERS, each its own way to play (Joshua, Trello 03.12, 2026-12-17: real paintball classes for a
+  // non-violent territory game; "starting points for testing, not necessarily the final stats"). ATK is paint power, kept
+  // to the hundredth (a 0.5 hit leaves a fresh 1-HP tile at 0.5 HP); what a shot has left after a tile goes on into the
+  // next one in its line (the Rifle's precision line), except an AREA shot, which bursts on the first tile it can paint.
+  // A character's magazine is refilled at a RELOAD TABLE: the routine there takes the marker's reloadTime
+  // (reloadTables.ts MARKER_RELOAD). moveMult: her speed carrying it (commander.ts MARKER_MOBILITY).
+  //   Rapid Gun       lightweight, reliable, fast-firing all-rounder; the free starter
+  //   Rifle           long-range precision; straight-line piercing with its leftover paint
+  //   Scatter Gun     close-range coverage: 12 pellets a round across 30 degrees
+  //   Mini Gun        heavy support: big magazine, fastest fire, low ATK a ball, slower to move, longest reload
+  //   Paint Launcher  an 8 x 8 burst (64 tiles at most), slow, two rounds
+  // (the first study's stats, v0.3.132 balance-study-1: Rifle 3 s, Scatter 0.1 a pellet, Mini 0.5 / 125 / 0.2 s / 5 s)
+  rapidGun:       eq('Rapid Gun', 'Rapid Gun', 'handheld', 'live', true, { cost: 0, hp: 100, damage: 2, atk: 0.5, magazine: 200, fireInterval: 0.1, fireIntervalAtBase: 0.1, reloadTime: 5, splash: 0, range: 30, projectileSpeed: 1400, fireJitter: 0, moveMult: 1, aiReach: 30 }),
+  rifle:          eq('Rifle', 'Rifle', 'handheld', 'future', true, { cost: 0, hp: 100, damage: 60, atk: 3, magazine: 30, fireInterval: 1, fireIntervalAtBase: 1, reloadTime: 7, splash: 0, range: 80, projectileSpeed: 1600, fireJitter: 0, moveMult: 0.95, aiReach: 30 }),
+  scatterGun:     eq('Scatter Gun', 'Scatter Gun', 'handheld', 'future', true, { cost: 0, hp: 100, damage: 60, atk: 0.5, magazine: 10, fireInterval: 4, fireIntervalAtBase: 4, reloadTime: 5, splash: 0, range: 20, projectileSpeed: 1200, fireJitter: 0, pellets: 12, spreadDeg: 30, moveMult: 1, aiReach: 20 }),
+  miniGun:        eq('Mini Gun', 'Mini Gun', 'handheld', 'future', true, { cost: 0, hp: 100, damage: 60, atk: 0.35, magazine: 300, fireInterval: 0.075, fireIntervalAtBase: 0.075, reloadTime: 8, splash: 0, range: 40, projectileSpeed: 1400, fireJitter: 0, moveMult: 0.85, aiReach: 30 }),
+  paintLauncher:  eq('Paint Launcher', 'Launcher', 'handheld', 'future', true, { cost: 0, hp: 100, damage: 60, atk: 4, magazine: 2, fireInterval: 12, fireIntervalAtBase: 12, reloadTime: 7, splash: 0, range: 100, projectileSpeed: 900, fireJitter: 0, area: 8, moveMult: 0.9, aiReach: 100 }),
   /* ---------------- movable (deployed units) ---------------- */
   scout:          eq('Scout', 'Scout', 'movable', 'card', false, { cost: 2, hp: 50, damage: 0, ...SUPPORT }),
   buzzSaw:        eq('Buzz Saw', 'Buzz Saw', 'movable', 'future', true, { cost: 4, hp: 60, damage: 40, atk: 2, magazine: 0, fireInterval: 0, fireIntervalAtBase: 0, reloadTime: 0, splash: 0, range: 1, projectileSpeed: 0, fireJitter: 0, unitShare: 100 }),

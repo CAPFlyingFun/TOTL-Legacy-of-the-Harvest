@@ -26,12 +26,13 @@ const STATS = { atk: 1, tileHp: 1 };
 
 describe('v0.3.132 the five markers\' Level 1 stats (config.ts, one table)', () => {
   it('are Joshua\'s', () => {
-    const row = (id: string) => { const w = WEAPON_DEFAULTS[id]; return [w.atk, w.magazine, w.fireInterval, w.reloadTime, w.range, w.pellets ?? 1, w.area ?? 0]; };
-    expect(row('rapidGun')).toEqual([0.5, 200, 0.1, 5, 30, 1, 0]);
-    expect(row('rifle')).toEqual([3, 30, 3, 7, 80, 1, 0]);
-    expect(row('scatterGun')).toEqual([0.1, 10, 4, 5, 20, 12, 0]);
-    expect(row('miniGun')).toEqual([0.5, 125, 0.2, 5, 40, 1, 0]);
-    expect(row('paintLauncher')).toEqual([4, 2, 12, 7, 100, 1, 8]);
+    // (Trello 03.12, 2026-12-17 second direction: ATK, magazine, fire interval, reload, range, pellets, area, movement)
+    const row = (id: string) => { const w = WEAPON_DEFAULTS[id]; return [w.atk, w.magazine, w.fireInterval, w.reloadTime, w.range, w.pellets ?? 1, w.area ?? 0, w.moveMult ?? 1]; };
+    expect(row('rapidGun')).toEqual([0.5, 200, 0.1, 5, 30, 1, 0, 1]);
+    expect(row('rifle')).toEqual([3, 30, 1, 7, 80, 1, 0, 0.95]);
+    expect(row('scatterGun')).toEqual([0.5, 10, 4, 5, 20, 12, 0, 1]);
+    expect(row('miniGun')).toEqual([0.35, 300, 0.075, 8, 40, 1, 0, 0.85]);
+    expect(row('paintLauncher')).toEqual([4, 2, 12, 7, 100, 1, 8, 0.9]);
     for (const id of ['rifle', 'scatterGun', 'miniGun', 'paintLauncher']) expect(WEAPON_DEFAULTS[id].status, id).toBe('future');   // (still locked)
   });
 });
@@ -83,14 +84,14 @@ describe('v0.3.132 paint in fixed point (hundredths)', () => {
 });
 
 describe('v0.3.132 the Scatter Gun: 12 pellets a round', () => {
-  it('one round uses one ball and sends 12 pellets evenly across 30 degrees, each 0.1 ATK', () => {
+  it('one round uses one ball and sends 12 pellets evenly across 30 degrees, each 0.5 ATK', () => {
     const m = new Match({ bot: false, seed: 1, personal: { 'orange-1': { handheld: 'scatterGun' } } } as never);
     const c = m.byId('orange-1')!, w = c.weapon.stats;
     const before = m.projectiles.length;
     m.spawnShot(TEAM.ORANGE, c.entity.x, c.entity.y, 0, -1, w, 0, 0, m.commanders.indexOf(c));
     const ps = m.projectiles.slice(before);
     expect(ps).toHaveLength(12);
-    for (const p of ps) expect(p.atk).toBe(0.1);
+    for (const p of ps) expect(p.atk).toBe(0.5);
     const angles = ps.map((p) => Math.atan2(p.dx, -p.dy) * 180 / Math.PI);
     expect(angles[0]).toBeCloseTo(-15, 5);
     expect(angles[11]).toBeCloseTo(15, 5);
@@ -224,5 +225,47 @@ describe('v0.3.132 review fixes', () => {
     g.setTileC(g.index(33, 30), TEAM.LETTUCE, 30);
     const p = advanceProjectile(shot(25, 30, 3), 60 * T, g, locked, STATS)!;
     expect(p.flipped).toBe(4);
+  });
+});
+
+import { MARKER_MOBILITY } from '../src/sim/commander';
+import { WEAR } from '../src/sim/combat';
+import { UPGRADE_RULE, atkOf, tileHpOf } from '../src/sim/match';
+describe('v0.3.132 second direction: mobility, wear modes, upgrade rules', () => {
+  it('a marker slows her by its moveMult on her own speed; switched off, every marker moves alike', () => {
+    // (the same seeded Auto match: the Mini Gun carrier's top speed over 20 s, mobility on and off)
+    const walked = (on: boolean) => {
+      const was = MARKER_MOBILITY.on; MARKER_MOBILITY.on = on;
+      try {
+        const m = new Match({ mode: 'auto', bot: false, seed: 5, personal: { 'orange-1': { handheld: 'miniGun' } } } as never);
+        const c = m.byId('orange-1')!;
+        let d = 0, x = c.entity.x, y = c.entity.y;
+        for (let k = 0; k < 600; k++) { m.update(1 / 30); d = Math.max(d, Math.hypot(c.entity.x - x, c.entity.y - y)); x = c.entity.x; y = c.entity.y; }
+        return d;
+      } finally { MARKER_MOBILITY.on = was; }
+    };
+    const on = walked(true), off = walked(false);
+    expect(on / off).toBeCloseTo(0.85, 1);
+  });
+  it('exact wear gives every shot its ATK x condition to the hundredth (study switch); step stays the game\'s', () => {
+    expect(WEAR.mode).toBe('step');
+    const m = new Match({ bot: false, seed: 1 }), c = m.commanders[0];
+    WEAR.mode = 'exact';
+    try {
+      c.conditionBp = 9725; c.atkCarry = 5000;
+      const out = Array.from({ length: 100 }, () => m.wornAtk(c, 0.5));
+      expect(new Set(out)).toEqual(new Set([0.48, 0.49]));
+      expect(out.reduce((a, b) => a + b, 0)).toBeCloseTo(48.625, 1);
+    } finally { WEAR.mode = 'step'; }
+  });
+  it('upgrades: flat as the game (+1 ATK, L HP); percent multiplies the marker\'s own ATK (study switch)', () => {
+    expect(atkOf(0.5, 10)).toBe(9.5);
+    expect(tileHpOf(10)).toBe(10);
+    UPGRADE_RULE.atk = 'percent'; UPGRADE_RULE.hp = 'percent';
+    try {
+      expect(atkOf(0.5, 10)).toBe(1.63);   // (0.5 x 3.25 = 1.625, to the hundredth)
+      expect(atkOf(3, 5)).toBe(6);
+      expect(tileHpOf(10)).toBe(3.25);
+    } finally { UPGRADE_RULE.atk = 'flat'; UPGRADE_RULE.hp = 'flat'; }
   });
 });
