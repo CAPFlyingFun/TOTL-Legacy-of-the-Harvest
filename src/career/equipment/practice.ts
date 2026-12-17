@@ -16,7 +16,7 @@
    ===================================================================== */
 import { CONFIG, TEAM, WEAPONS } from '../../sim/config';
 import { TileGrid } from '../../sim/grid';
-import { advanceProjectile, type Projectile } from '../../sim/combat';
+import { advanceProjectile, wearStep, type Projectile } from '../../sim/combat';
 import { reloadSeconds } from '../../sim/reloadTables';
 import { EQUIPMENT, type MarkerType } from './equipmentConfig';
 import { TILE_M, coveragePar, precisionDistances, rangeM, type Attempt, type CourseId } from './training';
@@ -25,7 +25,8 @@ import { TILE_M, coveragePar, precisionDistances, rangeM, type Attempt, type Cou
 const U = 36.5;
 
 export interface PracticeMarker { type: MarkerType; magazine: number; level: number; conditionBp: number; paintAtkLevel: number }
-export interface Target { x: number; z: number; r: number; painted: boolean }
+/** v0.3.132 a target takes 1 HP of paint (`paintC`, hundredths): a 0.5 shot is half of it, a Scatter pellet a tenth */
+export interface Target { x: number; z: number; r: number; painted: boolean; paintC?: number }
 
 /** The Coverage Pad's floor: tiles round it let shots pass (the pad's tiles are the middle 6 × 6). */
 const FLOOR = 40, PAD = EQUIPMENT.training.coverage.size, PAD0 = (FLOOR - PAD) / 2;
@@ -104,7 +105,7 @@ export class Practice {
   private power(): number {
     const w = this.stats, atk = Math.max(0, Math.round((w.atk + this.m.paintAtkLevel - 1) * 100) / 100);
     if (this.m.conditionBp >= 10000) return atk;
-    const A = Math.round(atk * 100), Q = Math.max(1, Math.min(100, A));
+    const A = Math.round(atk * 100), Q = wearStep(A);
     if (!this.carryStarted) { this.carryStarted = true; this.carry = Q * 5000; }
     this.carry += A * this.m.conditionBp;
     const steps = Math.floor(this.carry / (Q * 10000));
@@ -150,7 +151,11 @@ export class Practice {
           const off = Math.abs((t.x - x) * uz - (t.z - z) * ux);
           if (off <= t.r && along < best) { best = along; got = i; }
         });
-        if (got >= 0) { this.targets[got].painted = true; if (target < 0) target = got; }
+        if (got >= 0) {
+          const t = this.targets[got];
+          t.paintC = (t.paintC ?? 0) + Math.round(power * 100);
+          if (t.paintC >= 100) { t.painted = true; if (target < 0) target = got; }
+        }
       }
     }
     this.checkDone();

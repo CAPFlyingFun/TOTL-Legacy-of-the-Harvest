@@ -586,7 +586,7 @@ export class Battlefield {
     if (!m || this.rig.style !== 'cinematic' || !this.rig.onCharacter) return;
     const cam = this.rig.styleCam;
     for (const ev of m.equipment.events) if (ev.type === 'down') cam.note({ kind: 'down', x: ev.e.x, z: ev.e.y });
-    for (const ev of m.events) if (ev.type === 'impact' && (ev.splash > 0 || ev.flipped >= 8)) cam.note({ kind: 'impact', x: ev.x, z: ev.y });
+    for (const ev of m.events) if (ev.type === 'impact' && (ev.splash > 0 || ev.flipped >= 8 || !!ev.area)) cam.note({ kind: 'impact', x: ev.x, z: ev.y });
     const p = m.percents(), lead = Math.sign(p.orange - p.lettuce);
     if (lead && this.leader && lead !== this.leader) cam.note({ kind: 'lead', x: this.rig.worldW / 2, z: this.rig.worldH / 2 });
     if (lead) this.leader = lead;
@@ -648,7 +648,7 @@ export class Battlefield {
     }
 
     // combat effects
-    for (const ev of m.events) if (ev.type === 'impact') this.effects.impact(ev.x, ev.y, ev.team, ev.splash);
+    for (const ev of m.events) if (ev.type === 'impact') { this.effects.impact(ev.x, ev.y, ev.team, ev.splash); if (ev.area) this.effects.burst(ev.area, ev.team); }   // (v0.3.132 a Launcher burst: its square)
     this.overlay.matchEvents(m.events);          // v0.3.31: energy + tile-damage numbers
     m.events.length = 0;
     this.effects.setScreenScale(this.rig.scale);
@@ -657,7 +657,7 @@ export class Battlefield {
     // (v0.3.92 seated in the tower: the reticle where the rooftop launcher aims, its dotted line from under the launcher)
     const seatedAim = m.player.tw.at === 'seated' ? m.player.towerAim : null;
     if (seatedAim) { const T = m.towerOf(m.player.team); this.effects.setAim(T.muzzle(), seatedAim, c.team, T.weapon.canFire()); }
-    else this.effects.setAim(this.aim ? cp : null, this.aim ? m.predict(this.aim.x, this.aim.y) : null, c.team, ready);
+    else this.effects.setAim(this.aim ? cp : null, this.aim ? m.predict(this.aim.x, this.aim.y) : null, c.team, ready, m.player.weapon.stats.area ?? 0);
     // v0.3.46: the old shader rings are replaced by the floor rings below
     this.effects.setAmmoRing(cp.x, cp.y, 0, 0, false);
     this.effects.setExtraAmmoRings([]);

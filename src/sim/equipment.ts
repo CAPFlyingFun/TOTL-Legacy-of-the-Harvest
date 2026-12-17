@@ -274,7 +274,7 @@ export class EquipmentSystem {
     const e = this.byUid.get(uid);
     if (!e || e.gone || amount <= 0) return 0;
     const dealt = Math.min(e.hp, amount);
-    e.hp -= dealt; e.st.taken += dealt; e.lastHit = this.m.elapsed;
+    e.hp = Math.round((e.hp - dealt) * 100) / 100; e.st.taken += dealt; e.lastHit = this.m.elapsed;   // (v0.3.132 kept to the hundredth: ten 0.1 hits are 1 HP)
     if (!e.weapon) e.idle = 0;            // a shield soaking up shots is doing its job
     const from = src ? this.byUid.get(src) : undefined;
     if (from) { from.st.damage += dealt; from.idle = 0; }

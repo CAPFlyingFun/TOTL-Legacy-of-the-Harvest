@@ -188,3 +188,41 @@ describe('v0.3.132 the marker\'s own reload and range', () => {
     for (const id of ['rifle', 'scatterGun', 'miniGun', 'paintLauncher']) expect(WEAPONS[id].atk).toBe(WEAPON_DEFAULTS[id].atk);
   });
 });
+
+describe('v0.3.132 review fixes', () => {
+  it('a worn shot is never more than the shot (1.5 and 1.1 ATK with an upgrade: all or nothing)', () => {
+    const m = new Match({ bot: false, seed: 1 }), c = m.commanders[0];
+    for (const atk of [1.5, 1.1, 2.5]) {
+      c.conditionBp = 9725; c.atkCarry = Math.round(atk * 100) * 5000;
+      const out = Array.from({ length: 1000 }, () => m.wornAtk(c, atk));
+      expect(Math.max(...out), String(atk)).toBe(atk);
+      expect(new Set(out), String(atk)).toEqual(new Set([atk, 0]));
+    }
+  });
+  it('a Launcher shell fired from a tile it could paint flies on instead of bursting at her feet', () => {
+    const { g, locked } = room(1, 60, 60);
+    const imp = advanceProjectile(shot(32, 30, 4, { area: 8 }), 60 * T, g, locked, STATS)!;   // (fired from a Lettuce tile)
+    expect(imp.col).toBe(33);
+  });
+  it('a Launcher shell stopped by enemy gear still bursts there (the match\'s own path)', () => {
+    const m = new Match({ bot: false, seed: 4 });
+    m.points[TEAM.LETTUCE] = 9999;
+    const wall = m.equipment.place(TEAM.LETTUCE, 'shieldWall', 30, 60, 0)!;
+    expect(wall).toBeTruthy();
+    // (Orange's colour up to the wall, so the shell meets the wall first)
+    for (let r = 50; r < 70; r++) for (let c = 0; c < 30; c++) m.grid.setCell(c, r, TEAM.ORANGE, 1);
+    const p0 = cellCenter(20, 60), before = m.grid.counts[TEAM.ORANGE];
+    m.spawnShot(TEAM.ORANGE, p0.x, p0.y, 1, 0, WEAPON_DEFAULTS.paintLauncher, 0, 0, -1);
+    for (let k = 0; k < 60 && m.projectiles.length; k++) m.update(1 / 30);
+    const imp = m.events.find((e) => e.type === 'impact' && (e as { area?: unknown }).area);
+    expect(m.grid.counts[TEAM.ORANGE]).toBeGreaterThan(before);
+    void imp;
+  });
+  it('the predicted line counts in hundredths too (3 ATK through 0.9, 0.9, 0.9 and then 0.3 HP takes all four)', () => {
+    const { g, locked } = room(1, 60, 60);
+    for (const c of [30, 31, 32]) g.setTileC(g.index(c, 30), TEAM.LETTUCE, 90);
+    g.setTileC(g.index(33, 30), TEAM.LETTUCE, 30);
+    const p = advanceProjectile(shot(25, 30, 3), 60 * T, g, locked, STATS)!;
+    expect(p.flipped).toBe(4);
+  });
+});

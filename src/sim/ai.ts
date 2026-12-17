@@ -69,6 +69,8 @@ export interface AIOutput { moveX: number; moveY: number; target: Pt | null; kin
  * detection range (TUNING.detectRange, 20 tiles), whichever is shorter.
  */
 export const AI_REACH = { markerRange: true };
+/** v0.3.132 GAME TUNING: how far (tiles) Auto looks for the next tile the same way as its last (nextTheSameWay) */
+const NEXT_REACH = 30;
 export const aiReach = (range: number): number => (AI_REACH.markerRange ? range : Math.min(TUNING.detectRange, range));
 
 export class AIController {
@@ -248,7 +250,9 @@ export class AIController {
   /** v0.3.64 the nearest tile it can paint the same way as its last one (±30°, else ±90°); -1 if none */
   private nextTheSameWay(m: Match, me: Commander, last: Pt): number {
     const c = me.entity, g = CONFIG.grid, grid = m.grid, T = g.tile;
-    const reach = aiReach(me.weapon.stats.range);
+    // (v0.3.132 the next tile the same way is looked for within NEXT_REACH at most: a long-range marker's far picks are
+    //  evaluate's, which runs less often; scanning its whole 80-100 tiles here for every shot would cost the frame)
+    const reach = Math.min(NEXT_REACH, aiReach(me.weapon.stats.range));
     const way = this.way ?? Math.atan2(last.x - c.x, -(last.y - c.y));
     const cx = (c.x - g.originX) / T - 0.5, cy = (c.y - g.originY) / T - 0.5;
     const r0 = Math.max(0, Math.floor(cy - reach)), r1 = Math.min(grid.rows - 1, Math.ceil(cy + reach));
@@ -264,8 +268,8 @@ export class AIController {
           const d2 = (col - cx) ** 2 + (r - cy) ** 2;
           if (d2 > reach * reach || d2 < 1) continue;
           const a = Math.atan2(col - cx, -(r - cy));
-          if (Math.abs(Math.atan2(Math.sin(a - way), Math.cos(a - way))) > cone) continue;
           const off = Math.abs(Math.atan2(Math.sin(a - way), Math.cos(a - way)));
+          if (off > cone) continue;
           cand.push([Math.round(off / (Math.PI / 36)) * 1e6 + d2, i]);   // (5° bands, nearest within each)
         }
       cand.sort((p, q) => p[0] - q[0]);

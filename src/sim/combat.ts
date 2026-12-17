@@ -36,6 +36,8 @@ export interface Projectile {
   lob?: boolean;
   /** v0.3.31: index in match.commanders of the character that fired it (-1 = equipment). */
   by?: number;
+  /** v0.3.132 one of a Scatter round's pellets (drawn smaller) */
+  pellet?: boolean;
   /** v0.3.132 an AREA shot (tiles a side): bursts on the first tile it can paint and paints that square (paintArea) */
   area?: number;
   /** v0.3.92 fired from up high (the HQ tower's launcher, room units): only the last of its way is low enough to meet a person or pillar */
@@ -111,6 +113,9 @@ export function walkCells(x0: number, y0: number, x1: number, y1: number, visit:
 /** Paint power in hundredths (fixed point: 0.5 ATK = 50, 0.1 = 10), the tiles' own unit (TileGrid.hpC). */
 export const toC = (v: number): number => Math.round(v * 100);
 
+/** v0.3.132 a worn shot's step, hundredths (Match.wornAtk): 1 ATK when its ATK is whole, else the whole shot. */
+export const wearStep = (atkC: number): number => (atkC > 0 && atkC % 100 === 0 ? 100 : Math.max(1, atkC));
+
 /**
  * Hit one tile with `power` (ATK, kept to the hundredth). Returns the power left after it (0 = stop).
  * v0.3.132 IN FIXED POINT: the tile's HP and the power are both counted in hundredths, so partial damage is kept exactly
@@ -180,6 +185,8 @@ export function advanceProjectile(p: Projectile, dist: number, grid: TileGrid, l
   let prev: { col: number; row: number } | null = null;
   let flipped = 0, hit = 0;
   crackAcc = 0; stealAcc = 0;
+  // (v0.3.132 an area shot never bursts on the tile it is fired from: at her feet it flies on)
+  const from = p.area && p.traveled === 0 ? cellAt(p.x, p.y) : null;
 
   walkCells(p.x, p.y, nx, ny, (col, row) => {
     const i = grid.inBounds(col, row) ? grid.index(col, row) : -1;
@@ -193,7 +200,8 @@ export function advanceProjectile(p: Projectile, dist: number, grid: TileGrid, l
     p.lastCell = i;
     if (p.lob) { prev = { col, row }; return true; }          // shell in the air: passes over tiles
     // v0.3.132 an area shot bursts on the first tile it can paint (its own team's it flies over)
-    if (p.area && !locked[i] && grid.owner[i] !== p.team) { stop = { col, row }; p.power = 0; return false; }
+    if (p.area && !locked[i] && grid.owner[i] !== p.team && !(from && from.col === col && from.row === row)) { stop = { col, row }; p.power = 0; return false; }
+    if (p.area) { prev = { col, row }; return true; }        // (an area shell flies over until it bursts)
     const res = hitTile(grid, i, p.team, p.power, stats);
     if (res.flipped) flipped++;
     p.power = res.left;
@@ -229,16 +237,18 @@ export function advanceProjectile(p: Projectile, dist: number, grid: TileGrid, l
  * Same rules as advanceProjectile but changes nothing (for the aim reticle).
  */
 export function traceShot(x: number, y: number, dx: number, dy: number, team: TeamId, atk: number, grid: TileGrid, locked: Uint8Array, range = 160 * CONFIG.grid.tile, equipTeam?: Uint8Array, area = 0): { x: number; y: number } {
-  let power = atk, stop: { col: number; row: number } | null = null, prev: { col: number; row: number } | null = null;
+  let power = toC(atk), stop: { col: number; row: number } | null = null, prev: { col: number; row: number } | null = null;   // (v0.3.132 hundredths, as the tiles)
+  const from = area ? cellAt(x, y) : null;
   walkCells(x, y, x + dx * range, y + dy * range, (col, row) => {
     if (!grid.inBounds(col, row)) { stop = prev || cellAt(x, y); return false; }
     const i = grid.index(col, row);
     if (locked[i] && locked[i] !== team) { stop = prev || cellAt(x, y); return false; }   // v0.3.44: own base lets shots out
     if (equipTeam && equipTeam[i] && equipTeam[i] !== team) { stop = { col, row }; return false; }   // enemy equipment
     prev = { col, row };
-    if (area && !locked[i] && grid.owner[i] !== team) { stop = { col, row }; return false; }   // (v0.3.132 an area shot bursts here)
+    if (area && !locked[i] && grid.owner[i] !== team && !(from && from.col === col && from.row === row)) { stop = { col, row }; return false; }
+    if (area) return true;   // (v0.3.132 an area shot bursts here)
     if (grid.owner[i] !== team) {
-      const hp = grid.hpAt(i);
+      const hp = grid.hpC[i];
       power = power >= hp ? power - hp : 0;
       if (power <= 0) { stop = { col, row }; return false; }
     }

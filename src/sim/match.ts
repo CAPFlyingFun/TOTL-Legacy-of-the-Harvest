@@ -17,7 +17,7 @@ import { GameClock } from './gameClock';
 export const MATCH_CLOCK_SPEED = 1;
 import type { Terrain } from './bodyNeeds';
 import { Weapon as WeaponCls, type Weapon } from './weapon';
-import { advanceProjectile, traceShot, walkCells, cellAt, type Impact, type Projectile, type TeamStats } from './combat';
+import { advanceProjectile, traceShot, walkCells, cellAt, paintArea, wearStep, type Impact, type Projectile, type TeamStats } from './combat';
 import { segmentHitsShape, reach } from './hitShapes';
 import { Tower, towerFrame, shaftSolid, TOWER_LOCAL, roomFloor, tripLength, type Role } from './tower';
 import { BODY, U as BODY_U, baseSolids, bodyCircles, circleOutOfBox, segmentHitsBox, segmentHitsCircle, type Solid } from './bodies';
@@ -103,7 +103,7 @@ export interface MatchResult {
 
 /** Things that happened this step, for sounds / effects. Renderer drains them. */
 export type MatchEvent =
-  | { type: 'shot'; team: TeamId; x: number; y: number; dx: number; dy: number; /** v0.3.72 who fired: unit uid (0 = a character), character index */ src?: number; by?: number }
+  | { type: 'shot'; team: TeamId; x: number; y: number; dx: number; dy: number; /** v0.3.72 who fired: unit uid (0 = a character), character index */ src?: number; by?: number; /** v0.3.132 a Scatter round: its pellets and their spread (radians) */ pellets?: number; spread?: number }
   | ({ type: 'impact' } & Impact)
   /** v0.3.31: Capture Energy actually CREDITED (after the cap) — src = equipment uid, by = commander index. */
   | { type: 'energy'; team: TeamId; amount: number; src: number; by: number };
@@ -465,7 +465,7 @@ export class Match {
       c.weapon.needsTable = true;
       c.conditionBp = Math.max(0, Math.min(10000, Math.round(own.conditionBp ?? 10000)));
       // (v0.3.132 the wear's carry starts half a step in: its marker's own step, hundredths x 10000)
-      { const A = Math.round(this.shotAtk(c.team, stats) * 100); c.atkCarry = Math.max(1, Math.min(100, A)) * 5000; }
+      { const A = Math.round(this.shotAtk(c.team, stats) * 100); c.atkCarry = wearStep(A) * 5000; }
     }
     this.testLooks = !!opts.testLooks;
     // v0.3.93 ROLES: a Tower Operator starts in its seat up in the tower (no ride before the match)
@@ -623,7 +623,7 @@ export class Match {
    */
   canHit(x: number, y: number, i: number, team: TeamId, atk: number, lob: boolean, targetUid: number): boolean {
     const t = this.tileCenter(i), eq = this.equipment, grid = this.grid;
-    let ok = true, power = atk, first = true;
+    let ok = true, power = Math.round(atk * 100), first = true;   // (v0.3.132 hundredths, as the tiles)
     walkCells(x, y, t.x, t.y, (col, row) => {
       if (!grid.inBounds(col, row)) { ok = false; return false; }
       const j = grid.index(col, row);
@@ -632,7 +632,7 @@ export class Match {
       if (this.locked[j] && this.locked[j] !== team) { ok = false; return false; }   // v0.3.44: own base lets shots out
       if (eq.teamAt[j] && eq.teamAt[j] !== team) { ok = false; return false; }
       if (!lob && !first && grid.owner[j] !== team) {
-        power -= grid.hpC[j] / 100;
+        power -= grid.hpC[j];
         if (power <= 0) { ok = false; return false; }
       }
       first = false;
@@ -768,13 +768,13 @@ export class Match {
 
   /**
    * v0.3.130 A WORN MARKER'S SHOT: its effective ATK × its condition, the fraction left over carried to her next shot, so
-   * over many shots it is exactly in proportion. v0.3.132 IN STEPS OF ONE PAINT UNIT, `wearStep` (1 ATK, or the whole shot
-   * when it is less: 0.5 for the Rapid Gun, 0.1 for a Scatter pellet): at 97.25 % about one shot in 36 is a step weaker
-   * (a 0.5 shot paints nothing; a 3 ATK shot is 2), never a sliver less -- so slight wear never leaves a tile needing one
-   * more shot for a hundredth of HP. Integer arithmetic in hundredths: no drift.
+   * over many shots it is exactly in proportion. v0.3.132 IN WHOLE STEPS (`wearStep`: 1 ATK for a whole-number ATK, else
+   * the whole shot -- 0.5 for the Rapid Gun, 0.1 for a Scatter pellet, 1.5 with an upgrade): at 97.25 % about one shot in
+   * 36 is a step weaker (a 0.5 shot paints nothing; a 3 ATK shot is 2), never a sliver less and never more than the shot
+   * -- so slight wear never leaves a tile needing one more shot for a hundredth of HP. Integer hundredths: no drift.
    */
   wornAtk(c: Commander, atk: number): number {
-    const A = Math.round(atk * 100), Q = Math.max(1, Math.min(100, A));
+    const A = Math.round(atk * 100), Q = wearStep(A);
     c.atkCarry += A * c.conditionBp;
     const steps = Math.floor(c.atkCarry / (Q * 10000));
     c.atkCarry -= steps * Q * 10000;
@@ -806,7 +806,7 @@ export class Match {
         // (v0.3.92 Joshua: a hit on enemy equipment takes its EFFECTIVE ATK in HP, the team's ATK upgrades included: ATK 10 =
         //  10 HP a hit; each weapon's own strength is its base ATK. People are never hurt; friendly gear never)
         speed: w.projectileSpeed, power: pAtk, atk: pAtk, splash: w.splash, damage: pAtk, src, lob, by,
-        ...(w.area ? { area: w.area } : {}),
+        ...(w.area ? { area: w.area } : {}), ...(n > 1 ? { pellet: true } : {}),
         traveled: 0, maxRange: lob && land > 0 ? Math.min(land, w.range * CONFIG.grid.tile) : w.range * CONFIG.grid.tile, lastCell: -1, alive: true
       });
     }
@@ -863,6 +863,8 @@ export class Match {
           const c = cellAt(p.x, p.y);
           p.alive = false; p.power = 0;
           hit = { x: p.x, y: p.y, col: c.col, row: c.row, team: p.team, flipped: 0, hitEquip: 0, src: p.src, splash: 0, damage: 0, by: p.by ?? -1, cracked: 0 };
+          // (v0.3.132 a Launcher shell stopped by someone bursts there: paint on the floor, nobody hurt)
+          if (p.area) { this.burstAt(p, hit); this.events.push({ type: 'impact', ...hit }); this.afterHit(hit); continue; }
           this.events.push({ type: 'impact', ...hit });
           continue;
         }
@@ -875,6 +877,7 @@ export class Match {
         const c = cellAt(head.x, head.y);
         p.alive = false; p.power = 0; p.x = head.x; p.y = head.y;
         hit = { x: head.x, y: head.y, col: c.col, row: c.row, team: p.team, flipped: 0, hitEquip: head.uid, src: p.src, splash: 0, damage: p.damage, by: p.by ?? -1, cracked: 0 };
+        if (p.area) this.burstAt(p, hit);   // (v0.3.132 a Launcher shell on enemy gear bursts there too)
       }
       if (hit) { this.events.push({ type: 'impact', ...hit }); this.afterHit(hit); }
     }
@@ -882,6 +885,13 @@ export class Match {
     if (this.events.length > 200) this.events.splice(0, this.events.length - 200);
     while (this.flips.length && this.elapsed - this.flips[0].t > 10) this.flips.shift();
   }
+  /** v0.3.132 a Launcher shell stopped short (by gear or someone): its square painted where it stopped, into `hit` */
+  private burstAt(p: Projectile, hit: Impact): void {
+    if (!this.grid.inBounds(hit.col, hit.row)) return;
+    const a = paintArea(this.grid, this.locked, hit.col, hit.row, p.team, p.atk, this.stats[p.team], p.area!, p.dx, p.dy);
+    hit.flipped += a.flipped; hit.area = a.area;
+  }
+
   /** an impact's paint, Capture Energy and damage (v0.3.91: one place, for a shot stopped early too) */
   private afterHit(hit: Impact): void {
     const eq = this.equipment;
@@ -912,6 +922,15 @@ export class Match {
     if (R > 0)
       for (let r = hit.row - R; r <= hit.row + R; r++)
         for (let c = hit.col - R; c <= hit.col + R; c++) {
+          if (!this.grid.inBounds(c, r)) continue;
+          const i = this.grid.index(c, r);
+          if (eq.occupied[i] && eq.teamAt[i] !== hit.team) victims.add(eq.occupied[i]);
+        }
+    // (v0.3.132 an area burst: every enemy piece in its square)
+    const a = hit.area;
+    if (a)
+      for (let r = a.row; r < a.row + a.n; r++)
+        for (let c = a.col; c < a.col + a.n; c++) {
           if (!this.grid.inBounds(c, r)) continue;
           const i = this.grid.index(c, r);
           if (eq.occupied[i] && eq.teamAt[i] !== hit.team) victims.add(eq.occupied[i]);
