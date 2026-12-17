@@ -69,6 +69,16 @@ export interface AIOutput { moveX: number; moveY: number; target: Pt | null; kin
  * detection range (TUNING.detectRange, 20 tiles), whichever is shorter.
  */
 export const AI_REACH = { markerRange: true };
+/**
+ * v0.3.132 GAME TUNING (an experiment, off): Auto keeps its distance from the front by its marker's range -- the TUNING
+ * distances (preferMin 6, preferMax 12, advanceBeyond 16, made for 20 tiles) times range / 20, at least 0.75 and at most 2
+ * times: a Rifle or Launcher paints from farther back, a Scatter Gun closer in.
+ */
+export const AI_STANDOFF = { on: false };
+export function standoffFor(range: number): { pMin: number; pMax: number; adv: number } {
+  const k = AI_STANDOFF.on ? Math.max(0.75, Math.min(2, range / 20)) : 1;
+  return { pMin: TUNING.preferMin * k, pMax: TUNING.preferMax * k, adv: TUNING.advanceBeyond * k };
+}
 /** v0.3.132 GAME TUNING: how far (tiles) Auto looks for the next tile the same way as its last (nextTheSameWay) */
 const NEXT_REACH = 30;
 export const aiReach = (range: number): number => (AI_REACH.markerRange ? range : Math.min(TUNING.detectRange, range));
@@ -387,14 +397,16 @@ export class AIController {
     const near = Math.min(D, this.frontTiles);   // backing off is about the CLOSEST enemy ground
     // the called play can dare closer (fast break, press) or keep extra room (prevent defense)
     const call = this.coach.call, goal = call.goal;
-    const minD = Math.max(1, Math.min(TUNING.preferMax - 1, TUNING.preferMin + call.backOff));
+    // (v0.3.132 its distances from the front, by its marker's range when AI_STANDOFF is on: standoffFor)
+    const { pMin, pMax, adv } = standoffFor(me.weapon.stats.range);
+    const minD = Math.max(1, Math.min(pMax - 1, pMin + call.backOff));
     const goalD = goal ? Math.hypot(goal.x - c.x, goal.y - c.y) / T : 0;
     sc.hold = this.kind ? 30 : 5;                                     // something to shoot: stay and shoot it
     if (!this.kind && (frontPt || this.far)) sc.advance = 50;         // nothing to shoot here: go find something
-    if (D > TUNING.advanceBeyond) sc.advance = Math.max(sc.advance, 40 + (D - TUNING.advanceBeyond) * 3);
-    else if (prevState === 'advance' && D > TUNING.preferMax) sc.advance = Math.max(sc.advance, 35);   // finish the walk in
+    if (D > adv) sc.advance = Math.max(sc.advance, 40 + (D - adv) * 3);
+    else if (prevState === 'advance' && D > pMax) sc.advance = Math.max(sc.advance, 35);   // finish the walk in
     if (near < minD) sc.back = 60 + (minD - near) * 10;
-    else if (prevState === 'back' && near < Math.min(minD + 2, TUNING.preferMax)) sc.back = 40;   // a little extra room
+    else if (prevState === 'back' && near < Math.min(minD + 2, pMax)) sc.back = 40;   // a little extra room
     // v0.3.87 2v2: out of its lane (past the overlap), it walks back into it (to its lane's front), before working an area
     const T0 = CONFIG.grid.tile, col = (c.x - CONFIG.grid.originX) / T0;
     const outOfLane = !!me.lane && canMove && (col < me.lane[0] - 2 || col > me.lane[1] + 2);
@@ -406,8 +418,8 @@ export class AIController {
     const stay = this.staying(m) && !outOfLane;   // v0.3.83 working the area it walked to: no new walk unless it must
     // the play wants us over there: walk until it's within shooting distance
     // (preferMax), then stop and paint — never all the way onto the front edge
-    if (goal && goalD > TUNING.preferMax + 3) sc.play = 52;
-    else if (goal && prevState === 'play' && goalD > TUNING.preferMax) sc.play = 40;   // finish getting there
+    if (goal && goalD > pMax + 3) sc.play = 52;
+    else if (goal && prevState === 'play' && goalD > pMax) sc.play = 40;   // finish getting there
     if (stay) { sc.play = 0; sc.roam = 0; if (this.kind) sc.advance = 0; }   // (nothing to shoot here at all: it still goes to find some)
     // v0.3.25 tactical avoidance, airplane style (Joshua's airplane/burger system):
     // the closer an enemy unit gets, the harder it steers away.
