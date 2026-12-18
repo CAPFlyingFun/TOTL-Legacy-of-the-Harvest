@@ -269,3 +269,23 @@ describe('v0.3.132 second direction: mobility, wear modes, upgrade rules', () =>
     } finally { UPGRADE_RULE.atk = 'flat'; UPGRADE_RULE.hp = 'flat'; }
   });
 });
+
+describe('v0.3.132 second direction: what the paint may and may not reach', () => {
+  it('a Rifle shot pierces only into tiles it may paint: it stops at an enemy base, its own colour costs nothing', () => {
+    const { g, locked } = room(1, 60, 60);
+    // (two Orange tiles inside Lettuce ground, then a Lettuce base 3 tiles on)
+    g.setTile(g.index(31, 30), TEAM.ORANGE, 1);
+    for (let r = 28; r < 33; r++) for (let c = 33; c < 36; c++) locked[g.index(c, r)] = TEAM.LETTUCE;
+    advanceProjectile(shot(28, 30, 3), 60 * T, g, locked, STATS);
+    expect(g.owner[g.index(30, 30)]).toBe(TEAM.ORANGE);   // (1 HP of its 3)
+    expect(g.owner[g.index(32, 30)]).toBe(TEAM.ORANGE);   // (over its own tile at 31 for free: 2 of 3)
+    expect(g.owner[g.index(36, 30)]).toBe(TEAM.LETTUCE);  // (the base stops the last unit: nothing beyond it)
+    expect(g.owner[g.index(33, 30)]).toBe(TEAM.LETTUCE);  // (and the base itself is never painted: as it was)
+  });
+  it('each marker\'s reload at a table is its own reload time', () => {
+    const was = MARKER_RELOAD.on; MARKER_RELOAD.on = true;
+    try { for (const id of ['rapidGun', 'rifle', 'scatterGun', 'miniGun', 'paintLauncher']) expect(reloadSeconds(WEAPON_DEFAULTS[id].reloadTime), id).toBe(WEAPON_DEFAULTS[id].reloadTime); }
+    finally { MARKER_RELOAD.on = was; }
+    expect(WEAPON_DEFAULTS.miniGun.reloadTime).toBe(8);
+  });
+});
