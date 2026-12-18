@@ -5,11 +5,11 @@ import { DRIVE, AIM_BEFORE_FIRE } from '../src/sim/commander';
 import { TEAM } from '../src/sim/config';
 
 describe('v0.3.130 bot fixes', () => {
-  it('Auto no longer circles by its own reload table for the rest of a match (Rifle, seed 1: it used to, from 18 s on)', () => {
+  it('Auto no longer circles by its own reload table for the rest of a match (found with the Rifle, seed 1, from 18 s on; v0.3.132 the Mini Gun empties as often)', () => {
     const was = [DRIVE.on, AIM_BEFORE_FIRE.on];
     DRIVE.on = true; AIM_BEFORE_FIRE.on = true;
     try {
-      const m = new Match({ mode: 'auto', format: '2v2', seed: 1, duration: 300, hour: 12, id: 'stall', roles: { 'orange-2': 'tower', 'lettuce-2': 'tower' }, loadouts: { [TEAM.ORANGE]: { handheld: 'rifle' }, [TEAM.LETTUCE]: { handheld: 'rapidGun' } } as never });
+      const m = new Match({ mode: 'auto', format: '2v2', seed: 1, duration: 300, hour: 12, id: 'stall', roles: { 'orange-2': 'tower', 'lettuce-2': 'tower' }, loadouts: { [TEAM.ORANGE]: { handheld: 'miniGun' }, [TEAM.LETTUCE]: { handheld: 'rapidGun' } } as never });
       for (const t of [TEAM.ORANGE, TEAM.LETTUCE]) { m.autoDeploy[t] = true; m.autoRetire[t] = true; }
       const c = m.byId('orange-1')!;
       let emptyGoing = 0, worst = 0, uses = 0, last = 'none';

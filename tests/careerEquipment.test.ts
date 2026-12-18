@@ -110,7 +110,7 @@ describe('v0.3.130 upgrades', () => {
     expect(mags('rapidGun')).toEqual([200, 220, 240, 260, 280]);
     expect(mags('rifle')).toEqual([30, 33, 36, 39, 42]);
     expect(mags('scatterGun')).toEqual([10, 11, 12, 13, 14]);
-    expect(mags('miniGun')).toEqual([300, 330, 360, 390, 420]);
+    expect(mags('miniGun')).toEqual([125, 138, 150, 163, 175]);
   });
   it('every level sold changes something; the Paint Launcher gets one more shell a level (Option 1)', () => {
     for (const t of ['rapidGun', 'rifle', 'scatterGun', 'miniGun', 'paintLauncher'] as const)
@@ -290,7 +290,7 @@ describe('v0.3.130 Mini Paint training (first proposal)', () => {
   it('coverage par fits the marker: 36 for a one-tile shot, 1 for the Launcher\'s 8 x 8 burst, fewer with Paint ATK', () => {
     expect(coveragePar('rapidGun')).toBe(36);   // (the 1-ATK test gun: tests/setup.ts)
     expect(coveragePar('paintLauncher')).toBe(1);
-    expect(coveragePar('scatterGun')).toBe(6);   // (12 pellets of 0.5)
+    expect(coveragePar('scatterGun')).toBe(30);   // (12 pellets of 0.1)
     expect(coveragePar('rapidGun', 3)).toBe(12);
   });
   it('tiers and personal bests', () => {

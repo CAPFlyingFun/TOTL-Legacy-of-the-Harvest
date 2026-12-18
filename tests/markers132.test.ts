@@ -26,12 +26,13 @@ const STATS = { atk: 1, tileHp: 1 };
 
 describe('v0.3.132 the five markers\' Level 1 stats (config.ts, one table)', () => {
   it('are Joshua\'s', () => {
-    // (Trello 03.12, 2026-12-17 second direction: ATK, magazine, fire interval, reload, range, pellets, area, movement)
+    // (Joshua's original base stats, 2026-12-17: ATK, magazine, fire interval, reload, range, pellets, area, movement;
+    //  movement is off in play: MARKER_MOBILITY)
     const row = (id: string) => { const w = WEAPON_DEFAULTS[id]; return [w.atk, w.magazine, w.fireInterval, w.reloadTime, w.range, w.pellets ?? 1, w.area ?? 0, w.moveMult ?? 1]; };
     expect(row('rapidGun')).toEqual([0.5, 200, 0.1, 5, 30, 1, 0, 1]);
-    expect(row('rifle')).toEqual([3, 30, 1, 7, 80, 1, 0, 0.95]);
-    expect(row('scatterGun')).toEqual([0.5, 10, 4, 5, 20, 12, 0, 1]);
-    expect(row('miniGun')).toEqual([0.35, 300, 0.075, 8, 40, 1, 0, 0.85]);
+    expect(row('rifle')).toEqual([3, 30, 3, 7, 80, 1, 0, 0.95]);
+    expect(row('scatterGun')).toEqual([0.1, 10, 4, 5, 20, 12, 0, 1]);
+    expect(row('miniGun')).toEqual([0.5, 125, 0.2, 5, 40, 1, 0, 0.85]);
     expect(row('paintLauncher')).toEqual([4, 2, 12, 7, 100, 1, 8, 0.9]);
     for (const id of ['rifle', 'scatterGun', 'miniGun', 'paintLauncher']) expect(WEAPON_DEFAULTS[id].status, id).toBe('future');   // (still locked)
   });
@@ -84,14 +85,14 @@ describe('v0.3.132 paint in fixed point (hundredths)', () => {
 });
 
 describe('v0.3.132 the Scatter Gun: 12 pellets a round', () => {
-  it('one round uses one ball and sends 12 pellets evenly across 30 degrees, each 0.5 ATK', () => {
+  it('one round uses one ball and sends 12 pellets evenly across 30 degrees, each 0.1 ATK', () => {
     const m = new Match({ bot: false, seed: 1, personal: { 'orange-1': { handheld: 'scatterGun' } } } as never);
     const c = m.byId('orange-1')!, w = c.weapon.stats;
     const before = m.projectiles.length;
     m.spawnShot(TEAM.ORANGE, c.entity.x, c.entity.y, 0, -1, w, 0, 0, m.commanders.indexOf(c));
     const ps = m.projectiles.slice(before);
     expect(ps).toHaveLength(12);
-    for (const p of ps) expect(p.atk).toBe(0.5);
+    for (const p of ps) expect(p.atk).toBe(0.1);
     const angles = ps.map((p) => Math.atan2(p.dx, -p.dy) * 180 / Math.PI);
     expect(angles[0]).toBeCloseTo(-15, 5);
     expect(angles[11]).toBeCloseTo(15, 5);
@@ -286,6 +287,12 @@ describe('v0.3.132 second direction: what the paint may and may not reach', () =
     const was = MARKER_RELOAD.on; MARKER_RELOAD.on = true;
     try { for (const id of ['rapidGun', 'rifle', 'scatterGun', 'miniGun', 'paintLauncher']) expect(reloadSeconds(WEAPON_DEFAULTS[id].reloadTime), id).toBe(WEAPON_DEFAULTS[id].reloadTime); }
     finally { MARKER_RELOAD.on = was; }
-    expect(WEAPON_DEFAULTS.miniGun.reloadTime).toBe(8);
+    expect(WEAPON_DEFAULTS.rifle.reloadTime).toBe(7);
+  });
+});
+
+describe('v0.3.132 movement by marker', () => {
+  it('is off in play (original base stats); the switch and the multipliers stay for later', () => {
+    expect(MARKER_MOBILITY.on).toBe(false);
   });
 });

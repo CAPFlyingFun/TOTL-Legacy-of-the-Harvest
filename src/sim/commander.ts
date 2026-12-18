@@ -918,7 +918,7 @@ export const TABLE_STALL_S = 3;
  * (config.ts: Rifle 0.95, Mini Gun 0.85, Launcher 0.9) while she carries it; off, every marker moves as the Rapid Gun.
  * No stamina, strength or body-weight model on top (a later idea).
  */
-export const MARKER_MOBILITY = { on: true };
+export const MARKER_MOBILITY = { on: false };   // (v0.3.132 off: Joshua kept his original base stats, which have no movement column)
 export const DRIVE = { on: true, turnOnSpotDeg: 45, /** v0.3.130 stuck short of its table: it turns on the spot whenever more than this off (no wide arcs) */ preciseTurnDeg: 8, reverseFromDeg: 135, reverseSpeed: 0.6, engageWalkDeg: 30, fireWithinDeg: 10, slideTurnDeg: 3, slideMostDeg: 30, alongWallSec: 0.5, reverseMostTiles: 3.5 };
 
 /**
