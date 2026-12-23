@@ -79,6 +79,8 @@ export const EQUIPMENT = {
     /** cleaning gives back `restorePoints` every `restoreSeconds` real seconds (in proportion, to the second) */
     restorePoints: 275,
     restoreSeconds: 60,
+    /** v0.3.134 below this, a carried marker counts as worn: the League's event card says to clean it first (two battles) */
+    wornBelow: 9500,
   },
 
   /** 💵 THE WORKSHOP'S FACILITIES (Cash) */

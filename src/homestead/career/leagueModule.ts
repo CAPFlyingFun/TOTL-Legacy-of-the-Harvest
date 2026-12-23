@@ -18,6 +18,9 @@
    (no dollar buttons). The third tab, EXCHANGE, is the A.R.C.H. Exchange (economy.ts `exchange`): the five recipes, a
    whole number of Crystals, the gross, the fee and the net shown before Confirm; no limits. It opens after the
    career's first completed League match.
+   v0.3.134 (Joshua: "add a note and make an easy place to find ... under 🏆 upgrades") MARKER CARE: the UPGRADES tab opens
+   with each Sterling's marker, its condition and one tap to clean it (racked by itself; no berth yet: the way to the
+   Workshop's facilities); the EVENT tab says so when a carried marker is worn, with a button to it.
    Its own elements only; all removed on close.
    ===================================================================== */
 import '../../career/league/league.css';
@@ -34,8 +37,8 @@ import { storyTrigger as raise } from '../../career/story/storyTypes';
 import { LOADOUT_UNITS, READY_UNITS, effectiveAtk, sharedProgression, type UpgradeId } from '../../progression/progression';
 import { STERLINGS, firstName, loadProfiles, type CharacterId } from '../../characters/profiles';
 import { equipmentOf, markerName } from '../../career/equipment/equipmentShop';
-import { cleaningLeft, conditionAt, copyOf, holderOf, isCleaning, matchLoadout, stopCleaning, usable, choose } from '../../career/equipment/equipment';
-import { conditionText } from '../../career/equipment/equipmentConfig';
+import { cleanNow, cleaningLeft, conditionAt, copyOf, holderOf, isCleaning, markerCare, matchLoadout, stopCleaning, usable, choose } from '../../career/equipment/equipment';
+import { EQUIPMENT, conditionText } from '../../career/equipment/equipmentConfig';
 
 type El = <K extends keyof HTMLElementTagNameMap>(tag: K, cls?: string, text?: string) => HTMLElementTagNameMap[K];
 
@@ -98,7 +101,7 @@ class LeagueModule implements CareerModule {
     }
     if ((this.placeT -= dt) <= 0) { this.placeT = 0.5; this.place(ctx); }
     // (v0.3.130 a marker being cleaned: its countdown on the event card, once a second)
-    if (this.card && this.tab === 'event' && this.cleaningShown && (this.tickT -= dt) <= 0) { this.tickT = 1; this.redraw(ctx); }
+    if (this.card && this.tab !== 'exchange' && this.cleaningShown && (this.tickT -= dt) <= 0) { this.tickT = 1; this.redraw(ctx); }
   }
   private cleaningShown = false;
   private tickT = 1;
@@ -175,13 +178,15 @@ class LeagueModule implements CareerModule {
       tabs.append(b);
     }
     card.append(tabs);
+    this.cleaningShown = false;
     if (this.tab !== 'event') {
       card.append(this.wallet(ctx, el));
-      if (this.tab === 'upgrades') this.upgrades(ctx, card, el); else this.exchangeTab(ctx, card, el);
+      if (this.tab === 'upgrades') { this.care(ctx, card, el); this.upgrades(ctx, card, el); } else this.exchangeTab(ctx, card, el);
       for (const t of ['pointerdown', 'touchstart', 'wheel'] as const) card.addEventListener(t, (e) => e.stopPropagation());
       return card;
     }
     card.append(el('div', 'lg-title', ev.title));
+    this.wornNote(ctx, card, el);
     const facts = el('div', 'lg-facts');
     const fact = (value: string, label: string, cls = ''): HTMLElement => { const f = el('div', 'lg-fact ' + cls); f.append(el('b', '', value), el('span', '', label)); return f; };
     facts.append(fact(ev.format, 'Teams'), fact(`${ev.minutes} min`, 'Match'), fact(dollars(ev.prize), 'Prize', 'lg-money'));
@@ -220,9 +225,9 @@ class LeagueModule implements CareerModule {
   }
 
   /** v0.3.125 the open card drawn again (a tab changed, something bought) */
-  private redraw(ctx: CareerContext): void {
+  private redraw(ctx: CareerContext, top = false): void {
     if (!this.card) return;
-    const keep = this.card.scrollTop;
+    const keep = top ? 0 : this.card.scrollTop;
     this.card.remove();
     this.card = this.makeCard(ctx);
     this.host(ctx).appendChild(this.card);
@@ -242,7 +247,6 @@ class LeagueModule implements CareerModule {
     const box = el('div', 'lg-markers');
     box.append(el('div', 'lg-markers-h', '🎯 Markers'));
     let blocked = false;
-    this.cleaningShown = false;
     for (const who of cast) {
       const name = names[who] ? firstName(names[who]) : who;
       const chosen = copyOf(e, e.loadout[who]), take = carried[who];
@@ -275,6 +279,63 @@ class LeagueModule implements CareerModule {
     if (blocked) box.append(el('p', 'lg-closed', 'Stop a cleaning to play now (it keeps what it has restored).'));
     card.append(box);
     return blocked;
+  }
+
+  /** v0.3.134 the Sterlings, Aurora first, and their first names */
+  private family(): { cast: CharacterId[]; name: (w: CharacterId) => string } {
+    const names = loadProfiles();
+    return { cast: [...STERLINGS].sort((a) => (a === 'sterling-aurora' ? -1 : 1)) as CharacterId[], name: (w) => (names[w] ? firstName(names[w]) : w) };
+  }
+
+  /** v0.3.134 THE NOTE on the event card: a carried marker is worn (never blocks ▶ Enter) */
+  private wornNote(ctx: CareerContext, card: HTMLDivElement, el: El): void {
+    const { cast, name } = this.family();
+    const worn = markerCare(equipmentOf(ctx.economy), cast, Date.now()).filter((c) => c.worn);
+    if (!worn.length) return;
+    const box = el('div', 'lg-worn'), words = el('div', 'lg-worn-words');
+    words.append(el('b', '', worn.length > 1 ? '🧽 Your markers are worn' : `🧽 ${name(worn[0].who)}'s marker is worn`),
+      el('small', '', `${worn.map((c) => `${name(c.who)} ${conditionText(c.condition)}`).join(' · ')}. Worn markers paint less, so clean them first.`));
+    const go = el('button', 'lg-buy-btn is-cash', 'Clean'); go.type = 'button';
+    tap(go, () => { this.tab = 'upgrades'; this.redraw(ctx, true); });
+    box.append(words, go);
+    card.append(box);
+  }
+
+  /** v0.3.134 MARKER CARE, first on the UPGRADES tab: each Sterling's marker, its condition, and one tap to clean it. */
+  private care(ctx: CareerContext, card: HTMLDivElement, el: El): void {
+    const e = equipmentOf(ctx.economy), { cast, name } = this.family(), rows = markerCare(e, cast, Date.now());
+    if (!rows.length) return;   // (before the workshop opens nothing wears)
+    const clock = (ms: number): string => { const s = Math.ceil(ms / 1000); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; };
+    const box = el('div', 'lg-care');
+    box.append(el('div', 'lg-markers-h', '🧽 Marker care'));
+    for (const c of rows) {
+      const row = el('div', 'lg-up'), info = el('div', 'lg-up-info'), low = c.condition < EQUIPMENT.condition.wornBelow;
+      info.append(el('b', '', `${name(c.who)} · ${markerName(c.copy.type)} · ${conditionText(c.condition)}`));
+      const bar = el('div', `lg-cond${low ? ' is-low' : ''}`), fill = el('i'); fill.style.width = `${c.condition / 100}%`; bar.append(fill);
+      info.append(bar, el('small', '', c.clean === 'cleaning' ? `Cleaning: ${clock(c.left)} left, even while you're away` : c.clean === 'full' ? 'Spotless' : c.clean === 'no-berth' ? 'Needs a cleaning berth' : c.clean === 'berths-full' ? 'Every berth is in use' : `Free · takes ${clock(c.toFull)}`));
+      row.append(info);
+      const side = el('div', 'lg-buy');
+      if (c.clean === 'ok') {
+        const b = el('button', 'lg-buy-btn is-cash', 'Clean'); b.type = 'button';
+        tap(b, () => { if (cleanNow(e, c.copy.id, Date.now()) === 'ok') { ctx.saveNow(); ctx.notice(`🧽 ${name(c.who)}'s ${markerName(c.copy.type)}: cleaning started`, 2); } this.redraw(ctx); });
+        side.append(b);
+      } else if (c.clean === 'cleaning') {
+        this.cleaningShown = true;
+        const b = el('button', 'lg-buy-btn', 'Stop'); b.type = 'button'; b.title = 'Keeps everything it has restored so far';
+        tap(b, () => { stopCleaning(e, c.copy.id, Date.now()); ctx.saveNow(); this.redraw(ctx); });
+        side.append(b);
+      } else if (c.clean === 'full') side.append(el('span', 'lg-max', '✓'));
+      row.append(side);
+      box.append(row);
+    }
+    // (no berth, or none free: they are built in the Workshop's facilities)
+    if (rows.some((c) => c.clean === 'no-berth' || c.clean === 'berths-full') && ctx.rail) {
+      const b = el('button', 'lg-buy-btn lg-care-go', '🛠️ Build a berth in the Workshop'); b.type = 'button';
+      tap(b, () => ctx.rail!.open('workshop', 'facilities'));
+      box.append(b);
+    }
+    box.append(el('p', 'lg-rule', `Each finished match wears a marker by ${EQUIPMENT.condition.wearPerBattle / 100}%. Cleaning is free. A marker being cleaned can't be carried, but you can stop anytime and keep what it restored.`));
+    card.append(box);
   }
 
   /** v0.3.126 the career's four balances */

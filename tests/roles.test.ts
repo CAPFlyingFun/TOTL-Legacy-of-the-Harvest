@@ -50,8 +50,10 @@ describe('roles', () => {
     m.moveX = 1; run(m, 0.5); m.moveX = 0;
     expect(T.launcher.yaw).not.toBeCloseTo(y0);              // your stick turns it
     const before = { x: a.entity.x, y: a.entity.y };
-    run(m, 5);
-    expect(Math.hypot(a.entity.x - before.x, a.entity.y - before.y)).toBeGreaterThan(10);   // the AI walks the one you left
+    // (v0.3.134 its farthest in 20 s: it may well stand and shoot for the first few, by the seed)
+    let far = 0;
+    for (let i = 0; i < 20; i++) { run(m, 1); far = Math.max(far, Math.hypot(a.entity.x - before.x, a.entity.y - before.y)); }
+    expect(far).toBeGreaterThan(10);   // the AI walks the one you left
     // and back: the operator you leave keeps operating under the AI
     m.switchControl();
     expect(m.player).toBe(a);

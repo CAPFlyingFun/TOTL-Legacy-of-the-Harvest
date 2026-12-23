@@ -266,6 +266,61 @@ export function blockedBeforeMatch(e: EquipmentState, cast: readonly CharacterId
   return cast.filter((w) => !l[w]);
 }
 
+// ---- MARKER CARE (v0.3.134: the 🏆 League card's UPGRADES tab, and its note on the EVENT tab) -----------------------------
+
+/** One Sterling's marker as its care row shows it. */
+export interface MarkerCare {
+  who: CharacterId;
+  copy: MarkerCopy;
+  /** now, in hundredths */
+  condition: number;
+  /** below EQUIPMENT.condition.wornBelow and not being cleaned */
+  worn: boolean;
+  /** ms of cleaning left (0: not cleaning) */
+  left: number;
+  /** ms a full cleaning takes from here */
+  toFull: number;
+  /** can it be cleaned now? 'ok', 'full', 'cleaning', 'no-berth' (none bought) or 'berths-full' */
+  clean: 'ok' | 'full' | 'cleaning' | 'no-berth' | 'berths-full';
+}
+
+/** The marker each Sterling has chosen (else the one they would carry), and what its care needs. Empty before the workshop opens: nothing wears yet. */
+export function markerCare(e: EquipmentState, cast: readonly CharacterId[], now: number): MarkerCare[] {
+  if (!e.workshopOpen) return [];
+  const carried = matchLoadout(e, cast, now), out: MarkerCare[] = [];
+  for (const who of cast) {
+    const copy = copyOf(e, e.loadout[who]) ?? carried[who];
+    if (!copy) continue;
+    const condition = conditionAt(copy, now), cleaning = isCleaning(copy, now);
+    out.push({
+      who, copy, condition, left: cleaningLeft(copy, now), toFull: cleanMsFor(C.full - condition),
+      worn: !cleaning && condition < C.wornBelow,
+      clean: cleaning ? 'cleaning' : condition >= C.full ? 'full' : copy.berth !== null || berthToClean(e, now) !== null ? 'ok' : e.facilities.berths ? 'berths-full' : 'no-berth',
+    });
+  }
+  return out;
+}
+
+/** A berth to clean in: a free one, else one whose marker is already clean (that one is taken off the rack: it can still be carried). */
+function berthToClean(e: EquipmentState, now: number): number | null {
+  const free = freeBerth(e);
+  return free ?? e.copies.find((c) => c.berth !== null && !isCleaning(c, now) && conditionAt(c, now) >= C.full)?.berth ?? null;
+}
+
+/** Clean a copy from wherever it is: put in a berth first (`berthToClean`) if it is not in one. */
+export function cleanNow(e: EquipmentState, copyId: string, now: number): CleanResult {
+  const c = copyOf(e, copyId);
+  if (!c) return 'not-racked';
+  if (conditionAt(c, now) >= C.full) return 'full';
+  if (c.berth === null) {
+    const b = berthToClean(e, now), there = b === null ? undefined : e.copies.find((o) => o.berth === b);
+    if (b === null) return 'not-racked';
+    if (there) rack(e, there.id, null, now);
+    if (!rack(e, copyId, b, now)) return 'not-racked';
+  }
+  return startCleaning(e, copyId, now);
+}
+
 // ---- UPGRADES --------------------------------------------------------------------------------------------------------------
 
 export const levelOf = (e: EquipmentState, t: MarkerType): number => e.levels[t] ?? 1;

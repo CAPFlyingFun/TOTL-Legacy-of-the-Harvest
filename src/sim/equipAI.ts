@@ -3,6 +3,12 @@
    buys, places, points and retires fixed equipment. Same placement,
    capacity, point and retire rules as the player.
 
+   v0.3.134 A FAIR START (Joshua, Dec 23 2026). The player's side used to take its first look 0.7 s after the other's, in
+   every match; with a Cannon in the loadout that head start snowballed (32% wins against 64%). Looking at the very same
+   moment is not fair either: one team is always handled first. So each side now looks at its OWN slightly random
+   moments, the first and every one after it: someone is often a little quicker, and it is as likely to be either team.
+   The moments come from the match's seed (the same seed still plays the same match).
+
    Every ~1.5 s it looks at its battle points (passive income + Capture
    Energy), free slots, the front line, its own gear and the ENEMY's gear,
    then does at most one thing, best first:
@@ -26,10 +32,13 @@
    ===================================================================== */
 import { CONFIG, TEAM, type TeamId } from './config';
 import { footprint, snapFootprint, type DeployKind, type Equip } from './equipment';
+import { rngNext } from './scenarios';
 import type { Match } from './match';
 
-/** How often an AI side thinks about equipment (s). */
-const THINK_EVERY = 1.5;
+/** How often an AI side thinks about equipment (s), and how much sooner or later than that each look may come (its share). */
+const THINK_EVERY = 1.5, THINK_VARY = 0.2;
+/** v0.3.134 its first look: this long after the start (s), and up to this much later. */
+const FIRST_LOOK = 2, FIRST_VARY = 0.7;
 /** A new turret must cover at least this many enemy tiles that no friendly turret covers. */
 const MIN_NEW_COVERAGE = 35;
 /** Candidate spots tried per think. */
@@ -52,7 +61,16 @@ export class EquipmentAI {
   /** Counts for reports: what it did. */
   readonly did: Record<string, number> = {};
 
-  constructor(readonly team: TeamId, offset = 0) { this.timer = 2 + offset; }
+  /** v0.3.134 its own random stream (saved with the match), so its moments never disturb the match's other choices */
+  private moments: { a: number };
+
+  /** @param seed the match's: the two teams' streams differ by their team alone, whichever side the player is on */
+  constructor(readonly team: TeamId, seed = 0) {
+    this.moments = { a: (seed ^ Math.imul(team, 0x9e3779b1)) >>> 0 };
+    this.timer = FIRST_LOOK + this.chance() * FIRST_VARY;
+  }
+  /** 0..1 (a match saved before v0.3.134 has no stream: one from its team) */
+  private chance(): number { return rngNext(this.moments ??= { a: Math.imul(this.team, 0x9e3779b1) >>> 0 }); }
 
   /**
    * v0.3.31: `deploy` and `retire` are separate switches (the player can let
@@ -61,7 +79,7 @@ export class EquipmentAI {
   tick(m: Match, dt: number, deploy = true, retire = true): void {
     this.timer -= dt;
     if (this.timer > 0) return;
-    this.timer = THINK_EVERY;
+    this.timer = THINK_EVERY * (1 - THINK_VARY + 2 * THINK_VARY * this.chance());
     if (deploy && CONFIG.targeting.coachSwitches) this.setModes(m);   // v0.3.43: off — units keep their roles
     const near = this.points(m) >= m.pointCap - 1;   // about to waste income: spend
     if (retire && this.tryRetire(m, deploy)) return;

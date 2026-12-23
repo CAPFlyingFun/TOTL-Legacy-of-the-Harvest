@@ -389,7 +389,8 @@ export class Match {
     // Tile HP level.
     this.you = opts.side === 'lettuce' ? TEAM.LETTUCE : TEAM.ORANGE;
     this.them = this.you === TEAM.ORANGE ? TEAM.LETTUCE : TEAM.ORANGE;
-    this.equipAI = { [this.you]: new EquipmentAI(this.you, 0.7), [this.them]: new EquipmentAI(this.them) };
+    // (v0.3.134 no side has a head start: each looks at its own moments, from the match's seed)
+    { const seed = this.rngState.a; this.equipAI = { [this.you]: new EquipmentAI(this.you, seed), [this.them]: new EquipmentAI(this.them, seed) }; }
     this.autoDeploy = { [this.you]: false, [this.them]: true };
     this.autoRetire = { [this.you]: false, [this.them]: true };
     this.id = opts.id ?? `m-${Date.now().toString(36)}-${Math.floor(Math.random() * 1e6).toString(36)}`;
