@@ -1,7 +1,7 @@
 /* =====================================================================
    career/story/chapter2.ts — CHAPTER 2 "GROWING ROOTS" (v0.3.133, Trello 03.13).
 
-   *** THE LINES ARE A DRAFT until Joshua approves them. ***
+   Its lines approved by Joshua, Dec 23 2026.
 
    The farm, the arena and the story together (their numbers: chapterConfig.ts CHAPTER2_GOALS, FIRST_FIELD, CHAPTERS):
      FARM   own 10 planters and 2 Farming Bots, then pay for the first field's development on the strategy grid;
