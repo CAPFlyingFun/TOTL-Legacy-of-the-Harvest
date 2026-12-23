@@ -27,7 +27,7 @@ import { startCareer } from '../careerScreen';
 import { readHomestead } from '../../homestead/run/homesteadSave';
 import { clearCareerScope, migrateCareerScopes, setCareerScope } from './careerScope';
 import { payLeaguePrize, queueTrigger, type LeaguePayout } from './league';
-import { LEAGUE, dollars } from './leagueConfig';
+import { LEAGUE, dollars, standardEvent } from './leagueConfig';
 import { loadEconomy, saveEconomy } from '../economy';
 import { equipmentOf } from '../equipment/equipmentShop';
 import { afterMatch, personalForMatch, type PlaceCopies } from '../equipment/equipmentMatch';
@@ -83,8 +83,11 @@ function enter(game: Game, slot: number, career: CareerSave): void {
   // (v0.3.130 Trello 03.12: each Sterling carries their own marker copy, its upgrades and condition; the Grays at 100 %)
   let copies: PlaceCopies = {};
   let opts = base;
+  // (v0.3.133 the event as it was entered: its prize is this one whatever the career's chapter is by the end)
+  let event = standardEvent();
   try {
     const econ = loadEconomy(slot, career.created);
+    event = standardEvent(econ.chapter);
     const own = personalForMatch(equipmentOf(econ), base.cast ?? {}, Date.now());
     copies = own.copies;
     opts = { ...base, personal: own.personal };
@@ -95,7 +98,7 @@ function enter(game: Game, slot: number, career: CareerSave): void {
     slot, matchId,
     finished: (m: Match, r: MatchResult) => {
       // (paid once whatever happens: the ledger's one-time key; the panel and the Story's trigger once too)
-      const payout = payLeaguePrize(slot, career.created, m.id, r, { side: team });
+      const payout = payLeaguePrize(slot, career.created, m.id, r, { side: team, prize: event.prize, loserBase: event.loserBase });
       // (v0.3.130 the markers used are worn once, from the second completed match on; the first opens the workshop)
       if (!equipDone) {
         equipDone = true;
@@ -157,6 +160,8 @@ function showLeagueResults(slot: number, career: CareerSave, team: 'orange' | 'l
   // (v0.3.126 Trello 03.11: ⬢ Shards for every completed match, 🎟 Tokens for the territory held; spent from the 🏆 League card)
   if (p.shards > 0) panel.append(row('⬢ Shards', `+${p.shards.toLocaleString()}`, 'league-prize'));
   if (p.tokens > 0) panel.append(row('🎟 Tokens', `+${p.tokens.toLocaleString()}`, 'league-prize'));
+  // (v0.3.133 Trello 03.13: League Points, the chapter's arena goal)
+  if (p.goal && p.points > 0) panel.append(row('🏅 League Points', `+${p.points} · ${p.goal.have}/${p.goal.need}`, 'league-prize'));
   panel.append(el('p', 'league-rule', p.rule));
   panel.append(row(`${career.name} balance`, dollars(p.balance), 'league-balance'));
   const home = el('button', 'primary green league-home', '🏡 Return home');

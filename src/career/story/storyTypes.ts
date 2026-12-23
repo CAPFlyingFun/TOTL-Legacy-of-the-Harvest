@@ -42,6 +42,8 @@ export interface ObjectiveGoal {
   /** e.g. a crop id, a bed id: the trigger's `what` must match when given */
   what?: string;
   count?: number;
+  /** v0.3.133 counted only from the career's own state (planters owned now, League Points), never from triggers: exact, up or down, until it is reached */
+  state?: boolean;
 }
 
 export interface Objective {
@@ -56,13 +58,32 @@ export interface Objective {
   then?: string;
 }
 
+/** v0.3.133 one of a chapter's three goals (Trello 03.13: the farm, the arena, the story), as the Tasks drawer shows it. */
+export interface ChapterGoal {
+  id: 'farm' | 'arena' | 'story';
+  icon: string;
+  title: string;
+  /** the objectives that make it up */
+  objectives?: string[];
+  /** the story's: the dialogues to have been seen */
+  scenes?: string[];
+  /** its objectives listed under it, each with its count (a goal worked on in any order) */
+  listed?: boolean;
+}
+
 export interface Chapter {
   id: string;
+  /** v0.3.133 its number: its limits and prize are chapterConfig.ts's */
+  number: number;
   title: string;
   /** the dialogue that opens it */
   opening: string;
   dialogues: Record<string, Dialogue>;
   objectives: Objective[];
+  /** v0.3.133 its three goals */
+  goals: ChapterGoal[];
+  /** v0.3.133 the dialogue that ends it, once every objective is done (none: it ends with the last objective's) */
+  closing?: string;
 }
 
 /** THE TRIGGERS the game raises (the farm, the economy, the League). */
@@ -84,7 +105,9 @@ export type StoryTriggerType =
   /** v0.3.126 the A.R.C.H. Exchange opened (the 🏆 League card's EXCHANGE tab) */
   | 'exchange-opened'
   /** v0.3.130 someone walked into the open A.R.C.H. Workshop (Trello 03.12) */
-  | 'workshop-entered';
+  | 'workshop-entered'
+  /** v0.3.133 the first field's development paid for (Trello 03.13) */
+  | 'field-developed';
 
 export interface StoryTrigger {
   type: StoryTriggerType;
@@ -94,7 +117,7 @@ export interface StoryTrigger {
   amount?: number;
 }
 
-/** Each career's own story progress (saved per slot). */
+/** Each career's own story progress in one chapter (saved per slot; v0.3.133 a finished chapter's kept beside it). */
 export interface StoryProgress {
   version: 1;
   chapter: string;

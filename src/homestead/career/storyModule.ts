@@ -10,15 +10,25 @@
      • twice a second, raises each open objective to what the farm already shows (chapter1.ts `chapter1Already`:
        planters already owned when "Grow your farm" opens), and raises 'grid-opened' when the strategy (🗺️) view is
        opened; v0.3.124 an older career's progress kept (chapter1.ts `keepOlderStory`).
+   v0.3.133 CHAPTERS (Trello 03.13): the chapters play one after another (career/story/chapters.ts). When one is over -- its
+   objectives done and its last dialogue read -- the next opens at once: the career's limits rise (economy.ts openChapter),
+   the finished chapter's record is kept, both saved, and THEN the "Chapter complete" card shows (until it is dismissed,
+   also after a reload), and the next chapter's opening plays. A career that had already finished Chapter 1 before this
+   version goes on into Chapter 2 the same way. The Tasks drawer shows the chapter's three goals.
    The runner counts only between open and close (`playing`): nothing moves the story while the career is not played,
    and offline catch-up raises no triggers.
    ===================================================================== */
 import type { CareerContext, CareerModule } from './careerLink';
-import { CHAPTER1, chapter1Already, keepOlderStory } from '../../career/story/chapter1';
-import { StoryRunner, listenStory, loadStory, saveStory } from '../../career/story/storyRunner';
+import { CHAPTER1, keepOlderStory } from '../../career/story/chapter1';
+import { STORY_CHAPTERS, chapterAfter, storyChapter } from '../../career/story/chapters';
+import { ChapterCard } from '../../career/story/chapterCard';
+import { StoryRunner, beginChapter, listenStory, loadStory, saveStory, savedChapter } from '../../career/story/storyRunner';
+import { openChapter } from '../../career/economy';
+import { setChapterNow } from '../../career/chapterGate';
 import { DialogueUi, type SpeakerLook } from '../../career/story/dialogueUi';
 import { ObjectiveTracker } from '../../career/story/objectiveTracker';
-import { storyTrigger } from '../../career/story/storyTypes';
+import { storyTrigger, type Chapter, type StoryProgress } from '../../career/story/storyTypes';
+import { FARM_FIELD_EVENT } from './farmGrid';
 import { PROFILE_DEFAULTS, firstName, isCharacterId, loadProfiles } from '../../characters/profiles';
 import { RailDrawer, mk, placeOf, railButton, railItem, type DrawerId, type PlaceId } from '../ui/rail';
 
@@ -26,7 +36,7 @@ import { RailDrawer, mk, placeOf, railButton, railItem, type DrawerId, type Plac
  * v0.3.131 WHERE EACH OBJECTIVE IS DONE (the Side Rail's objective chip and Tasks drawer): the place to find on the farm,
  * and the drawer (and its tab) to open for it.
  */
-const WHERE: Record<string, { place?: PlaceId; drawer?: DrawerId; tab?: string; label?: string }> = {
+const WHERE: Record<string, { place?: PlaceId; drawer?: DrawerId; tab?: string; label?: string; field?: boolean }> = {
   'planter-first': { place: 'planters', drawer: 'farm', tab: 'build', label: '🌱 Open Farm · Build' },
   'plant-first': { place: 'planters' },
   'harvest-first': { place: 'planters' },
@@ -39,7 +49,15 @@ const WHERE: Record<string, { place?: PlaceId; drawer?: DrawerId; tab?: string; 
   'league-paid': { drawer: 'league', tab: 'event', label: '🏆 Open the League' },
   'exchange': { drawer: 'league', tab: 'exchange', label: '💎 Open the A.R.C.H. Exchange' },
   'workshop': { place: 'workshop', drawer: 'workshop', label: '🛠️ Open the Workshop' },
+  // (v0.3.133 Chapter 2)
+  'ch2-planters': { place: 'planters', drawer: 'farm', tab: 'build', label: '🌱 Open Farm · Build' },
+  'ch2-bots': { drawer: 'farm', tab: 'bots', label: '🌱 Open Farm · Bots' },
+  'ch2-field': { field: true, label: '🗺️ Show the field' },
+  'ch2-points': { drawer: 'league', tab: 'event', label: '🏆 Open the League' },
 };
+
+/** the flag kept once a finished chapter's card has been dismissed (in the progress of the chapter played then) */
+const cardFlag = (finished: Chapter): string => `card-${finished.id}`;
 
 /** Seconds after the Homestead opens before the first dialogue shows. */
 const FIRST_DELAY = 1.2;
@@ -60,6 +78,10 @@ class StoryModule implements CareerModule {
   /** v0.3.131 the Side Rail's Tasks drawer */
   private drawer: RailDrawer | null = null;
   private chipKey = '';
+  /** v0.3.133 what the farm already shows for the chapter's objectives (chapters.ts) */
+  private already = STORY_CHAPTERS[0].already;
+  /** v0.3.133 the "Chapter complete" card on screen (the dialogues wait for it), and the finished chapter it is for */
+  private card: ChapterCard | null = null;
 
   /** v0.3.122 the current objective, pinned first in the career's Tasks panel (activityLog.ts) */
   private tellGoal(ctx: CareerContext): void {
@@ -73,14 +95,10 @@ class StoryModule implements CareerModule {
 
   open(ctx: CareerContext): void {
     const career = ctx.career.created;
-    const progress = loadStory(ctx.slot, career, CHAPTER1);
+    const { chapter } = storyChapter(savedChapter(ctx.slot, career));
+    const progress = loadStory(ctx.slot, career, chapter);
     // (v0.3.124 an older career: the new steps before what it already did are done, their dialogues never played)
-    keepOlderStory(progress);
-    const runner = new StoryRunner(CHAPTER1, progress, {
-      changed: () => { saveStory(ctx.slot, career, runner.state); this.tracker?.update(); this.tellGoal(ctx); this.chip(ctx); this.drawer?.refresh(); },
-      completed: (o) => { this.tracker?.flash(); ctx.rail?.flashObjective(); ctx.notice(`✓ ${o.title}`, 2.2); },
-    });
-    this.runner = runner;
+    if (chapter === CHAPTER1) keepOlderStory(progress);
     const profiles = (() => { try { return loadProfiles(); } catch { return PROFILE_DEFAULTS; } })();
     this.ui = new DialogueUi(ctx.ui, { speaker: (id) => this.speaker(id, ctx, profiles) });
     // (v0.3.131 with the Side Rail: the objective chip along the bottom and the Tasks drawer, in place of the tracker)
@@ -88,17 +106,43 @@ class StoryModule implements CareerModule {
       const rail = ctx.rail;
       this.drawer = new RailDrawer(rail.drawerHost, 'Career', 'Tasks & objectives', [], (body) => this.tasks(ctx, body));
       rail.register('tasks', this.drawer);
-      this.chipKey = '';
-    } else this.tracker = new ObjectiveTracker(ctx.ui, runner);
+    }
     this.wait = FIRST_DELAY;
-    this.checkIn = 0;
     this.gridWas = ctx.strategyOn();
+    // (v0.3.133 the story's chapter and the farm's limits always agree: a page shut between the two saves is put right)
+    this.reach(ctx, chapter.number);
+    this.play(ctx, chapter, progress);
+  }
+
+  /** v0.3.133 The career reaches a chapter: its limits from now on (never back). */
+  private reach(ctx: CareerContext, chapter: number): void {
+    openChapter(ctx.economy, chapter);
+    setChapterNow(ctx.slot, ctx.career.created, ctx.economy.chapter);
+  }
+
+  /** v0.3.133 Play a chapter from its progress (its own runner; the last one's stopped). */
+  private play(ctx: CareerContext, chapter: Chapter, progress: StoryProgress): void {
+    const career = ctx.career.created;
+    if (this.runner) this.runner.playing = false;
+    this.stop?.();
+    const runner: StoryRunner = new StoryRunner(chapter, progress, {
+      changed: () => { saveStory(ctx.slot, career, runner.state); this.tracker?.update(); this.tellGoal(ctx); this.chip(ctx); this.drawer?.refresh(); },
+      completed: (o) => { this.tracker?.flash(); ctx.rail?.flashObjective(); ctx.notice(`✓ ${o.title}`, 2.2); },
+    });
+    this.runner = runner;
+    this.already = storyChapter(chapter.id).already;
+    this.drawer?.setTitle(`Chapter ${chapter.number}`, chapter.title);
+    if (!ctx.rail) { this.tracker?.dispose(); this.tracker = new ObjectiveTracker(ctx.ui, runner); }
+    this.chipKey = '';
+    this.checkIn = 0;
     runner.playing = true;
     this.stop = listenStory(runner);
     runner.start();
     saveStory(ctx.slot, career, runner.state);
     this.tracker?.update();
     this.tellGoal(ctx);
+    this.chip(ctx);
+    this.drawer?.refresh();
     if (import.meta.env?.DEV) (globalThis as unknown as { totlStory?: unknown }).totlStory = { runner, ui: this.ui, tracker: this.tracker };
   }
 
@@ -109,6 +153,9 @@ class StoryModule implements CareerModule {
     this.tracker?.frame(dt);
     // (the next dialogue waiting, once none is showing and the pause before it is over)
     if (!ui.isOpen && this.wait > 0) this.wait -= dt;
+    // (v0.3.133 a chapter over: the next one, and its card before anything more is said)
+    if (this.card) return;
+    if (!ui.isOpen && this.wait <= 0 && this.turnPage(ctx)) return;
     if (!ui.isOpen && runner.waiting) {
       if (this.wait <= 0) {
         const d = runner.nextDialogue();
@@ -123,9 +170,39 @@ class StoryModule implements CareerModule {
     this.checkIn -= dt;
     if (this.checkIn <= 0) {
       this.checkIn = CHECK_EVERY;
-      const already = chapter1Already(ctx.economy);
-      for (const o of runner.open()) if (already[o.id]) runner.atLeast(o.id, already[o.id]);
+      const already = this.already(ctx.economy);
+      for (const o of runner.open()) if (already[o.id] !== undefined) runner.atLeast(o.id, already[o.id]);
     }
+  }
+
+  /**
+   * v0.3.133 THE CHAPTER OVER: the next one opened and saved (the limits first, then the story: either order is put right on
+   * the next visit), then the "Chapter complete" card, once: shown again after a reload only while it was never dismissed.
+   */
+  private turnPage(ctx: CareerContext): boolean {
+    let runner = this.runner!;
+    if (runner.over) {
+      const next = chapterAfter(runner.chapter)?.chapter;
+      if (next) {
+        const finished = runner.state;
+        this.reach(ctx, next.number);
+        ctx.saveNow();
+        this.play(ctx, next, beginChapter(ctx.slot, ctx.career.created, finished, next));
+        runner = this.runner!;
+      }
+    }
+    // (the chapter just finished: the one before this, or this one when nothing comes after it yet)
+    const done = runner.over ? runner.chapter : STORY_CHAPTERS.find((c) => c.chapter.number === runner.chapter.number - 1)?.chapter;
+    if (!done || runner.hasFlag(cardFlag(done))) return false;
+    // (the "While you were away" card first, if it is up)
+    if (ctx.ui.querySelector('.cu-away-overlay')) return true;
+    ctx.rail?.closeAll();
+    this.card = new ChapterCard(ctx.ui, done, done === runner.chapter ? null : runner.chapter, () => {
+      this.card = null;
+      this.wait = BETWEEN;
+      runner.mark(cardFlag(done));
+    });
+    return true;
   }
 
   close(ctx: CareerContext): void {
@@ -133,6 +210,7 @@ class StoryModule implements CareerModule {
     if (runner) { runner.playing = false; saveStory(ctx.slot, ctx.career.created, runner.state); }
     this.stop?.(); this.stop = null;
     this.ui?.dispose(); this.ui = null;
+    this.card?.dispose(); this.card = null;
     this.tracker?.dispose(); this.tracker = null;
     this.drawer?.dispose(); this.drawer = null;
     ctx.rail?.objective(null);
@@ -147,7 +225,7 @@ class StoryModule implements CareerModule {
     const cur = r.current();
     if (!cur) {
       const key = r.list().length ? 'all' : 'none';
-      if (key !== this.chipKey) { this.chipKey = key; rail.objective(key === 'all' ? 'Chapter 1 complete' : null, 'Tap to see your tasks'); }
+      if (key !== this.chipKey) { this.chipKey = key; rail.objective(key === 'all' ? `Chapter ${r.chapter.number} complete` : null, 'Tap to see your tasks'); }
       return;
     }
     const v = r.view(cur), w = WHERE[cur.id];
@@ -161,6 +239,8 @@ class StoryModule implements CareerModule {
     const r = this.runner, rail = ctx.rail;
     if (!r || !rail) return;
     const cur = r.current();
+    // (v0.3.133 Trello 03.13: the chapter's three goals, each with how far it is)
+    if (r.begun) this.goals(r, body);
     if (cur) {
       const v = r.view(cur), w = WHERE[cur.id];
       mk('span', 'hs-tag is-amber', body, 'ACTIVE OBJECTIVE');
@@ -181,11 +261,12 @@ class StoryModule implements CareerModule {
         railButton(acts, '◎ Locate', () => { rail.closeAll(); rail.locate(w.place!); }, 'flat');
         railButton(acts, '↗ Go there', () => { rail.closeAll(); rail.goTo(w.place!); }, 'gold');
       }
+      if (w?.field && w.label) railButton(body, w.label, () => { rail.closeAll(); rail.locate('field'); dispatchEvent(new CustomEvent(FARM_FIELD_EVENT)); }, 'gold').classList.add('hs-wide');
       if (w?.drawer && w.label) {
         const b = railButton(body, w.label, () => rail.open(w.drawer!, w.tab));
         b.classList.add('hs-wide');
       }
-    } else mk('p', '', body, r.list().length ? '✓ Every Chapter 1 objective is done. More is on its way!' : 'Your story begins in a moment.');
+    } else mk('p', '', body, r.list().length ? `✓ Chapter ${r.chapter.number} is complete. More is on its way!` : 'Your story begins in a moment.');
     // (the farm's news: the jobs moving on, money in and out)
     if (ctx.log) {
       mk('h3', '', body, 'Recent');
@@ -200,6 +281,27 @@ class StoryModule implements CareerModule {
       for (const d of done) {
         const { side } = railItem(body, '✓', d.objective.title, '', 'is-done');
         mk('span', 'hs-tag', side, 'Done');
+      }
+    }
+  }
+
+  /** v0.3.133 THE CHAPTER'S THREE GOALS (Tasks drawer): each one's bar and count, and the steps of one done in any order. */
+  private goals(r: StoryRunner, body: HTMLElement): void {
+    const box = mk('div', 'hs-goals', body);
+    for (const g of r.chapter.goals) {
+      const p = r.goal(g), row = mk('div', `hs-goal${p.complete ? ' is-done' : ''}`, box);
+      mk('div', 'hs-goal-icon', row, p.complete ? '✓' : g.icon);
+      const info = mk('div', 'hs-goal-info', row), head = mk('div', 'hs-goal-head', info);
+      mk('strong', '', head, g.title);
+      // (one objective: its own count, "4/10"; several, or scenes: how many are done)
+      const one = g.objectives?.length === 1 && !g.scenes ? r.objective(g.objectives[0]) : undefined, v = one ? r.view(one) : null;
+      mk('b', '', head, p.complete ? 'Done' : v ? `${v.count}/${v.goal}` : g.scenes ? `Scene ${p.done}/${p.of}` : `${p.done}/${p.of}`);
+      mk('span', 'hs-mb', info).appendChild(mk('i', '')).style.width = `${Math.round(p.at * 100)}%`;
+      if (g.listed && !p.complete) for (const id of g.objectives ?? []) {
+        const o = r.objective(id);
+        if (!o) continue;
+        const s = r.view(o);
+        mk('small', s.done ? 'is-done' : '', info, `${s.done ? '✓' : '·'} ${o.title}${s.goal > 1 && !s.done ? ` · ${s.count}/${s.goal}` : ''}`);
       }
     }
   }

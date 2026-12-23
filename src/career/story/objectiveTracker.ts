@@ -83,7 +83,7 @@ export class ObjectiveTracker {
     this.listEl.replaceChildren();
     const head = document.createElement('div');
     head.className = 'st-obj-head';
-    head.textContent = `Chapter 1 · ${this.runner.chapter.title}`;
+    head.textContent = `Chapter ${this.runner.chapter.number} · ${this.runner.chapter.title}`;
     this.listEl.appendChild(head);
     for (const v of list) {
       const row = document.createElement('div');

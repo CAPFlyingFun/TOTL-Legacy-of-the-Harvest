@@ -24,7 +24,7 @@ import {
   choose, cleaningLeft, conditionAt, copiesOfType, freeBerth, holderOf, isCleaning, levelOf, nextCopyPrice, nextLevelHelps,
   nextUpgradePrice, rack, startCleaning, statsAt, stopCleaning, type EquipmentState, type MarkerCopy,
 } from '../../career/equipment/equipment';
-import { buyFacility, buyMarker, buyUpgrade, equipmentOf, facilityPrice, markerName, type Facility } from '../../career/equipment/equipmentShop';
+import { buyFacility, buyMarker, buyUpgrade, equipmentOf, facilityPrice, markerGate, markerName, type Facility } from '../../career/equipment/equipmentShop';
 import { resetWorkshopSync, syncWorkshop } from './workshopFurnish';
 import { railButton } from '../ui/rail';
 
@@ -204,8 +204,10 @@ class WorkshopModule implements CareerModule {
       const up = nextUpgradePrice(e, t);
       if (copies.length && p.active && up !== null) {
         const helps = nextLevelHelps(t, level, base), short = up - ctx.economy.shards;
-        const next = statsAt(t, level + 1, base);
-        row.append(this.buyButton(helps ? `⬢ ${up.toLocaleString()}` : '—', 'is-shards', !e.facilities.terminal || !helps || short > 0,
+        const next = statsAt(t, level + 1, base), gate = helps ? markerGate(ctx.economy, t) : null;
+        // (v0.3.133 the chapter's limit: why, in place of the price)
+        if (gate) row.append(el('span', 'lg-gate', `🔒 ${gate}`));
+        else row.append(this.buyButton(helps ? `⬢ ${up.toLocaleString()}` : '—', 'is-shards', !e.facilities.terminal || !helps || short > 0,
           helps ? `Lv ${level + 1}: magazine ${next.magazine}${next.reloadTime !== now5.reloadTime ? `, reload ${next.reloadTime}s` : ''}` : 'Not available yet',
           () => { if (buyUpgrade(ctx.economy, t) === 'ok') this.changed(ctx, `⬆ ${markerName(t)} Lv ${level + 1}`); }));
       }

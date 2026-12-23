@@ -64,6 +64,12 @@
 .fm-sec-state.is-active { color: #5ff5e6; }
 .fm-sec-state.is-locked { color: #ffc45a; }
 .fm-sec-state.is-owned { color: #9fe8d8; }
+/* v0.3.133 the first field: in development, and (still locked) what it needs and paying for it */
+.fm-section[data-state="developing"] .fm-chip, .fm-sec-state.is-developing { color: #a8ff7c; }
+.fm-field-name { display: block; margin-bottom: 3px; color: #fff4dc; }
+.fm-sec-future .is-ok { color: #a8f5c0; }
+.fm-field-pay { width: 100%; min-height: 46px; margin-top: 8px; border-radius: 10px; border: 1px solid #ffc24a; background: linear-gradient(180deg, rgba(90, 60, 12, .96), rgba(54, 34, 6, .96)); color: #fff4dc; font: 900 14px/1.2 system-ui, sans-serif; }
+.fm-field-pay:disabled { border-color: rgba(160, 130, 90, .45); background: rgba(30, 26, 22, .85); color: #b3a48f; }
 .fm-sec-future { margin-top: 4px; padding: 5px 8px; border-radius: 8px; background: rgba(255, 180, 58, .1); border: 1px solid rgba(255, 180, 58, .45);
   font: 700 12px/1.3 system-ui, sans-serif; color: #ffd98a; }
 

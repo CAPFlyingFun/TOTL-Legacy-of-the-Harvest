@@ -69,7 +69,8 @@ import { readHomestead, writeHomestead, type FarmTeam, type HomesteadSave } from
 import { CareerLink, type FarmJobAsk } from '../career/careerLink';
 import { DetailDirector } from '../../characters/detail/detailDirector';
 import { PLACES, RailDrawer, mk, placeOf, railButton, railItem, type PlaceId, type RailApi } from '../ui/rail';
-import { GARAGE, WORKSHOP } from '../world/farm/farmLayout';
+import { GARAGE, WORKSHOP, sectionBox } from '../world/farm/farmLayout';
+import { FIRST_FIELD } from '../../career/chapterConfig';
 import { WORKSHOP_SPOTS } from '../world/farm/workshopInterior';
 import { at as homeAt } from '../world/homestead/homesteadLayout';
 import { equipmentOf } from '../../career/equipment/equipmentShop';
@@ -848,6 +849,11 @@ export class HomesteadRun {
         const door = WORKSHOP_SPOTS.doorOutside, walk = open ? WORKSHOP_SPOTS.walkway : door;
         const via = [{ x: 0, z: 200 }, { x: door.x, z: 200 }, { x: door.x, z: door.z }, ...(open ? [WORKSHOP_SPOTS.doorInside, WORKSHOP_SPOTS.walkwayStart, walk] : [])];
         return { look: { x: WORKSHOP.x, z: WORKSHOP.z }, walk, via };
+      }
+      case 'field': {
+        // (v0.3.133 Chapter 2's first field: the middle of its section; found on the map, not walked to)
+        const b = sectionBox(FIRST_FIELD.column, FIRST_FIELD.row), c = { x: (b.x0 + b.x1) / 2, z: (b.z0 + b.z1) / 2 };
+        return { look: c, walk: c };
       }
       case 'garage': {
         const walk = { x: GARAGE.x, z: GARAGE.z + GARAGE.d / 2 + 2.5 };

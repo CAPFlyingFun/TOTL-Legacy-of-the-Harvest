@@ -135,7 +135,7 @@ describe('the story runner', () => {
 
   it('a goal with `what` counts only that', () => {
     const ch: Chapter = {
-      id: 'x', title: 'X', opening: 'o', dialogues: { o: { id: 'o', lines: [{ speaker: 'narrator', text: 'hi' }] } },
+      id: 'x', number: 1, title: 'X', goals: [], opening: 'o', dialogues: { o: { id: 'o', lines: [{ speaker: 'narrator', text: 'hi' }] } },
       objectives: [{ id: 'tom', title: 'Two tomatoes', goal: { trigger: 'harvested', what: 'tomatoes', count: 2 } }],
     };
     const r = new StoryRunner(ch, newProgress(ch));

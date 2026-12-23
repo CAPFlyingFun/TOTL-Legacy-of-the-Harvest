@@ -28,9 +28,13 @@
    of the side played (either faction; ECONOMY.currencies). Upgrades cost Shards (300 … 2,900), unit slots Tokens
    (1,200 / 2,000 / 5,000). This is Test Battle's own wallet; a career's battle upgrades are paid from the career's wallet
    (the 🏆 League card, `buyWith` / `buySlotWith`) and its old ⬢ were moved into that wallet (economy.ts toV3).
+
+   v0.3.133 CHAPTER GATES (Trello 03.13): in a career, the chapter limits how far each upgrade and the unit slots may be
+   bought (career/chapterGate.ts); levels already owned above a limit stay. Test Battle has no limits.
    ===================================================================== */
 import { CONFIG, WEAPON_DEFAULTS, STARTING_WEAPON } from '../sim/config';
 import { ECONOMY } from '../career/economyConfig';
+import { gateNow } from '../career/chapterGate';
 import { onCareerScope, scopedKey, SCOPED_NAMES } from '../career/league/careerScope';
 
 export type UpgradeId = 'paintAtk' | 'tileHp';
@@ -136,10 +140,18 @@ export class Progression {
     return lv >= u.max ? null : u.costs[lv - 1] ?? null;
   }
 
+  /** v0.3.133 "Opens in Chapter 2" when the career's chapter stops here (null: it may go on; Test Battle: always null). */
+  chapterGate(id: UpgradeId | 'unitSlots'): string | null {
+    const next = id === 'unitSlots' ? this.state.unitSlots + 1 : this.state.levels[id] + 1;
+    return (id === 'unitSlots' ? this.nextSlotCost() : this.nextCost(id)) === null ? null : gateNow(id, next);
+  }
+
   /** Why the next level can't be bought right now (null = it can). */
   blocker(id: UpgradeId): string | null {
     const cost = this.nextCost(id);
     if (cost === null) return 'Max level';
+    const gate = this.chapterGate(id);
+    if (gate) return gate;
     if (this.inCompetition) return 'Locked during a competition';
     if (this.state.coins < cost) return 'Not enough ⬢';
     return null;
@@ -171,6 +183,8 @@ export class Progression {
   slotBlocker(): string | null {
     const cost = this.nextSlotCost();
     if (cost === null) return 'All slots unlocked';
+    const gate = this.chapterGate('unitSlots');
+    if (gate) return gate;
     if (this.inCompetition) return 'Locked during a competition';
     if (this.state.tokens < cost) return 'Not enough 🎟';
     return null;
@@ -233,7 +247,7 @@ export class Progression {
   /** v0.3.125 Buy the next level paid another way (v0.3.126: the career wallet's Shards): `pay(cost)` takes it, false if it can't. */
   buyWith(id: UpgradeId, pay: (coinCost: number) => boolean): boolean {
     const cost = this.nextCost(id);
-    if (cost === null || this.inCompetition || !pay(cost)) return false;
+    if (cost === null || this.inCompetition || this.chapterGate(id) || !pay(cost)) return false;
     this.state.levels[id]++;
     this.save();
     return true;
@@ -242,7 +256,7 @@ export class Progression {
   /** v0.3.125 The next unit slot paid another way (v0.3.126: the career wallet's Tokens), as `buyWith`. */
   buySlotWith(pay: (coinCost: number) => boolean): boolean {
     const cost = this.nextSlotCost();
-    if (cost === null || this.inCompetition || !pay(cost)) return false;
+    if (cost === null || this.inCompetition || this.chapterGate('unitSlots') || !pay(cost)) return false;
     this.state.unitSlots++;
     this.save();
     return true;

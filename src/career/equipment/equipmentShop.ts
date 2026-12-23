@@ -6,9 +6,11 @@
    purchase that cannot be paid changes nothing. Prices: equipmentConfig.ts.
      🎟 Tokens: a marker copy (the first unlocks its type) · ⬢ Shards: an upgrade level · 💵 Cash: terminal, berths,
      stations, course · ⬢ achievements: one-time, keyed, a higher tier also paying lower tiers not yet earned.
+   v0.3.133 (Trello 03.13): a marker's level can be bought up to the career's chapter's limit (chapterConfig.ts).
    Nothing can be bought before the workshop is open; markers and upgrades are bought at the terminal (bought first).
    ===================================================================== */
 import { transact, type EconomyState } from '../economy';
+import { gateFor } from '../chapterGate';
 import { WEAPONS } from '../../sim/config';
 import { EQUIPMENT, STATION_IDS, berthPrice, type MarkerType, type StationId } from './equipmentConfig';
 import {
@@ -31,7 +33,10 @@ export function equipmentOf(econ: EconomyState, now: number = Date.now()): Equip
   return e;
 }
 
-export type BuyResult = 'ok' | 'closed' | 'no-terminal' | 'unavailable' | 'funds' | 'no-help';
+export type BuyResult = 'ok' | 'closed' | 'no-terminal' | 'unavailable' | 'funds' | 'no-help' | 'chapter';
+
+/** v0.3.133 "Opens in Chapter 2" when the chapter stops a type's next level (null: it may go on). */
+export const markerGate = (econ: EconomyState, t: MarkerType): string | null => gateFor(econ.chapter, 'marker', levelOf(equipmentOf(econ), t) + 1);
 
 const baseOf = (t: MarkerType) => ({ magazine: WEAPONS[t]?.magazine ?? 0, reloadTime: WEAPONS[t]?.reloadTime ?? 0 });
 const NAMES: Record<MarkerType, string> = { rapidGun: 'Rapid Gun', rifle: 'Rifle', scatterGun: 'Scatter Gun', miniGun: 'Mini Gun', paintLauncher: 'Paint Launcher' };
@@ -58,6 +63,7 @@ export function buyUpgrade(econ: EconomyState, t: MarkerType, now: number = Date
   const price = nextUpgradePrice(e, t), level = levelOf(e, t);
   if (price === null) return 'unavailable';
   if (!nextLevelHelps(t, level, baseOf(t))) return 'no-help';
+  if (markerGate(econ, t)) return 'chapter';
   if (!transact(econ, [{ currency: 'shards', amount: -price }], 'equipment', { note: `${NAMES[t]} Lv ${level + 1}`, at: now })) return 'funds';
   e.levels[t] = level + 1;
   return 'ok';

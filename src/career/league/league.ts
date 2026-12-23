@@ -9,6 +9,9 @@
    (win or lose) and 10 🎟 Tokens per territory point of the career's side (ECONOMY.currencies). As Test Battle's ⬢ (progression.ts `award`), only a COMPLETED competition
    pays: one ended early (surrender, the developer's end) or left from the pause menu pays nothing.
 
+   v0.3.133 LEAGUE POINTS (Trello 03.13): a completed match earns 3 for a win, 2 for a draw, 1 for a loss (chapterConfig.ts),
+   added only when that same one-time transaction goes through, so a reload can never pay them twice.
+
    THE STORY'S TRIGGERS: the Story module lives in the Homestead, which is closed while the match is played. So
    'competition-finished' and 'returned-home' are kept for the slot (`totl-career-<slot>-league-pending`) and raised
    by the League's Homestead module on the first frame after the Homestead opens again (homestead/career/leagueModule.ts),
@@ -16,7 +19,8 @@
    Game in the slot drops them.
    ===================================================================== */
 import { ECONOMY, careerPrize } from '../economyConfig';
-import { loadEconomy, saveEconomy, transact, type EconomyStore, type Leg } from '../economy';
+import { CHAPTER2_GOALS, LEAGUE_POINTS } from '../chapterConfig';
+import { chapterPoints, loadEconomy, saveEconomy, transact, type EconomyStore, type Leg } from '../economy';
 import { matchReward } from '../../progression/progression';
 import type { StoryTrigger } from '../story/storyTypes';
 import { dollars } from './leagueConfig';
@@ -49,6 +53,9 @@ export interface LeaguePayout {
   /** v0.3.126 ⬢ Shards and 🎟 Tokens this match is worth (0: ended early) */
   shards: number;
   tokens: number;
+  /** v0.3.133 League Points this match is worth (0: ended early), and the chapter's goal after it (null: it has none) */
+  points: number;
+  goal: { have: number; need: number } | null;
 }
 
 /** v0.3.126 a completed match's Shards (win or lose) and Tokens (so many per territory point of the career's side) */
@@ -84,6 +91,7 @@ export function payLeaguePrize(slot: number, career: string, matchId: string, r:
   const early = !completed(r.reason);
   const prize = opts.prize ?? ECONOMY.competition.prize, loserBase = opts.loserBase ?? ECONOMY.competition.loserBase;
   const amount = early ? 0 : careerPrize(outcome, territory, prize);
+  const points = early ? 0 : LEAGUE_POINTS[outcome];
   const { shards, tokens } = early ? { shards: 0, tokens: 0 } : matchCurrencies(territory);
   const econ = loadEconomy(slot, career, opts.store, opts.now);
   let paid = false;
@@ -94,9 +102,10 @@ export function payLeaguePrize(slot: number, career: string, matchId: string, r:
     if (shards > 0) legs.push({ currency: 'shards', amount: shards });
     if (tokens > 0) legs.push({ currency: 'tokens', amount: tokens });
     paid = transact(econ, legs, 'competition', { key: prizeKey(matchId), note: `🏆 Harvest League · ${outcome}`, at: opts.now }) !== null;
-    if (paid) { econ.totals.competitions++; saveEconomy(slot, econ, opts.store); }
+    if (paid) { econ.totals.competitions++; econ.league.points += points; saveEconomy(slot, econ, opts.store); }
   }
-  return { outcome, territory, amount, paid, early, rule: prizeRule(outcome, territory, early, prize, loserBase), balance: econ.cash, shards, tokens };
+  return { outcome, territory, amount, paid, early, rule: prizeRule(outcome, territory, early, prize, loserBase), balance: econ.cash, shards, tokens,
+    points, goal: econ.chapter === 2 ? { have: Math.min(CHAPTER2_GOALS.leaguePoints, chapterPoints(econ)), need: CHAPTER2_GOALS.leaguePoints } : null };
 }
 
 // ---- THE STORY'S TRIGGERS, KEPT FOR HOME ------------------------------------------------------------------------------

@@ -80,6 +80,12 @@
 .cu-empty { padding: 14px 10px; text-align: center; font: 600 13px/1.4 system-ui, sans-serif; color: #9fb4c8; }
 .cu-note { font: 600 12px/1.35 system-ui, sans-serif; color: #9fb4c8; padding: 0 2px; }
 
+/* v0.3.133 how much of the chapter's limit is owned */
+.cu-limit { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; padding: 8px 10px; border-radius: 9px; border: 1px solid rgba(255, 194, 74, .4); background: rgba(48, 34, 10, .55); }
+.cu-limit b { font: 800 13px/1.2 system-ui, sans-serif; color: #ffe3a6; font-variant-numeric: tabular-nums; }
+.cu-btn.is-gated:disabled { opacity: 1; border-color: rgba(255, 194, 74, .45); background: rgba(48, 34, 10, .6); color: #ffe3a6; box-shadow: none; }
+.cu-limit span { font: 600 11.5px/1.2 system-ui, sans-serif; color: #cdbb95; }
+
 /* the income rate (BOT DOCK's top, Anthill Airways' +$/min readout made hourly) */
 .cu-rate { display: flex; gap: 8px; }
 .cu-rate > div { flex: 1; padding: 8px 10px; border-radius: 9px; border: 1px solid rgba(120, 255, 170, .35); background: rgba(6, 30, 22, .6);

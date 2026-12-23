@@ -5,9 +5,11 @@
    ECONOMY.competition.prize ($1,000) paid by economyConfig.ts careerPrize. No schedule and no cooldown yet: the event
    is simply there while `available` is true (Joshua designs how competitions progress later). Nothing here repeats a
    number kept elsewhere: the format, the minutes and the prize are read from their own homes.
+   v0.3.133 (Trello 03.13): the event's base prize follows the career's chapter (chapterConfig.ts); its formula does not.
    ===================================================================== */
 import { CAREER_COMPETITION } from '../rules';
 import { ECONOMY } from '../economyConfig';
+import { chapterDef } from '../chapterConfig';
 
 export const LEAGUE = {
   /** the League's name on the HUD and the results */
@@ -29,12 +31,13 @@ export interface LeagueEvent {
   available: boolean;
 }
 
-export function standardEvent(): LeagueEvent {
+/** (the career's chapter: its prize) */
+export function standardEvent(chapter = 1): LeagueEvent {
   return {
     title: LEAGUE.standard.title,
     format: CAREER_COMPETITION.mode,
     minutes: CAREER_COMPETITION.minutes,
-    prize: ECONOMY.competition.prize,
+    prize: chapterDef(chapter).prize,
     loserBase: ECONOMY.competition.loserBase,
     available: LEAGUE.standard.available,
   };

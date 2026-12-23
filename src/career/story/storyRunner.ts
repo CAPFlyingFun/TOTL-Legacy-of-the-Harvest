@@ -15,10 +15,14 @@
    between open and close). Offline catch-up raises no triggers (career/economy.ts), and even if one came while the
    career is shut it would be ignored here.
 
+   v0.3.133 CHAPTERS (Trello 03.13): a chapter may have a CLOSING dialogue, played once every objective is done; the chapter
+   is `over` when its objectives are done and every dialogue of it has been read. A finished chapter's progress is KEPT
+   (`past`, by its id) when the next one begins (`beginChapter`), so nothing of it is ever lost or played again.
+
    SAVED PER CAREER SLOT under `totl-career-<slot>-story`, with the career's `created` (like economy.ts), so a New Game
    in the same slot starts the story afresh. Every read and write is in try/catch (a private window never throws).
    ===================================================================== */
-import { STORY_EVENT, type Chapter, type Dialogue, type Objective, type StoryProgress, type StoryTrigger } from './storyTypes';
+import { STORY_EVENT, type Chapter, type ChapterGoal, type Dialogue, type Objective, type StoryProgress, type StoryTrigger } from './storyTypes';
 
 // ---- SAVING (per career slot) -----------------------------------------------------------------------------------------
 
@@ -26,8 +30,8 @@ export type StoryStore = Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>;
 const storeOf = (): StoryStore | null => { try { return globalThis.localStorage ?? null; } catch { return null; } };
 export const storyKey = (slot: number): string => `totl-career-${slot}-story`;
 
-/** What is written: the progress, and which career it belongs to (the career's `created`). */
-interface SavedStory extends StoryProgress { career: string }
+/** What is written: the chapter's progress, which career it belongs to (its `created`), and the finished chapters'. */
+interface SavedStory extends StoryProgress { career: string; past?: Record<string, StoryProgress> }
 
 /** A chapter's progress from its start. */
 export function newProgress(chapter: Chapter): StoryProgress {
@@ -36,24 +40,52 @@ export function newProgress(chapter: Chapter): StoryProgress {
 
 const strings = (a: unknown): string[] => (Array.isArray(a) ? a.filter((x): x is string => typeof x === 'string') : []);
 
-/** The slot's story progress in this chapter, or a fresh one (no save, unreadable, another career, another chapter). */
-export function loadStory(slot: number, career: string, chapter: Chapter, store: StoryStore | null = storeOf()): StoryProgress {
-  try {
-    const raw = store?.getItem(storyKey(slot));
-    if (raw) {
-      const s = JSON.parse(raw) as Partial<SavedStory> | null;
-      if (s && s.version === 1 && s.career === career && s.chapter === chapter.id) {
-        const progress: Record<string, number> = {};
-        for (const [k, v] of Object.entries(s.progress ?? {})) if (Number.isFinite(v)) progress[k] = Math.max(0, Number(v));
-        return { version: 1, chapter: chapter.id, flags: strings(s.flags), progress, done: strings(s.done), seen: strings(s.seen) };
-      }
-    }
-  } catch { /* (a damaged save: a fresh start) */ }
-  return newProgress(chapter);
+/** A saved chapter's progress made whole. */
+function wholeProgress(s: Partial<StoryProgress>, id: string): StoryProgress {
+  const progress: Record<string, number> = {};
+  for (const [k, v] of Object.entries(s.progress ?? {})) if (Number.isFinite(v)) progress[k] = Math.max(0, Number(v));
+  return { version: 1, chapter: id, flags: strings(s.flags), progress, done: strings(s.done), seen: strings(s.seen) };
 }
 
+/** The slot's saved story if it is this career's, or null (none, unreadable, another career's). */
+function readStory(slot: number, career: string, store: StoryStore | null): SavedStory | null {
+  try {
+    const s = JSON.parse(store?.getItem(storyKey(slot)) || 'null') as Partial<SavedStory> | null;
+    if (!s || s.version !== 1 || s.career !== career || typeof s.chapter !== 'string') return null;
+    const past: Record<string, StoryProgress> = {};
+    if (s.past && typeof s.past === 'object') for (const [id, p] of Object.entries(s.past)) if (p && typeof p === 'object') past[id] = wholeProgress(p, id);
+    return { ...wholeProgress(s, s.chapter), career, past };
+  } catch { return null; }   // (a damaged save: a fresh start)
+}
+
+/** The id of the chapter the slot's story is in (null: no story saved for this career). */
+export const savedChapter = (slot: number, career: string, store: StoryStore | null = storeOf()): string | null => readStory(slot, career, store)?.chapter ?? null;
+
+/** The slot's story progress in this chapter -- the one being played, or a finished one's record -- or a fresh one (no save, unreadable, another career, never begun). */
+export function loadStory(slot: number, career: string, chapter: Chapter, store: StoryStore | null = storeOf()): StoryProgress {
+  const s = readStory(slot, career, store);
+  if (!s) return newProgress(chapter);
+  if (s.chapter === chapter.id) return wholeProgress(s, chapter.id);
+  return s.past?.[chapter.id] ?? newProgress(chapter);
+}
+
+/** Save the chapter being played (the finished chapters' records kept as they are). */
 export function saveStory(slot: number, career: string, p: StoryProgress, store: StoryStore | null = storeOf()): boolean {
-  try { store?.setItem(storyKey(slot), JSON.stringify({ ...p, career } satisfies SavedStory)); return !!store; } catch { return false; }
+  const past = { ...(readStory(slot, career, store)?.past ?? {}) };
+  delete past[p.chapter];
+  return writeStory(slot, { ...p, career, ...(Object.keys(past).length ? { past } : {}) }, store);
+}
+
+/** v0.3.133 The next chapter begins: the finished one's progress put away under its id, the new one's saved, in one write. */
+export function beginChapter(slot: number, career: string, finished: StoryProgress, next: Chapter, store: StoryStore | null = storeOf()): StoryProgress {
+  const past = { ...(readStory(slot, career, store)?.past ?? {}), [finished.chapter]: finished };
+  const p = newProgress(next);
+  writeStory(slot, { ...p, career, past }, store);
+  return p;
+}
+
+function writeStory(slot: number, s: SavedStory, store: StoryStore | null): boolean {
+  try { store?.setItem(storyKey(slot), JSON.stringify(s)); return !!store; } catch { return false; }
 }
 
 export function clearStory(slot: number, store: StoryStore | null = storeOf()): void {
@@ -139,6 +171,19 @@ export class StoryRunner {
   /** Is every objective of the chapter done? */
   get finished(): boolean { return this.chapter.objectives.every((o) => this.isDone(o.id)); }
 
+  /** v0.3.133 Is the chapter over: every objective done, its closing read and no dialogue of it waiting? */
+  get over(): boolean { return this.finished && !this.queue.length && (!this.chapter.closing || this.seen(this.chapter.closing)); }
+
+  /** v0.3.133 How far one of the chapter's goals is: `at` 0..1, and its steps done of how many. */
+  goal(g: ChapterGoal): { at: number; done: number; of: number; complete: boolean } {
+    const steps = [
+      ...(g.objectives ?? []).map((id) => { const o = this.objective(id); const v = o ? this.view(o) : null; return v ? v.count / v.goal : 0; }),
+      ...(g.scenes ?? []).map((id) => (this.seen(id) ? 1 : 0)),
+    ];
+    const done = steps.filter((x) => x >= 1).length;
+    return { at: steps.length ? steps.reduce((a, b) => a + b, 0) / steps.length : 0, done, of: steps.length, complete: done === steps.length };
+  }
+
   // ---- the triggers ---------------------------------------------------------------------------------------------------
 
   /**
@@ -149,7 +194,7 @@ export class StoryRunner {
     if (!this.playing || !t || typeof t.type !== 'string') return false;
     let counted = false;
     for (const o of this.open()) {
-      if (o.goal.trigger !== t.type) continue;
+      if (o.goal.trigger !== t.type || o.goal.state) continue;
       if (o.goal.what !== undefined && o.goal.what !== t.what) continue;
       this.state.progress[o.id] = Math.min(goalOf(o), (this.state.progress[o.id] ?? 0) + 1);
       counted = true;
@@ -161,13 +206,14 @@ export class StoryRunner {
   /**
    * Raise an OPEN objective's count to at least `n` (never lowers it): for a chapter that can tell from the game's own
    * state that something was already done (three beds already planted when "plant all three" opens). Ignored while
-   * not playing, or when the objective is not open.
+   * not playing, or when the objective is not open. (v0.3.133 a goal counted from the state follows it down too, until
+   * it is reached: a planter sold is one fewer owned.)
    */
   atLeast(objectiveId: string, n: number): boolean {
     const o = this.objective(objectiveId);
     if (!this.playing || !o || !this.isOpen(o)) return false;
     const now = this.state.progress[o.id] ?? 0, to = Math.min(goalOf(o), Math.floor(n));
-    if (!(to > now)) return false;
+    if (to === now || (to < now && !o.goal.state)) return false;
     this.state.progress[o.id] = to;
     this.settle();
     this.hooks.changed?.();
@@ -178,9 +224,12 @@ export class StoryRunner {
   private settle(): void {
     for (let guard = 0; guard < 100; guard++) {
       const ready = this.open().find((o) => (this.state.progress[o.id] ?? 0) >= goalOf(o));
-      if (!ready) return;
+      if (!ready) break;
       this.complete(ready);
     }
+    // (v0.3.133 every objective done: the chapter's closing, after the last one's own dialogue)
+    const c = this.chapter.closing;
+    if (c && this.begun && this.finished && !this.seen(c)) this.enqueue(c);
   }
 
   private complete(o: Objective): void {
@@ -230,6 +279,9 @@ export class StoryRunner {
     this.settle();
     this.hooks.changed?.();
   }
+
+  /** v0.3.133 A flag set by whoever plays the story (a card shown), and saved. */
+  mark(f: string): void { if (!this.hasFlag(f)) { this.flag(f); this.hooks.changed?.(); } }
 
   private flag(f: string): void { if (!this.hasFlag(f)) this.state.flags.push(f); }
 }

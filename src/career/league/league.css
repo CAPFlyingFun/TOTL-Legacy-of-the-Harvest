@@ -100,6 +100,8 @@
 .lg-ex-quote .lg-short { text-align: left; margin-top: 2px; }
 .lg-actions button.lg-ex-go { flex: 2; border-color: #5fffe4; background: linear-gradient(180deg, #1bbfa8, #0d7c70); box-shadow: 0 0 12px rgba(40, 230, 200, .4); }
 .lg-buy-btn:disabled { opacity: .4; }
+/* v0.3.133 a level the chapter has not opened yet */
+.lg-gate { max-width: 92px; padding: 7px 8px; border-radius: 8px; border: 1px solid rgba(255, 194, 74, .45); background: rgba(48, 34, 10, .6); color: #ffe3a6; font: 700 11px/1.25 system-ui, sans-serif; text-align: center; }
 .lg-max { font: italic 900 13px/1 'Exo 2', system-ui, sans-serif; color: #8dffb4; padding: 0 6px; }
 .lg-sub { margin-top: 6px; font: italic 800 12px/1.2 'Exo 2', system-ui, sans-serif; color: #8ce9ff; letter-spacing: .04em; }
 .lg-units { display: flex; flex-wrap: wrap; gap: 5px; margin: 6px 0; }

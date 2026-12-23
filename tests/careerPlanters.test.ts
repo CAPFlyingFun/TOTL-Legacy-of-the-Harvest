@@ -9,6 +9,9 @@ import {
 import { canPlace, dockSpot, workSpot, footprint, overlaps, snapTurn } from '../src/homestead/career/planterLayout';
 import { PLOT, at } from '../src/homestead/world/homestead/homesteadLayout';
 import { botRatePerHour } from '../src/career/ui/format';
+// (v0.3.133 these test the older rules, buying freely: the chapters' limits are tested on their own, chapters133.test.ts)
+import { CHAPTER_GATES } from '../src/career/chapterGate';
+CHAPTER_GATES.on = false;
 
 const T0 = Date.UTC(2026, 11, 15, 12, 0, 0);
 const MIN = 60 * 1000, HOUR = 60 * MIN;

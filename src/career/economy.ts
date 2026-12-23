@@ -18,6 +18,11 @@
    A.R.C.H. Exchange (`exchange`) is five recipes over it, each with its fee shown before it is confirmed. A version-2
    save is migrated once: its dollars exact, its career's old ⬢ (the scoped Progression's coins) moved 1 : 1 to Shards.
 
+   v0.3.133 (Trello 03.13, CHAPTER GATES): the state also keeps the career's CHAPTER, its League Points and its first
+   field. A chapter limits how many planters and bots may be BOUGHT (chapterConfig.ts), checked here in the purchases
+   themselves; what is already owned above a limit is kept. An older save has none of these: Chapter 1, no points, no
+   field (the story opens Chapter 2 at once for a career that had finished Chapter 1: homestead/career/storyModule.ts).
+
    ONE STATE A CAREER SLOT, kept beside the slot's other saves under `totl-career-<slot>-economy` (career/saves.ts keeps
    the slot's name and calendar, homestead/run/homesteadSave.ts its Homestead): the money, the ledger, the beds, the
    harvested stock, the bots and the time it was last simulated to.
@@ -35,6 +40,8 @@
    write in try/catch (a private window or a full disk never throws into the game).
    ===================================================================== */
 import { ECONOMY, botEfficiency, botPrice, cropDef, cropIn, planterDef, type CropId, type PlanterSize } from './economyConfig';
+import { CHAPTER2_GOALS, FIRST_FIELD, LAST_CHAPTER } from './chapterConfig';
+import { gateFor } from './chapterGate';
 
 /** v0.3.126 the four currencies (Trello 03.11) */
 export type Currency = 'cash' | 'shards' | 'tokens' | 'crystals';
@@ -159,6 +166,12 @@ export interface EconomyState {
   tutorialGrowUsed: boolean;
   /** lifetime totals (v0.3.126 `competitions`: completed League matches paid) */
   totals: { earned: number; spent: number; harvested: number; botHarvests: number; competitions: number };
+  /** v0.3.133 the career's chapter (1-based): its limits (chapterConfig.ts); only the story moves it on */
+  chapter: number;
+  /** v0.3.133 League Points: earned in all, and how many there were when this chapter opened (its goal counts from there) */
+  league: { points: number; from: number };
+  /** v0.3.133 the first field's development, once paid for (null: not yet) */
+  field: { at: number } | null;
 }
 
 /** What a stretch of simulated time did (shown by the offline card and the HUD). */
@@ -201,6 +214,9 @@ export function newEconomy(career: string, now: number = Date.now()): EconomySta
     simAt: now,
     tutorialGrowUsed: false,
     totals: { earned: 0, spent: 0, harvested: 0, botHarvests: 0, competitions: 0 },
+    chapter: 1,
+    league: { points: 0, from: 0 },
+    field: null,
   };
 }
 
@@ -319,6 +335,12 @@ function wholeWallet(e: EconomyState): EconomyState {
   e.nextTxn = Math.max(1, Math.floor(Number(e.nextTxn) || 1));
   e.cash = cents(e.cash) / 100;
   if (!Number.isFinite(e.totals.competitions)) e.totals.competitions = 0;
+  // (v0.3.133 the chapter, the League Points and the field: none in an older save)
+  const whole = (v: unknown): number => Math.max(0, Math.floor(Number(v) || 0));
+  e.chapter = Math.max(1, Math.min(LAST_CHAPTER, whole(e.chapter)));
+  const points = whole(e.league?.points);
+  e.league = { points, from: Math.min(points, whole(e.league?.from)) };
+  e.field = e.field && typeof e.field === 'object' ? { at: Number(e.field.at) || 0 } : null;
   return e;
 }
 
@@ -497,11 +519,17 @@ export const bedOf = (state: EconomyState, id: BedId): PlanterState => planterOf
 /** A planter's crop as it grows there (its size's seed cost, yield and growth). */
 export const cropFor = (p: Pick<PlanterState, 'size'>, crop: CropId) => cropIn(crop, p.size);
 
-/** v0.3.124 Buy and place a planter (charged only now, when it is placed). Null: not enough money, or too many. */
+/** v0.3.133 Why no more planters can be bought now, in the player's words (money aside), or null. */
+export function planterGate(state: EconomyState): string | null {
+  if (state.planters.length >= ECONOMY.maxPlanters) return 'The farm is full';
+  return gateFor(state.chapter, 'planters', state.planters.length + 1);
+}
+
+/** v0.3.124 Buy and place a planter (charged only now, when it is placed). Null: not enough money, or no more allowed (`planterGate`). */
 export function buyPlanter(state: EconomyState, size: PlanterSize, x: number, z: number, yaw: number, now: number = Date.now()): PlanterState | null {
   state.rethink = true;
   const def = planterDef(size);
-  if (state.planters.length >= ECONOMY.maxPlanters) return null;
+  if (planterGate(state)) return null;
   const id = `planter-${state.nextPlanter}`;
   if (!debit(state, def.price, 'planter', { note: `${def.name} planter`, key: `buy-${id}`, at: now })) return null;
   state.nextPlanter++;
@@ -631,16 +659,54 @@ export function setAutoCrop(state: EconomyState, bedId: BedId, crop: CropId | nu
 /** The price of the next bot, or null when all eight are bought. */
 export const nextBotPrice = (state: EconomyState): number | null => botPrice(state.bots.length + 1);
 
+/** v0.3.133 Why the next bot can't be bought now, in the player's words (money aside), or null. */
+export const botGate = (state: EconomyState): string | null =>
+  (nextBotPrice(state) === null ? 'Every bot bought' : gateFor(state.chapter, 'bots', state.bots.length + 1));
+
 /** Buy the next bot; it joins the shared workforce at its dock (v0.3.124: no planter of its own). */
 export function buyBot(state: EconomyState, now: number = Date.now()): BotState | null {
   state.rethink = true;
-  const price = nextBotPrice(state);
+  const price = botGate(state) ? null : nextBotPrice(state);
   const id = `bot-${state.bots.length + 1}`;
   if (price === null || !debit(state, price, 'bot', { note: `Farming Bot ${state.bots.length + 1}`, key: `buy-${id}`, at: now })) return null;
   const bot = newBot(id, state.bots.length, Math.max(now, state.simAt));
   state.bots.push(bot);
   emit({ type: 'bots' });
   return bot;
+}
+
+// ---- THE FIRST FIELD (v0.3.133, Trello 03.13: Chapter 2's farm goal) --------------------------------------------------
+
+/** Why the first field can't be developed now: 'done', its 'chapter' not open, the 'farm' still too small, or 'cash'; null: it can. */
+export type FieldBlock = 'done' | 'chapter' | 'farm' | 'cash';
+export function fieldBlock(state: EconomyState): FieldBlock | null {
+  if (state.field) return 'done';
+  if (state.chapter < FIRST_FIELD.chapter) return 'chapter';
+  if (state.planters.length < CHAPTER2_GOALS.planters || state.bots.length < CHAPTER2_GOALS.bots) return 'farm';
+  return cents(state.cash) < cents(FIRST_FIELD.price) ? 'cash' : null;
+}
+
+/** Pay for the first field's development, once (its section then shows "In development"; the working field is Chapter 3's). */
+export function developField(state: EconomyState, now: number = Date.now()): boolean {
+  if (fieldBlock(state)) return false;
+  if (!debit(state, FIRST_FIELD.price, 'field', { note: '🌾 First field development', key: 'develop-field-1', at: now })) return false;
+  state.field = { at: now };
+  emit({ type: 'field' });
+  return true;
+}
+
+/** League Points earned since this chapter opened. */
+export const chapterPoints = (state: EconomyState): number => Math.max(0, state.league.points - state.league.from);
+
+/**
+ * v0.3.133 THE NEXT CHAPTER OPENS (the story only, when every goal of the last is done): its limits from now on, and its
+ * League Points counted from here. Never back, never twice.
+ */
+export function openChapter(state: EconomyState, chapter: number): boolean {
+  if (chapter <= state.chapter || chapter > LAST_CHAPTER) return false;
+  state.chapter = chapter;
+  state.league.from = state.league.points;
+  return true;
 }
 
 // ---- THE SHARED WORKFORCE: one simulation, live and offline -----------------------------------------------------------
@@ -855,6 +921,8 @@ export type EconomyEvent =
   | { type: 'bed'; bed: BedId }
   | { type: 'bots' }
   | { type: 'planters' }
+  /** v0.3.133 the first field's development paid for */
+  | { type: 'field' }
   | { type: 'production'; report: ProductionReport }
   | { type: 'offline'; report: ProductionReport }
   | { type: 'cash' };

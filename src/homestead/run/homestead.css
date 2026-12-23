@@ -343,6 +343,19 @@
 .hs-box { border: 1px solid #38596a; background: #102430; border-radius: 11px; padding: 10px; margin: 8px 0; }
 .hs-box strong { font-size: 14px; }
 .hs-muted { color: #a9c2cc; font-size: 11px; }
+.hs-goals { display: flex; flex-direction: column; gap: 7px; margin: 2px 0 14px; }
+.hs-goal { display: flex; gap: 9px; padding: 9px; border-radius: 10px; border: 1px solid #355566; background: #193340; }
+.hs-goal-icon { flex: none; width: 34px; height: 34px; display: grid; place-items: center; font-size: 19px; background: #264c4c; border-radius: 9px; }
+.hs-goal-info { flex: 1; min-width: 0; }
+.hs-goal-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; margin-bottom: 6px; }
+.hs-goal-head strong { min-width: 0; font-size: 12.5px; line-height: 1.25; }
+.hs-goal-head b { flex: none; font-size: 11.5px; color: #ffe3a4; font-variant-numeric: tabular-nums; }
+.hs-goal .hs-mb { display: block; height: 6px; background: #3a4f59; border-radius: 8px; overflow: hidden; }
+.hs-goal .hs-mb i { display: block; height: 100%; border-radius: 8px; background: linear-gradient(90deg, #66c7a0, #9deaaa); }
+.hs-goal small { display: block; margin-top: 5px; color: #b7cad4; font-size: 11px; line-height: 1.3; }
+.hs-goal small.is-done { color: #9ff1bb; }
+.hs-goal.is-done .hs-goal-icon { background: #1f4a37; color: #baf5d0; font-weight: 800; }
+.hs-goal.is-done .hs-goal-head b { color: #9ff1bb; }
 .hs-meter-row { display: flex; align-items: center; gap: 8px; font-size: 11.5px; margin: 10px 0; }
 .hs-meter-row .hs-ml { width: 78px; color: #c5d8e0; }
 .hs-meter-row .hs-mb { flex: 1; height: 6px; background: #3a4f59; border-radius: 8px; overflow: hidden; }

@@ -16,7 +16,9 @@
    raises the story's triggers and saves. Big tap targets throughout (44 px and more).
    ===================================================================== */
 import { ECONOMY, cropDef, cropIn, planterDef, type CropId, type PlanterSize } from '../economyConfig';
-import { botAt, growth, isReady, nextBotPrice, type BedId, type CropPolicy, type EconomyState, type Manage, type PlanterState } from '../economy';
+import { botAt, botGate, growth, isReady, nextBotPrice, planterGate, type BedId, type CropPolicy, type EconomyState, type Manage, type PlanterState } from '../economy';
+import { chapterDef } from '../chapterConfig';
+import { CHAPTER_GATES } from '../chapterGate';
 import { bedName, botLevel, botName, botRatePerHour, clockTime, duration, lastHourBotNet, money, signedMoney, signedAmount, stockValue } from './format';
 
 export type OfficeTab = 'market' | 'build' | 'planters' | 'bots' | 'ledger';
@@ -208,7 +210,8 @@ export class FarmOffice {
   private build(): string {
     const s = this.economy;
     const owned = (size: PlanterSize) => s.planters.filter((p) => p.size === size).length;
-    const full = s.planters.length >= ECONOMY.maxPlanters;
+    // (v0.3.133 the farm full, or the chapter's limit reached: "Opens in Chapter 2")
+    const gate = planterGate(s), full = gate !== null;
     const cards = SIZES.map((size) => {
       const d = planterDef(size), can = !full && s.cash + 1e-9 >= d.price;
       const crops = CROPS.map((c) => { const x = cropIn(c, size); return `${x.icon} ${x.yield} · ${duration(x.growSeconds)}`; }).join(' &nbsp; ');
@@ -219,10 +222,16 @@ export class FarmOffice {
           <span class="cu-row-value">${money(d.price)}</span>
         </div>
         <div class="cu-note">Each harvest: ${crops}</div>
-        <button type="button" class="cu-btn is-wide is-cyan" data-act="build" data-size="${size}" ${can ? '' : 'disabled'}>${full ? 'The farm is full' : can ? `Place a ${d.name.toLowerCase()} planter` : `Need ${money(d.price - s.cash)} more`}</button>
+        <button type="button" class="cu-btn is-wide is-cyan${gate ? ' is-gated' : ''}" data-act="build" data-size="${size}" ${can ? '' : 'disabled'}>${gate ? `🔒 ${gate}` : can ? `Place a ${d.name.toLowerCase()} planter` : `Need ${money(d.price - s.cash)} more`}</button>
       </div>`;
     }).join('');
-    return `<div class="cu-note">Drag it where you want it, turn it with ⟳, and place it. You pay when it's placed. Press and hold a planter to move, turn or sell it.</div>${cards}`;
+    const limit = chapterDef(s.chapter).limits.planters;
+    return `${CHAPTER_GATES.on ? this.limitLine('🌱 Planters', s.planters.length, limit) : ''}<div class="cu-note">Drag it where you want it, turn it with ⟳, and place it. You pay when it's placed. Press and hold a planter to move, turn or sell it.</div>${cards}`;
+  }
+
+  /** v0.3.133 how many of the chapter's limit are owned (more than it, in an older career: all kept) */
+  private limitLine(what: string, have: number, limit: number): string {
+    return `<div class="cu-limit"><b>${what} ${have.toLocaleString('en-US')}/${limit}</b><span>Chapter ${chapterDef(this.economy.chapter).number} limit</span></div>`;
   }
 
   // ---- PLANTERS (v0.3.124) ---------------------------------------------------------------------------------------
@@ -276,8 +285,10 @@ export class FarmOffice {
         <div class="cu-xp"><i style="width:${lv.max ? 100 : Math.round((lv.into / lv.need) * 100)}%"></i></div>
       </div>`);
     }
-    const price = nextBotPrice(s);
+    if (CHAPTER_GATES.on) out.push(this.limitLine('🤖 Farming Bots', s.bots.length, chapterDef(s.chapter).limits.bots));
+    const price = nextBotPrice(s), gate = botGate(s);
     if (price === null) out.push('<button type="button" class="cu-btn is-wide" disabled>Every bot bought</button>');
+    else if (gate) out.push(`<button type="button" class="cu-btn is-wide is-gated" disabled>🔒 ${botName(`bot-${s.bots.length + 1}`)} · ${money(price)} · ${gate}</button>`);
     else {
       const name = botName(`bot-${s.bots.length + 1}`);
       const can = s.cash + 1e-9 >= price;

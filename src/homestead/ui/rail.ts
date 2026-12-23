@@ -24,7 +24,7 @@ export interface DrawerEntry {
 }
 
 /** The places the HUD can find on the farm. */
-export type PlaceId = 'homestead' | 'planters' | 'workshop' | 'garage';
+export type PlaceId = 'homestead' | 'planters' | 'workshop' | 'garage' | 'field';
 
 export interface Place {
   readonly id: PlaceId;
@@ -39,7 +39,9 @@ export const PLACES: readonly Place[] = [
   { id: 'workshop', name: 'A.R.C.H. Workshop', icon: '🛠️', blurb: 'Markers, maintenance and Mini Paint practice' },
   { id: 'garage', name: 'Garage', icon: '🚜', blurb: 'The farm garage, by the workshop' },
 ];
-export const placeOf = (id: PlaceId): Place => PLACES.find((p) => p.id === id)!;
+/** v0.3.133 the first field (Chapter 2, Trello 03.13): found from its objective, not one of the map's everyday places */
+const FIELD_PLACE: Place = { id: 'field', name: 'First field', icon: '🌾', blurb: 'The land just past the house, ready to be developed' };
+export const placeOf = (id: PlaceId): Place => PLACES.find((p) => p.id === id) ?? FIELD_PLACE;
 
 /** What the HUD offers (CareerContext `rail`). */
 export interface RailApi {

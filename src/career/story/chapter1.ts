@@ -41,8 +41,15 @@ const wearPts = (EQUIPMENT.condition.wearPerBattle / 100).toString(), floorPct =
 
 export const CHAPTER1: Chapter = {
   id: 'ch1-new-beginning',
+  number: 1,
   title: 'A New Beginning',
   opening: 'opening',
+  // (v0.3.133 Trello 03.13: the same twelve objectives, shown as the chapter's three goals)
+  goals: [
+    { id: 'farm', icon: '🌱', title: 'Get the farm growing', objectives: ['planter-first', 'plant-first', 'harvest-first', 'sell-first', 'bot-first', 'auto-first', 'grow-farm'] },
+    { id: 'arena', icon: '🏆', title: 'Join The Harvest League', objectives: ['league', 'league-paid'] },
+    { id: 'story', icon: '📖', title: 'Get to know your new home', objectives: ['grid', 'exchange', 'workshop'] },
+  ],
   dialogues: {
     opening: {
       id: 'opening',

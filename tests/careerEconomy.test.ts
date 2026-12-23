@@ -11,6 +11,9 @@ function starter(s: EconomyState): EconomyState {
   return s;
 }
 import { ECONOMY, careerPrize, botEfficiency } from '../src/career/economyConfig';
+// (v0.3.133 these test the older rules, buying freely: the chapters' limits are tested on their own, chapters133.test.ts)
+import { CHAPTER_GATES } from '../src/career/chapterGate';
+CHAPTER_GATES.on = false;
 
 const memory = (): EconomyStore & { data: Record<string, string> } => {
   const data: Record<string, string> = {};

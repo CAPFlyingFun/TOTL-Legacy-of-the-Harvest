@@ -16,7 +16,7 @@
    ===================================================================== */
 import '../../career/ui/careerUi.css';
 import { ECONOMY, type CropId } from '../../career/economyConfig';
-import { buyBot, onEconomy, saveEconomy, sell, setManage, setManageAll, setPolicy, type BedId, type CropPolicy, type Manage } from '../../career/economy';
+import { botGate, buyBot, onEconomy, saveEconomy, sell, setManage, setManageAll, setPolicy, type BedId, type CropPolicy, type Manage } from '../../career/economy';
 import type { PlanterSize } from '../../career/economyConfig';
 import { FARM_BUILD_EVENT } from './farmBeds';
 import { storyTrigger } from '../../career/story/storyTypes';
@@ -69,7 +69,9 @@ class EconomyModule implements CareerModule {
     this.hud = new MoneyHud(rail?.walletSlot ?? ctx.ui, s.cash, () => (rail ? rail.toggle('wallet') : this.office?.open()));
     // (the economy's events: the chip counts, the open office redraws, every change saved a moment later)
     this.stop = onEconomy((e) => {
-      if (e.type === 'cash') this.hud?.setCash(s.cash);
+      // (v0.3.133 a planter, a bot or the field bought too: each showed on the top bar only at the next sale. The bots' own
+      //  seeds stay quiet until then, as before)
+      if (e.type === 'cash' || e.type === 'planters' || e.type === 'bots' || e.type === 'field') this.hud?.setCash(s.cash);
       if (e.type === 'bots' || e.type === 'bed' || e.type === 'planters') this.rateT = RATE_EVERY;
       this.office?.refresh();
       this.wallet?.refresh();
@@ -146,7 +148,8 @@ class EconomyModule implements CareerModule {
   }
 
   private buyBot(ctx: CareerContext): void {
-    const bot = buyBot(ctx.economy);
+    const gate = botGate(ctx.economy), bot = buyBot(ctx.economy);
+    if (!bot && gate) { ctx.notice(`🔒 More Farming Bots: ${gate}`, 2.4); return; }
     if (!bot) { ctx.notice('Not enough money for the next bot yet', 2); return; }
     storyTrigger({ type: 'bot-bought', what: bot.id });
     const auto = ctx.economy.planters.some((p) => p.manage === 'auto');

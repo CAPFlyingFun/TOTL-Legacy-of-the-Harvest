@@ -35,7 +35,7 @@ import './farm.css';
 import type { CareerContext, CareerModule } from './careerLink';
 import { ECONOMY, cropDef, planterDef, type CropId, type PlanterSize } from '../../career/economyConfig';
 import {
-  buyPlanter, cropFor, growth, harvest, hold, isReady, jobOn, movePlanter, onEconomy, plant, planterOf, planterRefund, release, sellPlanter,
+  buyPlanter, planterGate, cropFor, growth, harvest, hold, isReady, jobOn, movePlanter, onEconomy, plant, planterOf, planterRefund, release, sellPlanter,
   setManage, setPolicy, type BedId, type BedState, type CropPolicy, type EconomyState, type PlanterState,
 } from '../../career/economy';
 import { bedName } from '../../career/ui/format';
@@ -1111,6 +1111,9 @@ class FarmModule implements CareerModule {
     const size = (e as CustomEvent<{ size: PlanterSize }>).detail?.size;
     const ctx = this.ctx;
     if (!ctx || !size || !this.builder) return;
+    // (v0.3.133 the chapter's limit: nothing to place)
+    const gate = planterGate(ctx.economy);
+    if (gate) { ctx.notice(`🔒 More planters: ${gate}`, 2.4); return; }
     this.menu?.hide();
     this.card?.close(); this.tapped = null;
     const at = this.freeSpot(size, ctx.playerAt());
@@ -1138,8 +1141,9 @@ class FarmModule implements CareerModule {
       ctx.notice(`${bedName(p.moving)} moved`, 1.6);
       ctx.saveNow();
     } else if (ok) {
-      const made = buyPlanter(ctx.economy, p.size, p.x, p.z, p.yaw);
-      if (!made) ctx.notice(`Not enough money for a ${planterDef(p.size).name.toLowerCase()} planter`, 2);
+      const gate = planterGate(ctx.economy), made = buyPlanter(ctx.economy, p.size, p.x, p.z, p.yaw);
+      if (!made && gate) ctx.notice(`🔒 More planters: ${gate}`, 2.4);
+      else if (!made) ctx.notice(`Not enough money for a ${planterDef(p.size).name.toLowerCase()} planter`, 2);
       else {
         ctx.notice(`${planterDef(p.size).name} planter placed · ${money(made.paid)}`, 2);
         storyTrigger({ type: 'planter-bought', what: p.size });

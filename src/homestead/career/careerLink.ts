@@ -17,6 +17,7 @@ import { sharedProgression } from '../../progression/progression';
 import { catchUp, loadEconomy, saveEconomy, advance, setDocks, setStarterBeds, type EconomyState, type ProductionReport } from '../../career/economy';
 import { dockSpot } from './planterLayout';
 import { PLOT, at } from '../world/homestead/homesteadLayout';
+import { setChapterNow } from '../../career/chapterGate';
 import { ActivityLog } from './activityLog';
 import './activityLog.css';
 import type { RailApi } from '../ui/rail';
@@ -115,6 +116,8 @@ export class CareerLink {
   constructor(slot: number, career: CareerSave, host: Omit<CareerContext, 'slot' | 'career' | 'economy' | 'offline'>) {
     const now = Date.now();
     this.economy = loadEconomy(slot, career.created, undefined, now);
+    // (v0.3.133 its chapter's limits, for the battle upgrades: career/chapterGate.ts)
+    setChapterNow(slot, career.created, this.economy.chapter);
     // (v0.3.126 an older career's ⬢ may have just moved into its wallet as Shards: the battle upgrades read again)
     sharedProgression()?.reload();
     // (the time away caught up once, before anything is shown; only the career played last earns)

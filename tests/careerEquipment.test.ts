@@ -309,6 +309,9 @@ describe('v0.3.130 Mini Paint training (first proposal)', () => {
 });
 
 import { Practice } from '../src/career/equipment/practice';
+// (v0.3.133 these test the older rules, buying freely: the chapters' limits are tested on their own, chapters133.test.ts)
+import { CHAPTER_GATES } from '../src/career/chapterGate';
+CHAPTER_GATES.on = false;
 describe('v0.3.130 a practice attempt (the arena\'s own paint rules)', () => {
   const mk = (type: 'rapidGun' | 'paintLauncher', conditionBp = 10000) => ({ type, magazine: WEAPONS[type].magazine, level: 1, conditionBp, paintAtkLevel: 1 });
   it('precision: 10 targets, 30 shots, aimed shots paint them', () => {

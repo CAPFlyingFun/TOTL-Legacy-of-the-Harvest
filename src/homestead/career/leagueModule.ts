@@ -28,7 +28,8 @@ import { LEAGUE, dollars, standardEvent } from '../../career/league/leagueConfig
 import { LEAGUE_ENTER, type LeagueEnter } from '../../career/league/leagueMatch';
 import { CONFIG, WEAPON_DEFAULTS } from '../../sim/config';
 import { ECONOMY } from '../../career/economyConfig';
-import { CURRENCY, EXCHANGE_OPS, exchange, exchangeMax, exchangeOpen, exchangeQuote, transact, type Currency, type ExchangeOp, type Leg } from '../../career/economy';
+import { CHAPTER2_GOALS, LEAGUE_POINTS } from '../../career/chapterConfig';
+import { CURRENCY, EXCHANGE_OPS, chapterPoints, exchange, exchangeMax, exchangeOpen, exchangeQuote, transact, type Currency, type ExchangeOp, type Leg } from '../../career/economy';
 import { storyTrigger as raise } from '../../career/story/storyTypes';
 import { LOADOUT_UNITS, READY_UNITS, effectiveAtk, sharedProgression, type UpgradeId } from '../../progression/progression';
 import { STERLINGS, firstName, loadProfiles, type CharacterId } from '../../characters/profiles';
@@ -150,7 +151,7 @@ class LeagueModule implements CareerModule {
   }
 
   private makeCard(ctx: CareerContext): HTMLDivElement {
-    const ev = standardEvent();
+    const ev = standardEvent(ctx.economy.chapter);
     const el = <K extends keyof HTMLElementTagNameMap>(tag: K, cls = '', text = ''): HTMLElementTagNameMap[K] => {
       const e = document.createElement(tag);
       if (cls) e.className = cls;
@@ -192,6 +193,12 @@ class LeagueModule implements CareerModule {
     // (v0.3.126 the battle currencies a finished match pays too)
     const cur = ECONOMY.currencies;
     card.append(el('p', 'lg-rule', `Every finished match also pays ⬢ ${cur.shardsPerMatch.toLocaleString()} Shards, win or lose, and 🎟 ${cur.tokensPerTerritoryPoint} Tokens per point of your team's territory.`));
+    // (v0.3.133 Trello 03.13: League Points, the chapter's arena goal)
+    if (ctx.economy.chapter === 2) {
+      const pts = el('div', 'lg-balance is-points');
+      pts.append(el('span', '', '🏅 League Points'), el('b', '', `${Math.min(CHAPTER2_GOALS.leaguePoints, chapterPoints(ctx.economy))}/${CHAPTER2_GOALS.leaguePoints}`));
+      card.append(pts, el('p', 'lg-rule', `A win earns ${LEAGUE_POINTS.win}, a draw ${LEAGUE_POINTS.draw}, a loss ${LEAGUE_POINTS.loss}.`));
+    }
     // (the farm's money now: what a prize adds to)
     const bal = el('div', 'lg-balance');
     bal.append(el('span', '', `${ctx.career.name} balance`), el('b', '', dollars(ctx.economy.cash)));
@@ -291,9 +298,11 @@ class LeagueModule implements CareerModule {
       if (ok) ctx.saveNow(); else ctx.notice(`Not enough ${CURRENCY[c].icon} ${CURRENCY[c].name} for ${what}`, 2);
       return ok;
     };
-    const button = (row: HTMLElement, c: 'shards' | 'tokens', cost: number | null, what: string, buy: (pay: (n: number) => boolean) => boolean): void => {
+    const button = (row: HTMLElement, c: 'shards' | 'tokens', cost: number | null, gate: string | null, what: string, buy: (pay: (n: number) => boolean) => boolean): void => {
       const box = el('div', 'lg-buy');
       if (cost === null) { box.append(el('span', 'lg-max', 'MAX')); row.append(box); return; }
+      // (v0.3.133 the chapter's limit: why, in place of the price)
+      if (gate) { box.append(el('span', 'lg-gate', `🔒 ${gate}`)); row.append(box); return; }
       const short = Math.max(0, cost - e[c]);
       const b = el('button', `lg-buy-btn is-${c}`, `${CURRENCY[c].icon} ${cost.toLocaleString()}`); b.type = 'button';
       b.disabled = p.inCompetition || short > 0;
@@ -310,7 +319,7 @@ class LeagueModule implements CareerModule {
       const info = el('div', 'lg-up-info');
       info.append(el('b', '', `${u.name} · Lv ${lv}/${u.max}`), pips(lv, u.max), el('small', '', effect));
       row.append(info);
-      button(row, 'shards', p.nextCost(id), `${u.name} Lv ${lv + 1}`, (f) => p.buyWith(id, f));
+      button(row, 'shards', p.nextCost(id), p.chapterGate(id), `${u.name} Lv ${lv + 1}`, (f) => p.buyWith(id, f));
       card.append(row);
     };
     stat('paintAtk', `${hand?.name ?? 'Your weapon'} hits with ATK ${effectiveAtk(st.handheld, st.levels.paintAtk)}.`);
@@ -319,7 +328,7 @@ class LeagueModule implements CareerModule {
       const max = CONFIG.unitSlots.max, row = el('div', 'lg-up'), info = el('div', 'lg-up-info');
       info.append(el('b', '', `Unit slots · ${st.unitSlots}/${max}`), pips(st.unitSlots, max), el('small', '', 'How many unit cards you bring into a match.'));
       row.append(info);
-      button(row, 'tokens', p.nextSlotCost(), `Unit slot ${st.unitSlots + 1}`, (f) => p.buySlotWith(f));
+      button(row, 'tokens', p.nextSlotCost(), p.chapterGate('unitSlots'), `Unit slot ${st.unitSlots + 1}`, (f) => p.buySlotWith(f));
       card.append(row);
     }
     // (the loadout: tap a unit to bring it or leave it)
